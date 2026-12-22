@@ -87,7 +87,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             if (closed || !voice || (enabled && owner.muted != false)) return@launch
             try {
                 if (enabled) pc!!.setAudioRecording(true)
-                check(mic!!.setEnabled(enabled))
+                // setEnabled returns false when nothing changes, such as a mute right after a skipped unmute.
+                check(mic!!.enabled() == enabled || mic!!.setEnabled(enabled))
                 if (!enabled) pc!!.setAudioRecording(false)
                 main.post { if (!closed) applied() }
             } catch (_: Exception) { finish("Could not update microphone") }
@@ -214,7 +215,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 ax.captureBroken = true
                 owner.end("Screen capture failed")
                 // Start again. This time Android asks to share the screen.
-                ax.startActivity(StartWidget.start(ax))
+                // A new session is not muted, so a muted one must not restart by itself.
+                if (owner.muted != true) ax.startActivity(StartWidget.start(ax))
             }
         }
     }

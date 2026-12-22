@@ -10,7 +10,7 @@
 | AC11 | Another app or a locked phone cannot start a session from the assistant | `AssistantTest` |
 | AC4 | Replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
 | AC5 | "Open the Clock app and tell me the time" works | Clock is in front within 30 seconds and the time is spoken, three times out of three |
-| AC6 | Fallback | With screenshots unavailable, one prompt appears and a session starts |
+| AC6 | Fallback | With screenshots unavailable, one prompt appears and a session starts. When they start failing during a session, it ends, then one prompt appears. If the microphone was muted, it only ends |
 | AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |

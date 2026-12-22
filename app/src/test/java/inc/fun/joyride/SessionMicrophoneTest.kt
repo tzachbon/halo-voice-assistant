@@ -60,7 +60,7 @@ class SessionMicrophoneTest {
         mic.hold {}
         mic.mute(false)
         assertEquals(listOf(true, false), requests)
-        assertEquals(R.string.listening, messages.last())
+        assertEquals(R.string.speaking, messages.last())
         mic.release()
         assertEquals(listOf(true, false, true), requests)
     }

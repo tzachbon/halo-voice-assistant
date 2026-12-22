@@ -12,7 +12,7 @@ It requires ChatGPT Pro with Skydive access, outside the EU, Switzerland and the
 
 1. Unpack the Joyride package.
 2. Sign in with ChatGPT.
-3. Tap **Enable app access**, then turn on [**Joyride Assistant Controls**](docs/controls.jpg) in Android’s Accessibility settings.
+3. Tap **Enable app access**, then turn on **Joyride Assistant Controls** in Android’s Accessibility settings.
 4. Tap **Start**.
 
 On Samsung Galaxy, go to **Accessibility → Installed apps → Joyride Assistant Controls** and turn on the top switch.

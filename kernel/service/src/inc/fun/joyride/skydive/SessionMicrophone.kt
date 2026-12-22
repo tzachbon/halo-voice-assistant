@@ -54,7 +54,11 @@ internal class SessionMicrophone(
 
     private fun apply() {
         val wanted = !muted && !held
-        fun report() = status(if (muted) R.string.microphone_muted else R.string.listening)
+        fun report() = status(when {
+            muted -> R.string.microphone_muted
+            held -> R.string.speaking
+            else -> R.string.listening
+        })
         if (wanted == recording) return report()
         recording = wanted
         if (wanted) silent = false
