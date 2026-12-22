@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Halo: an experimental voice assistant for Android</title>
+<meta name="description" content="Hold the power button and talk. Halo is an open source Android assistant that sees your screen and can use your apps. Needs ChatGPT Pro with Skydive access.">
+<meta property="og:title" content="Halo">
+<meta property="og:description" content="An experimental, open source voice assistant for Android. Hold the power button and talk.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tzachbon.github.io/halo-voice-assistant/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f7f6fb; --ink: #0b0b12; --soft: #55546a; --line: #dcd9e8; --panel: #fff; --link: #5a2bd9; --warn: #a34700;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #000; --ink: #f1f0f6; --soft: #a9a8b8; --line: #2a2a36; --panel: #0b0b12; --link: #a98bff; --warn: #ffa840; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 1.0625rem/1.6 Roboto, system-ui, sans-serif; }
+a { color: var(--link); text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+h1, h2, h3, p, ol, ul, dl, dd, figure, fieldset { margin: 0; }
+h1, h2 { text-wrap: balance; letter-spacing: -.02em; line-height: 1.1; }
+h1 { font-size: clamp(2.5rem, 1.7rem + 3.6vw, 4.5rem); font-weight: 650; letter-spacing: -.035em; }
+h2 { font-size: clamp(1.5rem, 1.3rem + .9vw, 2rem); font-weight: 650; }
+h3 { font-size: 1.0625rem; }
+p, li, dd { text-wrap: pretty; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+.wrap { max-width: 70rem; margin-inline: auto; padding-inline: clamp(1.25rem, 5vw, 3rem); }
+.skip { position: absolute; left: 1rem; top: -4rem; background: var(--panel); padding: .5rem 1rem; }
+.skip:focus { top: 1rem; z-index: 1; }
+
+header .wrap { display: flex; align-items: center; justify-content: space-between; padding-block: 1.25rem; }
+.brand { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 650; }
+nav ul { display: flex; gap: 1.5rem; list-style: none; padding: 0; }
+nav a { display: inline-block; padding-block: .5rem; color: inherit; }
+
+.hero { display: grid; gap: 3rem; align-items: center; padding-block: clamp(1.5rem, 5vw, 4rem) clamp(3rem, 8vw, 6rem); }
+.lead { margin-top: 1.5rem; max-width: 36rem; font-size: 1.25rem; line-height: 1.5; color: var(--soft); }
+.needs { margin-top: 2rem; max-width: 36rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: .5rem; background: var(--panel); }
+.needs ul { margin-top: .4rem; padding-left: 1.1rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 2rem; }
+.button { display: inline-block; padding: 1rem 1.75rem; border-radius: 100px; background: var(--ink); color: var(--page); font-weight: 600; text-decoration: none; }
+.button:hover { text-decoration: underline; }
+.button:focus-visible { border-radius: 100px; }
+
+/* The phone stays dark in both themes, like the app. */
+.demo { display: grid; justify-items: center; gap: 1.25rem; }
+.phone { position: relative; width: min(17rem, 72vw); aspect-ratio: 9 / 18.5; padding: 2rem 1.75rem; display: grid; align-content: center; gap: .75rem;
+  overflow: hidden; border-radius: 2.5rem; background: #000; color: #e6e6e6; text-align: center;
+  box-shadow: inset 0 0 2.5rem #7d4dff; outline: 6px solid #1c1c26; }
+.phone.gl { box-shadow: none; }
+.phone canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.phone strong { font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; }
+.phone span { color: #b5b5bd; }
+.states:not([hidden]) { border: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; max-width: 24rem; }
+.states legend, .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.states label, .motion { position: relative; padding: .45rem .9rem; border: 1px solid var(--line); border-radius: 100px; background: var(--panel); color: var(--ink); font: inherit; font-size: .9375rem; cursor: pointer; }
+.states input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.states label:has(:checked) { background: var(--ink); color: var(--page); border-color: var(--ink); }
+.states label:has(:focus-visible) { outline: 3px solid var(--link); outline-offset: 3px; }
+figcaption { max-width: 24rem; font-size: .875rem; line-height: 1.5; color: var(--soft); text-align: center; }
+
+section { border-top: 1px solid var(--line); }
+section .wrap { display: grid; gap: 1.5rem 3rem; padding-block: clamp(2.5rem, 6vw, 4.5rem); }
+section h2 + p, .side p { margin-top: .75rem; color: var(--soft); }
+.rows > div { display: grid; gap: .15rem 1.5rem; padding-block: 1rem; border-bottom: 1px solid var(--line); }
+.rows > div:first-child { padding-top: 0; }
+.rows > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.rows dt { font-weight: 600; }
+.rows dd { color: var(--soft); }
+.steps { padding-left: 1.4rem; display: grid; gap: .75rem; }
+.steps li::marker { font-weight: 650; color: var(--link); }
+.steps ~ h3 { margin-top: 2rem; }
+h3 + p { margin-top: .35rem; color: var(--soft); }
+footer { border-top: 1px solid var(--line); color: var(--soft); font-size: .9375rem; }
+footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
+
+@media (min-width: 40rem) {
+  .rows > div { grid-template-columns: 13rem 1fr; }
+}
+@media (min-width: 58rem) {
+  .hero { grid-template-columns: 1.25fr 1fr; }
+  section .wrap { grid-template-columns: 1fr 2fr; }
+}
+@media (forced-colors: active) {
+  .button, .phone { border: 1px solid; }
+  .states label:has(:checked) { outline: 3px solid Highlight; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap">
+    <span class="brand"><img src="icon.svg" width="32" height="32" alt="">Halo</span>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="#install">Install</a></li>
+        <li><a href="https://github.com/tzachbon/halo-voice-assistant">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap hero">
+    <div>
+      <h1>Hold the power button. Talk to your phone.</h1>
+      <p class="lead">Halo is an experimental, open source voice assistant for Android. It sees your screen and can open apps, tap, type, call and text for you.</p>
+      <div class="needs">
+        <strong>Check first. You need:</strong>
+        <ul>
+          <li>ChatGPT Pro with Skydive access. Pro accounts in the EU/EEA, Switzerland and the UK don't have it.</li>
+          <li>An ARM phone with Android 13 or later. Halo has been tried on one phone so far.</li>
+        </ul>
+      </div>
+      <div class="actions">
+        <a class="button" href="https://github.com/tzachbon/halo-voice-assistant/releases/latest">Download from GitHub</a>
+        <a href="#shares">See what it shares</a>
+      </div>
+    </div>
+
+    <figure class="demo">
+      <div class="phone" id="phone">
+        <canvas id="glow" aria-hidden="true"></canvas>
+        <strong id="state">Listening</strong>
+        <span id="line">You: “Text Dana I'm late.”</span>
+      </div>
+      <fieldset class="states" id="states" hidden>
+        <legend>Show what the glow looks like when Halo is</legend>
+        <label><input type="radio" name="state" value="0">Connecting</label>
+        <label><input type="radio" name="state" value="1" checked>Listening</label>
+        <label><input type="radio" name="state" value="2">Speaking</label>
+        <label><input type="radio" name="state" value="3">Working</label>
+        <label><input type="radio" name="state" value="4">Muted</label>
+      </fieldset>
+      <button class="motion" id="motion" type="button" hidden>Pause the glow</button>
+      <figcaption>A drawing, not a screenshot. In the app, the glow runs around the edge of your real screen.</figcaption>
+      <p class="hidden" id="said" aria-live="polite"></p>
+    </figure>
+  </div>
+
+  <section aria-labelledby="say">
+    <div class="wrap">
+      <h2 id="say">What you can say</h2>
+      <dl class="rows">
+        <div><dt>“Open Spotify.”</dt><dd>Opens the app. Then ask for what you want to do there. Halo taps, scrolls and types on the screen.</dd></div>
+        <div><dt>“Call Dana.”</dt><dd>Reads the name aloud and waits 2.5 seconds before it calls. If two people match, it asks which one.</dd></div>
+        <div><dt>“Text Dana I'm late.”</dt><dd>Reads the message aloud and waits 2.5 seconds before it sends.</dd></div>
+        <div><dt>“When is my next alarm?”</dt><dd>Answers from your time, battery, next alarm and calendar.</dd></div>
+        <div><dt>“Remember I'm vegetarian.”</dt><dd>Keeps it for the next sessions. Say “forget” to remove it, or edit the list in the app.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="shares" aria-labelledby="shares-title">
+    <div class="wrap">
+      <div class="side">
+        <h2 id="shares-title">What it shares with OpenAI</h2>
+        <p>Only during a session. Halo has no server, ads or analytics.</p>
+      </div>
+      <dl class="rows">
+        <div><dt>Your microphone</dt><dd>Except while it is muted or Halo is speaking.</dd></div>
+        <div><dt>Your screen</dt><dd>About three pictures a second, with messages and anything else on it. This continues while the microphone is muted.</dd></div>
+        <div><dt>Halo's memory</dt><dd>Your name, if you saved one, and everything you asked it to remember.</dd></div>
+        <div><dt>Facts about your day</dt><dd>Time and time zone, battery, next alarm, and calendar for the next 24 hours if you allow it.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section aria-labelledby="control">
+    <div class="wrap">
+      <div class="side">
+        <h2 id="control">What it can do to your phone</h2>
+        <p>It is an experiment. It can misunderstand you or tap the wrong thing. It isn't an official Skydive client, so OpenAI can change or block its access.</p>
+      </div>
+      <dl class="rows">
+        <div><dt>Use the screen</dt><dd>Halo uses Android's Accessibility service to see the screen, tap, swipe and type. These actions don't wait for you to confirm.</dd></div>
+        <div><dt>Call and text</dt><dd>Needs your permission. Hold the power button to cancel while Halo reads it aloud or waits. If it can't read it aloud, it doesn't run.</dd></div>
+        <div><dt>Send on WhatsApp</dt><dd>Halo fills in the message, then presses Send on the screen. There is no pause to cancel.</dd></div>
+        <div><dt>Read answers aloud</dt><dd>Your phone's text-to-speech app does this. An online voice sends the text to its provider.</dd></div>
+        <div><dt>Stop</dt><dd>Hold the power button again, or tap the notification. A session also ends when the screen locks, and after 10 minutes.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <h2 id="install-title">Install</h2>
+      <div>
+        <ol class="steps">
+          <li>Download the APK from the <a href="https://github.com/tzachbon/halo-voice-assistant/releases/latest">latest release</a> and open it on your phone.</li>
+          <li>Open Halo and sign in with ChatGPT.</li>
+          <li>Tap <b>Enable app access</b> and turn on <b>Halo Controls</b>. If Android blocks it, open App info, tap the three-dot menu, then <b>Allow restricted settings</b>.</li>
+          <li>Choose Halo as your digital assistant when setup asks.</li>
+          <li>Tap <b>Start</b> once and allow the microphone. Contacts, calls, texts and calendar are optional.</li>
+        </ol>
+        <h3>Updates with Obtainium</h3>
+        <p>In <a href="https://github.com/ImranR98/Obtainium">Obtainium</a>, tap <b>Add App</b> and paste <code>https://github.com/tzachbon/halo-voice-assistant</code>. It tells you about new releases.</p>
+        <h3>Build it yourself</h3>
+        <p>The <a href="https://github.com/tzachbon/halo-voice-assistant#build">README</a> has the build steps. The <a href="https://github.com/tzachbon/halo-voice-assistant/blob/main/CONTRIBUTING.md">contributing guide</a> has the tests and code layout.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Halo is a modified copy of <a href="https://github.com/fundotinc/joyride">Joyride</a> by fun.inc, and uses code from <a href="https://github.com/colonelpanic8/freefall">Freefall</a>. <a href="https://github.com/tzachbon/halo-voice-assistant/blob/main/LICENSE">MIT License</a>.</p>
+    <p>Not affiliated with OpenAI or fun.inc.</p>
+  </div>
+</footer>
+
+<script>
+// The glow is AuraView.kt's shader, changed only as far as WebGL needs.
+const SHADER = `
+precision highp float;
+uniform vec2 size;
+uniform float radius, reach, phase, energy, grey;
+vec3 tint(float t) {
+  t = fract(t) * 4.0;
+  vec3 violet = vec3(.49, .30, 1.0), pink = vec3(1.0, .27, .62);
+  vec3 amber = vec3(1.0, .66, .25), cyan = vec3(.16, .80, 1.0);
+  if (t < 1.0) return mix(violet, pink, smoothstep(0.0, 1.0, t));
+  if (t < 2.0) return mix(pink, amber, smoothstep(1.0, 2.0, t));
+  if (t < 3.0) return mix(amber, cyan, smoothstep(2.0, 3.0, t));
+  return mix(cyan, violet, smoothstep(3.0, 4.0, t));
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
+  vec2 c = size * .5;
+  vec2 q = abs(p - c) - c + radius;
+  float d = radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
+  if (d < 0.0) { gl_FragColor = vec4(0.0); return; }
+  float turn = atan((p.y - c.y) / size.y, (p.x - c.x) / size.x);
+  float wave = .5 + .3 * sin(turn * 3.0 + phase * 1.7) + .2 * sin(turn * 5.0 - phase * 1.1);
+  float glow = exp(-d / (reach * (.08 + .22 * energy) * (.55 + .75 * wave)));
+  float a = glow * (.55 + .45 * energy) * (1.0 - smoothstep(reach * .6, reach, d));
+  vec3 color = mix(tint(turn / 6.2831853 + phase * .05), vec3(.62), grey);
+  gl_FragColor = vec4(color * a, a);
+}`;
+// Energy, speed and grey come from the Aura enum in AuraView.kt.
+const STATES = [
+  ['Connecting', 'You held the power button.', .55, 1, 0],
+  ['Listening', 'You: “Text Dana I\'m late.”', .45, .8, 0],
+  ['Speaking', 'Halo: “Texting Dana: I\'m late”', .8, 1.4, 0],
+  ['Working', 'Tapping, scrolling or typing for you.', .9, 2.6, 0],
+  ['Muted', 'It can\'t hear you. It still sees the screen.', .3, .3, 1],
+];
+const get = id => document.getElementById(id);
+const canvas = get('glow'), button = get('motion');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const radios = [...document.querySelectorAll('[name=state]')];
+const gl = canvas.getContext('webgl');
+let now = {energy: .45, speed: .8, grey: 0, phase: 2};
+let moving = !calm.matches, seen = true, last = 0, queued = 0;
+const chosen = () => STATES[radios.findIndex(r => r.checked)] ?? STATES[1];
+
+let set;
+if (gl) {
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, 'attribute vec2 at; void main() { gl_Position = vec4(at, 0, 1); }'], [gl.FRAGMENT_SHADER, SHADER]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  gl.bindAttribLocation(program, 0, 'at');
+  gl.linkProgram(program);
+  if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    set = (name, ...v) => gl['uniform' + v.length + 'f'](gl.getUniformLocation(program, name), ...v);
+  }
+}
+
+function draw(time) {
+  queued = 0;
+  // The app draws a frame every 33 ms.
+  if (moving && last && time - last < 32) return next();
+  const [, , energy, speed, grey] = chosen();
+  const dt = moving && last ? Math.min(.1, (time - last) / 1000) : 0;
+  const ease = moving ? Math.min(1, dt * 6) : 1;
+  last = time;
+  now.energy += (energy - now.energy) * ease;
+  now.speed += (speed - now.speed) * ease;
+  now.grey += (grey - now.grey) * ease;
+  now.phase += dt * now.speed;
+  const scale = Math.min(2, devicePixelRatio), w = Math.round(canvas.clientWidth * scale), h = Math.round(canvas.clientHeight * scale);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  set('size', w, h);
+  set('radius', parseFloat(getComputedStyle(get('phone')).borderTopLeftRadius) * scale);
+  set('reach', w * 64 / 411); // 64 dp on a phone 411 dp wide
+  set('phase', now.phase);
+  set('energy', now.energy);
+  set('grey', now.grey);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (moving) next();
+}
+function next() { if (set && seen && !queued) queued = requestAnimationFrame(draw); }
+function move(value) {
+  moving = value;
+  last = 0;
+  button.textContent = moving ? 'Pause the glow' : 'Play the glow';
+  next();
+}
+
+get('states').hidden = false;
+for (const radio of radios) radio.addEventListener('change', () => {
+  const [name, line] = chosen();
+  get('state').textContent = name;
+  get('line').textContent = line;
+  get('said').textContent = line;
+  next();
+});
+if (set) {
+  get('phone').classList.add('gl');
+  button.hidden = false;
+  button.addEventListener('click', () => move(!moving));
+  calm.addEventListener('change', () => move(!calm.matches));
+  new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; last = 0; next(); }).observe(canvas);
+  new ResizeObserver(next).observe(canvas);
+  move(moving);
+}
+</script>
+</body>
+</html>

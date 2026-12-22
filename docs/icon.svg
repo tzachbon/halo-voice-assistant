@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- The app icon. SVG has no sweep gradient, so each quarter of the ring blends two colors. -->
+  <defs>
+    <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="86" y1="54" x2="54" y2="86"><stop stop-color="#7D4DFF"/><stop offset="1" stop-color="#FF459E"/></linearGradient>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="54" y1="86" x2="22" y2="54"><stop stop-color="#FF459E"/><stop offset="1" stop-color="#FFA840"/></linearGradient>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="22" y1="54" x2="54" y2="22"><stop stop-color="#FFA840"/><stop offset="1" stop-color="#29CCFF"/></linearGradient>
+    <linearGradient id="d" gradientUnits="userSpaceOnUse" x1="54" y1="22" x2="86" y2="54"><stop stop-color="#29CCFF"/><stop offset="1" stop-color="#7D4DFF"/></linearGradient>
+    <g id="ring" fill="none">
+      <path stroke="url(#a)" d="M86 54A32 32 0 0 1 54 86"/>
+      <path stroke="url(#b)" d="M54 86A32 32 0 0 1 22 54"/>
+      <path stroke="url(#c)" d="M22 54A32 32 0 0 1 54 22"/>
+      <path stroke="url(#d)" d="M54 22A32 32 0 0 1 86 54"/>
+    </g>
+  </defs>
+  <circle cx="54" cy="54" r="50" fill="#0B0B12"/>
+  <use href="#ring" stroke-width="26" opacity=".22"/>
+  <use href="#ring" stroke-width="10"/>
+</svg>
