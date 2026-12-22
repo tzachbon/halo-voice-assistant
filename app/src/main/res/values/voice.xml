@@ -12,5 +12,6 @@
     <string name="voice_normal">normal quality</string>
     <string name="voice_basic">basic quality</string>
     <string name="voice_online">online</string>
+    <string name="voice_offline">Connect to the internet to hear this voice.</string>
     <string name="voice_failed">That voice didn’t play. Check your connection or try another one.</string>
 </resources>

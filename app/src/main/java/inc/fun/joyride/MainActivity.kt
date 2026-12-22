@@ -599,7 +599,11 @@ class MainActivity : ComponentActivity() {
         refresh()
         if (widgetStart) {
             widgetStart = false
-            if (page == Page.ASSISTANT) show(Page.HOME)
+            // Replaying setup must not swallow the shortcut of someone who already finished it.
+            if (page != Page.HOME && !pendingStart && login.signedIn && setup.getBoolean("finished", false)) {
+                accessStep = AccessStep.INTRO
+                show(Page.HOME)
+            }
             if (page == Page.HOME && !live && !pendingStart) {
                 dialog?.dismiss()
                 startVoice()

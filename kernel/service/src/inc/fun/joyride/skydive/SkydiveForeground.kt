@@ -131,8 +131,11 @@ class SkydiveForeground : android.app.Service() {
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
-        { speech?.speaking == true },
-        { speech?.say(it); controls?.announce(shown(it)) })
+        { line, told ->
+            controls?.announce(shown(line))
+            speech?.say(line, told) ?: told(false)
+        },
+        { say(Phrases.notAnnounced) })
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
@@ -148,6 +151,9 @@ class SkydiveForeground : android.app.Service() {
 
     private fun run(command: PhoneCommand) {
         val target = command.target
+        command.language?.let { speech?.follow(it) }
+        // The language is not part of the request, so a repeat with another one is still a repeat.
+        val key = command.copy(language = null)
         actions.missing(command.verb)?.let { return say(it) }
         when (command.verb) {
             "open" -> return say(actions.open(target)?.let(Phrases::opening) ?: Phrases.noApp(target))
@@ -160,11 +166,11 @@ class SkydiveForeground : android.app.Service() {
             is Person.Found -> found
         }
         when (command.verb) {
-            "call" -> spoken.add(command, Phrases.calling(person.name)) {
+            "call" -> spoken.add(key, Phrases.calling(person.name)) {
                 // The call needs the microphone.
                 if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
-            "sms" -> spoken.add(command, Phrases.texting(person.name, command.text)) {
+            "sms" -> spoken.add(key, Phrases.texting(person.name, command.text)) {
                 actions.sms(person.number, command.text) { ok ->
                     if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                 }

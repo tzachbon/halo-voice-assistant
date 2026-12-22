@@ -51,7 +51,8 @@ class LabelSpeechTest {
         speech.finished(ids[0])
         assertEquals(listOf(true), states)
         speech.started(ids[1])
-        timers.toList().forEach { it.second() }
+        speech.finished(ids[1])
+        fire(250L)
         assertEquals(listOf(true, false), states)
     }
 
@@ -69,12 +70,17 @@ class LabelSpeechTest {
     @Test fun silentEngineCannotHoldTheMicrophoneForever() {
         speech.reply("Hello")
         speech.started(ids[0])
-        timers.toList().forEach { it.second() }
+        // A network voice can start and then stall, so a voice on the phone gets a try.
+        fire(5_000L + 5 * 150L)
+        assertEquals(listOf(true, false), online)
+        assertEquals(listOf(true), states)
+        speech.started(ids[1])
+        fire(5_000L + 5 * 150L)
         assertEquals(1, stops)
         assertEquals(listOf(true, false), states)
         accepts = false
         speech.reply("Again")
-        assertEquals(listOf("Hello", "Again", "Again"), spoken)
+        assertEquals(listOf("Hello", "Hello", "Again", "Again"), spoken)
         assertEquals(listOf(true, false, true, false), states)
         assertEquals(2, stops)
     }
@@ -159,6 +165,42 @@ class LabelSpeechTest {
         assertEquals(2, spoken.size)
         assertEquals(listOf(true, false), states)
         assertFalse(speech.speaking)
+    }
+
+    @Test fun aNewReplySilencesTheOldOneBeforeItsLanguageIsKnown() {
+        speech.reply("Hello")
+        detects = false
+        speech.reply("The time is half past ten")
+        assertEquals(1, stops)
+        // Without words of its own yet, a timeout must not bring the old reply back.
+        speech.failed("joyride-2")
+        assertEquals(listOf("Hello"), spoken)
+    }
+
+    @Test fun aLineTellsWhetherAllOfItWasRead() {
+        val told = mutableListOf<Boolean>()
+        speech.say(Phrases.sent) { told.add(it) }
+        speech.failed(ids[0])
+        assertTrue(told.isEmpty())
+        speech.finished(ids[1])
+        fire(250L)
+        assertEquals(listOf(true), told)
+        accepts = false
+        speech.say(Phrases.sent) { told.add(it) }
+        assertEquals(listOf(true, false), told)
+        accepts = true
+        speech.say(Phrases.sent) { told.add(it) }
+        speech.reply("Hello")
+        assertEquals(listOf(true, false, false), told)
+    }
+
+    @Test fun aCommandCanSwitchTheLanguage() {
+        speech.follow("iw")
+        speech.follow("he")
+        speech.follow("zz")
+        assertEquals(listOf("he"), languages)
+        speech.say(Phrases.sent)
+        assertEquals("he", voices.last())
     }
 
     @Test fun aVoiceThatNeverStartsIsReplaced() {

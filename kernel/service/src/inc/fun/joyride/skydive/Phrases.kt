@@ -30,6 +30,7 @@ internal object Phrases {
     val sent = Line("Sent.", "נשלח.")
     fun notSent(name: String) = Line("The message to $name wasn't sent.", "ההודעה אל $name לא נשלחה.")
     val noWhatsapp = Line("I couldn't open that WhatsApp chat.", "לא הצלחתי לפתוח את הצ'אט הזה בוואטסאפ.")
+    val notAnnounced = Line("I couldn't read that aloud, so I didn't do it.", "לא הצלחתי להקריא את זה, אז זה לא בוצע.")
     val cancelled = Line("Cancelled.", "בוטל.")
 
     // The menu itself is in English.

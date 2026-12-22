@@ -15,6 +15,7 @@ import inc.`fun`.joyride.skydive.Phrases
 import inc.`fun`.joyride.skydive.VoiceOption
 import inc.`fun`.joyride.skydive.VoiceSettings
 import inc.`fun`.joyride.skydive.Voices
+import inc.`fun`.joyride.skydive.online
 import java.util.Locale
 
 /** Lets the user hear the installed voices and choose one for each language. */
@@ -87,16 +88,18 @@ internal class VoicePicker private constructor(private val activity: Activity) {
         }
         val group = RadioGroup(context)
         list.addView(group)
-        fun choice(label: String, option: VoiceOption, saved: String?) = RadioButton(context).apply {
+        fun choice(label: String, saved: String?, option: () -> VoiceOption?) = RadioButton(context).apply {
             text = label
             minHeight = context.dp(48)
             setOnClickListener {
                 chosen[language] = saved
-                play(option)
+                play(option())
             }
         }.also(group::addView)
-        val automatic = choice(context.getString(R.string.voice_automatic), options.first(), null)
-        val buttons = options.mapIndexed { index, option -> choice(label(index + 1, option), option, option.name) }
+        val automatic = choice(context.getString(R.string.voice_automatic), null) {
+            Voices.usable(voices.keys, language, settings.regions(language), null, activity.online()).firstOrNull()
+        }
+        val buttons = options.mapIndexed { index, option -> choice(label(index + 1, option), option.name) { option } }
         val current = options.indexOfFirst { it.name == settings.voice(language) }
         group.check((buttons.getOrNull(current) ?: automatic).id)
     }
@@ -114,7 +117,11 @@ internal class VoicePicker private constructor(private val activity: Activity) {
         if (option.online) context.getString(R.string.voice_online) else null
     ).joinToString(", ")
 
-    private fun play(option: VoiceOption) {
+    private fun play(option: VoiceOption?) {
+        if (option == null || (option.online && !activity.online())) {
+            engine.stop()
+            return Toast.makeText(activity, R.string.voice_offline, Toast.LENGTH_LONG).show()
+        }
         // Other languages have no translated sample, so the voice says the name of its language.
         val sample = if (option.language == "en" || option.language == "he") Phrases.sample.words(option.language).text
             else Locale.forLanguageTag(option.language).let { it.getDisplayLanguage(it) }

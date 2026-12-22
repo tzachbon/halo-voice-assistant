@@ -310,6 +310,18 @@ class SetupTest {
         }
     }
 
+    @Test fun aShortcutStillStartsWhileSetupIsReplayed() = withSetup(false, true, true) {
+        assumeFalse(SkydiveWindows.instance != null)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { a ->
+                assertTrue(a.controls().any { it is WelcomeView })
+                assertTrue(StartWidget.views(a).apply(a, FrameLayout(a)).performClick())
+            }
+            // Start reached the same access gate as on Home.
+            scenario.awaitText("Enable app access")
+        }
+    }
+
     @Test fun widgetOfferAppearsAtMostOnceAndSkipsExistingWidgets() = withSetup(true, true, true) {
         setup.edit().remove("widget_offer").commit()
         val manager = AppWidgetManager.getInstance(context)

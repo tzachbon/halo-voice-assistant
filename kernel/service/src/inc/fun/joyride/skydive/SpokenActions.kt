@@ -5,43 +5,51 @@ internal class SpokenActions(
     private val now: () -> Long,
     private val at: (Long, () -> Unit) -> Unit,
     private val drop: () -> Unit,
-    private val reading: () -> Boolean,
-    private val speak: (Line) -> Unit
+    /** Reads a line aloud, then says whether all of it was read. */
+    private val speak: (Line, (Boolean) -> Unit) -> Unit,
+    /** An action was dropped because it could not be read aloud. */
+    private val refused: () -> Unit
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
-        private const val MS_PER_CHARACTER = 70L
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val line: Line, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val action: () -> Unit)
 
     private val queue = ArrayDeque<Waiting>()
-    private var last: Any? = null
-    private var ran = 0L
+    private val ran = mutableMapOf<Any, Long>()
 
     /** Nothing else may talk over an announcement. */
     val pending get() = queue.isNotEmpty()
 
     /** A repeat of the same request is ignored, so one instruction never sends twice. */
     fun add(key: Any, line: Line, action: () -> Unit) {
-        if (key == last && (pending || now() < ran + REPEAT_MS)) return
-        last = key
-        queue.add(Waiting(line, action))
+        ran.values.removeAll { now() >= it + REPEAT_MS }
+        if (key in ran || queue.any { it.key == key }) return
+        queue.add(Waiting(key, line, action))
         if (queue.size == 1) announce()
     }
 
     private fun announce() {
-        val line = queue.first().line
-        speak(line)
-        at(now() + CANCEL_MS + maxOf(line.english.length, line.hebrew.length) * MS_PER_CHARACTER, ::runWhenRead)
+        val next = queue.first()
+        speak(next.line) { read ->
+            if (queue.firstOrNull() === next) {
+                if (read) at(now() + CANCEL_MS) { run(next) }
+                else {
+                    queue.removeFirst()
+                    refused()
+                    if (pending) announce()
+                }
+            }
+        }
     }
 
-    private fun runWhenRead() {
-        // A slow voice, or a second try with another one, takes longer than expected.
-        if (reading()) return at(now() + CANCEL_MS, ::runWhenRead)
-        ran = now()
-        queue.removeFirst().action()
+    private fun run(next: Waiting) {
+        if (queue.firstOrNull() !== next) return
+        ran[next.key] = now()
+        queue.removeFirst()
+        next.action()
         if (pending) announce()
     }
 
@@ -50,7 +58,6 @@ internal class SpokenActions(
         if (!pending) return false
         drop()
         queue.clear()
-        last = null
         return true
     }
 }

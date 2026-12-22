@@ -21,7 +21,7 @@ class VoicesTest {
             voice("british", region = "GB"), voice("online", online = true), voice("offline"),
             voice("hebrew", quality = 500, language = "he"))
         fun best(vararg regions: String, saved: String? = null, online: Boolean = true) =
-            Voices.best(all, "en", regions.toList(), saved, online)?.name
+            Voices.usable(all, "en", regions.toList(), saved, online).firstOrNull()?.name
         assertEquals("offline", best("US"))
         assertEquals("british", best("GB", "US"))
         // No English voice is from Israel, so the usual region wins.
@@ -30,8 +30,7 @@ class VoicesTest {
         assertEquals("offline", best("US", saved = "missing"))
         assertEquals("online", best("US", saved = "online"))
         assertEquals("offline", best("US", saved = "online", online = false))
-        assertNull(Voices.best(all, "fr", listOf("FR"), null, true))
-        assertNull(Voices.best(emptyList(), "en", listOf("US"), null, true))
+        assertTrue(Voices.usable(all, "fr", listOf("FR"), null, true).isEmpty())
     }
 
     @Test fun onlyASureGuessOnEnoughTextChangesTheLanguage() {

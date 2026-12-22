@@ -7,9 +7,9 @@ class SpokenActionsTest {
     private var now = 1_000L
     private var queue = listOf<Pair<Long, () -> Unit>>()
     private val log = mutableListOf<String>()
-    private var reading = false
+    private var told: (Boolean) -> Unit = {}
     private val actions = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
-        { reading }, { log.add("say ${it.english}") })
+        { line, done -> log.add("say ${line.english}"); told = done }, { log.add("refused") })
     private fun line(text: String) = Line(text, text)
 
     private fun advance(ms: Long) {
@@ -23,39 +23,39 @@ class SpokenActionsTest {
         now = end
     }
 
-    @Test fun anActionWaitsUntilItWasReadAloud() {
-        actions.add("a", line("Texting Dana: hi")) { log.add("sent") }
-        advance(0)
-        assertEquals(listOf("say Texting Dana: hi"), log)
-        assertTrue(actions.pending)
-        advance(SpokenActions.CANCEL_MS)
-        assertEquals(1, log.size)
-        advance(5_000)
-        assertEquals("sent", log.last())
-        assertFalse(actions.pending)
-    }
+    private fun read(ok: Boolean = true) = told.also { told = {} }(ok)
 
-    @Test fun anActionWaitsForASlowVoiceAndCanStillBeCancelled() {
-        reading = true
+    @Test fun anActionWaitsUntilItWasReadAloudAndLeavesTimeToCancel() {
         actions.add("a", line("one")) { log.add("did one") }
         advance(60_000)
         assertEquals(listOf("say one"), log)
         assertTrue(actions.pending)
-        reading = false
-        advance(SpokenActions.CANCEL_MS)
+        read()
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        advance(1)
         assertEquals("did one", log.last())
-        reading = true
+        assertFalse(actions.pending)
+    }
+
+    @Test fun anActionThatCouldNotBeReadNeverRuns() {
+        actions.add("a", line("one")) { log.add("did one") }
         actions.add("b", line("two")) { log.add("did two") }
+        read(false)
+        read()
         advance(60_000)
-        assertTrue(actions.cancel())
-        reading = false
-        advance(60_000)
-        assertFalse("did two" in log)
+        assertEquals(listOf("say one", "refused", "say two", "did two"), log)
+        // It never ran, so the user can ask again.
+        actions.add("a", line("one")) { log.add("did one") }
+        assertEquals("say one", log.last())
     }
 
     @Test fun theSecondActionNeverTalksOverTheFirst() {
         actions.add("a", line("one")) { log.add("did one") }
         actions.add("b", line("two")) { log.add("did two") }
+        read()
+        advance(30_000)
+        read()
         advance(30_000)
         assertEquals(listOf("say one", "did one", "say two", "did two"), log)
     }
@@ -63,25 +63,28 @@ class SpokenActionsTest {
     @Test fun cancelDropsEverythingThatHasNotRun() {
         actions.add("a", line("one")) { log.add("did one") }
         actions.add("b", line("two")) { log.add("did two") }
+        val late = told
+        read()
         advance(100)
         assertTrue(actions.cancel())
+        late(true)
         advance(30_000)
         assertEquals(listOf("say one"), log)
         assertFalse(actions.cancel())
         // The user can ask for the same thing again right away.
         actions.add("a", line("one")) { log.add("did one") }
+        read()
         advance(30_000)
         assertEquals("did one", log.last())
     }
 
-    @Test fun aRepeatedRequestRunsOnce() {
-        repeat(2) { actions.add("a", line("one")) { log.add("did one") } }
-        advance(4_000)
-        actions.add("a", line("one")) { log.add("did one") }
+    @Test fun aRepeatedRequestRunsOnceEvenWithAnotherInBetween() {
+        for (key in listOf("a", "a", "b", "a")) actions.add(key, line(key)) { log.add("did $key") }
+        repeat(2) { read(); advance(SpokenActions.CANCEL_MS) }
+        actions.add("a", line("a")) { log.add("did a") }
+        assertEquals(listOf("say a", "did a", "say b", "did b"), log)
         advance(30_000)
-        assertEquals(1, log.count { it == "did one" })
-        actions.add("a", line("one")) { log.add("did one") }
-        advance(30_000)
-        assertEquals(2, log.count { it == "did one" })
+        actions.add("a", line("a")) { log.add("did a") }
+        assertEquals("say a", log.last())
     }
 }

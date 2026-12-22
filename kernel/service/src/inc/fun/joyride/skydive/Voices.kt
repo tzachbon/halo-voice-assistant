@@ -2,11 +2,19 @@ package inc.`fun`.joyride.skydive
 
 import android.content.Context
 import android.icu.util.ULocale
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.util.Log
 import java.lang.Character.UnicodeScript
 import java.util.Locale
+
+internal fun Context.online(): Boolean {
+    val networks = getSystemService(ConnectivityManager::class.java) ?: return false
+    return networks.getNetworkCapabilities(networks.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+}
 
 internal data class VoiceOption(val name: String, val language: String, val region: String, val quality: Int,
     val online: Boolean, val installed: Boolean = true)
@@ -35,6 +43,9 @@ internal object Voices {
         }
     }
 
+    /** Null when [code] is not a language. */
+    fun known(code: String) = language(code).takeIf { it in languages.values || it in listOf("he", "id", "yi") }
+
     fun region(code: String) = code.uppercase().let { if (it.length == 3) regions[it] ?: it else it }
 
     /** Installed voices for [language], best first. Earlier [regions] are preferred. */
@@ -44,10 +55,9 @@ internal object Voices {
                 .thenBy { voice -> regions.indexOf(voice.region).let { if (it < 0) regions.size else it } }
                 .thenBy { it.online }.thenBy { it.name })
 
-    fun best(voices: Collection<VoiceOption>, language: String, regions: List<String>, saved: String?, online: Boolean): VoiceOption? {
-        val usable = ranked(voices, language, regions).filter { online || !it.online }
-        return usable.firstOrNull { it.name == saved } ?: usable.firstOrNull()
-    }
+    /** Voices that can speak now: the [saved] one, then the best. */
+    fun usable(voices: Collection<VoiceOption>, language: String, regions: List<String>, saved: String?, online: Boolean) =
+        ranked(voices, language, regions).filter { online || !it.online }.sortedByDescending { it.name == saved }
 
     /** The language to read [text] in, given the [last] one. */
     fun next(last: String, text: String, guess: Guess?): String {

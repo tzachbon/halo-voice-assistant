@@ -4,8 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Handler
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -47,6 +45,7 @@ internal class LabelSpeech(
     private var serial = 0
     private var current: String? = null
     private var words: Words? = null
+    private var told: ((Boolean) -> Unit)? = null
     private var online = true
     private var started = false
     private var replying = false
@@ -59,11 +58,19 @@ internal class LabelSpeech(
     /** Progress is optional. It must never cut off an answer. */
     fun status(text: String) { if (!replying) detected(text, isReply = false) }
 
-    /** One of Halo's own lines, in the language of the conversation. */
-    fun say(line: Line) {
+    /** The user switched language in a request that has no spoken reply. */
+    fun follow(code: String) {
+        val next = Voices.known(code) ?: return
+        if (closed || next == language) return
+        language = next
+        changed(next)
+    }
+
+    /** One of Halo's own lines, in the language of the conversation. [told] learns whether all of it was read. */
+    fun say(line: Line, told: ((Boolean) -> Unit)? = null) {
         if (closed) return
         val known = line.words(language)
-        val id = begin(maxOf(known.text.length, known.english?.length ?: 0))
+        val id = replace(maxOf(known.text.length, known.english?.length ?: 0), told)
         replying = true
         microphone.hold { speak(id, known) }
     }
@@ -71,7 +78,7 @@ internal class LabelSpeech(
     private fun detected(raw: String, isReply: Boolean) {
         val text = raw.replace(Regex("\\s+"), " ").trim()
         if (closed || text.isEmpty()) return
-        val id = begin(text.length)
+        val id = replace(text.length)
         replying = isReply
         var quiet = false
         var known: Words? = null
@@ -96,12 +103,21 @@ internal class LabelSpeech(
         if (known == null) later(DETECT_MS) { decide(null) }
     }
 
+    private fun replace(length: Int, told: ((Boolean) -> Unit)? = null): String {
+        // The engine may still be reading the last text, or waiting to.
+        if (current != null) speaker.stop()
+        words = null
+        val before = this.told
+        this.told = told
+        return begin(length).also { before?.invoke(false) }
+    }
+
     private fun begin(length: Int): String {
         val id = "joyride-${++serial}"
         current = id
         started = false
         // A missing engine callback must not keep the microphone paused.
-        later(5_000L + length * 150L) { giveUp(id) }
+        later(5_000L + length * 150L) { failed(id) }
         return id
     }
 
@@ -125,7 +141,11 @@ internal class LabelSpeech(
     }
 
     // Let the last word leave the room before the microphone reopens.
-    fun finished(id: String) { if (current == id) later(250L) { release(id) } }
+    fun finished(id: String) {
+        if (current != id || closed) return
+        later(250L) { release(id) }
+        told.also { told = null }?.invoke(true)
+    }
 
     private fun giveUp(id: String) {
         if (closed || current != id) return
@@ -140,6 +160,7 @@ internal class LabelSpeech(
         words = null
         replying = false
         microphone.release()
+        told.also { told = null }?.invoke(false)
     }
 
     fun shutdown() {
@@ -187,7 +208,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
             override fun onDone(id: String) { main.post { done(id) } }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String) { main.post { failed(id) } }
-            override fun onStop(id: String, interrupted: Boolean) = onDone(id)
+            override fun onStop(id: String, interrupted: Boolean) = onError(id)
         })
     }
 
@@ -220,21 +241,15 @@ private class SystemVoice(private val context: Context, private val main: Handle
     override fun speak(words: Words, id: String, online: Boolean) = when (ready) {
         null -> { waiting = Triple(words, id, online); true }
         // The engine rejects longer text. Skydive is asked for one short sentence.
-        true -> engine.speak(prepare(words, online && connected()).take(TextToSpeech.getMaxSpeechInputLength()),
+        true -> engine.speak(prepare(words, online && context.online()).take(TextToSpeech.getMaxSpeechInputLength()),
             TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         false -> false
     }
 
-    private fun connected(): Boolean {
-        val networks = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        return networks.getNetworkCapabilities(networks.activeNetwork)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-    }
+    private fun use(option: VoiceOption) = engine.setVoice(voices.getValue(option)) == TextToSpeech.SUCCESS
 
-    private fun use(language: String, online: Boolean): Boolean {
-        val best = Voices.best(voices.keys, language, settings.regions(language), settings.voice(language), online)
-        return best != null && engine.setVoice(voices.getValue(best)) == TextToSpeech.SUCCESS
-    }
+    private fun use(language: String, online: Boolean) =
+        Voices.usable(voices.keys, language, settings.regions(language), settings.voice(language), online).any(::use)
 
     private fun useAny(language: String) =
         engine.setLanguage(Locale.forLanguageTag(language)) >= TextToSpeech.LANG_AVAILABLE
@@ -242,12 +257,15 @@ private class SystemVoice(private val context: Context, private val main: Handle
     /** Sets the voice and returns the text it can read. */
     private fun prepare(words: Words, online: Boolean): String {
         if (voices.isEmpty()) voices = Voices.of(engine)
-        val listed = voices.keys.any { it.language == words.language }
+        if (voices.isEmpty()) {
+            // Not every engine lists its voices, so let it choose.
+            if (useAny(words.language)) return words.text
+            if (words.english == null || !useAny("en")) engine.defaultVoice?.let(engine::setVoice)
+            return words.english ?: words.text
+        }
         if (use(words.language, online)) return words.text
-        // Not every engine lists its voices.
-        if ((words.english == null || !listed) && useAny(words.language)) return words.text
-        if (words.english != null && (use("en", online) || useAny("en"))) return words.english
-        engine.defaultVoice?.let(engine::setVoice)
+        // The engine's own choice could need the network, so take only a voice that can speak now.
+        if (!use("en", online)) voices.keys.filter { it.installed && (online || !it.online) }.any(::use)
         return words.english ?: words.text
     }
 

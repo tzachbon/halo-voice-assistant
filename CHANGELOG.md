@@ -6,7 +6,7 @@
 - Setup explains Android's “Restricted setting” block step by step. **••• → Replay setup** shows it again.
 - Halo uses the best voice on the phone for each language. Hear and choose voices under **••• → Voice**.
 - Halo answers in the language you speak, if the phone has a voice for it. Its own lines are in English and Hebrew.
-- Calls and texts now wait until the announcement has really finished.
+- Calls and texts wait until they were read aloud, then leave 2.5 seconds to cancel. If they can’t be read aloud, they don’t run.
 
 ## 0.2.0
 
