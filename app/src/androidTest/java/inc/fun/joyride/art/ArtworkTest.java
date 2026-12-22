@@ -18,7 +18,7 @@ import org.junit.Test;
 
 /** Render the same mesh offscreen for the launcher, RemoteViews and control overlays.
  * After running this test, refresh the packaged resource with
- * adb exec-out run-as inc.fun.joyride.debug cat cache/cursor.png > app/src/main/res/drawable-nodpi/cursor.png
+ * adb exec-out run-as dev.tzach.joyride.debug cat cache/cursor.png > app/src/main/res/drawable-nodpi/cursor.png
  */
 public class ArtworkTest {
     @Test public void renderCursor() throws Exception {

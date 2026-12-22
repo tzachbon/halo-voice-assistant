@@ -5,6 +5,7 @@ import android.media.projection.MediaProjection
 import android.os.*
 import android.util.Log
 import inc.`fun`.joyride.ChatLogin
+import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.*
 import org.webrtc.audio.JavaAudioDeviceModule
 import org.json.JSONObject
@@ -208,8 +209,13 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private fun screenshots(): VideoCapturer {
         val ax = checkNotNull(SkydiveWindows.instance)
         return ScreenshotCapturer(ax, { owner.generation }) {
-            ax.captureBroken = true
-            finish("Screen capture failed. Try again to share your screen.")
+            main.post {
+                if (closed) return@post
+                ax.captureBroken = true
+                owner.end("Screen capture failed")
+                // Start again. This time Android asks to share the screen.
+                ax.startActivity(StartWidget.start(ax))
+            }
         }
     }
 

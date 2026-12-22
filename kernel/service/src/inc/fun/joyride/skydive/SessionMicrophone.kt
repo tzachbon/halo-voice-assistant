@@ -12,6 +12,10 @@ internal class SessionMicrophone(
     private var connected = false
     private var held = false
     private var recording = false
+    private var request = 0
+    // False from a request to record until recording has really stopped.
+    private var silent = true
+    private var waiting: (() -> Unit)? = null
 
     fun connect() {
         if (connected) return
@@ -26,11 +30,26 @@ internal class SessionMicrophone(
         else status(if (value) R.string.connecting_muted else R.string.connecting)
     }
 
-    /** Pause while a reply is read aloud, so Skydive never hears itself. */
-    fun hold(value: Boolean) {
-        if (held == value) return
-        held = value
+    /** Pause while a reply is read aloud, so Skydive never hears itself. Only the latest [ready] runs. */
+    fun hold(ready: () -> Unit) {
+        waiting = ready
+        if (!held) {
+            held = true
+            if (connected) apply()
+        }
+        proceed()
+    }
+
+    fun release() {
+        waiting = null
+        if (!held) return
+        held = false
         if (connected) apply()
+    }
+
+    private fun proceed() {
+        if (!silent) return
+        waiting.also { waiting = null }?.invoke()
     }
 
     private fun apply() {
@@ -38,6 +57,14 @@ internal class SessionMicrophone(
         fun report() = status(if (muted) R.string.microphone_muted else R.string.listening)
         if (wanted == recording) return report()
         recording = wanted
-        record(wanted) { if (recording == wanted) report() }
+        if (wanted) silent = false
+        val id = ++request
+        record(wanted) {
+            if (id == request) {
+                report()
+                silent = !wanted
+                proceed()
+            }
+        }
     }
 }

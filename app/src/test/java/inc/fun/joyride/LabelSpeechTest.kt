@@ -11,6 +11,8 @@ class LabelSpeechTest {
     private var accepts = true
     private var stops = 0
     private var shutdowns = 0
+    private var quiet = true
+    private var ready: () -> Unit = {}
     private val speech = LabelSpeech(object : LabelSpeech.Speaker {
         override fun speak(text: String, id: String): Boolean {
             spoken.add(text)
@@ -19,7 +21,13 @@ class LabelSpeechTest {
         }
         override fun stop() { stops++ }
         override fun shutdown() { shutdowns++ }
-    }, { ms, run -> timers.add(ms to run) }, { states.add(it) })
+    }, { ms, run -> timers.add(ms to run) }, object : LabelSpeech.Microphone {
+        override fun hold(ready: () -> Unit) {
+            if (states.lastOrNull() != true) states.add(true)
+            if (quiet) ready() else this@LabelSpeechTest.ready = ready
+        }
+        override fun release() { states.add(false) }
+    })
 
     @Test fun newReplyReplacesTheLastWithoutReopeningTheMicrophone() {
         speech.reply("It is\n 9:41")
@@ -51,6 +59,19 @@ class LabelSpeechTest {
         accepts = false
         speech.reply("Again")
         assertEquals(listOf(true, false, true, false), states)
+        assertEquals(2, stops)
+    }
+
+    @Test fun aReplyWaitsForTheMicrophoneAndIsDroppedAfterShutdown() {
+        quiet = false
+        speech.reply("Hello")
+        assertTrue(spoken.isEmpty())
+        ready()
+        assertEquals(listOf("Hello"), spoken)
+        speech.reply("Late")
+        speech.shutdown()
+        ready()
+        assertEquals(listOf("Hello"), spoken)
     }
 
     @Test fun nothingIsSpokenAfterShutdown() {

@@ -1,5 +1,6 @@
 package inc.`fun`.joyride
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
 import android.service.voice.VoiceInteractionService
@@ -9,6 +10,10 @@ import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 import inc.`fun`.joyride.skydive.SkydiveForeground
 
+/** Any visible app can ask Android to show the assistant. Only the user's own gesture may start sharing. */
+internal fun startsSession(showFlags: Int, locked: Boolean) =
+    !locked && showFlags and VoiceInteractionSession.SHOW_SOURCE_ASSIST_GESTURE != 0
+
 /** Lets Android offer Joyride as the default digital assistant. */
 class AssistantService : VoiceInteractionService()
 
@@ -17,7 +22,9 @@ class AssistantSessionService : VoiceInteractionSessionService() {
         // The app must be visible for Android to let a session use the microphone.
         override fun onShow(args: Bundle?, showFlags: Int) {
             super.onShow(args, showFlags)
-            if (SkydiveForeground.active == null) startAssistantActivity(StartWidget.start(this@AssistantSessionService))
+            val locked = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked
+            if (startsSession(showFlags, locked) && SkydiveForeground.active == null)
+                startAssistantActivity(StartWidget.start(this@AssistantSessionService))
             hide()
         }
     }

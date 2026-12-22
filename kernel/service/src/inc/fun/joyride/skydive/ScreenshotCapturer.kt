@@ -24,6 +24,17 @@ internal fun canCapture(capabilities: Int, broken: Boolean) =
 internal fun currentPicture(before: Long, after: Long, width: Int, height: Int, outWidth: Int, outHeight: Int) =
     before >= 0 && before == after && (width > height) == (outWidth > outHeight)
 
+/** Android can lose a screenshot result, so a request ends once, by its result or by a timeout. */
+internal class Once(private val action: (Boolean) -> Unit) {
+    var done = false
+        private set
+    operator fun invoke(ok: Boolean) {
+        if (done) return
+        done = true
+        action(ok)
+    }
+}
+
 /** Sends accessibility screenshots, which need no prompt, at the fastest rate Android allows. */
 internal class ScreenshotCapturer(private val ax: AccessibilityService, private val epoch: () -> Long,
     private val failed: () -> Unit) : VideoCapturer {
@@ -31,6 +42,7 @@ internal class ScreenshotCapturer(private val ax: AccessibilityService, private 
         // AccessibilityService rejects requests less than 333 ms apart.
         const val INTERVAL_MS = 340L
         const val MAX_FAILURES = 10
+        const val TIMEOUT_MS = 3_000L
     }
 
     private val thread = HandlerThread("Joyride-screenshots").apply { start() }
@@ -61,29 +73,31 @@ internal class ScreenshotCapturer(private val ax: AccessibilityService, private 
         if (!running) return
         val before = epoch()
         val next = SystemClock.uptimeMillis() + INTERVAL_MS
+        val finish = Once { settle(it, next) }
         val callback = object : TakeScreenshotCallback {
             override fun onSuccess(shot: ScreenshotResult) {
                 val drawn = runCatching { shot.hardwareBuffer.use { buffer ->
-                    if (running && currentPicture(before, epoch(), buffer.width, buffer.height, size.first, size.second))
+                    if (running && !finish.done && currentPicture(before, epoch(), buffer.width, buffer.height, size.first, size.second))
                         draw(checkNotNull(Bitmap.wrapHardwareBuffer(buffer, shot.colorSpace)))
                 } }
-                settle(drawn.isSuccess, next)
+                finish(drawn.isSuccess)
             }
             // Only the pace was wrong. This is not a broken device.
-            override fun onFailure(code: Int) = settle(code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT, next)
+            override fun onFailure(code: Int) = finish(code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT)
         }
-        try { ax.takeScreenshot(Display.DEFAULT_DISPLAY, handler::post, callback) }
-        catch (_: RuntimeException) { settle(false, next) }
+        handler.postDelayed({ finish(false) }, TIMEOUT_MS)
+        // A result that arrives after stopCapture still has to close its buffer.
+        try { ax.takeScreenshot(Display.DEFAULT_DISPLAY, { if (!handler.post(it)) it.run() }, callback) }
+        catch (_: RuntimeException) { finish(false) }
     }
 
     private fun draw(picture: Bitmap) {
-        val target = surface ?: return
-        val canvas = target.lockHardwareCanvas()
-        try { canvas.drawBitmap(picture, null, Rect(0, 0, size.first, size.second), paint) }
-        finally {
-            target.unlockCanvasAndPost(canvas)
-            picture.recycle()
-        }
+        try {
+            val target = checkNotNull(surface)
+            val canvas = target.lockHardwareCanvas()
+            try { canvas.drawBitmap(picture, null, Rect(0, 0, size.first, size.second), paint) }
+            finally { target.unlockCanvasAndPost(canvas) }
+        } finally { picture.recycle() }
     }
 
     private fun settle(ok: Boolean, next: Long) {

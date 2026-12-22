@@ -7,6 +7,7 @@
 | AC1 | Android accepts the app as the assistant | `adb shell cmd role add-role-holder android.app.role.ASSISTANT $pkg`, then `adb shell cmd role get-role-holders android.app.role.ASSISTANT` prints `$pkg` and `adb shell settings get secure voice_interaction_service` ends in `.AssistantService` |
 | AC2 | No screen sharing prompt | Start from the assistant, tile and widget. `adb shell dumpsys activity activities \| grep -c MediaProjectionPermission` prints 0 each time |
 | AC3 | The prompt is used only when screenshots are unavailable | `CaptureTierTest` |
+| AC11 | Another app or a locked phone cannot start a session from the assistant | `AssistantTest` |
 | AC4 | Replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
 | AC5 | "Open the Clock app and tell me the time" works | Clock is in front within 30 seconds and the time is spoken, three times out of three |
 | AC6 | Fallback | With screenshots unavailable, one prompt appears and a session starts |

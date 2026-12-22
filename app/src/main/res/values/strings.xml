@@ -29,7 +29,7 @@
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="voice_greeting">"Let's ride!"</string>
     <string name="working">Working</string>
-    <string name="access">During a session, Joyride reads the focused window, taps, swipes and edits text on your behalf. Screen sharing starts separately. Return to Joyride and tap Stop to end control.</string>
+    <string name="access">During a session, Joyride reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT. Return to Joyride and tap Stop to end control.</string>
     <string name="meet_joy">Open the foil pouch to meet Joy</string>
     <string name="greeting">"Hi, I'm Joy."</string>
     <string name="sharing_notice">While in use, Joyride shares microphone and screen input with ChatGPT.</string>

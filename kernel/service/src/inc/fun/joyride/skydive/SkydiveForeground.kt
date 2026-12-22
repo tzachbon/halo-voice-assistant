@@ -75,7 +75,7 @@ class SkydiveForeground : android.app.Service() {
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = { if (active === this) MainActivity.update(getString(it)) }
         ) else null
-        if (task.isEmpty()) speech = LabelSpeech.create(this, main) { microphone?.hold(it) }
+        speech = microphone?.let { LabelSpeech.create(this, main, it) }
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {

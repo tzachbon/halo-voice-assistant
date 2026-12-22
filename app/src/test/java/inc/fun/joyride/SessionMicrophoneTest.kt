@@ -47,21 +47,42 @@ class SessionMicrophoneTest {
     }
 
     @Test fun speechPausesRecordingButNeverOverridesMute() {
-        mic.hold(true)
+        mic.hold {}
         mic.connect()
         // The WebRTC track rejects a change to the state it already has.
         assertTrue(requests.isEmpty())
-        mic.hold(false)
+        mic.release()
         assertEquals(listOf(true), requests)
         mic.mute(true)
-        mic.hold(true)
-        mic.hold(false)
+        mic.hold {}
+        mic.release()
         assertEquals(listOf(true, false), requests)
-        mic.hold(true)
+        mic.hold {}
         mic.mute(false)
         assertEquals(listOf(true, false), requests)
         assertEquals(R.string.listening, messages.last())
-        mic.hold(false)
+        mic.release()
         assertEquals(listOf(true, false, true), requests)
+    }
+
+    @Test fun speechWaitsUntilRecordingHasStopped() {
+        var spoken = ""
+        mic.hold { spoken += "before " }
+        assertEquals("before ", spoken)
+        mic.release()
+        mic.connect()
+        callbacks.removeAt(0)()
+        mic.hold { spoken += "stale " }
+        mic.hold { spoken += "reply" }
+        assertEquals("before ", spoken)
+        callbacks.removeAt(0)()
+        assertEquals("before reply", spoken)
+        // An old acknowledgement says nothing about a newer request.
+        mic.release()
+        mic.hold { spoken += " again" }
+        callbacks.removeAt(0)()
+        assertEquals("before reply", spoken)
+        callbacks.removeAt(0)()
+        assertEquals("before reply again", spoken)
     }
 }

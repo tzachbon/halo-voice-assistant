@@ -20,4 +20,13 @@ class CaptureTierTest {
         assertFalse(currentPicture(-1, -1, 1080, 2424, 540, 1212))
         assertFalse(currentPicture(7, 7, 2424, 1080, 540, 1212))
     }
+
+    @Test fun aRequestEndsOnceEvenWhenItsResultIsLateOrLost() {
+        val ends = mutableListOf<Boolean>()
+        val finish = Once { ends.add(it) }
+        finish(false)
+        finish(true)
+        assertEquals(listOf(false), ends)
+        assertTrue(finish.done)
+    }
 }

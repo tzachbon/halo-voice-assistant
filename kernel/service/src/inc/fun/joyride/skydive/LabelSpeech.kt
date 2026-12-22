@@ -13,12 +13,18 @@ import android.util.Log
 internal class LabelSpeech(
     private val speaker: Speaker,
     private val later: (Long, () -> Unit) -> Unit,
-    private val speaking: (Boolean) -> Unit
+    private val microphone: Microphone
 ) {
     interface Speaker {
         fun speak(text: String, id: String): Boolean
         fun stop()
         fun shutdown()
+    }
+
+    interface Microphone {
+        /** Runs [ready] once recording has stopped. */
+        fun hold(ready: () -> Unit)
+        fun release()
     }
 
     private var serial = 0
@@ -35,10 +41,16 @@ internal class LabelSpeech(
         val text = raw.replace(Regex("\\s+"), " ").trim()
         if (closed || text.isEmpty()) return
         val id = "joyride-${++serial}"
-        if (current == null) speaking(true)
         current = id
         replying = isReply
-        if (!speaker.speak(text, id)) return release(id)
+        microphone.hold {
+            if (current == id && !closed && !speaker.speak(text, id)) {
+                // The engine may still be reading the previous reply.
+                speaker.stop()
+                release(id)
+            }
+        }
+        if (current != id) return
         // A missing engine callback must not keep the microphone paused.
         later(5_000L + text.length * 150L) {
             if (current == id) {
@@ -55,7 +67,7 @@ internal class LabelSpeech(
         if (closed || current != id) return
         current = null
         replying = false
-        speaking(false)
+        microphone.release()
     }
 
     fun shutdown() {
@@ -65,13 +77,19 @@ internal class LabelSpeech(
     }
 
     companion object {
-        fun create(context: Context, main: Handler, speaking: (Boolean) -> Unit): LabelSpeech {
+        fun create(context: Context, main: Handler, microphone: SessionMicrophone): LabelSpeech {
             lateinit var speech: LabelSpeech
             val voice = SystemVoice(context.applicationContext, main) { speech.finished(it) }
-            speech = LabelSpeech(voice, { ms, run -> main.postDelayed(run, ms) }) {
-                voice.focus(it)
-                speaking(it)
-            }
+            speech = LabelSpeech(voice, { ms, run -> main.postDelayed(run, ms) }, object : Microphone {
+                override fun hold(ready: () -> Unit) {
+                    voice.focus(true)
+                    microphone.hold(ready)
+                }
+                override fun release() {
+                    voice.focus(false)
+                    microphone.release()
+                }
+            })
             return speech
         }
     }
@@ -113,7 +131,8 @@ private class SystemVoice(context: Context, main: Handler, done: (String) -> Uni
 
     override fun speak(text: String, id: String) = when (ready) {
         null -> { waiting = text to id; true }
-        true -> engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+        // The engine rejects longer text. Skydive is asked for one short sentence.
+        true -> engine.speak(text.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         false -> false
     }
 
