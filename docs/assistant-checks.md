@@ -1,0 +1,21 @@
+# Assistant checks
+
+`pkg` is `dev.tzach.joyride`, or `dev.tzach.joyride.debug` for a debug build.
+
+| ID | Claim | Check |
+|---|---|---|
+| AC1 | Android accepts the app as the assistant | `adb shell cmd role add-role-holder android.app.role.ASSISTANT $pkg`, then `adb shell cmd role get-role-holders android.app.role.ASSISTANT` prints `$pkg` and `adb shell settings get secure voice_interaction_service` ends in `.AssistantService` |
+| AC2 | No screen sharing prompt | Start from the assistant, tile and widget. `adb shell dumpsys activity activities \| grep -c MediaProjectionPermission` prints 0 each time |
+| AC3 | The prompt is used only when screenshots are unavailable | `CaptureTierTest` |
+| AC4 | Replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
+| AC5 | "Open the Clock app and tell me the time" works | Clock is in front within 30 seconds and the time is spoken, three times out of three |
+| AC6 | Fallback | With screenshots unavailable, one prompt appears and a session starts |
+| AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
+| AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |
+| AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
+| AC10 | Upstream checks | `./gradlew testDebugUnitTest lintRelease && node --test tests/*.test.mjs` |
+
+## Android facts
+
+- [`takeScreenshot`](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService#takeScreenshot(int,%20java.util.concurrent.Executor,%20android.accessibilityservice.AccessibilityService.TakeScreenshotCallback)) exists from API 30 and needs `canTakeScreenshot`.
+- Requests less than 333 ms apart fail: `ACCESSIBILITY_TAKE_SCREENSHOT_REQUEST_INTERVAL_TIMES_MS` in [AccessibilityService.java](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/accessibilityservice/AccessibilityService.java). Skydive therefore sees about 3 pictures a second.

@@ -10,23 +10,34 @@ internal class SessionMicrophone(
     @Volatile var muted = false
         private set
     private var connected = false
+    private var held = false
+    private var recording = false
 
     fun connect() {
         if (connected) return
         connected = true
-        if (muted) status(R.string.microphone_muted) else applyMute(false)
+        apply()
     }
 
     fun mute(value: Boolean) {
         if (muted == value) return
         muted = value
-        if (connected) applyMute(value)
+        if (connected) apply()
         else status(if (value) R.string.connecting_muted else R.string.connecting)
     }
 
-    private fun applyMute(value: Boolean) {
-        record(!value) {
-            if (muted == value) status(if (value) R.string.microphone_muted else R.string.listening)
-        }
+    /** Pause while a reply is read aloud, so Skydive never hears itself. */
+    fun hold(value: Boolean) {
+        if (held == value) return
+        held = value
+        if (connected) apply()
+    }
+
+    private fun apply() {
+        val wanted = !muted && !held
+        fun report() = status(if (muted) R.string.microphone_muted else R.string.listening)
+        if (wanted == recording) return report()
+        recording = wanted
+        record(wanted) { if (recording == wanted) report() }
     }
 }

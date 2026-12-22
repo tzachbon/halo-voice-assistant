@@ -17,7 +17,7 @@ class ChatLogin(context: Context) {
     companion object {
         // Finish before Android's three-minute shortService limit, including the last socket read.
         private const val CALLBACK_TIMEOUT_MS = 170_000L
-        const val RETURN_SCHEME = "inc.fun.joyride.signin"
+        const val RETURN_SCHEME = "dev.tzach.joyride.signin"
     }
 
     private val returnMessage = context.getString(R.string.return_to_finish)

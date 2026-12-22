@@ -8,11 +8,11 @@ android {
     // Package native libraries unchanged so builds match with or without the NDK.
     packaging.jniLibs.keepDebugSymbols += "**/*.so"
     defaultConfig {
-        applicationId = "inc.fun.joyride"
+        applicationId = "dev.tzach.joyride"
         minSdk = 33
         targetSdk = 37
-        versionCode = 28
-        versionName = "0.1.27"
+        versionCode = 1
+        versionName = "0.1.27-assistant.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,7 +41,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseStore != null) signingConfig = signingConfigs.getByName("prototype")
         }
-        debug { applicationIdSuffix = ".debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            // For the emulator. Releases stay ARM only.
+            ndk { abiFilters += "x86_64" }
+        }
     }
 }
 

@@ -1,25 +1,21 @@
-# <img src="docs/icon.svg" width="40" height="40" align="absmiddle" alt=""> Joyride
+# Joyride Assistant
 
-An experimental port of OpenAI's Skydive to Android. **[Install Here](https://github.com/fundotinc/joyride/releases/latest)**
+A private, modified copy of [Joyride](https://github.com/fundotinc/joyride), an experimental port of OpenAI's Skydive to Android. It adds:
 
-Joyride requires access to OpenAI’s Skydive, which is currently available to **ChatGPT Pro** users in supported regions outside the EU, Switzerland and the UK. See the [OpenAI announcement](https://openai.com/index/meet-skydive/) for full eligibility criteria.
+- **Default digital assistant.** Choose it under **Settings → Apps → Default apps → Digital assistant app**, then long-press power to start.
+- **No screen sharing prompt.** Joyride Assistant Controls takes screenshots about three times a second. Android's prompt appears only if that fails.
+- **Spoken replies.** Android text to speech reads Skydive's answers. The microphone pauses while it talks.
 
-The same APK works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
-
-[![Discord](https://img.shields.io/discord/1544483755685585028?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/qYBbGmwBhr)
-
-https://github.com/user-attachments/assets/b813320c-8d24-4f45-96f4-c1636f3f0c61
-
-[Install the latest APK](https://github.com/fundotinc/joyride/releases/latest)
+It requires ChatGPT Pro with Skydive access, outside the EU, Switzerland and the UK, and Android 13 or later. See the [checks](docs/assistant-checks.md).
 
 ## How to use
 
 1. Unpack the Joyride package.
 2. Sign in with ChatGPT.
-3. Tap **Enable app access**, then turn on [**Joyride Controls**](docs/controls.jpg) in Android’s Accessibility settings.
+3. Tap **Enable app access**, then turn on [**Joyride Assistant Controls**](docs/controls.jpg) in Android’s Accessibility settings.
 4. Tap **Start**.
 
-On Samsung Galaxy, go to **Accessibility → Installed apps → Joyride Controls** and turn on the top switch.
+On Samsung Galaxy, go to **Accessibility → Installed apps → Joyride Assistant Controls** and turn on the top switch.
 
 To launch from Quick Settings, open the **•••** menu, choose **Add to Quick Settings**, and confirm. Tap the Joyride tile to start a session. When it shows **Active**, tap it again to stop sharing.
 
@@ -34,7 +30,7 @@ Choose **••• → Mute microphone** in Joyride while connecting or during a
 Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 For a debug build, run `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
-Look for **Joyride Dev** and **Joyride Controls (Dev)** when testing alongside the release app.
+Look for **Joyride Assistant Dev** and **Joyride Assistant Controls (Dev)** when testing alongside the release app.
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease
@@ -46,10 +42,14 @@ The [device benchmark](docs/benchmark.md) runs locally without a ChatGPT account
 
 ## Release
 
-Bump `versionCode` and `versionName` in `app/build.gradle.kts`. Point `SKYDROID_KEY_DIR` (default `~/.local/share/skydroid`) at the original `release.p12` (alias `skydroid`) and its one-line `password` file.
+Bump `versionCode` and `versionName` in `app/build.gradle.kts`, then run:
 
-Run `./scripts/release.sh` to test, sign, and verify. Attach `joyride.apk` and `joyride.apk.sha256` from `app/build/outputs/apk/release/` to a private GitHub Release.
+```sh
+SKYDROID_KEY_DIR=~/.local/share/joyride-assistant ./scripts/release.sh
+```
+
+It tests, signs and verifies. Attach `joyride.apk` and `joyride.apk.sha256` from `app/build/outputs/apk/release/` to a private GitHub Release. Keep a backup of the key: without it, updates cannot install over the current app.
 
 ---
 
-[MIT License](LICENSE). Made by [fun.inc](https://fun.inc/). Not affiliated with OpenAI.
+[MIT License](LICENSE). Based on Joyride by [fun.inc](https://fun.inc/). See [NOTICE](NOTICE). Not affiliated with OpenAI or fun.inc.

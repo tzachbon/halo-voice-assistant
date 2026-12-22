@@ -36,6 +36,7 @@ class SkydiveForeground : android.app.Service() {
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
     private var microphone: SessionMicrophone? = null
+    private var speech: LabelSpeech? = null
     internal val muted get() = microphone?.muted
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
@@ -58,7 +59,7 @@ class SkydiveForeground : android.app.Service() {
         val projection = intent?.getParcelableExtra("projection", Intent::class.java)
         val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
-        if (access == null || task == null || projection == null) { stopSelf(); return START_NOT_STICKY }
+        if (access == null || task == null || (projection == null && !access.canCapture)) { stopSelf(); return START_NOT_STICKY }
         ax = access
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
@@ -68,11 +69,13 @@ class SkydiveForeground : android.app.Service() {
             .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop sharing and control")
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        val sharing = if (projection != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
+        startForeground(1, note, sharing or audio)
         microphone = if (task.isEmpty()) SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = { if (active === this) MainActivity.update(getString(it)) }
         ) else null
+        if (task.isEmpty()) speech = LabelSpeech.create(this, main) { microphone?.hold(it) }
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -167,8 +170,16 @@ class SkydiveForeground : android.app.Service() {
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
             when (method) {
-                "skydive_label" -> done(controls?.announce(p.getString("text")) == true)
-                "skydive_ink" -> done(controls?.draw(p, w, h) == true)
+                "skydive_label" -> {
+                    val text = p.getString("text")
+                    speech?.status(text)
+                    done(controls?.announce(text) == true)
+                }
+                "skydive_ink" -> {
+                    // Written ink is how Skydive answers the user.
+                    speech?.reply(p.optString("text"))
+                    done(controls?.draw(p, w, h) == true)
+                }
                 "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))
                 "press_key" -> done(when (p.getString("key").lowercase()) {
                     "back","esc","escape","browser_back","browserback","alt+left" ->
@@ -192,6 +203,7 @@ class SkydiveForeground : android.app.Service() {
         ax.clearBinding()
         generation = -1
         main.removeCallbacksAndMessages(null)
+        speech?.shutdown()
         gesture?.cancel()
         unregisterReceiver(locked)
         peer?.close()

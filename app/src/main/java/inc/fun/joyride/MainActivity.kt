@@ -464,6 +464,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun share() {
+        if (SkydiveWindows.instance?.canCapture == true) return begin(null)
         val manager = getSystemService(MediaProjectionManager::class.java)!!
         val prompt = if (Build.VERSION.SDK_INT >= 34) {
             manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
@@ -487,11 +488,17 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
         if (code != SCREEN || !pendingStart) return
+        if (result == RESULT_OK && data != null) return begin(data)
         pendingStart = false
-        if (result == RESULT_OK && data != null && login.signedIn && !live) {
+        refresh()
+    }
+
+    private fun begin(projection: Intent?) {
+        pendingStart = false
+        if (login.signedIn && !live) {
             if (!connected) message = getString(R.string.controls_timeout)
             else startForegroundService(Intent(this, SkydiveForeground::class.java)
-                .putExtra("projection", data).putExtra("task", ""))
+                .putExtra("projection", projection).putExtra("task", ""))
         }
         refresh()
     }

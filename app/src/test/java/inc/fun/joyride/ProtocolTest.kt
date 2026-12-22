@@ -103,6 +103,8 @@ class ProtocolTest {
         assertEquals(2, drawing(ink).length())
         assertEquals("ink", drawing(ink).getString(0))
         assertEquals("annotations.clear", drawing(ink).getString(1))
+        assertTrue(ink.getJSONObject("session").getString("context").contains("text1"))
+        assertFalse(offer.getJSONObject("session").has("context"))
         val answer = JSONObject("""{"session":{"id":"a"},"transport":{"type":"webrtc","sdp":"v=0"}}""")
         assertEquals("a", SkydiveSignaling.parse(answer).id())
         answer.getJSONObject("transport").put("dcid", 1)

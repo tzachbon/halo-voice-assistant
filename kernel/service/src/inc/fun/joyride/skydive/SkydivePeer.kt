@@ -40,7 +40,7 @@ internal class Description : SdpObserver {
 }
 
 internal class SkydivePeer(private val owner: SkydiveForeground, private val task: String,
-    private val permission: Intent, private var size: Pair<Int, Int>) : AutoCloseable {
+    private val permission: Intent?, private var size: Pair<Int, Int>) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Skydive-WebRTC") }.asCoroutineDispatcher()
     private val scope = CoroutineScope(worker + SupervisorJob())
@@ -55,7 +55,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private var audio: AudioSource? = null
     private var mic: AudioTrack? = null
     private var texture: SurfaceTextureHelper? = null
-    private var capture: ScreenCapturerAndroid? = null
+    private var capture: VideoCapturer? = null
     @Volatile private var channel: DataChannel? = null
     @Volatile private var exchange: SkydiveSignaling? = null
     @Volatile private var closed = false
@@ -205,12 +205,21 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         }
     }
 
+    private fun screenshots(): VideoCapturer {
+        val ax = checkNotNull(SkydiveWindows.instance)
+        return ScreenshotCapturer(ax, { owner.generation }) {
+            ax.captureBroken = true
+            finish("Screen capture failed. Try again to share your screen.")
+        }
+    }
+
     private fun activate() {
         if (closed) return
         scope.launch {
             try {
                 if (closed) return@launch
-                val capturer = ScreenCapturerAndroid(permission, object : MediaProjection.Callback() {
+                val capturer = if (permission == null) screenshots()
+                else ScreenCapturerAndroid(permission, object : MediaProjection.Callback() {
                     override fun onStop() = finish(null)
                     override fun onCapturedContentResize(width: Int, height: Int) {
                         main.post { if (!closed) owner.observe() }

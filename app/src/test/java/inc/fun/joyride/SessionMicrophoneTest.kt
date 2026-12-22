@@ -45,4 +45,23 @@ class SessionMicrophoneTest {
         callbacks.last()()
         assertEquals(R.string.microphone_muted, messages.last())
     }
+
+    @Test fun speechPausesRecordingButNeverOverridesMute() {
+        mic.hold(true)
+        mic.connect()
+        // The WebRTC track rejects a change to the state it already has.
+        assertTrue(requests.isEmpty())
+        mic.hold(false)
+        assertEquals(listOf(true), requests)
+        mic.mute(true)
+        mic.hold(true)
+        mic.hold(false)
+        assertEquals(listOf(true, false), requests)
+        mic.hold(true)
+        mic.mute(false)
+        assertEquals(listOf(true, false), requests)
+        assertEquals(R.string.listening, messages.last())
+        mic.hold(false)
+        assertEquals(listOf(true, false, true), requests)
+    }
 }
