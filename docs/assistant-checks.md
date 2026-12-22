@@ -17,9 +17,11 @@
 | AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
 | AC13 | A person, app or memory is never guessed when more than one fits | `HaloTest` |
 | AC14 | Skydive learns the user's memory and briefing, and only commands the phone understands | `ProtocolTest`, `HaloTest` |
-| AC15 | The glow, greeting and new screens look right | `AuraTest` and a look at its picture |
+| AC15 | The dots, pointers, greeting and new screens look right | `AuraTest`, and a look at the pictures that `PictureTest` saves |
 | AC16 | Each reply uses a voice in its own language, falls back to one on the phone, and always reopens the microphone | `VoicesTest`, `LabelSpeechTest` |
 | AC17 | Setup offers the assistant step once, and the access steps are in order | `SetupTest` |
+| AC18 | Choosing the assistant starts the first session, and the settings panel works over another app | `FirstSessionTest`, run by itself on a test device |
+| AC19 | A setting changed by voice or by touch applies at once | `LookTest`, `HaloTest`, `ProtocolTest` |
 | AC10 | Upstream checks | `./gradlew testDebugUnitTest lintRelease && node --test tests/*.test.mjs` |
 
 ## Android facts

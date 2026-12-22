@@ -51,7 +51,7 @@ class SetupTest {
         } finally {
             if (account.getString("session", null) == "test-only") account.edit().remove("session").commit()
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "widget_offer", "asked_assistant")) {
+            for (key in listOf("welcomed", "finished", "widget_offer", "asked_assistant", "first_call")) {
                 editor.remove(key)
                 (saved[key] as? Boolean)?.let { editor.putBoolean(key, it) }
             }
@@ -285,8 +285,6 @@ class SetupTest {
 
     @Test fun bothShortcutsOpenTheSameMenuBelowMoreOptions() = withSetup(true, true, true) {
         for (longPress in listOf(false, true)) {
-            // Replay setup, tapped below, offers the assistant step again.
-            setup.edit().putBoolean("asked_assistant", true).commit()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
                     val anchor = a.controls().single { it.contentDescription == "More options" }
@@ -298,18 +296,30 @@ class SetupTest {
                     val list = WindowInspector.getGlobalWindowViews().asSequence()
                         .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
                     val labels = (0 until list.count).map { (list.getItemAtPosition(it) as MenuItem).title }
-                    assertEquals(listOf("Memory", "Voice", "Add Widget to Home", "Add to Quick Settings", "Replay setup",
+                    assertEquals(listOf("Settings", "Memory", "Voice", "Add Widget to Home", "Add to Quick Settings", "Reset Halo",
                         "Switch account or workspace", "Sign out"), labels - context.getString(R.string.allow_phone) - context.getString(R.string.assistant_title))
                     val anchor = a.controls().single { it.contentDescription == "More options" }
                     val buttonPosition = IntArray(2).also(anchor::getLocationOnScreen)
                     val menuPosition = IntArray(2).also(list::getLocationOnScreen)
                     val gap = menuPosition[1] - buttonPosition[1] - anchor.height
                     assertTrue("Gap below the options button was $gap px", gap in 0..a.dp(16))
-                    val replay = labels.indexOf("Replay setup")
+                    val replay = labels.indexOf("Reset Halo")
                     assertTrue(list.performItemClick(list.getChildAt(replay), replay, list.getItemIdAtPosition(replay)))
                     assertFalse("The popup should close immediately", list.isAttachedToWindow)
                 }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    val buttons = WindowInspector.getGlobalWindowViews().asSequence().flatMap { it.descendants() }
+                        .filterIsInstance<Button>().filter { it.isShown }.toList()
+                    assertTrue(buttons.any { it.text.toString() == context.getString(R.string.reset_erase) })
+                    // Running setup again keeps everything else.
+                    buttons.single { it.text.toString() == context.getString(R.string.reset_setup) }.performClick()
+                }
                 scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
+                assertFalse(setup.contains("asked_assistant"))
+                assertTrue(setup.getBoolean("finished", false))
+                assertEquals("test-only", account.getString("session", null))
+                setup.edit().putBoolean("asked_assistant", true).commit()
             }
         }
     }

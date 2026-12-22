@@ -18,37 +18,57 @@ internal enum class Aura(val energy: Float, val speed: Float, val grey: Float) {
     MUTED(.30f, .3f, 1f),
 }
 
-/** A colorful glow along the inside edge of the screen, or of a circle. It never takes touches. */
+/** Fine dots along the inside edge of the screen that pile up with the voice, or the ring. It never takes touches. */
 internal class AuraView(context: Context, private val circle: Boolean = false) : View(context) {
     private companion object {
         const val FRAME_MS = 33L
+        // How far the tallest pile can reach, in dots of UNIT_DP.
+        const val REACH = 48f
+        const val UNIT_DP = 1.58f
         const val SHADER = """
             uniform float2 size;
             uniform float radius;
+            uniform float unit;
             uniform float reach;
             uniform float phase;
             uniform float energy;
             uniform float grey;
-            half3 tint(float t) {
-                t = fract(t) * 4.0;
-                half3 violet = half3(.49, .30, 1.0), pink = half3(1.0, .27, .62);
-                half3 amber = half3(1.0, .66, .25), cyan = half3(.16, .80, 1.0);
-                if (t < 1.0) return mix(violet, pink, half(smoothstep(0.0, 1.0, t)));
-                if (t < 2.0) return mix(pink, amber, half(smoothstep(1.0, 2.0, t)));
-                if (t < 3.0) return mix(amber, cyan, half(smoothstep(2.0, 3.0, t)));
-                return mix(cyan, violet, half(smoothstep(3.0, 4.0, t)));
-            }
+            uniform float strength;
+            // The user's voice, from low to high pitch.
+            uniform float bands[5];
+        """ + HALO_TINT + """
             half4 main(float2 p) {
                 float2 c = size * .5;
-                float2 q = abs(p - c) - c + radius;
-                // Distance from the rounded edge, growing inward.
-                float d = radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
-                if (d < 0.0) return half4(0.0);
-                float turn = atan((p.y - c.y) / size.y, (p.x - c.x) / size.x);
-                float wave = .5 + .3 * sin(turn * 3.0 + phase * 1.7) + .2 * sin(turn * 5.0 - phase * 1.1);
-                float glow = exp(-d / (reach * (.08 + .22 * energy) * (.55 + .75 * wave)));
-                float a = glow * (.55 + .45 * energy) * (1.0 - smoothstep(reach * .6, reach, d));
-                half3 color = mix(tint(turn / 6.2831853 + phase * .05), half3(.62), half(grey));
+                float gap = 3.0 * unit;
+                float2 cell = floor(p / gap);
+                float2 m = (cell + .5) * gap;
+                float bend = max(radius, 24.0 * unit);
+                float2 q = abs(m - c) - c + bend;
+                // Distance of this dot from the rounded edge, growing inward.
+                float d = (bend - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0)) / unit;
+                if (d < .8) return half4(0.0);
+                float t = atan((m.y - c.y) / size.y, (m.x - c.x) / size.x);
+                float up = (1.0 - m.y / size.y) * 4.0;
+                float voice = 0.0;
+                for (int i = 0; i < 5; i++) voice += bands[i] * max(0.0, 1.0 - abs(up - float(i)));
+
+                // Piles of different widths drift along the border. The voice at this height makes them grow.
+                float pile = .5 + .27 * sin(t * 4.0 + phase * 1.1) + .16 * sin(t * 9.0 - phase * 2.9) + .07 * sin(t * 21.0 + phase * 6.2);
+                float high = 1.0 + (5.0 + 14.0 * energy * energy * (.4 + 1.2 * pile) + 37.0 * voice * (.35 + .85 * pile)) * strength;
+                float deep = high - d;
+                float seed = hash(cell), flicker = .5 + .5 * sin(phase * (2.0 + seed * 5.0) + seed * 40.0);
+                float a = .55 + .45 * clamp(deep / 9.0, 0.0, 1.0) + .25 * voice;
+                // Ragged at the surface, with a few loose dots beyond it.
+                if (deep < 5.0 && seed > .7) a -= .4;
+                if (deep <= 0.0) a = seed > .95 && deep > -8.0 ? min(voice * 5.0, .5) * flicker : 0.0;
+                a = clamp(a * (.7 + .3 * flicker), 0.0, 1.0);
+                float r = unit * (.50 + .64 * clamp(deep / 13.0 + .12, 0.0, 1.0) + .16 * voice) * (.82 + .18 * flicker);
+                a *= 1.0 - smoothstep(r - .5, r + .5, length(p - m));
+
+                // Talking also lights the edge behind the dots.
+                a = max(a, clamp(voice * strength, 0.0, 1.0) * .42 * exp(-d / 9.0));
+                a *= 1.0 - smoothstep(reach * .85, reach, d);
+                half3 color = mix(tint(t / 6.2831853 + phase * .05), half3(.62), half(grey));
                 return half4(color * half(a), half(a));
             }
         """
@@ -56,34 +76,42 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
 
     private val shader = RuntimeShader(SHADER)
     private val paint = Paint().apply { shader = this@AuraView.shader }
+    private val ring by lazy { HaloRing(grains = 300, core = false) }
     private var last = 0L
     private var phase = 0f
     private var energy = 0f
     private var speed = 0f
     private var grey = 0f
-    private var voice = 0f
+    private val bars = VoiceBars()
+    private var strength = 1f
     private var busyUntil = 0L
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        val look = Look(context)
+        look.watch(this) {
+            strength = look.glow.strength
+            invalidate()
+        }
+    }
 
     var state = Aura.IDLE
         set(value) {
             field = value
+            // Nothing arrives while the microphone is paused, so let the piles settle.
+            if (value != Aura.LISTENING) bars.level(DoubleArray(VoiceSpectrum.BANDS), SystemClock.uptimeMillis())
             invalidate()
         }
 
-    /** Loudness of the user's voice, from 0 to 1. */
-    fun level(value: Float) { voice = maxOf(voice, value.coerceIn(0f, 1f)) }
+    /** The user's voice in [VoiceSpectrum.BANDS] bands, each from 0 to 1. */
+    fun hear(bands: DoubleArray) {
+        if (state == Aura.LISTENING && ValueAnimator.areAnimatorsEnabled() && bars.level(bands, SystemClock.uptimeMillis())) invalidate()
+    }
 
     /** Shows work for a moment after each action on the screen. */
     fun work() {
         busyUntil = SystemClock.uptimeMillis() + 1_500L
         invalidate()
-    }
-
-    private fun corner(): Float {
-        if (circle) return minOf(width, height) / 2f
-        return (rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0).toFloat()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -95,30 +123,35 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
         val dt = if (last == 0L) 0f else ((now - last) / 1000f).coerceAtMost(.1f)
         last = now
         val ease = if (moving) (dt * 6f).coerceAtMost(1f) else 1f
-        energy += (minOf(1f, shown.energy + voice * .55f) - energy) * ease
+        energy += (shown.energy - energy) * ease
         speed += (shown.speed - speed) * ease
         grey += (shown.grey - grey) * ease
-        voice *= 1f - (dt * 5f).coerceAtMost(1f)
+        val talking = bars.advance(now)
         phase += dt * speed
 
-        val reach = if (circle) width * .42f else 64f * resources.displayMetrics.density
-        shader.setFloatUniform("size", width.toFloat(), height.toFloat())
-        shader.setFloatUniform("radius", corner())
-        shader.setFloatUniform("reach", reach)
-        shader.setFloatUniform("phase", phase)
-        shader.setFloatUniform("energy", energy)
-        shader.setFloatUniform("grey", grey)
         val w = width.toFloat()
         val h = height.toFloat()
-        if (circle) canvas.drawRect(0f, 0f, w, h, paint)
+        // The ring sits near the edge of the view, with room for loose grains.
+        if (circle) ring.draw(canvas, w / 2, h / 2, minOf(w, h) * .6f, phase * 1.4f, energy * .5f, grey)
         else {
+            val unit = UNIT_DP * resources.displayMetrics.density
+            shader.setFloatUniform("size", w, h)
+            shader.setFloatUniform("radius", (rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0).toFloat())
+            shader.setFloatUniform("unit", unit)
+            shader.setFloatUniform("reach", REACH)
+            shader.setFloatUniform("phase", phase)
+            shader.setFloatUniform("energy", energy)
+            shader.setFloatUniform("grey", grey)
+            shader.setFloatUniform("strength", strength)
+            shader.setFloatUniform("bands", bars.heights)
             // Shade only the edges. The middle of the screen stays free.
-            val band = minOf(reach, w / 2, h / 2)
+            val band = minOf(REACH * unit, w / 2, h / 2)
             canvas.drawRect(0f, 0f, w, band, paint)
             canvas.drawRect(0f, h - band, w, h, paint)
             canvas.drawRect(0f, band, band, h - band, paint)
             canvas.drawRect(w - band, band, w, h - band, paint)
         }
-        if (moving) postInvalidateDelayed(FRAME_MS)
+        // Follow speech at the full frame rate. The slow drift needs less.
+        if (talking) postInvalidateOnAnimation() else if (moving) postInvalidateDelayed(FRAME_MS)
     }
 }

@@ -34,9 +34,9 @@ Memory and your ChatGPT sign-in are stored only in the app. The sign-in is encry
 1. Download `halo-<version>.apk` from the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and open it on your phone.
 2. Open Halo and sign in with ChatGPT.
 3. Tap **Enable app access**, then turn on **Halo Controls** in Accessibility. If Android blocks it, open App info → ⋮ → **Allow restricted settings**, then try again.
-4. On **Make Halo your assistant**, tap **Open assistant settings** and choose Halo.
+4. On **Make Halo your assistant**, tap **Open assistant settings**, choose Halo and go back. Halo starts and tells you what to say.
 5. If holding the power button still opens the power menu, search Android Settings for **Press & hold power button** and choose **Digital assistant**.
-6. Tap **Start** once. Allow the microphone. Contacts, calls, texts and calendar are optional.
+6. Allow the microphone when asked. Contacts, calls, texts and calendar are optional.
 
 ### Get updates with Obtainium
 
@@ -63,12 +63,12 @@ Releases are signed with a certificate that has this SHA-256 fingerprint. `apksi
 
 Hold the power button and talk. The Quick Settings tile and the widget start the same session.
 
-| Glow around the screen | Meaning |
+| Dots around the screen | Meaning |
 |---|---|
-| Medium | Connecting |
-| Soft, grows with your voice | Listening |
-| Bright | Speaking |
-| Bright and fast | Doing something on the screen |
+| A thin line | Connecting |
+| A thin line that piles up with your voice | Listening |
+| Taller | Speaking |
+| Tall and fast | Doing something on the screen |
 | Grey | Microphone muted |
 
 - **Stop.** Hold the power button again, or tap the tile or the notification. A session also ends when the screen locks, and after 10 minutes.
@@ -76,6 +76,8 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Everything else on the screen** has no such pause. That includes WhatsApp: Halo fills in the message, then presses Send on the screen.
 - **Apps.** Say “open Spotify”, then ask for what you want to do there.
 - **Memory.** Say “remember…” or “forget…”, or open **••• → Memory**. You can add your name there.
+- **Settings.** Say “open your settings” or “make your pointer Comet”, or open **••• → Settings**. You can change the pointer, the glow and how fast Halo speaks.
+- **Start over.** **••• → Reset Halo** runs setup again or erases everything.
 - **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **••• → Voice**.
 - **Screen capture.** If Halo Controls can't take screenshots, Android's screen sharing prompt appears instead.
 

@@ -41,8 +41,11 @@ class AuraTest {
                 }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
             fun saturation(image: Bitmap) = (1..9).maxOf {
-                val hsv = FloatArray(3).also { out -> Color.colorToHSV(image.getPixel(2, image.height * it / 10), out) }
-                hsv[1] * hsv[2]
+                // The edge is made of dots, so look at a small patch instead of one pixel.
+                (0..24).maxOf { x -> (0..12).maxOf { y ->
+                    val hsv = FloatArray(3).also { out -> Color.colorToHSV(image.getPixel(x, image.height * it / 10 + y), out) }
+                    hsv[1] * hsv[2]
+                } }
             }
             Thread.sleep(3_000)
             val working = scenario.picture()

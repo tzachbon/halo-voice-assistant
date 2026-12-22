@@ -3,7 +3,10 @@
 package inc.`fun`.joyride.art
 
 import android.content.Context
+import android.animation.ValueAnimator
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -24,6 +27,7 @@ import inc.`fun`.joyride.AccessGuide
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.Aura
 import inc.`fun`.joyride.skydive.AuraView
+import inc.`fun`.joyride.skydive.Look
 import kotlin.math.roundToInt
 
 internal fun Context.dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
@@ -129,7 +133,7 @@ internal class SetupView(
         center = object : FrameLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-                if (getChildAt(0) is GalaxyGuideView) return
+                if (getChildAt(0) !is AuraView) return
                 val side = minOf(context.dp(if (access) 344 else 280), measuredWidth, measuredHeight)
                 val exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY)
                 getChildAt(0).measure(exact, exact)
@@ -179,6 +183,21 @@ internal class SetupView(
             later.setOnClickListener { primary() }
         }
         if (!galaxy) showSteps(if (retrying) 4 else 2)
+    }
+
+    /** A short silent animation that repeats. Tap it to pause. It stays still when animations are off. */
+    fun showClip(clip: Int, description: Int) {
+        if (center.getChildAt(0) is ImageView) return
+        val picture = ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, clip))
+        center.removeAllViews()
+        center.addView(ImageView(context).apply {
+            setImageDrawable(picture)
+            contentDescription = context.getString(description)
+            (picture as? AnimatedImageDrawable)?.let { film ->
+                if (ValueAnimator.areAnimatorsEnabled()) film.start()
+                setOnClickListener { if (film.isRunning) film.stop() else film.start() }
+            }
+        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(0, context.dp(12), 0, context.dp(16)) })
     }
 
     /** The stock Android steps, counted from 1. [show] hides them again. */
@@ -253,7 +272,7 @@ private class SkydiveAccessView(context: Context, switch: () -> Unit) :
 }
 
 private class AccessArt(context: Context) : View(context) {
-    private val pointer = requireNotNull(context.getDrawable(R.drawable.cursor)).apply { setBounds(53, 61, 175, 183) }
+    private val pointer = requireNotNull(context.getDrawable(Look(context).pointer.art)).apply { setBounds(53, 61, 175, 183) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = RadialGradient(120f, 120f, 120f, 0x667d4dff, Color.TRANSPARENT, Shader.TileMode.CLAMP)
 

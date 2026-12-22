@@ -6,6 +6,7 @@ import android.view.*
 import android.view.WindowManager.LayoutParams.*
 import android.widget.*
 import inc.`fun`.joyride.R
+import inc.`fun`.joyride.art.SettingsPanel
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -39,12 +40,15 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
     }
 
-    fun connected(greeting: String?) {
-        if (greeting != null) pointer.greet(greeting) else pointer.finishConnecting()
+    fun connected(greeting: String?, stay: Boolean = false) {
+        if (greeting != null) pointer.greet(greeting, stay) else pointer.finishConnecting()
     }
 
     fun show(state: Aura) { aura.state = state }
-    fun level(value: Float) = aura.level(value)
+    fun hear(bands: DoubleArray) {
+        aura.hear(bands)
+        pointer.hear(bands.average().toFloat())
+    }
     fun work() = aura.work()
 
     fun dismissGreeting() = pointer.dismissGreeting()
@@ -59,6 +63,32 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
             return true
         }
         return ink.add(params, width, height).also { if (it) pointer.dismissGreeting() }
+    }
+
+    // The only part that takes touches. It never takes focus, so the app below stays in use.
+    private var settings: View? = null
+
+    fun settings(open: Boolean) {
+        if (!open) {
+            settings?.let(wm::removeViewImmediate)
+            settings = null
+            return
+        }
+        if (settings != null) return
+        pointer.dismissGreeting()
+        val metrics = wm.currentWindowMetrics
+        val safe = metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val room = metrics.bounds.width() - safe.left - safe.right - dp(24)
+        settings = ScrollView(ax).apply {
+            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App)) { settings(false) })
+        }.also { view ->
+            wm.addView(view, layout(minOf(room, dp(400)), WRAP_CONTENT, 0).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = safe.bottom + dp(12)
+                title = "Halo settings"
+            })
+        }
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100) {
@@ -76,7 +106,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
             ax.getSystemService(android.app.KeyguardManager::class.java)!!.isKeyguardLocked ||
             !ax.getSystemService(android.os.PowerManager::class.java)!!.isInteractive) return false
         close()
-        val icon = ax.getDrawable(R.drawable.cursor)!!.apply { setBounds(0, 0, dp(18), dp(18)) }
+        val icon = ax.getDrawable(Look(ax).pointer.art)!!.apply { setBounds(0, 0, dp(18), dp(18)) }
         val notice = TextView(ax).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             background = GradientDrawable().apply {
@@ -105,6 +135,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
 
     override fun close() {
+        settings(false)
         targetChanged(false)
         if (layer.parent != null) wm.removeViewImmediate(layer)
     }

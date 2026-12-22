@@ -111,8 +111,11 @@ class SkydiveForeground : android.app.Service() {
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
-        val greeting = Phrases.greeting(Memory(this).name)
-        controls?.connected(shown(greeting).takeIf { voice })
+        val setup = getSharedPreferences("setup", MODE_PRIVATE)
+        val first = voice && setup.getBoolean("first_call", false)
+        if (first) setup.edit().remove("first_call").apply()
+        val greeting = Memory(this).name.let { if (first) Phrases.firstCall(it) else Phrases.greeting(it) }
+        controls?.connected(shown(greeting).takeIf { voice }, stay = first)
         // Speak first, so the microphone opens only once the greeting has ended.
         if (voice) speech?.say(greeting)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
@@ -124,7 +127,7 @@ class SkydiveForeground : android.app.Service() {
         if (active === this) microphone?.mute(value)
     }
 
-    internal fun heard(level: Float) { controls?.level(level) }
+    internal fun heard(bands: DoubleArray) { controls?.hear(bands) }
 
     private val actions by lazy { PhoneActions(ax) }
     private val waiting = Any()
@@ -153,6 +156,22 @@ class SkydiveForeground : android.app.Service() {
         controls?.announce(shown(Phrases.cancelled))
     }
 
+    private fun change(setting: String, value: String): Line {
+        when (setting) {
+            "panel" -> {
+                val open = !value.startsWith("close", ignoreCase = true)
+                controls?.settings(open)
+                return if (open) Phrases.settingsOpen else Phrases.settingsClosed
+            }
+            "name" -> if (value.isNotEmpty()) {
+                val memory = Memory(this)
+                memory.name = value
+                return Phrases.named(memory.name)
+            }
+        }
+        return Look(this).set(setting, value)?.let { Phrases.changed(setting, it) } ?: Phrases.noSetting
+    }
+
     private fun run(command: PhoneCommand) {
         val target = command.target
         command.language?.let { speech?.follow(it) }
@@ -160,7 +179,12 @@ class SkydiveForeground : android.app.Service() {
         val key = command.copy(language = null)
         actions.missing(command.verb)?.let { return say(it) }
         when (command.verb) {
-            "open" -> return say(actions.open(target)?.let(Phrases::opening) ?: Phrases.noApp(target))
+            "set" -> return say(change(target.lowercase(), Memory.clean(command.text)))
+            "open" -> return say(actions.open(target)?.let {
+                // The panel would cover the app.
+                controls?.settings(false)
+                Phrases.opening(it)
+            } ?: Phrases.noApp(target))
             "remember" -> return say(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
             "forget" -> return say(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
         }

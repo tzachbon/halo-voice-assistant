@@ -1,0 +1,150 @@
+package inc.`fun`.joyride
+
+import android.app.UiAutomation
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Rect
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.widget.Button
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import inc.`fun`.joyride.art.SettingsPanel
+import inc.`fun`.joyride.skydive.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeFalse
+import org.junit.Test
+
+/**
+ * Run this class by itself on a test device. It makes Halo the assistant and leaves it so,
+ * because Android stops an app, and its tests, when it loses that role.
+ */
+class FirstSessionTest {
+    private val driver = InstrumentationRegistry.getInstrumentation()
+    private val context = driver.targetContext
+    private val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+    private val account = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+    // Halo Controls stays on while the test looks at the screen.
+    private val automation = driver.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+
+    private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
+        .bufferedReader().use { it.readText().trim() }
+
+    private fun View.all(): Sequence<View> = sequence {
+        yield(this@all)
+        if (this@all is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).all())
+    }
+
+    private fun waitFor(what: String, ready: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (!ready()) {
+            assertTrue("Never saw $what", SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.sees(text: String): Boolean {
+        var found = false
+        onActivity { a -> found = a.window.decorView.all().any { it is TextView && it.isShown && it.text.toString() == text } }
+        return found
+    }
+    private fun ActivityScenario<MainActivity>.press(text: String) = onActivity { a ->
+        a.window.decorView.all().filterIsInstance<Button>().single { it.isShown && it.text == text }.performClick()
+    }
+
+    /** Coming back with Halo chosen starts the first session by itself. */
+    @Test fun choosingTheAssistantStartsTheFirstSession() {
+        assumeFalse(account.contains("session"))
+        assumeFalse(SkydiveWindows.instance != null)
+        val role = "android.app.role.ASSISTANT"
+        assumeFalse(shell("cmd role get-role-holders $role") == context.packageName)
+        val title = context.getString(R.string.assistant_title)
+        try {
+            // Only the presence of an account. No browser, network or session.
+            account.edit().putString("session", "test-only").commit()
+            setup.edit().clear().putBoolean("welcomed", true).putBoolean("finished", true).commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitFor(title) { scenario.sees(title) }
+                scenario.press(context.getString(R.string.open_assistant_settings))
+                SystemClock.sleep(1500)
+                // Coming back without choosing changes nothing.
+                shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+                waitFor(title) { scenario.sees(title) }
+                assertFalse(setup.contains("first_call"))
+                scenario.press(context.getString(R.string.open_assistant_settings))
+                SystemClock.sleep(1500)
+                shell("cmd role add-role-holder $role ${context.packageName}")
+                shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+                // Start reached the access gate, as on Home.
+                waitFor("the access gate") { scenario.sees("Enable app access") }
+                assertTrue(setup.getBoolean("first_call", false))
+                assertTrue(setup.getBoolean("asked_assistant", false))
+            }
+            // Running setup again with Halo already chosen offers to talk instead.
+            setup.edit().remove("asked_assistant").remove("finished").commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitFor("app access") { scenario.sees("Enable app access") }
+                scenario.press("Skip for now")
+                val done = context.getString(R.string.assistant_done_title)
+                waitFor(done) { scenario.sees(done) }
+                assertTrue(scenario.sees(context.getString(R.string.talk_to_halo)))
+            }
+        } finally {
+            account.edit().remove("session").commit()
+            setup.edit().clear().commit()
+        }
+    }
+
+    /** The real overlay, over the home screen: taps change it, and the app below keeps the focus. */
+    @Test fun thePanelFloatsOverAnotherApp() {
+        val look = Look(context)
+        val before = look.pointer
+        val service = ComponentName(context, SkydiveWindows::class.java).flattenToString()
+        val enabled = shell("settings get secure enabled_accessibility_services")
+        lateinit var overlays: SkydiveOverlays
+        var open = false
+        try {
+            look.pointer = Pointer.HALO
+            shell("settings put secure enabled_accessibility_services $service")
+            shell("settings put secure accessibility_enabled 1")
+            waitFor("Halo Controls") { SkydiveWindows.instance != null }
+            val ax = SkydiveWindows.instance!!
+            shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
+            waitFor("the home screen") { ax.target() != null }
+            val home = ax.target()!!.app
+            driver.runOnMainSync {
+                overlays = SkydiveOverlays(ax, 4_000)
+                open = true
+                overlays.settings(true)
+            }
+            fun panel() = WindowInspector.getGlobalWindowViews().asSequence().flatMap { it.all() }
+                .filterIsInstance<SettingsPanel>().singleOrNull()
+            waitFor("the panel") { panel()?.isLaidOut == true }
+            SystemClock.sleep(500)
+            val spot = Rect()
+            driver.runOnMainSync {
+                val at = IntArray(2)
+                val buddy = panel()!!.all().single { it.contentDescription == "Buddy" }.also { it.getLocationOnScreen(at) }
+                spot.set(at[0], at[1], at[0] + buddy.width, at[1] + buddy.height)
+            }
+            shell("input tap ${spot.centerX()} ${spot.centerY()}")
+            waitFor("Buddy") { look.pointer == Pointer.BUDDY }
+            assertEquals(home, ax.target()?.app)
+            val image = automation.takeScreenshot()
+            java.io.File(context.getExternalFilesDir("pictures"), "session-panel.png").outputStream().use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            driver.runOnMainSync { overlays.settings(false) }
+            waitFor("the panel to close") { panel() == null }
+        } finally {
+            if (open) driver.runOnMainSync { overlays.close() }
+            look.pointer = before
+            shell(if (enabled == "null" || enabled.isEmpty()) "settings delete secure enabled_accessibility_services"
+                else "settings put secure enabled_accessibility_services $enabled")
+        }
+    }
+}

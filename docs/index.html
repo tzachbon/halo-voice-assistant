@@ -132,15 +132,15 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
         <span id="line">You: “Text Dana I'm late.”</span>
       </div>
       <fieldset class="states" id="states" hidden>
-        <legend>Show what the glow looks like when Halo is</legend>
+        <legend>Show what the dots look like when Halo is</legend>
         <label><input type="radio" name="state" value="0">Connecting</label>
         <label><input type="radio" name="state" value="1" checked>Listening</label>
         <label><input type="radio" name="state" value="2">Speaking</label>
         <label><input type="radio" name="state" value="3">Working</label>
         <label><input type="radio" name="state" value="4">Muted</label>
       </fieldset>
-      <button class="motion" id="motion" type="button" hidden>Pause the glow</button>
-      <figcaption>A drawing, not a screenshot. In the app, the glow runs around the edge of your real screen.</figcaption>
+      <button class="motion" id="motion" type="button" hidden>Pause the dots</button>
+      <figcaption>A drawing, not a screenshot. In the app, the dots run around the edge of your real screen and follow your voice.</figcaption>
       <p class="hidden" id="said" aria-live="polite"></p>
     </figure>
   </div>
@@ -217,31 +217,42 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
 </footer>
 
 <script>
-// The glow is AuraView.kt's shader, changed only as far as WebGL needs.
+// The dots are AuraView.kt's shader, changed only as far as WebGL needs.
 const SHADER = `
 precision highp float;
 uniform vec2 size;
-uniform float radius, reach, phase, energy, grey;
-vec3 tint(float t) {
-  t = fract(t) * 4.0;
-  vec3 violet = vec3(.49, .30, 1.0), pink = vec3(1.0, .27, .62);
-  vec3 amber = vec3(1.0, .66, .25), cyan = vec3(.16, .80, 1.0);
-  if (t < 1.0) return mix(violet, pink, smoothstep(0.0, 1.0, t));
-  if (t < 2.0) return mix(pink, amber, smoothstep(1.0, 2.0, t));
-  if (t < 3.0) return mix(amber, cyan, smoothstep(2.0, 3.0, t));
-  return mix(cyan, violet, smoothstep(3.0, 4.0, t));
+uniform float radius, unit, reach, phase, energy, grey;
+uniform float bands[5];
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec3 tint(float turn) {
+  float k = .5 + .5 * sin(turn * 6.2831853);
+  vec3 violet = vec3(.55, .25, 1.0), blue = vec3(.30, .42, 1.0), cyan = vec3(.22, .83, 1.0);
+  return k < .5 ? mix(violet, blue, k * 2.0) : mix(blue, cyan, k * 2.0 - 1.0);
 }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
   vec2 c = size * .5;
-  vec2 q = abs(p - c) - c + radius;
-  float d = radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
-  if (d < 0.0) { gl_FragColor = vec4(0.0); return; }
-  float turn = atan((p.y - c.y) / size.y, (p.x - c.x) / size.x);
-  float wave = .5 + .3 * sin(turn * 3.0 + phase * 1.7) + .2 * sin(turn * 5.0 - phase * 1.1);
-  float glow = exp(-d / (reach * (.08 + .22 * energy) * (.55 + .75 * wave)));
-  float a = glow * (.55 + .45 * energy) * (1.0 - smoothstep(reach * .6, reach, d));
-  vec3 color = mix(tint(turn / 6.2831853 + phase * .05), vec3(.62), grey);
+  float gap = 3.0 * unit;
+  vec2 cell = floor(p / gap), m = (cell + .5) * gap;
+  float bend = max(radius, 24.0 * unit);
+  vec2 q = abs(m - c) - c + bend;
+  float d = (bend - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0)) / unit;
+  if (d < .8) { gl_FragColor = vec4(0.0); return; }
+  float t = atan((m.y - c.y) / size.y, (m.x - c.x) / size.x);
+  float up = (1.0 - m.y / size.y) * 4.0, voice = 0.0;
+  for (int i = 0; i < 5; i++) voice += bands[i] * max(0.0, 1.0 - abs(up - float(i)));
+  float pile = .5 + .27 * sin(t * 4.0 + phase * 1.1) + .16 * sin(t * 9.0 - phase * 2.9) + .07 * sin(t * 21.0 + phase * 6.2);
+  float deep = 6.0 + 14.0 * energy * energy * (.4 + 1.2 * pile) + 37.0 * voice * (.35 + .85 * pile) - d;
+  float seed = hash(cell), flicker = .5 + .5 * sin(phase * (2.0 + seed * 5.0) + seed * 40.0);
+  float a = .55 + .45 * clamp(deep / 9.0, 0.0, 1.0) + .25 * voice;
+  if (deep < 5.0 && seed > .7) a -= .4;
+  if (deep <= 0.0) a = seed > .95 && deep > -8.0 ? min(voice * 5.0, .5) * flicker : 0.0;
+  a = clamp(a * (.7 + .3 * flicker), 0.0, 1.0);
+  float r = unit * (.50 + .64 * clamp(deep / 13.0 + .12, 0.0, 1.0) + .16 * voice) * (.82 + .18 * flicker);
+  a *= 1.0 - smoothstep(r - .5, r + .5, length(p - m));
+  a = max(a, clamp(voice, 0.0, 1.0) * .42 * exp(-d / 9.0));
+  a *= 1.0 - smoothstep(reach * .85, reach, d);
+  vec3 color = mix(tint(t / 6.2831853 + phase * .05), vec3(.62), grey);
   gl_FragColor = vec4(color * a, a);
 }`;
 // Energy, speed and grey come from the Aura enum in AuraView.kt.
@@ -257,11 +268,11 @@ const canvas = get('glow'), button = get('motion');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const radios = [...document.querySelectorAll('[name=state]')];
 const gl = canvas.getContext('webgl');
-let now = {energy: .45, speed: .8, grey: 0, phase: 2};
+let now = {energy: .45, speed: .8, grey: 0, phase: 2, talk: .75};
 let moving = !calm.matches, seen = true, last = 0, queued = 0;
 const chosen = () => STATES[radios.findIndex(r => r.checked)] ?? STATES[1];
 
-let set;
+let set, bands;
 if (gl) {
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, 'attribute vec2 at; void main() { gl_Position = vec4(at, 0, 1); }'], [gl.FRAGMENT_SHADER, SHADER]]) {
@@ -278,6 +289,7 @@ if (gl) {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    bands = gl.getUniformLocation(program, 'bands');
     set = (name, ...v) => gl['uniform' + v.length + 'f'](gl.getUniformLocation(program, name), ...v);
   }
 }
@@ -299,7 +311,12 @@ function draw(time) {
   gl.viewport(0, 0, w, h);
   set('size', w, h);
   set('radius', parseFloat(getComputedStyle(get('phone')).borderTopLeftRadius) * scale);
-  set('reach', w * 64 / 411); // 64 dp on a phone 411 dp wide
+  set('unit', w * 1.58 / 411); // 1.58 dp on a phone 411 dp wide
+  set('reach', 48);
+  // A made-up voice, only while listening.
+  const talk = chosen()[0] === 'Listening' ? .75 : 0;
+  now.talk += (talk - now.talk) * ease;
+  gl.uniform1fv(bands, [0, 1, 2, 3, 4].map(i => now.talk * Math.max(0, .55 + .45 * Math.sin(now.phase * (5 + i * 1.9) + i * 2))));
   set('phase', now.phase);
   set('energy', now.energy);
   set('grey', now.grey);
@@ -310,7 +327,7 @@ function next() { if (set && seen && !queued) queued = requestAnimationFrame(dra
 function move(value) {
   moving = value;
   last = 0;
-  button.textContent = moving ? 'Pause the glow' : 'Play the glow';
+  button.textContent = moving ? 'Pause the dots' : 'Play the dots';
   next();
 }
 

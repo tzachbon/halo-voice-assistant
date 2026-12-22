@@ -33,6 +33,22 @@ internal object Phrases {
         else Line("Hey $name, how can I help?", "היי $name, איך אפשר לעזור?")
     val sample = Line("Hey, I'm Halo. This is how I sound.", "היי, אני Halo. ככה נשמע הקול שלי.")
 
+    /** Said once, in the first session after setup. */
+    fun firstCall(name: String) = greeting(name).let { hey ->
+        val (english, hebrew) = hey.english.substringBefore(',') to hey.hebrew.substringBefore(',')
+        Line("$english, you did it! Now say: open your settings and make your pointer Buddy.",
+            "$hebrew, זה עובד! עכשיו אפשר להגיד: פתח את ההגדרות שלך ותחליף את הסמן ל-Buddy.")
+    }
+
+    val settingsOpen = Line("Here are my settings. Tell me what to change.", "אלה ההגדרות שלי. מה לשנות?")
+    val settingsClosed = Line("Settings closed.", "ההגדרות נסגרו.")
+    private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור")
+    fun changed(setting: String, value: String) =
+        Line("Done. My $setting is now $value.", "בוצע. ${settings.getValue(setting)} עכשיו: $value.")
+    fun named(name: String) = Line("Nice to meet you, $name.", "נעים להכיר, $name.")
+    val noSetting = Line("I don't have that option. Say open your settings to see them all.",
+        "אין לי אפשרות כזאת. אפשר לבקש ממני לפתוח את ההגדרות שלי ולראות הכול.")
+
     fun opening(app: String) = Line("Opening $app", "פותחים את $app")
     fun noApp(name: String) = Line("I couldn't find an app called $name.", "לא מצאתי אפליקציה בשם $name.")
 

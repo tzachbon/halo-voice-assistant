@@ -109,8 +109,11 @@ class ProtocolTest {
         assertTrue(context.endsWith("Battery: 80%"))
         // Every command the prompt teaches must be one the phone understands.
         val taught = context.lines().filter { it.startsWith("@") }
-        assertEquals(6, taught.size)
+        assertEquals(7, taught.size)
         for (line in taught) assertNotNull(line, inc.`fun`.joyride.PhoneCommand.parse(line))
+        // Skydive can only choose looks it has heard of.
+        for (look in Pointer.entries + Glow.entries + Speed.entries)
+            assertTrue(look.name, Regex("\\b${look.name.lowercase()}\\b").containsMatchIn(context))
         assertFalse(offer.getJSONObject("session").has("context"))
         val answer = JSONObject("""{"session":{"id":"a"},"transport":{"type":"webrtc","sdp":"v=0"}}""")
         assertEquals("a", SkydiveSignaling.parse(answer).id())

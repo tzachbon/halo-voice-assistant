@@ -2,6 +2,7 @@ package inc.`fun`.joyride
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.StatusBarManager
 import android.app.role.RoleManager
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
     // A service can still be enabled while Android is rebinding it after an update.
     private val controlsEnabled get() = connected || isServiceEnabled(contentResolver, controls)
     private val isAssistant get() = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
-    private val offerAssistant get() = !isAssistant && !setup.getBoolean("asked_assistant", false)
+    private val offerAssistant get() = !setup.getBoolean("asked_assistant", false)
     private val controlsWait = ControlsWait()
     private val main = Handler(Looper.getMainLooper())
     private val reconnectTimeout = Runnable { refresh() }
@@ -72,6 +73,8 @@ class MainActivity : ComponentActivity() {
             field = step
         }
     private var accessDenied = false
+    // The user went to choose the assistant. Halo starts when they come back with it chosen.
+    private var awaitingAssistant = false
     private var widgetStart = false
     private var offerWidget = false
     private var pendingStart = false
@@ -99,6 +102,7 @@ class MainActivity : ComponentActivity() {
         pendingStart = state?.getBoolean("pendingStart") == true
         controlsWait.deadline = state?.getLong("controlsDeadline") ?: 0L
         accessDenied = state?.getBoolean("accessDenied") == true
+        awaitingAssistant = state?.getBoolean("awaitingAssistant") == true
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
@@ -108,7 +112,7 @@ class MainActivity : ComponentActivity() {
             !login.signedIn -> Page.SIGN_IN
             !setup.getBoolean("finished", false) -> Page.ACCESS
             // People who finished setup before this step existed see it once.
-            !widgetStart && offerAssistant -> Page.ASSISTANT
+            !widgetStart && !isAssistant && offerAssistant -> Page.ASSISTANT
             else -> Page.HOME
         })
     }
@@ -119,6 +123,7 @@ class MainActivity : ComponentActivity() {
         out.putBoolean("awaitingLogin", awaitingLogin)
         out.putString("accessStep", accessStep.name)
         out.putBoolean("accessDenied", accessDenied)
+        out.putBoolean("awaitingAssistant", awaitingAssistant)
         out.putBoolean("widgetStart", widgetStart)
         out.putBoolean("pendingStart", pendingStart)
         out.putLong("controlsDeadline", controlsWait.deadline)
@@ -139,7 +144,9 @@ class MainActivity : ComponentActivity() {
             }
             Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
-            Page.ASSISTANT -> SetupView(this, true, ::finishAssistant, ::openAssistantSettings, ::finishAssistant)
+            Page.ASSISTANT -> SetupView(this, true, ::finishAssistant, {
+                if (isAssistant) meetHalo() else openAssistantSettings()
+            }, ::finishAssistant)
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
             }, ::options)
@@ -179,7 +186,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh() {
-        if (page == Page.ASSISTANT && (isAssistant || live)) return finishAssistant()
+        if (page == Page.ASSISTANT && live) return finishAssistant()
+        if (page == Page.ASSISTANT && isAssistant && awaitingAssistant) return meetHalo()
         if (page == Page.HOME && denialPending && !live) {
             denialPending = false
             accessDenied = true
@@ -210,9 +218,14 @@ class MainActivity : ComponentActivity() {
                     signInError ?: getString(R.string.sharing_notice),
                     if (login.signedIn) "Continue" else "Sign in with ChatGPT")
             } else if (page == Page.ASSISTANT) {
-                view.show(getString(R.string.assistant_title),
-                    TextUtils.expandTemplate(getText(R.string.assistant_help), getString(R.string.app_name)),
-                    getString(R.string.open_assistant_settings), canSkip = true)
+                if (isAssistant) view.show(getString(R.string.assistant_done_title), getString(R.string.assistant_done_help),
+                    getString(R.string.talk_to_halo), canSkip = true)
+                else {
+                    view.show(getString(R.string.assistant_title),
+                        TextUtils.expandTemplate(getText(R.string.assistant_help), getString(R.string.app_name)),
+                        getString(R.string.open_assistant_settings), canSkip = true)
+                    view.showClip(R.drawable.assistant_clip, R.string.assistant_clip)
+                }
             } else {
                 val title = "I can use any app you ask me to"
                 val controls = getString(R.string.controls_name)
@@ -386,6 +399,7 @@ class MainActivity : ComponentActivity() {
 
     /** Android lets only the user choose the assistant, so this opens the page where they can. */
     private fun openAssistantSettings() {
+        awaitingAssistant = true
         for (action in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) try {
             return startActivity(Intent(action))
         } catch (_: ActivityNotFoundException) {
@@ -394,7 +408,15 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, R.string.manual_assistant, Toast.LENGTH_LONG).show()
     }
 
+    /** The first session starts by itself, and its greeting says what to try. */
+    private fun meetHalo() {
+        setup.edit().putBoolean("first_call", true).apply()
+        finishAssistant()
+        startVoice()
+    }
+
     private fun finishAssistant() {
+        awaitingAssistant = false
         setup.edit().putBoolean("asked_assistant", true).apply()
         show(Page.HOME)
     }
@@ -459,6 +481,26 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun showSettings() {
+        val panel = SettingsPanel(this) { dialog?.dismiss() }
+        dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).show().apply {
+            window?.setBackgroundDrawable(null)
+        }
+    }
+
+    private fun askReset() {
+        dialog = AlertDialog.Builder(this).setTitle(R.string.reset).setMessage(R.string.reset_help)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.reset_erase) { _, _ ->
+                // Android erases the data, takes back the permissions and closes the app.
+                getSystemService(ActivityManager::class.java)!!.clearApplicationUserData()
+            }
+            .setPositiveButton(R.string.reset_setup) { _, _ ->
+                setup.edit().remove("asked_assistant").apply()
+                show(Page.WELCOME)
+            }.show()
+    }
+
     private fun missingPermissions() = PhoneActions.PERMISSIONS
         .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray()
 
@@ -478,6 +520,10 @@ class MainActivity : ComponentActivity() {
         }
         if (!isAssistant) options.menu.add(R.string.assistant_title).setOnMenuItemClickListener {
             show(Page.ASSISTANT)
+            true
+        }
+        options.menu.add(R.string.settings).setOnMenuItemClickListener {
+            showSettings()
             true
         }
         options.menu.add(R.string.memory).setOnMenuItemClickListener {
@@ -501,9 +547,8 @@ class MainActivity : ComponentActivity() {
             addTile()
             true
         }
-        options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
-            setup.edit().remove("asked_assistant").apply()
-            show(Page.WELCOME)
+        options.menu.add(R.string.reset).setOnMenuItemClickListener {
+            askReset()
             true
         }
         if (!accessDenied) options.menu.add(R.string.switch_account).setOnMenuItemClickListener {

@@ -171,6 +171,14 @@ class OverlayTest {
     }
 
     @Test fun cursorPivotsOnTheTouchAndFlipsAtScreenEdges() {
+        // The ring looks the same from every side, so only the other pointers flip.
+        val look = Look(InstrumentationRegistry.getInstrumentation().targetContext)
+        val before = look.pointer
+        look.pointer = Pointer.ARROW
+        try { cursorFlips() } finally { look.pointer = before }
+    }
+
+    private fun cursorFlips() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val size = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)

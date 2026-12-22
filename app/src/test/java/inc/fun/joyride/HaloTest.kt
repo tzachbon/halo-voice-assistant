@@ -13,6 +13,7 @@ class HaloTest {
         assertEquals(PhoneCommand("sms", "Dana", ""), PhoneCommand.parse("@sms Dana"))
         assertEquals(PhoneCommand("sms", "דנה", "אני מאחר"), PhoneCommand.parse("\u200f@sms \u2067דנה\u2069 | אני מאחר"))
         assertEquals(PhoneCommand("call", "אמא", ""), PhoneCommand.parse("@call אמא"))
+        assertEquals(PhoneCommand("set", "pointer", "Buddy", "he"), PhoneCommand.parse("@set/he pointer | Buddy"))
         assertEquals(PhoneCommand("sms", "Dana", "Late", "he"), PhoneCommand.parse("@sms/he Dana | Late"))
         assertEquals(PhoneCommand("open", "Clock", "", "en"), PhoneCommand.parse("@open/EN Clock"))
         for (text in listOf("It is 9:41", "Email me @call Dana", "@dana hello", "@open", ""))
@@ -62,6 +63,8 @@ class HaloTest {
     @Test fun theGreetingReadsNaturallyWithoutAName() {
         assertEquals(Line("Hey, how can I help?", "היי, איך אפשר לעזור?"), Phrases.greeting(""))
         assertEquals("Hey Alex, how can I help?", Phrases.greeting("Alex").english)
+        assertEquals("Hey Alex, you did it! Now say: open your settings and make your pointer Buddy.", Phrases.firstCall("Alex").english)
+        assertTrue(Phrases.firstCall("").english.startsWith("Hey, you did it!"))
     }
 
     @Test fun theBriefingTellsEmptyFromUnknownAndKeepsTitlesOnOneLine() {

@@ -9,7 +9,16 @@
     <string name="controls_hint">Tap %1$s.\nBlocked? Return to Halo.</string>
     <string name="home_credit">Based on Joyride by <a href="https://x.com/fundotinc">fun.inc</a>\nNot affiliated with OpenAI</string>
     <string name="more_options">More options</string>
-    <string name="replay_setup">Replay setup</string>
+    <string name="settings">Settings</string>
+    <string name="done">Done</string>
+    <string name="setting_pointer">Pointer</string>
+    <string name="setting_glow">Glow</string>
+    <string name="setting_speed">Speaking speed</string>
+    <string name="settings_hint">Or tell Halo: “Make your pointer Comet.”</string>
+    <string name="reset">Reset Halo</string>
+    <string name="reset_help">Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You sign in and allow access again. This can’t be undone.</string>
+    <string name="reset_erase">Erase everything</string>
+    <string name="reset_setup">Run setup again</string>
     <string name="sign_out">Sign out</string>
     <string name="widget_name">Start Halo</string>
     <string name="widget_description">Start a voice session with Halo.</string>

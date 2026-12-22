@@ -78,8 +78,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private fun heard(samples: JavaAudioDeviceModule.AudioSamples) {
         if (closed || samples.channelCount != 1) return
         val meter = spectrum?.takeIf { it.rate == samples.sampleRate } ?: VoiceSpectrum(samples.sampleRate).also { spectrum = it }
-        val level = meter.add(samples.data)?.max()?.toFloat() ?: return
-        main.post { if (!closed) owner.heard(level) }
+        val bands = meter.add(samples.data) ?: return
+        main.post { if (!closed) owner.heard(bands) }
     }
     private fun send(text: String) {
         if (closed) return

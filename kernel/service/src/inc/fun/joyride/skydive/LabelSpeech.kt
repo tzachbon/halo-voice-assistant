@@ -254,6 +254,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
         null -> { waiting = Triple(words, id, online); true }
         // The engine rejects longer text. Skydive is asked for one short sentence.
         true -> prepare(words, online && context.online())?.let {
+            engine.setSpeechRate(Look(context).rate)
             engine.speak(it.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         } ?: false
         false -> false

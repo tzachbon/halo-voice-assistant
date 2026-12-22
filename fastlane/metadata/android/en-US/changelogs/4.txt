@@ -1,1 +1,5 @@
-Halo no longer has a built-in name. It greets you by name only after you save one under ••• → Memory.
+Halo starts by itself after you choose it as your assistant, and tells you what to say first.
+New look: fine dots around the screen follow your voice, and the pointer is a ring of particles.
+Change the pointer, glow and speaking speed by voice or in Halo's settings.
+Reset Halo runs setup again or erases everything.
+Halo greets you by name only after you save one under ••• → Memory.

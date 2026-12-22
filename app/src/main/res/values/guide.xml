@@ -17,7 +17,11 @@
     <string name="access_turn_on_title">Step 4: Turn on Halo Controls</string>
     <!-- Shown on every phone after app access. -->
     <string name="assistant_title">Make Halo your assistant</string>
-    <string name="assistant_help">Tap <b>Default digital assistant app</b> and choose <b>^1</b>. Then hold the power button to talk.\n\nPower menu instead? In Settings, search for <b>Press &amp; hold power button</b> and choose <b>Digital assistant</b>.</string>
+    <string name="assistant_help">Tap <b>Default digital assistant app</b> and choose <b>^1</b>, then come back here. I’ll start and say hello.\n\nPower menu instead? In Settings, search for <b>Press &amp; hold power button</b> and choose <b>Digital assistant</b>.</string>
+    <string name="assistant_clip">Animated drawing of Android settings. It taps Default digital assistant app, then Halo, then OK.</string>
+    <string name="assistant_done_title">Halo is your assistant</string>
+    <string name="assistant_done_help">Hold the power button whenever you want to talk. Try it now: I’ll start and tell you what to say.</string>
+    <string name="talk_to_halo">Talk to Halo</string>
     <string name="open_assistant_settings">Open assistant settings</string>
     <string name="manual_assistant">In Settings, search for Digital assistant app and choose Halo.</string>
 </resources>
