@@ -46,6 +46,17 @@ class VoicesTest {
         assertEquals("en", Voices.next("en", french, Guess("und", 1f)))
     }
 
+    @Test fun anAnnouncementIsOnlyReadByAVoiceThatKnowsItsLetters() {
+        assertEquals(Words("Calling Dana", "en", exact = true), Phrases.calling("Dana").announcement("en"))
+        val hebrew = Phrases.texting("דנה", "אני מאחר")
+        for (language in listOf("en", "he", "fr"))
+            assertEquals(Words(hebrew.hebrew, "he", exact = true), hebrew.announcement(language))
+        // Without a Hebrew voice, English works because every letter in it is Latin.
+        assertEquals("Texting Dana: Late", Phrases.texting("Dana", "Late").announcement("he")?.english)
+        assertNull(Phrases.calling("Дана").announcement("en"))
+        assertNull(Phrases.texting("דנה", "Дана").announcement("he"))
+    }
+
     @Test fun aLineAndItsVoiceAreAlwaysInTheSameLanguage() {
         val line = Phrases.texting("דנה", "אני מאחר")
         assertEquals(Words("Texting דנה: אני מאחר", "en"), line.words("en"))

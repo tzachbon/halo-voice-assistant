@@ -14,7 +14,7 @@
 | AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
-| AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest` |
+| AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
 | AC13 | A person, app or memory is never guessed when more than one fits | `HaloTest` |
 | AC14 | Skydive learns the user's memory and briefing, and only commands the phone understands | `ProtocolTest`, `HaloTest` |
 | AC15 | The glow, greeting and new screens look right | `AuraTest` and a look at its picture |

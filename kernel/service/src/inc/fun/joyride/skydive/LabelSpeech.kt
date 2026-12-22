@@ -75,7 +75,7 @@ internal class LabelSpeech(
     /** One of Halo's own lines, in the language of the conversation. [told] learns whether all of it was read. */
     fun say(line: Line, told: ((Boolean) -> Unit)? = null) {
         if (closed) return
-        val known = line.words(language).copy(exact = told != null)
+        val known = if (told == null) line.words(language) else line.announcement(language) ?: return told(false)
         val length = maxOf(known.text.length, known.english?.length ?: 0)
         // The end would be cut off, so all of it cannot be read.
         if (told != null && length > LONGEST) return told(false)

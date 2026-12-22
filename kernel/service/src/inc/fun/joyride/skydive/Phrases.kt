@@ -1,5 +1,7 @@
 package inc.`fun`.joyride.skydive
 
+import java.lang.Character.UnicodeScript
+
 /**
  * Text and the language to read it in. [english] says the same when that language has no voice.
  * [exact] text must be understood, so it is never read by a voice of another language.
@@ -9,6 +11,20 @@ internal data class Words(val text: String, val language: String, val english: S
 /** Something Halo says itself. Names and messages inside it never decide which voice reads it. */
 internal data class Line(val english: String, val hebrew: String) {
     fun words(language: String) = if (language == "he") Words(hebrew, "he", english) else Words(english, "en")
+
+    /**
+     * For a call or message, which the user must understand before it runs. An English voice skips Hebrew names
+     * and messages, so those are read in Hebrew. Null when no line fits, such as for a Russian message.
+     */
+    fun announcement(language: String): Words? {
+        val scripts = english.codePoints().toArray().filter(Character::isLetter).map(UnicodeScript::of).toSet() -
+            setOf(UnicodeScript.LATIN, UnicodeScript.COMMON, UnicodeScript.INHERITED)
+        return when {
+            scripts.isEmpty() -> words(language).copy(exact = true)
+            scripts == setOf(UnicodeScript.HEBREW) -> Words(hebrew, "he", exact = true)
+            else -> null
+        }
+    }
 }
 
 /** Halo's own lines. They follow the conversation, not the phone, so they are not Android resources. */

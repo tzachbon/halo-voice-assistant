@@ -25,6 +25,8 @@ internal class SpokenActions(
     private val held = ArrayDeque<Held>()
     // A result is being read. It is said only once, so an answer must not replace it.
     private var telling = false
+    // The first announcement waits for that result.
+    private var deferred = false
 
     /** Nothing else may talk over an announcement. */
     val pending get() = queue.isNotEmpty()
@@ -38,6 +40,9 @@ internal class SpokenActions(
     }
 
     private fun announce() {
+        deferred = telling && speaking()
+        if (deferred) return
+        telling = false
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
@@ -77,8 +82,17 @@ internal class SpokenActions(
         resume()
     }
 
+    /** Something urgent, such as "Cancelled", replaces anything but a result. */
+    fun urgent(speak: () -> Unit) { if (telling && speaking()) result(speak) else speak() }
+
     /** Call this when the speaker falls silent. */
-    fun resume() {
+    fun idle() {
+        if (speaking()) return
+        telling = false
+        if (deferred) announce() else resume()
+    }
+
+    private fun resume() {
         while (!pending && !speaking() && held.isNotEmpty()) {
             val next = held.removeFirst()
             telling = !next.reply
@@ -99,6 +113,7 @@ internal class SpokenActions(
         if (!pending) return false
         drop()
         queue.clear()
+        deferred = false
         return true
     }
 }

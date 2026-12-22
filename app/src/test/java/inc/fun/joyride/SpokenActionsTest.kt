@@ -95,7 +95,7 @@ class SpokenActionsTest {
         advance(SpokenActions.CANCEL_MS)
         assertEquals(listOf("say one", "did one", "answer"), log)
         speaking = false
-        actions.resume()
+        actions.idle()
         assertEquals("result", log.last())
         actions.reply("text") { log.add("next") }
         assertEquals("next", log.last())
@@ -106,11 +106,36 @@ class SpokenActionsTest {
         actions.reply("text") { log.add("answer") }
         assertEquals(listOf("not sent"), log)
         speaking = false
-        actions.resume()
+        actions.idle()
         assertEquals("answer", log.last())
         speaking = true
         actions.reply("text") { log.add("newer") }
         assertEquals("newer", log.last())
+    }
+
+    @Test fun anAnnouncementWaitsForAResultAndCanBeCancelledMeanwhile() {
+        actions.result { log.add("not sent"); speaking = true }
+        actions.add("a", line("one")) { log.add("did one") }
+        assertEquals(listOf("not sent"), log)
+        assertTrue(actions.cancel())
+        actions.urgent { log.add("cancelled") }
+        assertEquals(listOf("not sent"), log)
+        actions.add("b", line("two")) { log.add("did two") }
+        speaking = false
+        actions.idle()
+        assertEquals("say two", log.last())
+        read()
+        advance(SpokenActions.CANCEL_MS)
+        assertEquals(listOf("not sent", "say two", "did two", "cancelled"), log)
+    }
+
+    @Test fun aProgressNoteAfterAResultDoesNotDelayAnAnswer() {
+        actions.result { log.add("opening"); speaking = true }
+        speaking = false
+        actions.idle()
+        speaking = true
+        actions.reply("text") { log.add("answer") }
+        assertEquals(listOf("opening", "answer"), log)
     }
 
     @Test fun aRefusalCanBeCancelledAndCannotLoop() {

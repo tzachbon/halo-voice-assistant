@@ -90,7 +90,7 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         ) else null
-        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) }?.also { it.idle = { spoken.resume() } }
+        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) }?.also { it.idle = { spoken.idle() } }
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -149,7 +149,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun gestureAgain() {
         if (!spoken.cancel()) return end()
         // This one replaces the announcement that is still being read.
-        speech?.say(Phrases.cancelled)
+        spoken.urgent { speech?.say(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
     }
 
