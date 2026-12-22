@@ -7,8 +7,9 @@ internal class SpokenActions(
     private val drop: () -> Unit,
     /** Reads a line aloud, then says whether all of it was read. */
     private val speak: (Line, (Boolean) -> Unit) -> Unit,
-    /** An action was dropped because it could not be read aloud. */
-    private val refused: () -> Unit
+    private val speaking: () -> Boolean,
+    /** Said instead of running an action that could not be read aloud. */
+    private val refusal: Line
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
@@ -19,6 +20,9 @@ internal class SpokenActions(
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
+
+    private class Held(val reply: Boolean, val speak: () -> Unit)
+    private val held = ArrayDeque<Held>()
 
     /** Nothing else may talk over an announcement. */
     val pending get() = queue.isNotEmpty()
@@ -35,22 +39,46 @@ internal class SpokenActions(
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
-                if (read) at(now() + CANCEL_MS) { run(next) }
-                else {
-                    queue.removeFirst()
-                    refused()
-                    if (pending) announce()
-                }
+                if (read) at(now() + CANCEL_MS) { run(next) } else refuse()
             }
         }
     }
+
+    /** Takes the place of the dropped action, so the next announcement waits for it. */
+    private fun refuse() {
+        val notice = Waiting(Any(), refusal) {}
+        queue[0] = notice
+        speak(refusal) {
+            if (queue.firstOrNull() === notice) {
+                queue.removeFirst()
+                proceed()
+            }
+        }
+    }
+
+    private fun proceed() { if (pending) announce() else resume() }
+
+    /** An answer speaks at once, or after the announcements. Only the newest is kept. */
+    fun reply(speak: () -> Unit) {
+        held.removeAll { it.reply }
+        if (pending) held.add(Held(true, speak)) else speak()
+    }
+
+    /** A result never cuts off an answer or an announcement. */
+    fun result(speak: () -> Unit) {
+        held.add(Held(false, speak))
+        resume()
+    }
+
+    /** Call this when the speaker falls silent. */
+    fun resume() { while (!pending && !speaking() && held.isNotEmpty()) held.removeFirst().speak() }
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
         ran[next.key] = now()
         queue.removeFirst()
         next.action()
-        if (pending) announce()
+        proceed()
     }
 
     /** False when there was nothing to cancel. */

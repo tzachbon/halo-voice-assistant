@@ -90,7 +90,7 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         ) else null
-        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) }
+        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) }?.also { it.idle = { spoken.resume() } }
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -135,12 +135,13 @@ class SkydiveForeground : android.app.Service() {
             controls?.announce(shown(line))
             speech?.say(line, told) ?: told(false)
         },
-        { say(Phrases.notAnnounced) })
+        { speech?.speaking == true },
+        Phrases.notAnnounced)
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
     private fun say(line: Line) {
-        if (!spoken.pending) speech?.say(line)
+        if (spoken.pending) spoken.result { speech?.say(line) } else speech?.say(line)
         controls?.announce(shown(line))
     }
 
@@ -172,7 +173,11 @@ class SkydiveForeground : android.app.Service() {
             }
             "sms" -> spoken.add(key, Phrases.texting(person.name, command.text)) {
                 actions.sms(person.number, command.text) { ok ->
-                    if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
+                    if (active === this) {
+                        val line = if (ok) Phrases.sent else Phrases.notSent(person.name)
+                        spoken.result { speech?.say(line) }
+                        controls?.announce(shown(line))
+                    }
                 }
             }
             "whatsapp" -> if (!actions.whatsapp(person.number, command.text)) say(Phrases.noWhatsapp)
@@ -256,7 +261,7 @@ class SkydiveForeground : android.app.Service() {
                         return done(true)
                     }
                     // Written ink is how Skydive answers the user.
-                    if (!spoken.pending) speech?.reply(text)
+                    spoken.reply { speech?.reply(text) }
                     done(controls?.draw(p, w, h) == true)
                 }
                 "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))

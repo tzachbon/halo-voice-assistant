@@ -599,8 +599,8 @@ class MainActivity : ComponentActivity() {
         refresh()
         if (widgetStart) {
             widgetStart = false
-            // Replaying setup must not swallow the shortcut of someone who already finished it.
-            if (page != Page.HOME && !pendingStart && login.signedIn && setup.getBoolean("finished", false)) {
+            // Setup must not swallow a shortcut. Start asks for anything that is still missing.
+            if (page != Page.HOME && !pendingStart && login.signedIn) {
                 accessStep = AccessStep.INTRO
                 show(Page.HOME)
             }

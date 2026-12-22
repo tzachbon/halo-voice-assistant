@@ -8,8 +8,9 @@ class SpokenActionsTest {
     private var queue = listOf<Pair<Long, () -> Unit>>()
     private val log = mutableListOf<String>()
     private var told: (Boolean) -> Unit = {}
+    private var speaking = false
     private val actions = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
-        { line, done -> log.add("say ${line.english}"); told = done }, { log.add("refused") })
+        { line, done -> log.add("say ${line.english}"); told = done }, { speaking }, Line("refused", "refused"))
     private fun line(text: String) = Line(text, text)
 
     private fun advance(ms: Long) {
@@ -42,9 +43,13 @@ class SpokenActionsTest {
         actions.add("a", line("one")) { log.add("did one") }
         actions.add("b", line("two")) { log.add("did two") }
         read(false)
+        // The next announcement waits until the user heard about the first.
+        assertEquals(listOf("say one", "say refused"), log)
+        assertTrue(actions.pending)
+        read()
         read()
         advance(60_000)
-        assertEquals(listOf("say one", "refused", "say two", "did two"), log)
+        assertEquals(listOf("say one", "say refused", "say two", "did two"), log)
         // It never ran, so the user can ask again.
         actions.add("a", line("one")) { log.add("did one") }
         assertEquals("say one", log.last())
@@ -76,6 +81,34 @@ class SpokenActionsTest {
         read()
         advance(30_000)
         assertEquals("did one", log.last())
+    }
+
+    @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {
+        actions.add("a", line("one")) { log.add("did one") }
+        read()
+        actions.reply { log.add("old answer") }
+        actions.reply { log.add("answer"); speaking = true }
+        actions.result { log.add("result") }
+        assertEquals(listOf("say one"), log)
+        advance(SpokenActions.CANCEL_MS)
+        assertEquals(listOf("say one", "did one", "answer"), log)
+        speaking = false
+        actions.resume()
+        assertEquals("result", log.last())
+        actions.reply { log.add("next") }
+        assertEquals("next", log.last())
+    }
+
+    @Test fun aRefusalCanBeCancelledAndCannotLoop() {
+        actions.add("a", line("one")) { log.add("did one") }
+        read(false)
+        assertTrue(actions.cancel())
+        read()
+        actions.add("b", line("two")) { log.add("did two") }
+        read(false)
+        read(false)
+        assertFalse(actions.pending)
+        assertEquals(listOf("say one", "say refused", "say two", "say refused"), log)
     }
 
     @Test fun aRepeatedRequestRunsOnceEvenWithAnotherInBetween() {

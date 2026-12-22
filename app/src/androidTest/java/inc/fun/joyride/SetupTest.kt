@@ -283,6 +283,8 @@ class SetupTest {
 
     @Test fun bothShortcutsOpenTheSameMenuBelowMoreOptions() = withSetup(true, true, true) {
         for (longPress in listOf(false, true)) {
+            // Replay setup, tapped below, offers the assistant step again.
+            setup.edit().putBoolean("asked_assistant", true).commit()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { a ->
                     val anchor = a.controls().single { it.contentDescription == "More options" }
@@ -310,7 +312,10 @@ class SetupTest {
         }
     }
 
-    @Test fun aShortcutStillStartsWhileSetupIsReplayed() = withSetup(false, true, true) {
+    @Test fun aShortcutStillStartsWhileSetupIsReplayed() = aShortcutStartsFromSetup(finished = true)
+    @Test fun aShortcutStillStartsBeforeSetupIsFinished() = aShortcutStartsFromSetup(finished = false)
+
+    private fun aShortcutStartsFromSetup(finished: Boolean) = withSetup(false, true, finished) {
         assumeFalse(SkydiveWindows.instance != null)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
@@ -319,6 +324,9 @@ class SetupTest {
             }
             // Start reached the same access gate as on Home.
             scenario.awaitText("Enable app access")
+            // Skipping access goes back to Home, not to the assistant step, because a start was waiting.
+            scenario.onActivity { it.button("Skip for now").performClick() }
+            scenario.onActivity { assertTrue(it.button("Start").isEnabled) }
         }
     }
 

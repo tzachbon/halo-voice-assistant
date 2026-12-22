@@ -194,6 +194,30 @@ class LabelSpeechTest {
         assertEquals(listOf(true, false, false), told)
     }
 
+    @Test fun aFinishedLineIsNeverReadAgain() {
+        val told = mutableListOf<Boolean>()
+        speech.say(Phrases.sent) { told.add(it) }
+        speech.finished(ids[0])
+        // The watchdog can fire while the last word leaves the room.
+        speech.failed(ids[0])
+        speech.finished(ids[0])
+        assertEquals(1, spoken.size)
+        var idle = 0
+        speech.idle = { idle++ }
+        fire(250L)
+        assertEquals(listOf(true, false), states)
+        assertEquals(listOf(true), told)
+        assertEquals(1, idle)
+    }
+
+    @Test fun anAnnouncementTooLongToReadIsRefused() {
+        val told = mutableListOf<Boolean>()
+        speech.say(Phrases.texting("Dana", "x".repeat(4_000))) { told.add(it) }
+        assertEquals(listOf(false), told)
+        assertTrue(spoken.isEmpty())
+        assertTrue(states.isEmpty())
+    }
+
     @Test fun aCommandCanSwitchTheLanguage() {
         speech.follow("iw")
         speech.follow("he")
