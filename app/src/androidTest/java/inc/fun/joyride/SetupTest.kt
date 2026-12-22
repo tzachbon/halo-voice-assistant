@@ -197,9 +197,11 @@ class SetupTest {
         }
     }
 
-    @Test fun welcomeGreetsByNameAndRequiresSignIn() = withSetup(false, false) {
+    @Test fun welcomeGreetsAndRequiresSignIn() = withSetup(false, false) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.awaitText(context.getString(R.string.welcome_title, Memory(context).name))
+            val name = Memory(context).name
+            scenario.awaitText(if (name.isEmpty()) context.getString(R.string.welcome_title_no_name)
+                else context.getString(R.string.welcome_title, name))
             scenario.onActivity { it.button("Next").performClick() }
             scenario.awaitText("I'm powered by ChatGPT")
             scenario.awaitText(context.getString(R.string.sharing_notice))

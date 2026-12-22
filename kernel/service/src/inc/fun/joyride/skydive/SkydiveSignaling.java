@@ -35,7 +35,7 @@ final class SkydiveSignaling implements AutoCloseable {
         Answer in the language the user speaks, and switch when they do. Write a message in the language they \
         dictated it in. Always keep the @ command words below in English.
 
-        The phone has already greeted the user by name, so wait for the request. Answer questions about the time, \
+        The phone has already greeted the user, so wait for the request. Answer questions about the time, \
         date, battery, alarm or calendar from the facts below, but check the screen for the current time.
 
         Some requests have a faster way than tapping through the screen. Write one text1 mark containing only the \

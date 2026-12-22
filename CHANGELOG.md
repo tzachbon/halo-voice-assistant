@@ -1,5 +1,11 @@
 # Changelog
 
+Versions up to 0.1.27 are Joyride releases, before Halo.
+
+## 0.3.1
+
+- Halo no longer has a built-in name. It greets you by name only after you save one under **••• → Memory**.
+
 ## 0.3.0
 
 - Setup now has a **Make Halo your assistant** step that opens the right settings page. It is also in the **•••** menu until Halo is chosen.

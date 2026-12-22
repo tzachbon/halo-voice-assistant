@@ -47,9 +47,8 @@
     <string name="return_to_finish">Return to Halo to finish signing in. You can close this tab.</string>
     <string name="login_cancelled">Sign-in didn’t complete. Return to Halo to try again.</string>
     <string name="pill_timeout">Max session length hit</string>
-    <!-- Used until another name is saved under Memory. -->
-    <string name="owner_name" translatable="false">Alex</string>
     <string name="welcome_title">Hey %1$s, I\'m Halo</string>
+    <string name="welcome_title_no_name">Hey, I\'m Halo</string>
     <string name="welcome_detail">Hold the power button and talk. I can open apps, call people, send messages, use your screen, and remember what you tell me.</string>
     <string name="tap_to_stop">Tap to stop sharing and control</string>
     <string name="memory">Memory</string>

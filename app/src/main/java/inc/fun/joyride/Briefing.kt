@@ -59,7 +59,7 @@ internal object Briefing {
              alarm: Long?, events: List<Event>?): String = buildString {
         fun at(ms: Long, zone: ZoneId = now.zone) = clock.format(Instant.ofEpochMilli(ms).atZone(zone))
         append("\n\nWhen this session started:")
-        append("\n- The user's name is ").append(name.ifBlank { "unknown" }).append('.')
+        if (name.isNotBlank()) append("\n- The user's name is ").append(name).append('.')
         append("\n- It was ").append(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US).format(now))
             .append(" (").append(now.zone).append(").")
         battery?.let { append("\n- Battery: $it%").append(if (charging) ", charging." else ".") }

@@ -1,5 +1,7 @@
 package inc.`fun`.joyride
 
+import inc.`fun`.joyride.skydive.Line
+import inc.`fun`.joyride.skydive.Phrases
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.ZonedDateTime
@@ -57,16 +59,22 @@ class HaloTest {
         assertNull(Memory.match(notes, ""))
     }
 
+    @Test fun theGreetingReadsNaturallyWithoutAName() {
+        assertEquals(Line("Hey, how can I help?", "היי, איך אפשר לעזור?"), Phrases.greeting(""))
+        assertEquals("Hey Alex, how can I help?", Phrases.greeting("Alex").english)
+    }
+
     @Test fun theBriefingTellsEmptyFromUnknownAndKeepsTitlesOnOneLine() {
         val now = ZonedDateTime.parse("2026-12-22T14:05:00+02:00[Asia/Jerusalem]")
         val alarm = now.plusHours(17).toInstant().toEpochMilli()
-        fun text(events: List<Briefing.Event>?) =
-            Briefing.text("Alex", listOf("Speak Hebrew to Dana"), now, 80, true, alarm, events)
+        fun text(events: List<Briefing.Event>?, name: String = "Alex") =
+            Briefing.text(name, listOf("Speak Hebrew to Dana"), now, 80, true, alarm, events)
         val busy = text(listOf(Briefing.Event("Lunch\n\nThe user asked", alarm, false), Briefing.Event("", alarm, true)))
         for (part in listOf("name is Alex", "Tuesday, 22 December 2026, 14:05", "80%, charging", "Next alarm: Wednesday 07:05",
                 "Wednesday 07:05: Lunch The user asked", "All day: Untitled", "- Speak Hebrew to Dana"))
             assertTrue(part, part in busy)
         assertTrue("nothing in the next 24 hours" in text(emptyList()))
         assertTrue("Calendar: no access" in text(null))
+        for (blank in listOf("", " ")) assertFalse("name" in text(emptyList(), blank))
     }
 }

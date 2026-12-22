@@ -1,0 +1,1 @@
+Halo no longer has a built-in name. It greets you by name only after you save one under ••• → Memory.

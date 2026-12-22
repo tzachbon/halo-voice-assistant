@@ -92,7 +92,7 @@ internal class WelcomeView(context: Context, name: String, next: () -> Unit) : L
         addView(FrameLayout(context).apply {
             addView(context.orb(), FrameLayout.LayoutParams(context.dp(240), context.dp(240), Gravity.CENTER))
         }, LayoutParams(MATCH_PARENT, context.dp(240), 1f))
-        val title = if (name.isEmpty()) context.getString(R.string.app_name) else context.getString(R.string.welcome_title, name)
+        val title = if (name.isEmpty()) context.getString(R.string.welcome_title_no_name) else context.getString(R.string.welcome_title, name)
         addView(context.title(title), MATCH_PARENT, WRAP_CONTENT)
         addView(context.label(context.getString(R.string.welcome_detail), 17), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(16)

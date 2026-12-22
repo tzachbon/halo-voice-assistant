@@ -6,10 +6,10 @@ import org.json.JSONArray
 /** What the user asked Halo to remember. It stays in this app and is shared with ChatGPT when a session starts. */
 internal class Memory(context: Context) {
     private val store = context.getSharedPreferences("memory", Context.MODE_PRIVATE)
-    private val defaultName = context.getString(R.string.owner_name)
 
+    /** Empty until the user saves one. */
     var name: String
-        get() = store.getString("name", null) ?: defaultName
+        get() = store.getString("name", null).orEmpty()
         set(value) = store.edit().putString("name", value.trim().take(40)).apply()
 
     var notes: List<String>
