@@ -75,7 +75,7 @@ internal class LabelSpeech(
     /** One of Halo's own lines, in the language of the conversation. [told] learns whether all of it was read. */
     fun say(line: Line, told: ((Boolean) -> Unit)? = null) {
         if (closed) return
-        val known = line.words(language)
+        val known = line.words(language).copy(exact = told != null)
         val length = maxOf(known.text.length, known.english?.length ?: 0)
         // The end would be cut off, so all of it cannot be read.
         if (told != null && length > LONGEST) return told(false)
@@ -273,12 +273,15 @@ private class SystemVoice(private val context: Context, private val main: Handle
         if (voices.isEmpty()) {
             // Not every engine lists its voices, so let it choose.
             if (useAny(words.language)) return words.text
-            if (words.english == null || !useAny("en")) engine.defaultVoice?.let(engine::setVoice)
+            if (words.english != null && useAny("en")) return words.english
+            if (words.exact) return null
+            engine.defaultVoice?.let(engine::setVoice)
             return words.english ?: words.text
         }
         if (use(words.language, online)) return words.text
         // The engine's own choice could need the network, so take only a voice that can speak now.
-        val found = use("en", online) || voices.keys.filter { it.installed && (online || !it.online) }.any(::use)
+        val found = use("en", online) && (words.english != null || !words.exact) ||
+            !words.exact && voices.keys.filter { it.installed && (online || !it.online) }.any(::use)
         return if (found) words.english ?: words.text else null
     }
 

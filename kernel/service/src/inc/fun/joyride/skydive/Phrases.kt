@@ -1,7 +1,10 @@
 package inc.`fun`.joyride.skydive
 
-/** Text and the language to read it in. [english] says the same when that language has no voice. */
-internal data class Words(val text: String, val language: String, val english: String? = null)
+/**
+ * Text and the language to read it in. [english] says the same when that language has no voice.
+ * [exact] text must be understood, so it is never read by a voice of another language.
+ */
+internal data class Words(val text: String, val language: String, val english: String? = null, val exact: Boolean = false)
 
 /** Something Halo says itself. Names and messages inside it never decide which voice reads it. */
 internal data class Line(val english: String, val hebrew: String) {

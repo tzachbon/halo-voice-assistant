@@ -317,6 +317,7 @@ class SetupTest {
 
     private fun aShortcutStartsFromSetup(finished: Boolean) = withSetup(false, true, finished) {
         assumeFalse(SkydiveWindows.instance != null)
+        setup.edit().remove("asked_assistant").commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 assertTrue(a.controls().any { it is WelcomeView })

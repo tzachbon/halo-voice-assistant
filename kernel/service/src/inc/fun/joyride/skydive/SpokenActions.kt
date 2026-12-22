@@ -23,6 +23,8 @@ internal class SpokenActions(
 
     private class Held(val reply: Boolean, val speak: () -> Unit)
     private val held = ArrayDeque<Held>()
+    // A result is being read. It is said only once, so an answer must not replace it.
+    private var telling = false
 
     /** Nothing else may talk over an announcement. */
     val pending get() = queue.isNotEmpty()
@@ -58,10 +60,15 @@ internal class SpokenActions(
 
     private fun proceed() { if (pending) announce() else resume() }
 
-    /** An answer speaks at once, or after the announcements. Only the newest is kept. */
-    fun reply(speak: () -> Unit) {
+    /** An answer speaks at once, or after announcements and results. Only the newest is kept. */
+    fun reply(text: String, speak: () -> Unit) {
+        // Drawing and clearing marks come without text.
+        if (text.isBlank()) return
         held.removeAll { it.reply }
-        if (pending) held.add(Held(true, speak)) else speak()
+        if (pending || (telling && speaking())) held.add(Held(true, speak)) else {
+            telling = false
+            speak()
+        }
     }
 
     /** A result never cuts off an answer or an announcement. */
@@ -71,7 +78,13 @@ internal class SpokenActions(
     }
 
     /** Call this when the speaker falls silent. */
-    fun resume() { while (!pending && !speaking() && held.isNotEmpty()) held.removeFirst().speak() }
+    fun resume() {
+        while (!pending && !speaking() && held.isNotEmpty()) {
+            val next = held.removeFirst()
+            telling = !next.reply
+            next.speak()
+        }
+    }
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return

@@ -369,16 +369,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun skip() {
+        // Someone who only wanted to start goes back to Home.
+        val starting = pendingStart
         pendingStart = false
-        finishSetup()
+        finishSetup(offer = !starting)
     }
 
-    private fun finishSetup() {
+    private fun finishSetup(offer: Boolean = true) {
         accessStep = AccessStep.INTRO
         setup.edit().putBoolean("finished", true).apply()
         val resumeStart = pendingStart
         pendingStart = false
-        show(if (!resumeStart && offerAssistant) Page.ASSISTANT else Page.HOME)
+        show(if (offer && !resumeStart && offerAssistant) Page.ASSISTANT else Page.HOME)
         if (resumeStart) startVoice()
     }
 

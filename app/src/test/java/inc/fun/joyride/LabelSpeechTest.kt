@@ -14,6 +14,7 @@ class LabelSpeechTest {
     private var quiet = true
     private var ready: () -> Unit = {}
     private val voices = mutableListOf<String>()
+    private val exact = mutableListOf<Boolean>()
     private val online = mutableListOf<Boolean>()
     private val languages = mutableListOf<String>()
     private var detects = true
@@ -25,6 +26,7 @@ class LabelSpeechTest {
         override fun speak(words: Words, id: String, online: Boolean): Boolean {
             spoken.add(words.text)
             voices.add(words.language)
+            exact.add(words.exact)
             this@LabelSpeechTest.online.add(online)
             ids.add(id)
             return accepts
@@ -208,6 +210,14 @@ class LabelSpeechTest {
         assertEquals(listOf(true, false), states)
         assertEquals(listOf(true), told)
         assertEquals(1, idle)
+    }
+
+    @Test fun onlyAnAnnouncementInsistsOnAVoiceInItsLanguage() {
+        speech.reply("Hello")
+        speech.say(Phrases.sent)
+        speech.say(Phrases.calling("Dana")) {}
+        speech.failed(ids.last())
+        assertEquals(listOf(false, false, true, true), exact)
     }
 
     @Test fun anAnnouncementTooLongToReadIsRefused() {

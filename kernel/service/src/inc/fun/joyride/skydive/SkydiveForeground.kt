@@ -141,13 +141,16 @@ class SkydiveForeground : android.app.Service() {
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
     private fun say(line: Line) {
-        if (spoken.pending) spoken.result { speech?.say(line) } else speech?.say(line)
+        spoken.result { speech?.say(line) }
         controls?.announce(shown(line))
     }
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
-        if (spoken.cancel()) say(Phrases.cancelled) else end()
+        if (!spoken.cancel()) return end()
+        // This one replaces the announcement that is still being read.
+        speech?.say(Phrases.cancelled)
+        controls?.announce(shown(Phrases.cancelled))
     }
 
     private fun run(command: PhoneCommand) {
@@ -173,11 +176,7 @@ class SkydiveForeground : android.app.Service() {
             }
             "sms" -> spoken.add(key, Phrases.texting(person.name, command.text)) {
                 actions.sms(person.number, command.text) { ok ->
-                    if (active === this) {
-                        val line = if (ok) Phrases.sent else Phrases.notSent(person.name)
-                        spoken.result { speech?.say(line) }
-                        controls?.announce(shown(line))
-                    }
+                    if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                 }
             }
             "whatsapp" -> if (!actions.whatsapp(person.number, command.text)) say(Phrases.noWhatsapp)
@@ -261,7 +260,7 @@ class SkydiveForeground : android.app.Service() {
                         return done(true)
                     }
                     // Written ink is how Skydive answers the user.
-                    spoken.reply { speech?.reply(text) }
+                    spoken.reply(text) { speech?.reply(text) }
                     done(controls?.draw(p, w, h) == true)
                 }
                 "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))

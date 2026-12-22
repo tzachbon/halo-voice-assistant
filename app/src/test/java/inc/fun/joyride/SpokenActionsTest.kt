@@ -86,17 +86,31 @@ class SpokenActionsTest {
     @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {
         actions.add("a", line("one")) { log.add("did one") }
         read()
-        actions.reply { log.add("old answer") }
-        actions.reply { log.add("answer"); speaking = true }
+        actions.reply("text") { log.add("old answer") }
+        actions.reply("text") { log.add("answer"); speaking = true }
         actions.result { log.add("result") }
+        // A pen stroke or a clear is not an answer.
+        actions.reply(" ") { log.add("blank") }
         assertEquals(listOf("say one"), log)
         advance(SpokenActions.CANCEL_MS)
         assertEquals(listOf("say one", "did one", "answer"), log)
         speaking = false
         actions.resume()
         assertEquals("result", log.last())
-        actions.reply { log.add("next") }
+        actions.reply("text") { log.add("next") }
         assertEquals("next", log.last())
+    }
+
+    @Test fun anAnswerWaitsForAResultButReplacesAnOlderAnswer() {
+        actions.result { log.add("not sent"); speaking = true }
+        actions.reply("text") { log.add("answer") }
+        assertEquals(listOf("not sent"), log)
+        speaking = false
+        actions.resume()
+        assertEquals("answer", log.last())
+        speaking = true
+        actions.reply("text") { log.add("newer") }
+        assertEquals("newer", log.last())
     }
 
     @Test fun aRefusalCanBeCancelledAndCannotLoop() {
