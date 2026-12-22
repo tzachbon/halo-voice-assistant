@@ -91,6 +91,8 @@ internal class SkydiveAnnouncement(context: Context, private val durationMs: Lon
         if (besideCursor && persistent && value.endsWith("...") && ValueAnimator.areAnimatorsEnabled()) {
             showConnecting(value)
         } else words.text = value.trim()
+        // Words that wait for the user must all be readable, also in large type.
+        words.maxLines = if (persistent) 12 else 5
         removeCallbacks(expiry)
         if (visibility != VISIBLE) {
             visibility = VISIBLE

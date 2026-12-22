@@ -11,6 +11,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.widget.*
 import inc.`fun`.joyride.art.dp
+import inc.`fun`.joyride.skydive.Look
 import inc.`fun`.joyride.skydive.Phrases
 import inc.`fun`.joyride.skydive.VoiceOption
 import inc.`fun`.joyride.skydive.VoiceSettings
@@ -125,6 +126,7 @@ internal class VoicePicker private constructor(private val activity: Activity) {
         // Other languages have no translated sample, so the voice says the name of its language.
         val sample = if (option.language == "en" || option.language == "he") Phrases.sample.words(option.language).text
             else Locale.forLanguageTag(option.language).let { it.getDisplayLanguage(it) }
+        engine.setSpeechRate(Look(activity).rate)
         if (engine.setVoice(voices.getValue(option)) != TextToSpeech.SUCCESS ||
             engine.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "sample") != TextToSpeech.SUCCESS) sampleFailed()
     }

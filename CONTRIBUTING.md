@@ -24,8 +24,11 @@ node --test tests/*.test.mjs
 If you changed a screen, the overlay or the glow, also run the device tests on an emulator. They need no ChatGPT account.
 
 ```sh
-./gradlew connectedDebugAndroidTest  # Set ANDROID_SERIAL first
+# Set ANDROID_SERIAL first
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest
 ```
+
+`FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, on a test device, with `class` instead of `notClass`.
 
 [docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it. The [video benchmark](docs/benchmark.md) runs on a phone.
 

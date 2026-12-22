@@ -76,7 +76,7 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
 
     private val shader = RuntimeShader(SHADER)
     private val paint = Paint().apply { shader = this@AuraView.shader }
-    private val ring by lazy { HaloRing(grains = 300, core = false) }
+    private val ring by lazy { Grains(Pointer.HALO, grains = 300, core = false) }
     private var last = 0L
     private var phase = 0f
     private var energy = 0f

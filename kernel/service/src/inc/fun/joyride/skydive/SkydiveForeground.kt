@@ -95,7 +95,7 @@ class SkydiveForeground : android.app.Service() {
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"))
+            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs")) { covered = true }
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
@@ -156,21 +156,8 @@ class SkydiveForeground : android.app.Service() {
         controls?.announce(shown(Phrases.cancelled))
     }
 
-    private fun change(setting: String, value: String): Line {
-        when (setting) {
-            "panel" -> {
-                val open = !value.startsWith("close", ignoreCase = true)
-                controls?.settings(open)
-                return if (open) Phrases.settingsOpen else Phrases.settingsClosed
-            }
-            "name" -> if (value.isNotEmpty()) {
-                val memory = Memory(this)
-                memory.name = value
-                return Phrases.named(memory.name)
-            }
-        }
-        return Look(this).set(setting, value)?.let { Phrases.changed(setting, it) } ?: Phrases.noSetting
-    }
+    // The settings panel appeared or went away after the last picture, so a tap could land on something else.
+    private var covered = false
 
     private fun run(command: PhoneCommand) {
         val target = command.target
@@ -179,7 +166,7 @@ class SkydiveForeground : android.app.Service() {
         val key = command.copy(language = null)
         actions.missing(command.verb)?.let { return say(it) }
         when (command.verb) {
-            "set" -> return say(change(target.lowercase(), Memory.clean(command.text)))
+            "set" -> return say(Look(this).change(target.lowercase(), command.text) { controls?.settings(it) })
             "open" -> return say(actions.open(target)?.let {
                 // The panel would cover the app.
                 controls?.settings(false)
@@ -203,7 +190,7 @@ class SkydiveForeground : android.app.Service() {
                     if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                 }
             }
-            "whatsapp" -> if (!actions.whatsapp(person.number, command.text)) say(Phrases.noWhatsapp)
+            "whatsapp" -> if (actions.whatsapp(person.number, command.text)) controls?.settings(false) else say(Phrases.noWhatsapp)
         }
     }
 
@@ -234,6 +221,7 @@ class SkydiveForeground : android.app.Service() {
     }
 
     fun interruptInput() {
+        covered = false
         generation = if (target == null) -1L else ++serial
         gesture?.cancel()
         peer?.interrupt()
@@ -299,7 +287,14 @@ class SkydiveForeground : android.app.Service() {
                     }
                     else -> SkydiveEditor.apply(ax, window, p, null)
                 })
-                else -> gesture!!.apply(method, p, w, h, done)
+                else -> {
+                    // Refuse it once. Skydive then looks again.
+                    if (covered) {
+                        interruptInput()
+                        return done(false)
+                    }
+                    gesture!!.apply(method, p, w, h, done)
+                }
             }
         } catch (_: Exception) { done(false) }
     }

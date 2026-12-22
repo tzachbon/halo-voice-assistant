@@ -29,12 +29,24 @@ class LookTest {
         if (this@all is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).all())
     }
 
+    /** What Skydive writes, through to what Halo does and says. */
+    private fun ask(mark: String): Pair<Line, Boolean?> {
+        var panel: Boolean? = null
+        val command = PhoneCommand.parse(mark)!!
+        return look.change(command.target.lowercase(), command.text) { panel = it } to panel
+    }
+
     @Test fun onlyKnownSettingsChange() {
-        assertEquals("Buddy", look.set("pointer", " buddy "))
-        assertEquals(Pointer.BUDDY, look.pointer)
-        assertNull(look.set("pointer", "dragon"))
-        assertNull(look.set("volume", "normal"))
-        assertEquals(Pointer.BUDDY, look.pointer)
+        assertEquals(Phrases.changed("pointer", "Comet") to null, ask("@set/en pointer | comet"))
+        assertEquals(Pointer.COMET, look.pointer)
+        assertEquals(Phrases.changed("glow", "Vivid") to null, ask("@set/he glow | Vivid"))
+        assertEquals(Phrases.changed("speed", "Slow") to null, ask("@set speed|slow"))
+        assertEquals(Glow.VIVID to Speed.SLOW, look.glow to look.speed)
+        assertEquals(Phrases.settingsOpen to true, ask("@set/en panel | open"))
+        assertEquals(Phrases.settingsClosed to false, ask("@set/en panel | close"))
+        for (mark in listOf("@set pointer | dragon", "@set volume | normal", "@set panel", "@set panel | closed", "@set name | Dana"))
+            assertEquals(mark, Phrases.noSetting to null, ask(mark))
+        assertEquals(Pointer.COMET, look.pointer)
     }
 
     /** A voice change shows in the open panel, and a tap in the panel changes the pointer in place. */
@@ -60,17 +72,17 @@ class LookTest {
                 pointer.targetChanged(true)
                 parked = tip()
                 assertTrue(option("Arrow").isSelected)
-                look.set("pointer", "glove")
+                ask("@set/en pointer | comet")
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {
-                assertTrue(option("Glove").isSelected)
+                assertTrue(option("Comet").isSelected)
                 assertFalse(option("Arrow").isSelected)
                 assertEquals(parked.first, tip().first, .5f)
                 assertEquals(parked.second, tip().second, .5f)
-                assertTrue(option("Comet").performClick())
+                assertTrue(option("Halo").performClick())
             }
-            assertEquals(Pointer.COMET, look.pointer)
+            assertEquals(Pointer.HALO, look.pointer)
         }
     }
 }

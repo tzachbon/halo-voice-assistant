@@ -36,8 +36,8 @@ internal object Phrases {
     /** Said once, in the first session after setup. */
     fun firstCall(name: String) = greeting(name).let { hey ->
         val (english, hebrew) = hey.english.substringBefore(',') to hey.hebrew.substringBefore(',')
-        Line("$english, you did it! Now say: open your settings and make your pointer Buddy.",
-            "$hebrew, זה עובד! עכשיו אפשר להגיד: פתח את ההגדרות שלך ותחליף את הסמן ל-Buddy.")
+        Line("$english, you did it! Now say: open your settings and make your pointer Comet.",
+            "$hebrew, זה עובד! עכשיו אפשר להגיד: פתח את ההגדרות שלך ותחליף את הסמן ל-Comet.")
     }
 
     val settingsOpen = Line("Here are my settings. Tell me what to change.", "אלה ההגדרות שלי. מה לשנות?")
@@ -45,7 +45,6 @@ internal object Phrases {
     private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור")
     fun changed(setting: String, value: String) =
         Line("Done. My $setting is now $value.", "בוצע. ${settings.getValue(setting)} עכשיו: $value.")
-    fun named(name: String) = Line("Nice to meet you, $name.", "נעים להכיר, $name.")
     val noSetting = Line("I don't have that option. Say open your settings to see them all.",
         "אין לי אפשרות כזאת. אפשר לבקש ממני לפתוח את ההגדרות שלי ולראות הכול.")
 

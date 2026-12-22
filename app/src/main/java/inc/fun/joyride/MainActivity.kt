@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
             field = step
         }
     private var accessDenied = false
-    // The user went to choose the assistant. Halo starts when they come back with it chosen.
+    // The user was asked to choose the assistant. Halo starts when they come back with it chosen.
     private var awaitingAssistant = false
     private var widgetStart = false
     private var offerWidget = false
@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
                 if (isAssistant) view.show(getString(R.string.assistant_done_title), getString(R.string.assistant_done_help),
                     getString(R.string.talk_to_halo), canSkip = true)
                 else {
+                    awaitingAssistant = true
                     view.show(getString(R.string.assistant_title),
                         TextUtils.expandTemplate(getText(R.string.assistant_help), getString(R.string.app_name)),
                         getString(R.string.open_assistant_settings), canSkip = true)
@@ -399,7 +400,6 @@ class MainActivity : ComponentActivity() {
 
     /** Android lets only the user choose the assistant, so this opens the page where they can. */
     private fun openAssistantSettings() {
-        awaitingAssistant = true
         for (action in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) try {
             return startActivity(Intent(action))
         } catch (_: ActivityNotFoundException) {

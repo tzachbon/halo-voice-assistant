@@ -29,7 +29,7 @@ class OverlayTest {
             scenario.onActivity { activity ->
                 pointer = SkydivePointer(activity)
                 pointer.connecting()
-                bubble = pointer.getChildAt(2) as SkydiveAnnouncement
+                bubble = pointer.getChildAt(1) as SkydiveAnnouncement
                 bubble.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     if (bubble.isShown && bubble.width > bubble.paddingLeft + bubble.paddingRight)
                         shown.countDown()
@@ -42,7 +42,7 @@ class OverlayTest {
             repeat(8) {
                 scenario.onActivity {
                     val words = bubble.getChildAt(0) as TextView
-                    val joy = pointer.getChildAt(1)
+                    val joy = pointer.getChildAt(0)
                     assertTrue(bubble.left > joy.x + joy.width && bubble.right <= pointer.width)
                     assertEquals(pointer.height / 3f, bubble.y + bubble.height / 2f, 1f)
                     positions.add(listOf(bubble.x, bubble.y, words.x, words.y, joy.x, joy.y,
@@ -123,7 +123,7 @@ class OverlayTest {
                 pointer = SkydivePointer(activity)
                 activity.addContentView(pointer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
                 pointer.greet("Hey Alex, how can I help?")
-                greeting = pointer.getChildAt(2) as SkydiveAnnouncement
+                greeting = pointer.getChildAt(1) as SkydiveAnnouncement
                 assertFalse(greeting.isShown)
                 greeting.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     if (greeting.isShown && greeting.width > greeting.paddingLeft + greeting.paddingRight)
@@ -134,7 +134,7 @@ class OverlayTest {
             assertTrue(parked.await(3, TimeUnit.SECONDS))
             // Joy keeps animating, so don't wait for ActivityScenario's idle check.
             driver.runOnMainSync {
-                val cursor = pointer.getChildAt(1)
+                val cursor = pointer.getChildAt(0)
                 val text = greeting.getChildAt(0) as TextView
                 assertEquals("Hey Alex, how can I help?", text.text.toString())
                 assertEquals(Color.WHITE, text.currentTextColor)
@@ -160,11 +160,11 @@ class OverlayTest {
             driver.runOnMainSync {
                 assertFalse(greeting.isShown)
                 pointer.targetChanged(false)
-                assertEquals(0f, pointer.getChildAt(1).rotation, 0f)
+                assertEquals(0f, pointer.getChildAt(0).rotation, 0f)
                 pointer.targetChanged(true)
                 pointer.greet("Hey Alex, how can I help?")
                 assertFalse(greeting.isShown)
-                assertEquals(3, pointer.childCount)
+                assertEquals(2, pointer.childCount)
                 pointer.targetChanged(false)
             }
         }
@@ -184,7 +184,7 @@ class OverlayTest {
                 val size = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
                 for (x in listOf(10f, 790f)) for (y in listOf(10f, 790f)) {
                     val pointer = SkydivePointer(activity)
-                    val cursor = pointer.getChildAt(1)
+                    val cursor = pointer.getChildAt(0)
                     // A first move can arrive before WindowManager has laid out the overlay.
                     pointer.targetChanged(true)
                     pointer.point(x, y)
@@ -209,7 +209,7 @@ class OverlayTest {
             lateinit var pointer: SkydivePointer
             scenario.onActivity { activity ->
                 pointer = SkydivePointer(activity)
-                assertEquals(0f, pointer.getChildAt(1).alpha, 0f)
+                assertEquals(0f, pointer.getChildAt(0).alpha, 0f)
                 pointer.targetChanged(true)
                 pointer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> laidOut.countDown() }
                 activity.addContentView(pointer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -218,7 +218,7 @@ class OverlayTest {
             val x = 80f
             val y = 210f
             scenario.onActivity {
-                val cursor = pointer.getChildAt(1)
+                val cursor = pointer.getChildAt(0)
                 assertEquals(1f, cursor.alpha, 0f)
                 pointer.point(x, y)
                 pointer.point(x, y, press = true)
@@ -233,7 +233,7 @@ class OverlayTest {
             }
             assertTrue(arrived.await(3, TimeUnit.SECONDS))
             scenario.onActivity {
-                val cursor = pointer.getChildAt(1)
+                val cursor = pointer.getChildAt(0)
                 pointer.targetChanged(true)
                 assertEquals(1f, cursor.alpha, 0f)
                 pointer.targetChanged(false)

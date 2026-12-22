@@ -6,9 +6,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 - After you choose Halo as your assistant, it starts by itself and tells you what to say first. Setup shows an animation of the steps.
 - New look: fine dots line the edge of the screen and pile up with your voice. The pointer is a ring of particles.
-- Seven pointers to choose from: Halo, Buddy, Comet, Spark, Plane, Glove and Arrow.
+- Three pointers, all made of particles: Halo, Arrow and Comet.
 - Halo has its own small settings panel for the pointer, glow and speaking speed. Say “open your settings”, or tap **••• → Settings**. You can also just say “make your pointer Comet”.
 - **••• → Reset Halo** runs setup again or erases everything. It replaces **Replay setup**.
+- “Open phone settings” works in every phone language.
 - Halo no longer has a built-in name. It greets you by name only after you save one under **••• → Memory**.
 
 ## 0.3.0

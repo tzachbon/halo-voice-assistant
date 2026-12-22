@@ -6,16 +6,16 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Grains that fall behind the ring as it moves, and scatter when it taps. All lengths are in pixels. */
-internal class HaloTrail(private val ring: Float, private val unit: Float, private val random: Random = Random.Default) {
+/** Grains that fall behind the pointer as it moves, and scatter when it taps. All lengths are in pixels. */
+internal class HaloTrail(private val unit: Float, private val random: Random = Random.Default) {
     companion object { const val MOST = 260 }
 
-    private class Grain {
+    class Grain {
         var x = 0f; var y = 0f; var vx = 0f; var vy = 0f
         var age = 0f; var life = 0f; var size = 0f; var turn = 0f
     }
 
-    private val all = Array(MOST) { Grain() }
+    val all = Array(MOST) { Grain() }
     var count = 0
         private set
     private var lastX = Float.NaN
@@ -26,8 +26,8 @@ internal class HaloTrail(private val ring: Float, private val unit: Float, priva
         lastX = Float.NaN
     }
 
-    /** Moves everything by [dt] seconds. The ring's center is now at [x], [y]. */
-    fun step(dt: Float, x: Float, y: Float) {
+    /** Moves everything by [dt] seconds. The pointer is now at [x], [y]. Grains start [spread] away from it. */
+    fun step(dt: Float, x: Float, y: Float, spread: Float) {
         var i = 0
         while (i < count) {
             val grain = all[i]
@@ -48,23 +48,23 @@ internal class HaloTrail(private val ring: Float, private val unit: Float, priva
             val dy = y - lastY
             repeat((hypot(dx, dy) / unit * .8f).toInt().coerceAtMost(16)) {
                 val back = random.nextFloat()
-                add(x - dx * back, y - dy * back, 7f * unit, .3f + .55f * random.nextFloat())
+                add(x - dx * back, y - dy * back, spread, 7f * unit, .3f + .55f * random.nextFloat())
             }
         }
         lastX = x
         lastY = y
     }
 
-    fun burst(x: Float, y: Float) = repeat(90) {
-        add(x, y, (35f + 82f * random.nextFloat()) * unit, .3f + .45f * random.nextFloat())
+    fun burst(x: Float, y: Float, spread: Float) = repeat(90) {
+        add(x, y, spread, (35f + 82f * random.nextFloat()) * unit, .3f + .45f * random.nextFloat())
     }
 
-    private fun add(x: Float, y: Float, speed: Float, life: Float) {
+    private fun add(x: Float, y: Float, spread: Float, speed: Float, life: Float) {
         if (count == MOST) return
         val angle = random.nextFloat() * 2 * PI.toFloat()
         all[count++].let {
-            it.x = x + cos(angle) * ring
-            it.y = y + sin(angle) * ring
+            it.x = x + cos(angle) * spread
+            it.y = y + sin(angle) * spread
             it.vx = cos(angle) * speed
             it.vy = sin(angle) * speed
             it.age = 0f
@@ -74,7 +74,7 @@ internal class HaloTrail(private val ring: Float, private val unit: Float, priva
         }
     }
 
-    fun each(draw: (x: Float, y: Float, radius: Float, alpha: Float, turn: Float) -> Unit) {
+    inline fun each(draw: (x: Float, y: Float, radius: Float, alpha: Float, turn: Float) -> Unit) {
         for (i in 0 until count) all[i].let { draw(it.x, it.y, it.size, 1f - it.age / it.life, it.turn) }
     }
 }

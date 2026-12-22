@@ -272,7 +272,7 @@ private class SkydiveAccessView(context: Context, switch: () -> Unit) :
 }
 
 private class AccessArt(context: Context) : View(context) {
-    private val pointer = requireNotNull(context.getDrawable(Look(context).pointer.art)).apply { setBounds(53, 61, 175, 183) }
+    private val pointer = requireNotNull(context.getDrawable(Look(context).pointer.art)).apply { setBounds(54, 56, 174, 176) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = RadialGradient(120f, 120f, 120f, 0x667d4dff, Color.TRANSPARENT, Shader.TileMode.CLAMP)
 

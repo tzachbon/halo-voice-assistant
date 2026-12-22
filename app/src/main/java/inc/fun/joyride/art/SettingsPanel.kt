@@ -47,7 +47,7 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
             }, WRAP_CONTENT, WRAP_CONTENT)
         }, MATCH_PARENT, WRAP_CONTENT)
         heading(R.string.setting_pointer)
-        for (row in Pointer.entries.chunked(4)) row(row, 4, { look.pointer }) { look.pointer = it }
+        row(Pointer.entries, 3, { look.pointer }) { look.pointer = it }
         heading(R.string.setting_glow)
         row(Glow.entries, 3, { look.glow }) { look.glow = it }
         heading(R.string.setting_speed)

@@ -11,7 +11,9 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /** The cursor, ink and messages never intercept user touches. */
-internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: Long) : AutoCloseable {
+internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: Long,
+    /** Runs when the settings panel covers part of the screen, or uncovers it. */
+    private val covered: () -> Unit = {}) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
     private fun dp(v: Int) = (v * ax.resources.displayMetrics.density).roundToInt()
     private fun layout(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(w, h, TYPE_ACCESSIBILITY_OVERLAY,
@@ -70,9 +72,9 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     fun settings(open: Boolean) {
         if (!open) {
-            settings?.let(wm::removeViewImmediate)
+            wm.removeViewImmediate(settings ?: return)
             settings = null
-            return
+            return covered()
         }
         if (settings != null) return
         pointer.dismissGreeting()
@@ -89,6 +91,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
                 title = "Halo settings"
             })
         }
+        covered()
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100) {

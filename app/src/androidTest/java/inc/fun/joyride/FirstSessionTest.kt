@@ -128,11 +128,11 @@ class FirstSessionTest {
             val spot = Rect()
             driver.runOnMainSync {
                 val at = IntArray(2)
-                val buddy = panel()!!.all().single { it.contentDescription == "Buddy" }.also { it.getLocationOnScreen(at) }
-                spot.set(at[0], at[1], at[0] + buddy.width, at[1] + buddy.height)
+                val comet = panel()!!.all().single { it.contentDescription == "Comet" }.also { it.getLocationOnScreen(at) }
+                spot.set(at[0], at[1], at[0] + comet.width, at[1] + comet.height)
             }
             shell("input tap ${spot.centerX()} ${spot.centerY()}")
-            waitFor("Buddy") { look.pointer == Pointer.BUDDY }
+            waitFor("Comet") { look.pointer == Pointer.COMET }
             assertEquals(home, ax.target()?.app)
             val image = automation.takeScreenshot()
             java.io.File(context.getExternalFilesDir("pictures"), "session-panel.png").outputStream().use {

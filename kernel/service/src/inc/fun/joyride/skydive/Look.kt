@@ -6,16 +6,14 @@ import android.provider.Settings
 import android.view.View
 import inc.`fun`.joyride.R
 
-/** [x] and [y] are the point that taps, inside the 44 dp picture. */
-internal enum class Pointer(val art: Int, val x: Float, val y: Float, val upright: Boolean = false) {
-    HALO(R.drawable.pointer_halo, 22f, 22f),
-    // It has a face, so it never turns upside down.
-    BUDDY(R.drawable.pointer_buddy, 4f, 4f, upright = true),
-    COMET(R.drawable.pointer_comet, 13f, 13f),
-    SPARK(R.drawable.pointer_spark, 21f, 23f),
-    PLANE(R.drawable.pointer_plane, 4f, 4f),
-    GLOVE(R.drawable.pointer_glove, 16f, 4f),
-    ARROW(R.drawable.cursor, 4f, 4f),
+/**
+ * [art] is a still picture for lists and messages. [x] and [y] are the point that taps, inside a 44 dp box.
+ * [half] is the size [Grains] draws at, and loose grains start [spread] from that point, all in dp.
+ */
+internal enum class Pointer(val art: Int, val x: Float, val y: Float, val half: Float, val spread: Float) {
+    HALO(R.drawable.pointer_halo, 22f, 22f, 41f, 27f),
+    ARROW(R.drawable.pointer_arrow, 4.3f, 3f, 34f, 5f),
+    COMET(R.drawable.pointer_comet, 6.2f, 6.2f, 36f, 8f),
 }
 
 internal enum class Glow(val strength: Float) { CALM(.6f), NORMAL(1f), VIVID(1.5f) }
@@ -41,13 +39,21 @@ internal class Look(private val context: Context) {
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f
 
-    /** The new value, or null when there is no such setting or value. */
-    fun set(setting: String, value: String): String? = when (setting) {
-        "pointer" -> pick<Pointer>(value)?.also { pointer = it }
-        "glow" -> pick<Glow>(value)?.also { glow = it }
-        "speed" -> pick<Speed>(value)?.also { speed = it }
-        else -> null
-    }?.label
+    /** Carries out a spoken change and returns what to say. [panel] shows or hides the settings panel. */
+    fun change(setting: String, value: String, panel: (Boolean) -> Unit): Line {
+        val now = when (setting) {
+            "panel" -> return when (value.lowercase()) {
+                "open" -> Phrases.settingsOpen.also { panel(true) }
+                "close" -> Phrases.settingsClosed.also { panel(false) }
+                else -> Phrases.noSetting
+            }
+            "pointer" -> pick<Pointer>(value)?.also { pointer = it }
+            "glow" -> pick<Glow>(value)?.also { glow = it }
+            "speed" -> pick<Speed>(value)?.also { speed = it }
+            else -> null
+        }
+        return if (now == null) Phrases.noSetting else Phrases.changed(setting, now.label)
+    }
 
     /** Runs [changed] when [view] appears and after each change while it is on screen. */
     fun watch(view: View, changed: () -> Unit) {

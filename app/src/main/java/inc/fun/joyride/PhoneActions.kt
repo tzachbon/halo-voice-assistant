@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.*
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
@@ -112,6 +113,8 @@ internal class PhoneActions(private val context: Context) {
 
     /** The name of the opened app. */
     fun open(words: String): String? {
+        // Apps are listed in the phone's language, but Skydive asks for this one in English.
+        if (words.equals("settings", ignoreCase = true)) return "Settings".takeIf { start(Intent(Settings.ACTION_SETTINGS)) }
         val packages = context.packageManager
         val apps = packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
             PackageManager.ResolveInfoFlags.of(0))

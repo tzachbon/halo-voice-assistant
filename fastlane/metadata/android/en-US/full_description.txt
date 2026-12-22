@@ -1,4 +1,4 @@
-Halo is an experimental voice assistant. Choose it as your phone's digital assistant, hold the power button and talk. It can open apps, tap, scroll and type on the screen, call people, send texts and remember what you tell it. A glow around the screen shows when it listens, speaks and works.
+Halo is an experimental voice assistant. Choose it as your phone's digital assistant, hold the power button and talk. It can open apps, tap, scroll and type on the screen, call people, send texts and remember what you tell it. Fine dots around the screen follow your voice and show when it listens, speaks and works.
 
 It needs Android 13 or later on an ARM phone, and ChatGPT Pro with access to Skydive. Pro accounts in the EU/EEA, Switzerland and the UK don't have it.
 
