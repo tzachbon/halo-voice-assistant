@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
 import android.view.*
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.DecelerateInterpolator
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
     }
     private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME }
     private val login by lazy { ChatLogin(applicationContext) }
+    private val memory by lazy { Memory(this) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
     private val live get() = SkydiveForeground.active != null
     private val connected get() = SkydiveWindows.instance != null
@@ -58,7 +60,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var pages: FrameLayout
     private val current get() = pages.getChildAt(pages.childCount - 1)
     private lateinit var page: Page
-    private var unwrapped = false
     private var awaitingLogin = false
     private enum class AccessStep { INTRO, GUIDE, RETRY }
     private var accessStep = AccessStep.INTRO
@@ -85,7 +86,6 @@ class MainActivity : ComponentActivity() {
         pages = FrameLayout(this)
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
         setContentView(container)
-        unwrapped = state?.getBoolean("unwrapped") == true
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
@@ -106,7 +106,6 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putString("page", page.name)
-        out.putBoolean("unwrapped", (current as? WelcomeView)?.unwrapped ?: unwrapped)
         out.putBoolean("awaitingLogin", awaitingLogin)
         out.putString("accessStep", accessStep.name)
         out.putBoolean("accessDenied", accessDenied)
@@ -124,8 +123,7 @@ class MainActivity : ComponentActivity() {
         }
         if (intro == null) pages.removeAllViews()
         val screen = when (next) {
-            Page.WELCOME -> WelcomeView(this, unwrapped) {
-                unwrapped = true
+            Page.WELCOME -> WelcomeView(this, memory.name) {
                 setup.edit().putBoolean("welcomed", true).apply()
                 show(Page.SIGN_IN)
             }
@@ -133,11 +131,10 @@ class MainActivity : ComponentActivity() {
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
-            }, ::options) { browse(Uri.parse("https://discord.gg/qYBbGmwBhr")) }
+            }, ::options)
         }
         pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
         if (intro != null) {
-            // Cover the greeting in place. Joy stays at his final pose until the new page passes.
             intro.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             screen.setBackgroundColor(Color.BLACK)
             screen.translationX = intro.width.toFloat()
@@ -153,7 +150,7 @@ class MainActivity : ComponentActivity() {
 
     private fun goBack() {
         when (page) {
-            Page.SIGN_IN -> { unwrapped = true; show(Page.WELCOME) }
+            Page.SIGN_IN -> show(Page.WELCOME)
             Page.ACCESS -> {
                 if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
                 when (accessStep) {
@@ -236,14 +233,6 @@ class MainActivity : ComponentActivity() {
                 val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
                 view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
             }
-        }
-    }
-
-    private fun browse(uri: Uri) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -336,7 +325,7 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             accessStep = AccessStep.RETRY
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Touch and hold Joyride, then tap App info.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Touch and hold Halo, then tap App info.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -400,6 +389,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun editMemory() {
+        fun field(hint: Int, text: String, lines: Int) = EditText(this).apply {
+            setHint(hint)
+            contentDescription = getString(hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                (if (lines > 1) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+            minLines = lines
+            gravity = Gravity.TOP or Gravity.START
+            setText(text)
+        }
+        val name = field(R.string.memory_name, memory.name, 1)
+        val notes = field(R.string.memory_notes, memory.notes.joinToString("\n"), 5)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(name)
+            addView(notes)
+        }
+        dialog = AlertDialog.Builder(this).setTitle(R.string.memory).setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.save) { _, _ ->
+                memory.name = name.text.toString()
+                val lines = notes.text.lines().map(Memory::clean).filter { it.isNotEmpty() }
+                var skipped = false
+                memory.notes = lines.fold(emptyList()) { all, line -> Memory.remember(all, line) ?: all.also { skipped = true } }
+                if (skipped) Toast.makeText(this, R.string.memory_trimmed, Toast.LENGTH_LONG).show()
+            }.show()
+    }
+
+    private fun missingPermissions() = PhoneActions.PERMISSIONS
+        .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray()
+
     private fun options(anchor: View) {
         if (pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
@@ -414,6 +435,14 @@ class MainActivity : ComponentActivity() {
             popup = options
             return options.show()
         }
+        options.menu.add(R.string.memory).setOnMenuItemClickListener {
+            editMemory()
+            true
+        }
+        if (missingPermissions().isNotEmpty()) options.menu.add(R.string.allow_phone).setOnMenuItemClickListener {
+            requestPermissions(missingPermissions(), PHONE)
+            true
+        }
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true
@@ -424,7 +453,6 @@ class MainActivity : ComponentActivity() {
         }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
-                unwrapped = false
                 show(Page.WELCOME)
                 true
             }
@@ -458,9 +486,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestVoicePermissions() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE)
-        else share()
+        val microphone = Manifest.permission.RECORD_AUDIO
+        // Ask for calls, texts and calendar only once. The menu can ask again.
+        val extra = if (setup.getBoolean("asked_phone", false)) emptyArray() else missingPermissions()
+        val wanted = if (checkSelfPermission(microphone) != PackageManager.PERMISSION_GRANTED) arrayOf(microphone) + extra else extra
+        setup.edit().putBoolean("asked_phone", true).apply()
+        if (wanted.isEmpty()) share() else requestPermissions(wanted, MICROPHONE)
     }
 
     private fun share() {
@@ -476,8 +507,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, names, grants)
+        // Android stops asking after two refusals. Only its settings can allow it then.
+        if (code == PHONE && missingPermissions().any { !shouldShowRequestPermissionRationale(it) })
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         if (code != MICROPHONE || !pendingStart) return
-        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) share()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) share()
         else {
             pendingStart = false
             message = "Allow microphone access to start a voice session."
@@ -546,6 +580,7 @@ class MainActivity : ComponentActivity() {
 
         private const val MICROPHONE = 1
         private const val SCREEN = 2
+        private const val PHONE = 3
         private val visible = MutableStateFlow<MainActivity?>(null)
         private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
         private const val RETURN_TIMEOUT_MS = 180_000L

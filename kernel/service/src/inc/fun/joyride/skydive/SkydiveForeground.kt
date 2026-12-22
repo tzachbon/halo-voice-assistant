@@ -11,6 +11,10 @@ import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
 import inc.`fun`.joyride.MainActivity
+import inc.`fun`.joyride.Memory
+import inc.`fun`.joyride.Person
+import inc.`fun`.joyride.PhoneActions
+import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,14 +70,24 @@ class SkydiveForeground : android.app.Service() {
         manager.createNotificationChannel(NotificationChannel("session", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
-            .setContentTitle(getString(R.string.session_active)).setContentText("Tap to stop sharing and control")
+            .setContentTitle(getString(R.string.session_active)).setContentText(getString(R.string.tap_to_stop))
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         val sharing = if (projection != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
         startForeground(1, note, sharing or audio)
         microphone = if (task.isEmpty()) SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
-            status = { if (active === this) MainActivity.update(getString(it)) }
+            status = {
+                if (active === this) {
+                    controls?.show(when (it) {
+                        R.string.microphone_muted, R.string.connecting_muted -> Aura.MUTED
+                        R.string.speaking -> Aura.SPEAKING
+                        R.string.listening -> Aura.LISTENING
+                        else -> Aura.CONNECTING
+                    })
+                    MainActivity.update(getString(it))
+                }
+            }
         ) else null
         speech = microphone?.let { LabelSpeech.create(this, main, it) }
         current.value = this
@@ -96,7 +110,11 @@ class SkydiveForeground : android.app.Service() {
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
-        controls?.connected(voice)
+        val name = Memory(this).name
+        val greeting = if (name.isEmpty()) getString(R.string.greeting_unnamed) else getString(R.string.voice_greeting, name)
+        controls?.connected(greeting.takeIf { voice })
+        // Speak first, so the microphone opens only once the greeting has ended.
+        if (voice) speech?.reply(greeting)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
@@ -104,6 +122,54 @@ class SkydiveForeground : android.app.Service() {
 
     internal fun setMicrophoneMuted(value: Boolean) {
         if (active === this) microphone?.mute(value)
+    }
+
+    internal fun heard(level: Float) { controls?.level(level) }
+
+    private val actions by lazy { PhoneActions(ax) }
+    private val waiting = Any()
+    private val spoken = SpokenActions(SystemClock::uptimeMillis,
+        { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
+        { main.removeCallbacksAndMessages(waiting) },
+        { speech?.reply(it); controls?.announce(it) })
+
+    private fun say(text: String) {
+        if (!spoken.pending) speech?.reply(text)
+        controls?.announce(text)
+    }
+
+    /** The assistant gesture during a session: cancel what is about to happen, or stop. */
+    internal fun gestureAgain() {
+        if (spoken.cancel()) say(getString(R.string.action_cancelled)) else end()
+    }
+
+    private fun run(command: PhoneCommand) {
+        val target = command.target
+        actions.missing(command.verb)?.let { return say(it) }
+        when (command.verb) {
+            "open" -> return say(actions.open(target)?.let { getString(R.string.opening, it) }
+                ?: getString(R.string.no_app, target))
+            "remember" -> return say(if (Memory(this).remember(target)) getString(R.string.remembered, target) else getString(R.string.memory_full))
+            "forget" -> return say(Memory(this).forget(target)?.let { getString(R.string.forgotten, it) }
+                ?: getString(R.string.not_remembered))
+        }
+        if (command.verb != "call" && command.text.isEmpty()) return say(getString(R.string.what_message))
+        val person = when (val found = actions.person(target)) {
+            is Person.Unclear -> return say(found.question)
+            is Person.Found -> found
+        }
+        when (command.verb) {
+            "call" -> spoken.add(command, getString(R.string.calling, person.name)) {
+                // The call needs the microphone.
+                if (actions.call(person.number)) end() else say(getString(R.string.call_failed))
+            }
+            "sms" -> spoken.add(command, getString(R.string.texting, person.name, command.text)) {
+                actions.sms(person.number, command.text) { ok ->
+                    if (active === this) say(if (ok) getString(R.string.sent) else getString(R.string.not_sent, person.name))
+                }
+            }
+            "whatsapp" -> if (!actions.whatsapp(person.number, command.text)) say(getString(R.string.no_whatsapp))
+        }
     }
 
     private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height())
@@ -166,6 +232,7 @@ class SkydiveForeground : android.app.Service() {
         observe()
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        if (method != "skydive_label" && method != "skydive_ink") controls?.work()
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
@@ -176,8 +243,13 @@ class SkydiveForeground : android.app.Service() {
                     done(controls?.announce(text) == true)
                 }
                 "skydive_ink" -> {
+                    val text = p.optString("text")
+                    PhoneCommand.parse(text)?.let {
+                        run(it)
+                        return done(true)
+                    }
                     // Written ink is how Skydive answers the user.
-                    speech?.reply(p.optString("text"))
+                    if (!spoken.pending) speech?.reply(text)
                     done(controls?.draw(p, w, h) == true)
                 }
                 "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))

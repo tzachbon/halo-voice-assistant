@@ -5,10 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View.MeasureSpec
-import android.widget.ImageView
 import androidx.core.view.allViews
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.AccessGuide
+import inc.`fun`.joyride.skydive.AuraView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,19 +17,19 @@ import java.io.File
 import java.util.Locale
 
 class GalaxyGuideTest {
-    @Test fun onlyTheHelpVideoCanReplaceJoy() {
+    @Test fun onlyTheHelpGuideReplacesThePicture() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             for (profile in AccessGuide.entries.filter { it != AccessGuide.ANDROID }) {
                 val page = SetupView(instrumentation.targetContext, true, {}, {}, {})
-                fun hasJoy() = page.allViews.any { it is SkyView || it.javaClass == ImageView::class.java }
+                fun hasPicture() = page.allViews.any { it is AuraView }
                 fun help(retry: Boolean) = page.showAccessHelp(retry, {}, {}, profile)
-                assertTrue(hasJoy())
+                assertTrue(hasPicture())
                 help(false)
-                assertFalse(hasJoy())
+                assertFalse(hasPicture())
                 assertEquals(1, page.allViews.count { it is GalaxyGuideView })
                 help(true)
-                assertTrue(hasJoy())
+                assertTrue(hasPicture())
                 assertFalse(page.allViews.any { it is GalaxyGuideView })
             }
         }

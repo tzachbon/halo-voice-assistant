@@ -1,0 +1,52 @@
+package inc.`fun`.joyride
+
+import android.content.Context
+import org.json.JSONArray
+
+/** What the user asked Halo to remember. It stays in this app and is shared with ChatGPT when a session starts. */
+internal class Memory(context: Context) {
+    private val store = context.getSharedPreferences("memory", Context.MODE_PRIVATE)
+    private val defaultName = context.getString(R.string.owner_name)
+
+    var name: String
+        get() = store.getString("name", null) ?: defaultName
+        set(value) = store.edit().putString("name", value.trim().take(40)).apply()
+
+    var notes: List<String>
+        get() = JSONArray(store.getString("notes", "[]")).let { all -> List(all.length(), all::getString) }
+        set(value) = store.edit().putString("notes", JSONArray(value).toString()).apply()
+
+    /** False when there is no room left. */
+    fun remember(note: String): Boolean {
+        val next = remember(notes, note) ?: return false
+        notes = next
+        return true
+    }
+
+    /** The forgotten note, or null if nothing or more than one thing matches. */
+    fun forget(words: String): String? {
+        val note = match(notes, words) ?: return null
+        notes = notes - note
+        return note
+    }
+
+    companion object {
+        // Every note is sent with every session, so keep the total small.
+        const val MAX_CHARS = 3_000
+
+        fun clean(text: String) = text.replace(Regex("\\s+"), " ").trim()
+
+        fun remember(notes: List<String>, raw: String): List<String>? {
+            val note = clean(raw)
+            val next = notes.filterNot { it.equals(note, ignoreCase = true) } + note
+            return next.takeIf { note.isNotEmpty() && next.sumOf(String::length) <= MAX_CHARS }
+        }
+
+        fun match(notes: List<String>, raw: String): String? {
+            val words = clean(raw)
+            if (words.isEmpty()) return null
+            return notes.firstOrNull { it.equals(words, ignoreCase = true) }
+                ?: notes.singleOrNull { it.contains(words, ignoreCase = true) }
+        }
+    }
+}

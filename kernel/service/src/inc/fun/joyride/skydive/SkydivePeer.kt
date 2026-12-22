@@ -4,6 +4,7 @@ import android.content.*
 import android.media.projection.MediaProjection
 import android.os.*
 import android.util.Log
+import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.*
@@ -72,6 +73,14 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     private fun finish(reason: String?, denied: Boolean = false) {
         main.post { if (!closed) owner.end(reason, accessDenied = denied) }
     }
+    // Used only by WebRTC's recording thread, and only to animate the aura.
+    private var spectrum: VoiceSpectrum? = null
+    private fun heard(samples: JavaAudioDeviceModule.AudioSamples) {
+        if (closed || samples.channelCount != 1) return
+        val meter = spectrum?.takeIf { it.rate == samples.sampleRate } ?: VoiceSpectrum(samples.sampleRate).also { spectrum = it }
+        val level = meter.add(samples.data)?.max()?.toFloat() ?: return
+        main.post { if (!closed) owner.heard(level) }
+    }
     private fun send(text: String) {
         if (closed) return
         scope.launch {
@@ -130,7 +139,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 check(encoder.supportedCodecs.isNotEmpty())
                 val builder = PeerConnectionFactory.builder().setVideoEncoderFactory(encoder)
                     .setVideoDecoderFactory(HardwareVideoDecoderFactory(context))
-                val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext).createAudioDeviceModule() else null
+                val device = if (voice) JavaAudioDeviceModule.builder(owner.applicationContext)
+                    .setSamplesReadyCallback(::heard).createAudioDeviceModule() else null
                 val f = try {
                     if (device != null) builder.setAudioDeviceModule(device)
                     builder.createPeerConnectionFactory()
@@ -169,14 +179,15 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 stage = "Sign-in or signaling"
                 val answer = withContext(Dispatchers.IO) {
                     var refresh = false
+                    val briefing = if (voice) Briefing.collect(owner) else ""
                     val signal = SkydiveSignaling({ login.access(refresh) }, SystemClock::elapsedRealtime,
                         owner.handshake, Dispatchers.IO.asExecutor()).also { exchange = it }
                     if (closed) error("Stopped")
-                    try { signal.answer(sdp, ink) }
+                    try { signal.answer(sdp, ink, briefing) }
                     catch (e: SkydiveSignaling.Status) {
                         if (e.code != 401 || closed) throw e
                         refresh = true
-                        signal.answer(sdp, ink)
+                        signal.answer(sdp, ink, briefing)
                     }
                 }
                 if (closed) return@launch

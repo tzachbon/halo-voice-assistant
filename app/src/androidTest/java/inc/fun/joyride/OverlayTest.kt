@@ -64,12 +64,12 @@ class OverlayTest {
                 pointer.targetChanged(false)
                 assertTrue(bubble.isShown)
                 pointer.targetChanged(true)
-                pointer.greet()
+                pointer.greet("Hey Alex, how can I help?")
                 assertTrue(bubble.isShown)
-                assertEquals("Let's ride!", words.text.toString())
+                assertEquals("Hey Alex, how can I help?", words.text.toString())
             }
             // The reading interval starts after the persistent connection message.
-            Thread.sleep(2700)
+            Thread.sleep(3700)
             scenario.onActivity { assertTrue(bubble.isShown) }
             Thread.sleep(1000)
             scenario.onActivity { assertFalse(bubble.isShown) }
@@ -122,7 +122,7 @@ class OverlayTest {
             scenario.onActivity { activity ->
                 pointer = SkydivePointer(activity)
                 activity.addContentView(pointer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-                pointer.greet()
+                pointer.greet("Hey Alex, how can I help?")
                 greeting = pointer.getChildAt(2) as SkydiveAnnouncement
                 assertFalse(greeting.isShown)
                 greeting.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -136,7 +136,7 @@ class OverlayTest {
             driver.runOnMainSync {
                 val cursor = pointer.getChildAt(1)
                 val text = greeting.getChildAt(0) as TextView
-                assertEquals("Let's ride!", text.text.toString())
+                assertEquals("Hey Alex, how can I help?", text.text.toString())
                 assertEquals(Color.WHITE, text.currentTextColor)
                 assertFalse(greeting.isClickable)
                 assertEquals(pointer.width * .38f, cursor.x + cursor.width / 2f, 1f)
@@ -162,7 +162,7 @@ class OverlayTest {
                 pointer.targetChanged(false)
                 assertEquals(0f, pointer.getChildAt(1).rotation, 0f)
                 pointer.targetChanged(true)
-                pointer.greet()
+                pointer.greet("Hey Alex, how can I help?")
                 assertFalse(greeting.isShown)
                 assertEquals(3, pointer.childCount)
                 pointer.targetChanged(false)

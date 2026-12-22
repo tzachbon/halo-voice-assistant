@@ -22,11 +22,13 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     private val topInset = wm.maximumWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
         WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
     private val banner = SkydiveAnnouncement(ax, announcementMs)
+    private val aura = AuraView(ax).apply { state = Aura.CONNECTING }
     private val ink = SkydiveInk(ax)
     private val pointer = SkydivePointer(ax)
     private val layer = FrameLayout(ax).apply {
         clipChildren = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        addView(aura, MATCH_PARENT, MATCH_PARENT)
         addView(ink, MATCH_PARENT, MATCH_PARENT)
         addView(pointer, MATCH_PARENT, MATCH_PARENT)
         addView(banner, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
@@ -37,9 +39,13 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
     }
 
-    fun connected(voice: Boolean) {
-        if (voice) pointer.greet() else pointer.finishConnecting()
+    fun connected(greeting: String?) {
+        if (greeting != null) pointer.greet(greeting) else pointer.finishConnecting()
     }
+
+    fun show(state: Aura) { aura.state = state }
+    fun level(value: Float) = aura.level(value)
+    fun work() = aura.work()
 
     fun dismissGreeting() = pointer.dismissGreeting()
 
@@ -92,7 +98,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         wm.addView(notice, layout(WRAP_CONTENT, WRAP_CONTENT, FLAG_NOT_TOUCHABLE).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = topInset + dp(6)
-            title = "Joyride session end"
+            title = "Halo session end"
         })
         ax.keepEndPill(notice, 5_000L)
         return true

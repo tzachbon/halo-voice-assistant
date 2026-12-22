@@ -1,36 +1,38 @@
-# Joyride Assistant
+# Halo
 
-A private, modified copy of [Joyride](https://github.com/fundotinc/joyride), an experimental port of OpenAI's Skydive to Android. It adds:
+A private voice assistant for Android. It is a modified copy of [Joyride](https://github.com/fundotinc/joyride), an experimental port of OpenAI's Skydive, and it needs ChatGPT Pro with Skydive access, outside the EU, Switzerland and the UK, and Android 13 or later. See the [checks](docs/assistant-checks.md).
 
-- **Default digital assistant.** Choose it under **Settings → Apps → Default apps → Digital assistant app**, then long-press power to start.
-- **No screen sharing prompt.** Joyride Assistant Controls takes screenshots about three times a second. Android's prompt appears only if that fails.
-- **Spoken replies.** Android text to speech reads Skydive's answers. The microphone pauses while it talks.
+## Set up
 
-It requires ChatGPT Pro with Skydive access, outside the EU, Switzerland and the UK, and Android 13 or later. See the [checks](docs/assistant-checks.md).
+1. Install Halo and sign in with ChatGPT.
+2. Tap **Enable app access**, then turn on **Halo Controls** in Accessibility. If Android blocks it, open App info → ⋮ → **Allow restricted settings**.
+3. Tap **Start** once and allow the microphone, contacts, calls, texts and calendar.
+4. Choose Halo under **Settings → Apps → Default apps → Digital assistant app**.
+5. Under **Settings → System → Gestures → Press & hold power button**, choose **Digital assistant**.
 
-## How to use
+## Use
 
-1. Unpack the Joyride package.
-2. Sign in with ChatGPT.
-3. Tap **Enable app access**, then turn on **Joyride Assistant Controls** in Android’s Accessibility settings.
-4. Tap **Start**.
+Hold the power button and talk. The Quick Settings tile and the widget start the same session. To end it, hold the power button again, or tap the tile or the notification. Sessions end after 10 minutes.
 
-On Samsung Galaxy, go to **Accessibility → Installed apps → Joyride Assistant Controls** and turn on the top switch.
+| Glow around the screen | Meaning |
+|---|---|
+| Medium | Connecting |
+| Soft, grows with your voice | Listening |
+| Bright | Speaking |
+| Bright and fast | Doing something on the screen |
+| Grey | Microphone muted |
 
-To launch from Quick Settings, open the **•••** menu, choose **Add to Quick Settings**, and confirm. Tap the Joyride tile to start a session. When it shows **Active**, tap it again to stop sharing.
-
-To add a home screen widget, open the **•••** menu and choose [**Add Widget to Home**](docs/widget.png). Tap Joy in the widget to start a session. The widget stays empty until the session ends and Joy returns.
-
-During a session, Joyride shares your screen and microphone audio with OpenAI. Return to Joyride and tap **Stop** to end sharing. Sessions end automatically after 10 minutes.
-
-Choose **••• → Mute microphone** in Joyride while connecting or during a call. Screen sharing and remote control continue. Choose **Unmute microphone** in the same menu to speak again.
+- **Phone actions.** “Open Spotify”, “call Dana” and “text Dana I'm late” skip the screen. Halo reads a call or text aloud before it runs. Hold the power button to cancel it. WhatsApp messages are filled in for you, then sent on the screen.
+- **Memory.** Say “remember…” or “forget…”, or open **••• → Memory**. Your name is there too.
+- **Privacy.** During a session Halo shares your microphone, your screen, its memory, and your time, battery, next alarm and calendar for the next 24 hours with OpenAI. Memory is stored only in the app.
+- **Screen capture.** Halo Controls takes about three screenshots a second. Android's sharing prompt appears only if that fails.
 
 ## Develop
 
 Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24+. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 For a debug build, run `./gradlew assembleDebug` and install `app/build/outputs/apk/debug/app-debug.apk`.
-Look for **Joyride Assistant Dev** and **Joyride Assistant Controls (Dev)** when testing alongside the release app.
+Look for **Halo Dev** and **Halo Controls (Dev)** when testing alongside the release app.
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease

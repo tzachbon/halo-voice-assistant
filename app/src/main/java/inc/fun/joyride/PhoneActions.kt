@@ -1,0 +1,159 @@
+package inc.`fun`.joyride
+
+import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.*
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.telephony.PhoneNumberUtils
+import android.telephony.SmsManager
+import android.telephony.TelephonyManager
+import android.util.Log
+
+/** Skydive cannot declare tools, so it writes these as text1 marks. Halo runs them instead of showing them. */
+internal data class PhoneCommand(val verb: String, val target: String, val text: String) {
+    companion object {
+        private val verbs = setOf("open", "call", "sms", "whatsapp", "remember", "forget")
+
+        fun parse(raw: String): PhoneCommand? {
+            val match = Regex("^\\s*@(\\w+)\\s+(.+)$", RegexOption.DOT_MATCHES_ALL).find(raw) ?: return null
+            val verb = match.groupValues[1].lowercase()
+            if (verb !in verbs) return null
+            val rest = match.groupValues[2].trim()
+            if (verb != "sms" && verb != "whatsapp") return PhoneCommand(verb, rest, "")
+            return PhoneCommand(verb, rest.substringBefore('|').trim(), rest.substringAfter('|', "").trim())
+        }
+    }
+}
+
+internal data class PhoneRow(val contact: Long, val name: String, val number: String, val primary: Boolean, val mobile: Boolean)
+
+internal sealed interface Person {
+    data class Found(val name: String, val number: String) : Person
+    data class Unclear(val question: String) : Person
+}
+
+internal class PhoneActions(private val context: Context) {
+    companion object {
+        val PERMISSIONS = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
+            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR)
+        private const val SENT = "dev.tzach.joyride.SMS_SENT"
+
+        /** Prefer an exact name, then a name that starts with the words, then one that contains them. */
+        fun bestMatch(words: String, names: List<String>): Int? {
+            val query = Memory.clean(words)
+            if (query.isEmpty()) return null
+            return listOf<(String) -> Boolean>({ it.equals(query, true) }, { it.startsWith(query, true) },
+                { it.contains(query, true) }).firstNotNullOfOrNull { test ->
+                names.indexOfFirst(test).takeIf { it >= 0 }
+            }
+        }
+
+        /** Never guess between two people. */
+        fun pick(words: String, rows: List<PhoneRow>): Person {
+            val people = rows.filter { it.name.equals(words, true) }.ifEmpty { rows }.groupBy { it.contact }
+            if (people.isEmpty()) return Person.Unclear("I couldn't find $words in your contacts.")
+            if (people.size > 1) {
+                val names = people.values.map { it.first().name }.distinct()
+                return Person.Unclear(if (names.size == 1) "You have more than one contact named ${names[0]}. Which number should I use?"
+                    else "I found ${names.take(3).joinToString(" and ")}. Which one?")
+            }
+            val numbers = people.values.single()
+            val best = numbers.firstOrNull { it.primary } ?: numbers.firstOrNull { it.mobile } ?: numbers.first()
+            return Person.Found(best.name, best.number)
+        }
+
+        fun dialable(words: String) = words.takeIf { it.matches(Regex("\\+?[0-9][0-9 ()-]{2,18}")) }
+    }
+
+    private fun allowed(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    fun missing(verb: String): String? {
+        val needed = when (verb) {
+            "call" -> Manifest.permission.CALL_PHONE
+            "sms" -> Manifest.permission.SEND_SMS
+            else -> return null
+        }
+        return if (allowed(needed)) null else context.getString(R.string.needs_permission)
+    }
+
+    fun person(words: String): Person {
+        dialable(words)?.let { return Person.Found(it, it) }
+        if (!allowed(Manifest.permission.READ_CONTACTS))
+            return Person.Unclear(context.getString(R.string.needs_permission))
+        val rows = context.contentResolver.query(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)),
+            arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.IS_SUPER_PRIMARY, Phone.TYPE),
+            null, null, null)?.use { all ->
+            buildList {
+                while (all.moveToNext()) add(PhoneRow(all.getLong(0), all.getString(1).orEmpty(),
+                    all.getString(2) ?: continue, all.getInt(3) != 0, all.getInt(4) == Phone.TYPE_MOBILE))
+            }
+        }.orEmpty()
+        return pick(words, rows)
+    }
+
+    private fun start(intent: Intent) = try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: RuntimeException) {
+        Log.w("Joyride", "Could not start an app: " + e.javaClass.simpleName)
+        false
+    }
+
+    /** The name of the opened app. */
+    fun open(words: String): String? {
+        val packages = context.packageManager
+        val apps = packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            PackageManager.ResolveInfoFlags.of(0))
+        val names = apps.map { it.loadLabel(packages).toString() }
+        val index = bestMatch(words, names) ?: return null
+        val app = apps[index].activityInfo
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClassName(app.packageName, app.name).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return names[index].takeIf { start(intent) }
+    }
+
+    fun call(number: String) = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+
+    /** Only fills in the message. Skydive presses Send, because WhatsApp offers no way to send for the user. */
+    fun whatsapp(number: String, text: String): Boolean {
+        val country = context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase()
+        val full = PhoneNumberUtils.formatNumberToE164(number, country) ?: return false
+        return start(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${full.drop(1)}").buildUpon()
+            .appendQueryParameter("text", text).build()).setPackage("com.whatsapp"))
+    }
+
+    fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        val manager = app.getSystemService(SmsManager::class.java)
+        var waiting = 0
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (waiting <= 0) return
+                val ok = resultCode == Activity.RESULT_OK
+                waiting = if (ok) waiting - 1 else 0
+                if (waiting > 0) return
+                app.unregisterReceiver(this)
+                sent(ok)
+            }
+        }
+        // A new action per message keeps a late result away from the next one.
+        val action = "$SENT.${System.nanoTime()}"
+        try {
+            val parts = manager.divideMessage(text)
+            waiting = parts.size
+            app.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+            val results = List(parts.size) { index -> PendingIntent.getBroadcast(app, index,
+                Intent(action).setPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE) }
+            manager.sendMultipartTextMessage(number, null, parts, ArrayList(results), null)
+        } catch (e: RuntimeException) {
+            Log.w("Joyride", "Could not send a message: " + e.javaClass.simpleName)
+            runCatching { app.unregisterReceiver(receiver) }
+            waiting = 0
+            sent(false)
+        }
+    }
+}

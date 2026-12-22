@@ -45,7 +45,7 @@ internal class ScreenshotCapturer(private val ax: AccessibilityService, private 
         const val TIMEOUT_MS = 3_000L
     }
 
-    private val thread = HandlerThread("Joyride-screenshots").apply { start() }
+    private val thread = HandlerThread("Halo-screenshots").apply { start() }
     private val handler = Handler(thread.looper)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private lateinit var texture: SurfaceTextureHelper
