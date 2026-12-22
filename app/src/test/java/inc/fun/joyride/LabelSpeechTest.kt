@@ -13,9 +13,19 @@ class LabelSpeechTest {
     private var shutdowns = 0
     private var quiet = true
     private var ready: () -> Unit = {}
+    private val voices = mutableListOf<String>()
+    private val online = mutableListOf<Boolean>()
+    private val languages = mutableListOf<String>()
+    private var detects = true
+    private val guesses = mutableListOf<(Guess?) -> Unit>()
     private val speech = LabelSpeech(object : LabelSpeech.Speaker {
-        override fun speak(text: String, id: String): Boolean {
-            spoken.add(text)
+        override fun detect(text: String, done: (Guess?) -> Unit) {
+            if (detects) done(null) else guesses.add(done)
+        }
+        override fun speak(words: Words, id: String, online: Boolean): Boolean {
+            spoken.add(words.text)
+            voices.add(words.language)
+            this@LabelSpeechTest.online.add(online)
             ids.add(id)
             return accepts
         }
@@ -27,7 +37,10 @@ class LabelSpeechTest {
             if (quiet) ready() else this@LabelSpeechTest.ready = ready
         }
         override fun release() { states.add(false) }
-    })
+    }, "en") { languages.add(it) }
+
+    /** Runs the timers set so far, but not the ones they set. */
+    private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     @Test fun newReplyReplacesTheLastWithoutReopeningTheMicrophone() {
         speech.reply("It is\n 9:41")
@@ -36,7 +49,9 @@ class LabelSpeechTest {
         assertEquals(listOf(true), states)
         // The engine reports the flushed utterance as done. The new one still owns the speaker.
         speech.finished(ids[0])
-        timers.forEach { it.second() }
+        assertEquals(listOf(true), states)
+        speech.started(ids[1])
+        timers.toList().forEach { it.second() }
         assertEquals(listOf(true, false), states)
     }
 
@@ -53,11 +68,13 @@ class LabelSpeechTest {
 
     @Test fun silentEngineCannotHoldTheMicrophoneForever() {
         speech.reply("Hello")
-        timers.single().second()
+        speech.started(ids[0])
+        timers.toList().forEach { it.second() }
         assertEquals(1, stops)
         assertEquals(listOf(true, false), states)
         accepts = false
         speech.reply("Again")
+        assertEquals(listOf("Hello", "Again", "Again"), spoken)
         assertEquals(listOf(true, false, true, false), states)
         assertEquals(2, stops)
     }
@@ -72,6 +89,88 @@ class LabelSpeechTest {
         speech.shutdown()
         ready()
         assertEquals(listOf("Hello"), spoken)
+    }
+
+    private val hebrew = "\u05d4\u05e9\u05e2\u05d4 \u05e2\u05db\u05e9\u05d9\u05d5 \u05e2\u05e9\u05e8 \u05d5\u05d7\u05e6\u05d9"
+
+    @Test fun aSlowDetectionNeverLetsAnOldReplySpeakAfterANewerOne() {
+        detects = false
+        speech.reply(hebrew)
+        speech.reply("The time is half past ten")
+        guesses[1](Guess("en", 1f))
+        guesses[0](Guess("he", 1f))
+        assertEquals(listOf("The time is half past ten"), spoken)
+        assertTrue(languages.isEmpty())
+        // Halo's own line also replaces a reply that is still being detected.
+        speech.reply(hebrew)
+        speech.say(Phrases.sent)
+        guesses[2](Guess("he", 1f))
+        assertEquals("Sent.", spoken.last())
+        assertEquals(2, spoken.size)
+    }
+
+    @Test fun aMissingDetectionOnlyDelaysTheReply() {
+        detects = false
+        speech.reply("The time is half past ten")
+        assertTrue(spoken.isEmpty())
+        fire(1_000L)
+        guesses[0](Guess("fr", 1f))
+        assertEquals(listOf("The time is half past ten"), spoken)
+        assertEquals(listOf("en"), voices)
+    }
+
+    @Test fun detectionDuringShutdownIsIgnored() {
+        detects = false
+        speech.reply(hebrew)
+        speech.shutdown()
+        guesses[0](Guess("he", 1f))
+        assertTrue(spoken.isEmpty())
+        assertTrue(languages.isEmpty())
+    }
+
+    @Test fun halosOwnLinesFollowTheConversation() {
+        detects = false
+        speech.reply(hebrew)
+        guesses[0](Guess("he", 1f))
+        assertEquals(listOf("he"), languages)
+        speech.say(Phrases.calling("Dana"))
+        assertEquals(Phrases.calling("Dana").hebrew, spoken.last())
+        assertEquals("he", voices.last())
+        // A progress note in English does not change the conversation.
+        speech.finished(ids.last())
+        fire(250L)
+        speech.status("Opening the clock now")
+        guesses[1](Guess("en", 1f))
+        assertEquals("en", voices.last())
+        assertEquals(listOf("he"), languages)
+    }
+
+    @Test fun aFailedVoiceIsReplacedByAnOfflineOneAndThenGivesUp() {
+        speech.reply("Hello")
+        speech.failed(ids[0])
+        assertEquals(listOf("Hello", "Hello"), spoken)
+        assertEquals(listOf(true, false), online)
+        assertEquals(listOf(true), states)
+        // The first try is over, whatever the engine still says about it.
+        speech.failed(ids[0])
+        speech.finished(ids[0])
+        assertTrue(speech.speaking)
+        speech.failed(ids[1])
+        assertEquals(2, spoken.size)
+        assertEquals(listOf(true, false), states)
+        assertFalse(speech.speaking)
+    }
+
+    @Test fun aVoiceThatNeverStartsIsReplaced() {
+        speech.reply("Hello")
+        fire(4_000L)
+        assertEquals(listOf(true, false), online)
+        speech.finished(ids[1])
+        fire(250L)
+        speech.reply("Again")
+        speech.started(ids[2])
+        fire(4_000L)
+        assertEquals(3, spoken.size)
     }
 
     @Test fun nothingIsSpokenAfterShutdown() {

@@ -7,7 +7,7 @@ A private voice assistant for Android. It is a modified copy of [Joyride](https:
 1. Install Halo and sign in with ChatGPT.
 2. Tap **Enable app access**, then turn on **Halo Controls** in Accessibility. If Android blocks it, open App info → ⋮ → **Allow restricted settings**.
 3. Tap **Start** once and allow the microphone, contacts, calls, texts and calendar.
-4. Choose Halo under **Settings → Apps → Default apps → Digital assistant app**.
+4. On **Make Halo your assistant**, tap **Open assistant settings** and choose Halo. The step is also in the **•••** menu until Halo is chosen.
 5. Under **Settings → System → Gestures → Press & hold power button**, choose **Digital assistant**.
 
 ## Use
@@ -22,6 +22,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 | Bright and fast | Doing something on the screen |
 | Grey | Microphone muted |
 
+- **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **••• → Voice**.
 - **Phone actions.** “Open Spotify”, “call Dana” and “text Dana I'm late” skip the screen. Halo reads a call or text aloud before it runs. Hold the power button to cancel it. WhatsApp messages are filled in for you, then sent on the screen.
 - **Memory.** Say “remember…” or “forget…”, or open **••• → Memory**. Your name is there too.
 - **Privacy.** During a session Halo shares your microphone, your screen, its memory, and your time, battery, next alarm and calendar for the next 24 hours with OpenAI. Memory is stored only in the app.

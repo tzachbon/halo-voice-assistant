@@ -28,13 +28,12 @@
     <string name="unmute_microphone">Unmute microphone</string>
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
-    <string name="voice_greeting">Hey %1$s, how can I help?</string>
     <string name="working">Working</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT. Tap the Halo notification to end control.</string>
     <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
-    <string name="access_help">In App info, tap ⋮ and choose\n<b>Allow restricted settings</b>.</string>
+    <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>
     <string name="open_app_info">Open App info</string>
     <string name="retry_title">Back to Accessibility</string>
     <string name="retry_help">Tap <b>^1</b>, then turn on\n<b>Use ^1</b>.</string>
@@ -50,7 +49,6 @@
     <string name="pill_timeout">Max session length hit</string>
     <!-- Used until another name is saved under Memory. -->
     <string name="owner_name" translatable="false">Alex</string>
-    <string name="greeting_unnamed">Hey, how can I help?</string>
     <string name="welcome_title">Hey %1$s, I\'m Halo</string>
     <string name="welcome_detail">Hold the power button and talk. I can open apps, call people, send messages, use your screen, and remember what you tell me.</string>
     <string name="tap_to_stop">Tap to stop sharing and control</string>
@@ -60,19 +58,4 @@
     <string name="memory_trimmed">Some lines didn’t fit and weren’t saved.</string>
     <string name="save">Save</string>
     <string name="allow_phone">Allow calls, texts and calendar</string>
-    <string name="needs_permission">I don\'t have permission for that yet. Open Halo, then choose Allow calls, texts and calendar in the menu.</string>
-    <string name="opening">Opening %1$s</string>
-    <string name="no_app">I couldn\'t find an app called %1$s.</string>
-    <string name="remembered">I\'ll remember: %1$s</string>
-    <string name="memory_full">My memory is full. Ask me to forget something first.</string>
-    <string name="forgotten">I forgot: %1$s</string>
-    <string name="not_remembered">I couldn\'t find one matching thing to forget.</string>
-    <string name="what_message">What should the message say?</string>
-    <string name="calling">Calling %1$s</string>
-    <string name="call_failed">I couldn\'t start the call.</string>
-    <string name="texting">Texting %1$s: %2$s</string>
-    <string name="sent">Sent.</string>
-    <string name="not_sent">The message to %1$s wasn\'t sent.</string>
-    <string name="no_whatsapp">I couldn\'t open that WhatsApp chat.</string>
-    <string name="action_cancelled">Cancelled.</string>
 </resources>

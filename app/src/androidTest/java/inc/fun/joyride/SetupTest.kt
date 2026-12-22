@@ -44,13 +44,14 @@ class SetupTest {
         assumeFalse(account.contains("session"))
         val saved = setup.all
         try {
-            setup.edit().putBoolean("welcomed", welcomed).putBoolean("finished", finished).commit()
+            setup.edit().putBoolean("welcomed", welcomed).putBoolean("finished", finished)
+                .putBoolean("asked_assistant", true).commit()
             if (signedIn) account.edit().putString("session", "test-only").commit()
             body()
         } finally {
             if (account.getString("session", null) == "test-only") account.edit().remove("session").commit()
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "widget_offer")) {
+            for (key in listOf("welcomed", "finished", "widget_offer", "asked_assistant")) {
                 editor.remove(key)
                 (saved[key] as? Boolean)?.let { editor.putBoolean(key, it) }
             }
@@ -139,6 +140,45 @@ class SetupTest {
         }
     }
 
+    @Test fun stockGuideMarksTheCurrentStepAndItsButtonDoesIt() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val taps = mutableListOf<String>()
+            val view = SetupView(context, true, {}, { taps.add("access") }, { taps.add("skip") })
+            val words = context.resources.getStringArray(R.array.access_steps).toList()
+            fun rows() = view.descendants().filterIsInstance<TextView>()
+                .filter { it.text.toString() in words && (it.parent as View).visibility == View.VISIBLE }.toList()
+            fun press(label: String) {
+                val button = view.descendants().filterIsInstance<Button>().single { it.text == label }
+                assertEquals(View.VISIBLE, button.visibility)
+                assertTrue(button.performClick())
+            }
+            fun check(step: Int) {
+                assertEquals(words, rows().map { it.text.toString() })
+                assertEquals(listOf(step), rows().indices.filter { rows()[it].stateDescription != null }.map { it + 1 })
+            }
+            fun help(retry: Boolean) = view.showAccessHelp(retry, { taps.add("info") }, { taps.add("guide") })
+            view.show("Apps", "", "Enable app access", canSkip = true)
+            assertTrue(rows().isEmpty())
+            view.showSteps(1)
+            check(1)
+            press("Skip for now")
+            press("Enable app access")
+            help(false)
+            check(2)
+            assertEquals(1, view.descendants().count { it is GalaxyGuideView })
+            press("Open App info")
+            press("Do step 1 again")
+            help(true)
+            check(4)
+            assertTrue(view.descendants().none { it is GalaxyGuideView })
+            press("Open Accessibility")
+            press("Still blocked?")
+            view.show("Apps", "", "Continue")
+            assertTrue(rows().isEmpty())
+            assertEquals(listOf("skip", "access", "info", "access", "access", "guide"), taps)
+        }
+    }
+
     @Test fun homeCreditLinksOnlyFunIncToItsProfile() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             var opened: Intent? = null
@@ -200,7 +240,9 @@ class SetupTest {
         assumeFalse(SkydiveWindows.instance != null)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitText("I can use any app you ask me to")
-            scenario.awaitText(context.getString(R.string.enable_controls, context.getString(R.string.controls_name)))
+            val detail = context.getString(R.string.enable_controls, context.getString(R.string.controls_name))
+            val stock = AccessGuide.current() == AccessGuide.ANDROID
+            scenario.awaitText(if (stock) detail + "\n" + context.getString(R.string.access_expected) else detail)
             scenario.onActivity { a ->
                 assertTrue(a.controls().none { it is GalaxyGuideView })
                 assertTrue(a.button("Enable app access").isEnabled)
@@ -224,6 +266,21 @@ class SetupTest {
         }
     }
 
+    @Test fun finishedSetupOffersTheAssistantStepOnce() = withSetup(true, true, true) {
+        val roles = context.getSystemService(android.app.role.RoleManager::class.java)
+        assumeFalse(roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT))
+        setup.edit().remove("asked_assistant").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.assistant_title))
+            scenario.onActivity { a ->
+                assertTrue(a.button(context.getString(R.string.open_assistant_settings)).isEnabled)
+                a.button("Skip for now").performClick()
+            }
+            scenario.awaitText("Start")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { it.awaitText("Start") }
+    }
+
     @Test fun bothShortcutsOpenTheSameMenuBelowMoreOptions() = withSetup(true, true, true) {
         for (longPress in listOf(false, true)) {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -237,8 +294,8 @@ class SetupTest {
                     val list = WindowInspector.getGlobalWindowViews().asSequence()
                         .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
                     val labels = (0 until list.count).map { (list.getItemAtPosition(it) as MenuItem).title }
-                    assertEquals(listOf("Memory", "Add Widget to Home", "Add to Quick Settings", "Replay setup",
-                        "Switch account or workspace", "Sign out"), labels - context.getString(R.string.allow_phone))
+                    assertEquals(listOf("Memory", "Voice", "Add Widget to Home", "Add to Quick Settings", "Replay setup",
+                        "Switch account or workspace", "Sign out"), labels - context.getString(R.string.allow_phone) - context.getString(R.string.assistant_title))
                     val anchor = a.controls().single { it.contentDescription == "More options" }
                     val buttonPosition = IntArray(2).also(anchor::getLocationOnScreen)
                     val menuPosition = IntArray(2).also(list::getLocationOnScreen)

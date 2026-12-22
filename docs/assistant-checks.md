@@ -18,6 +18,8 @@
 | AC13 | A person, app or memory is never guessed when more than one fits | `HaloTest` |
 | AC14 | Skydive learns the user's memory and briefing, and only commands the phone understands | `ProtocolTest`, `HaloTest` |
 | AC15 | The glow, greeting and new screens look right | `AuraTest` and a look at its picture |
+| AC16 | Each reply uses a voice in its own language, falls back to one on the phone, and always reopens the microphone | `VoicesTest`, `LabelSpeechTest` |
+| AC17 | Setup offers the assistant step once, and the access steps are in order | `SetupTest` |
 | AC10 | Upstream checks | `./gradlew testDebugUnitTest lintRelease && node --test tests/*.test.mjs` |
 
 ## Android facts

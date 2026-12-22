@@ -4,8 +4,8 @@ import android.Manifest
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.app.StatusBarManager
+import android.app.role.RoleManager
 import android.content.*
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.Icon
@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.text.TextUtils
 import android.view.*
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.DecelerateInterpolator
@@ -42,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, SIGN_IN, ACCESS, HOME }
+    private enum class Page { WELCOME, SIGN_IN, ACCESS, ASSISTANT, HOME }
     private val login by lazy { ChatLogin(applicationContext) }
     private val memory by lazy { Memory(this) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -52,6 +53,8 @@ class MainActivity : ComponentActivity() {
     private val accessGuide = AccessGuide.current()
     // A service can still be enabled while Android is rebinding it after an update.
     private val controlsEnabled get() = connected || isServiceEnabled(contentResolver, controls)
+    private val isAssistant get() = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+    private val offerAssistant get() = !isAssistant && !setup.getBoolean("asked_assistant", false)
     private val controlsWait = ControlsWait()
     private val main = Handler(Looper.getMainLooper())
     private val reconnectTimeout = Runnable { refresh() }
@@ -63,6 +66,11 @@ class MainActivity : ComponentActivity() {
     private var awaitingLogin = false
     private enum class AccessStep { INTRO, GUIDE, RETRY }
     private var accessStep = AccessStep.INTRO
+        set(step) {
+            // The stock Android steps can scroll, so start each one at its title.
+            if (step != field && accessGuide == AccessGuide.ANDROID) container.scrollTo(0, 0)
+            field = step
+        }
     private var accessDenied = false
     private var widgetStart = false
     private var offerWidget = false
@@ -99,6 +107,8 @@ class MainActivity : ComponentActivity() {
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
             !login.signedIn -> Page.SIGN_IN
             !setup.getBoolean("finished", false) -> Page.ACCESS
+            // People who finished setup before this step existed see it once.
+            !widgetStart && offerAssistant -> Page.ASSISTANT
             else -> Page.HOME
         })
     }
@@ -129,6 +139,7 @@ class MainActivity : ComponentActivity() {
             }
             Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
+            Page.ASSISTANT -> SetupView(this, true, ::finishAssistant, ::openAssistantSettings, ::finishAssistant)
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
             }, ::options)
@@ -143,7 +154,7 @@ class MainActivity : ComponentActivity() {
         }
         container.scrollTo(0, 0)
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-        if (next == Page.SIGN_IN || next == Page.ACCESS)
+        if (next == Page.SIGN_IN || next == Page.ACCESS || next == Page.ASSISTANT)
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
         refresh()
     }
@@ -162,11 +173,13 @@ class MainActivity : ComponentActivity() {
                     AccessStep.INTRO -> if (pendingStart) skip() else show(Page.SIGN_IN)
                 }
             }
+            Page.ASSISTANT -> finishAssistant()
             else -> Unit
         }
     }
 
     private fun refresh() {
+        if (page == Page.ASSISTANT && (isAssistant || live)) return finishAssistant()
         if (page == Page.HOME && denialPending && !live) {
             denialPending = false
             accessDenied = true
@@ -196,14 +209,23 @@ class MainActivity : ComponentActivity() {
                 else view.show(title,
                     signInError ?: getString(R.string.sharing_notice),
                     if (login.signedIn) "Continue" else "Sign in with ChatGPT")
+            } else if (page == Page.ASSISTANT) {
+                view.show(getString(R.string.assistant_title),
+                    TextUtils.expandTemplate(getText(R.string.assistant_help), getString(R.string.app_name)),
+                    getString(R.string.open_assistant_settings), canSkip = true)
             } else {
                 val title = "I can use any app you ask me to"
                 val controls = getString(R.string.controls_name)
                 if (controlsEnabled) view.show(title, "You can turn off $controls in Accessibility at any time.", "Continue")
                 else if (accessStep != AccessStep.INTRO)
                     view.showAccessHelp(accessStep == AccessStep.RETRY, ::openAppInfo, ::showAccessGuide, accessGuide)
-                else view.show(title, getString(R.string.enable_controls, controls),
-                    "Enable app access", canSkip = true)
+                else {
+                    val stock = accessGuide == AccessGuide.ANDROID
+                    val detail = getString(R.string.enable_controls, controls)
+                    view.show(title, if (stock) detail + "\n" + getString(R.string.access_expected) else detail,
+                        "Enable app access", canSkip = true)
+                    if (stock) view.showSteps(1)
+                }
             }
             is HomeView -> {
                 if ((accessDenied || awaitingLogin) && !live) {
@@ -324,6 +346,8 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             accessStep = AccessStep.RETRY
+            if (accessGuide == AccessGuide.ANDROID)
+                Toast.makeText(this, R.string.access_info_hint, Toast.LENGTH_LONG).show()
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "Touch and hold Halo, then tap App info.", Toast.LENGTH_LONG).show()
         }
@@ -354,8 +378,23 @@ class MainActivity : ComponentActivity() {
         setup.edit().putBoolean("finished", true).apply()
         val resumeStart = pendingStart
         pendingStart = false
-        show(Page.HOME)
+        show(if (!resumeStart && offerAssistant) Page.ASSISTANT else Page.HOME)
         if (resumeStart) startVoice()
+    }
+
+    /** Android lets only the user choose the assistant, so this opens the page where they can. */
+    private fun openAssistantSettings() {
+        for (action in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) try {
+            return startActivity(Intent(action))
+        } catch (_: ActivityNotFoundException) {
+            // Try the wider page next.
+        }
+        Toast.makeText(this, R.string.manual_assistant, Toast.LENGTH_LONG).show()
+    }
+
+    private fun finishAssistant() {
+        setup.edit().putBoolean("asked_assistant", true).apply()
+        show(Page.HOME)
     }
 
     private fun addWidget() {
@@ -435,8 +474,17 @@ class MainActivity : ComponentActivity() {
             popup = options
             return options.show()
         }
+        if (!isAssistant) options.menu.add(R.string.assistant_title).setOnMenuItemClickListener {
+            show(Page.ASSISTANT)
+            true
+        }
         options.menu.add(R.string.memory).setOnMenuItemClickListener {
             editMemory()
+            true
+        }
+        // Dismissing the dialog also closes its speech engine.
+        options.menu.add(R.string.voice).setOnMenuItemClickListener {
+            dialog = VoicePicker.show(this)
             true
         }
         if (missingPermissions().isNotEmpty()) options.menu.add(R.string.allow_phone).setOnMenuItemClickListener {
@@ -451,11 +499,10 @@ class MainActivity : ComponentActivity() {
             addTile()
             true
         }
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
-                show(Page.WELCOME)
-                true
-            }
+        options.menu.add(R.string.replay_setup).setOnMenuItemClickListener {
+            setup.edit().remove("asked_assistant").apply()
+            show(Page.WELCOME)
+            true
         }
         if (!accessDenied) options.menu.add(R.string.switch_account).setOnMenuItemClickListener {
             signIn()
@@ -552,6 +599,7 @@ class MainActivity : ComponentActivity() {
         refresh()
         if (widgetStart) {
             widgetStart = false
+            if (page == Page.ASSISTANT) show(Page.HOME)
             if (page == Page.HOME && !live && !pendingStart) {
                 dialog?.dismiss()
                 startVoice()

@@ -1,0 +1,44 @@
+package inc.`fun`.joyride.skydive
+
+/** Text and the language to read it in. [english] says the same when that language has no voice. */
+internal data class Words(val text: String, val language: String, val english: String? = null)
+
+/** Something Halo says itself. Names and messages inside it never decide which voice reads it. */
+internal data class Line(val english: String, val hebrew: String) {
+    fun words(language: String) = if (language == "he") Words(hebrew, "he", english) else Words(english, "en")
+}
+
+/** Halo's own lines. They follow the conversation, not the phone, so they are not Android resources. */
+internal object Phrases {
+    fun greeting(name: String) = if (name.isEmpty()) Line("Hey, how can I help?", "היי, איך אפשר לעזור?")
+        else Line("Hey $name, how can I help?", "היי $name, איך אפשר לעזור?")
+    val sample = Line("Hey, I'm Halo. This is how I sound.", "היי, אני Halo. ככה נשמע הקול שלי.")
+
+    fun opening(app: String) = Line("Opening $app", "פותחים את $app")
+    fun noApp(name: String) = Line("I couldn't find an app called $name.", "לא מצאתי אפליקציה בשם $name.")
+
+    fun remembered(note: String) = Line("I'll remember: $note", "אזכור: $note")
+    val memoryFull = Line("My memory is full. Ask me to forget something first.",
+        "הזיכרון שלי מלא. צריך קודם לבקש ממני לשכוח משהו.")
+    fun forgotten(note: String) = Line("I forgot: $note", "שכחתי: $note")
+    val notRemembered = Line("I couldn't find one matching thing to forget.", "לא מצאתי דבר אחד מתאים לשכוח.")
+
+    fun calling(name: String) = Line("Calling $name", "מתקשרים אל $name")
+    val callFailed = Line("I couldn't start the call.", "לא הצלחתי להתחיל את השיחה.")
+    val whatMessage = Line("What should the message say?", "מה לכתוב בהודעה?")
+    fun texting(name: String, message: String) = Line("Texting $name: $message", "שולחים הודעה אל $name: $message")
+    val sent = Line("Sent.", "נשלח.")
+    fun notSent(name: String) = Line("The message to $name wasn't sent.", "ההודעה אל $name לא נשלחה.")
+    val noWhatsapp = Line("I couldn't open that WhatsApp chat.", "לא הצלחתי לפתוח את הצ'אט הזה בוואטסאפ.")
+    val cancelled = Line("Cancelled.", "בוטל.")
+
+    // The menu itself is in English.
+    val needsPermission = Line(
+        "I don't have permission for that yet. Open Halo, then choose Allow calls, texts and calendar in the menu.",
+        "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור בתפריט Allow calls, texts and calendar.")
+    fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
+    fun sameName(name: String) = Line("You have more than one contact named $name. Which number should I use?",
+        "יש יותר מאיש קשר אחד בשם $name. באיזה מספר להשתמש?")
+    fun whichContact(names: List<String>) = Line("I found ${names.joinToString(" and ")}. Which one?",
+        "מצאתי את ${names.joinToString(" ואת ")}. למי הכוונה?")
+}

@@ -105,6 +105,7 @@ class ProtocolTest {
         assertEquals("annotations.clear", drawing(ink).getString(1))
         val context = ink.getJSONObject("session").getString("context")
         assertTrue(context.contains("text1"))
+        assertTrue(context.contains("Answer in the language the user speaks"))
         assertTrue(context.endsWith("Battery: 80%"))
         // Every command the prompt teaches must be one the phone understands.
         val taught = context.lines().filter { it.startsWith("@") }

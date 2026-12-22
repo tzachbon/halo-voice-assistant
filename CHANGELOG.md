@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Setup now has a **Make Halo your assistant** step that opens the right settings page. It is also in the **•••** menu until Halo is chosen.
+- Setup explains Android's “Restricted setting” block step by step. **••• → Replay setup** shows it again.
+- Halo uses the best voice on the phone for each language. Hear and choose voices under **••• → Voice**.
+- Halo answers in the language you speak, if the phone has a voice for it. Its own lines are in English and Hebrew.
+- Calls and texts now wait until the announcement has really finished.
+
 ## 0.2.0
 
 - New name and look: Halo. A colorful glow around the screen shows when it connects, listens, speaks and works.

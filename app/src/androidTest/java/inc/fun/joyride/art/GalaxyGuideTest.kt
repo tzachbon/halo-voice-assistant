@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View.MeasureSpec
+import android.widget.TextView
 import androidx.core.view.allViews
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.AccessGuide
+import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.AuraView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,6 +98,34 @@ class GalaxyGuideTest {
                 val last = page.getChildAt(page.childCount - 1)
                 assertFalse(last.bottom > page.height || last.right > page.width)
                 save(image, "compact-$step")
+            }
+        }
+    }
+
+    @Test fun stockGuideFitsASmallScreenWithLargeText() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val host = app.createConfigurationContext(Configuration(app.resources.configuration).apply { fontScale = 2f })
+            val page = SetupView(host, true, {}, {}, {})
+            for (step in listOf(1, 2, 4)) {
+                if (step == 1) {
+                    page.show("Apps", host.getText(R.string.access_expected), "Enable app access", canSkip = true)
+                    page.showSteps(1)
+                } else page.showAccessHelp(step == 4, {}, {})
+                page.measure(MeasureSpec.makeMeasureSpec(host.dp(320), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+                for (text in page.allViews.filterIsInstance<TextView>().filter { it.width > 0 }) {
+                    assertTrue("Cut off: ${text.text}", text.height >= text.layout.height)
+                }
+                val last = page.getChildAt(page.childCount - 1)
+                assertFalse(last.bottom > page.height || last.right > page.width)
+                val image = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(image)
+                canvas.drawColor(Color.BLACK)
+                page.draw(canvas)
+                save(image, "stock-$step")
             }
         }
     }

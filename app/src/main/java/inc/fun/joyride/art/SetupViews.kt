@@ -108,6 +108,10 @@ internal class SetupView(
 ) : LinearLayout(context) {
     private val heading = context.title("")
     private val detail = context.label("").apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
+    private val steps = LinearLayout(context).apply {
+        orientation = VERTICAL
+        visibility = GONE
+    }
     private val action = context.pill("", tap = primary)
     private val later = context.pill("Skip for now", false, skip)
     private val center: FrameLayout
@@ -134,6 +138,7 @@ internal class SetupView(
         center.addView(context.orb(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         addView(center, LayoutParams(MATCH_PARENT, context.dp(180), 1f))
         addView(detail, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(20) })
+        addView(steps, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(20) })
         addView(action, MATCH_PARENT, WRAP_CONTENT)
         addView(later, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
     }
@@ -145,11 +150,9 @@ internal class SetupView(
         val galaxy = profile != AccessGuide.ANDROID
         val artwork = center.getChildAt(0)
         val controls = context.getString(R.string.controls_name)
-        if (retrying || galaxy) {
-            later.background = null
-            later.setTextColor(muted)
-            later.textSize = 15f
-        }
+        later.background = null
+        later.setTextColor(muted)
+        later.textSize = 15f
         if (retrying) {
             if (artwork is GalaxyGuideView) {
                 center.removeAllViews()
@@ -158,31 +161,46 @@ internal class SetupView(
             }
             val retry = if (galaxy) context.getString(R.string.galaxy_retry, controls)
                 else TextUtils.expandTemplate(context.getText(R.string.retry_help), controls)
-            show(context.getString(R.string.retry_title), retry,
+            show(context.getString(if (galaxy) R.string.retry_title else R.string.access_turn_on_title), retry,
                 context.getString(R.string.open_accessibility), canSkip = true)
             action.setOnClickListener { primary() }
             later.setText(R.string.still_blocked)
             later.setOnClickListener { guide() }
-        } else if (galaxy) {
+        } else {
             if (artwork !is GalaxyGuideView) {
                 center.removeAllViews()
                 center.addView(GalaxyGuideView(context, profile), MATCH_PARENT, MATCH_PARENT)
             }
-            show(context.getString(R.string.access_help_title), context.getString(R.string.galaxy_help, controls),
+            show(context.getString(if (galaxy) R.string.access_help_title else R.string.access_allow_title),
+                if (galaxy) context.getString(R.string.galaxy_help, controls) else context.getText(R.string.access_help),
                 context.getString(R.string.open_app_info), canSkip = true)
             action.setOnClickListener { appInfo() }
-            later.setText(R.string.open_accessibility)
+            later.setText(if (galaxy) R.string.open_accessibility else R.string.access_step_one)
             later.setOnClickListener { primary() }
-        } else {
-            show(context.getString(R.string.access_help_title), context.getText(R.string.access_help),
-                context.getString(R.string.open_app_info))
-            action.setOnClickListener { appInfo() }
         }
+        if (!galaxy) showSteps(if (retrying) 4 else 2)
+    }
+
+    /** The stock Android steps, counted from 1. [show] hides them again. */
+    fun showSteps(current: Int) {
+        if (steps.childCount == 0) for (words in resources.getStringArray(R.array.access_steps)) {
+            steps.addView(context.label(words).apply { gravity = Gravity.START },
+                LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(6) })
+        }
+        for (i in 0 until steps.childCount) {
+            val now = i + 1 == current
+            val row = steps.getChildAt(i) as TextView
+            row.setTextColor(if (now) ink else muted)
+            row.typeface = Typeface.create(Typeface.DEFAULT, if (now) 700 else 400, false)
+            row.stateDescription = if (now) context.getString(R.string.access_current_step) else null
+        }
+        steps.visibility = VISIBLE
     }
 
     fun show(title: String, body: CharSequence, button: String, canSkip: Boolean = false, busy: Boolean = false) {
         heading.text = title
         detail.text = body
+        steps.visibility = GONE
         action.text = button
         action.isEnabled = !busy
         action.alpha = if (busy) .6f else 1f

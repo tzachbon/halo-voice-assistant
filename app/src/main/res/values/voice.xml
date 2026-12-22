@@ -1,0 +1,16 @@
+<resources>
+    <string name="voice">Voice</string>
+    <string name="voice_loading">Loading voices…</string>
+    <string name="voice_no_engine">This phone has no text-to-speech app. Install one, then try again.</string>
+    <string name="voice_none">No voice is installed for %1$s.</string>
+    <string name="voice_install">Install voices</string>
+    <string name="voice_install_failed">Open Android Settings and search for text-to-speech.</string>
+    <string name="voice_automatic">Automatic</string>
+    <string name="voice_number">Voice %1$d</string>
+    <string name="voice_best">best quality</string>
+    <string name="voice_high">high quality</string>
+    <string name="voice_normal">normal quality</string>
+    <string name="voice_basic">basic quality</string>
+    <string name="voice_online">online</string>
+    <string name="voice_failed">That voice didn’t play. Check your connection or try another one.</string>
+</resources>

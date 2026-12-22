@@ -41,6 +41,7 @@ class SkydiveForeground : android.app.Service() {
     private var peer: SkydivePeer? = null
     private var microphone: SessionMicrophone? = null
     private var speech: LabelSpeech? = null
+    private val voiceSettings by lazy { VoiceSettings(this) }
     internal val muted get() = microphone?.muted
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
@@ -89,7 +90,7 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         ) else null
-        speech = microphone?.let { LabelSpeech.create(this, main, it) }
+        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) }
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -110,11 +111,10 @@ class SkydiveForeground : android.app.Service() {
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
-        val name = Memory(this).name
-        val greeting = if (name.isEmpty()) getString(R.string.greeting_unnamed) else getString(R.string.voice_greeting, name)
-        controls?.connected(greeting.takeIf { voice })
+        val greeting = Phrases.greeting(Memory(this).name)
+        controls?.connected(shown(greeting).takeIf { voice })
         // Speak first, so the microphone opens only once the greeting has ended.
-        if (voice) speech?.reply(greeting)
+        if (voice) speech?.say(greeting)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
@@ -131,44 +131,45 @@ class SkydiveForeground : android.app.Service() {
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
-        { speech?.reply(it); controls?.announce(it) })
+        { speech?.speaking == true },
+        { speech?.say(it); controls?.announce(shown(it)) })
 
-    private fun say(text: String) {
-        if (!spoken.pending) speech?.reply(text)
-        controls?.announce(text)
+    private fun shown(line: Line) = line.words(voiceSettings.language).text
+
+    private fun say(line: Line) {
+        if (!spoken.pending) speech?.say(line)
+        controls?.announce(shown(line))
     }
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
-        if (spoken.cancel()) say(getString(R.string.action_cancelled)) else end()
+        if (spoken.cancel()) say(Phrases.cancelled) else end()
     }
 
     private fun run(command: PhoneCommand) {
         val target = command.target
         actions.missing(command.verb)?.let { return say(it) }
         when (command.verb) {
-            "open" -> return say(actions.open(target)?.let { getString(R.string.opening, it) }
-                ?: getString(R.string.no_app, target))
-            "remember" -> return say(if (Memory(this).remember(target)) getString(R.string.remembered, target) else getString(R.string.memory_full))
-            "forget" -> return say(Memory(this).forget(target)?.let { getString(R.string.forgotten, it) }
-                ?: getString(R.string.not_remembered))
+            "open" -> return say(actions.open(target)?.let(Phrases::opening) ?: Phrases.noApp(target))
+            "remember" -> return say(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
+            "forget" -> return say(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
         }
-        if (command.verb != "call" && command.text.isEmpty()) return say(getString(R.string.what_message))
+        if (command.verb != "call" && command.text.isEmpty()) return say(Phrases.whatMessage)
         val person = when (val found = actions.person(target)) {
             is Person.Unclear -> return say(found.question)
             is Person.Found -> found
         }
         when (command.verb) {
-            "call" -> spoken.add(command, getString(R.string.calling, person.name)) {
+            "call" -> spoken.add(command, Phrases.calling(person.name)) {
                 // The call needs the microphone.
-                if (actions.call(person.number)) end() else say(getString(R.string.call_failed))
+                if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
-            "sms" -> spoken.add(command, getString(R.string.texting, person.name, command.text)) {
+            "sms" -> spoken.add(command, Phrases.texting(person.name, command.text)) {
                 actions.sms(person.number, command.text) { ok ->
-                    if (active === this) say(if (ok) getString(R.string.sent) else getString(R.string.not_sent, person.name))
+                    if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                 }
             }
-            "whatsapp" -> if (!actions.whatsapp(person.number, command.text)) say(getString(R.string.no_whatsapp))
+            "whatsapp" -> if (!actions.whatsapp(person.number, command.text)) say(Phrases.noWhatsapp)
         }
     }
 
@@ -239,7 +240,7 @@ class SkydiveForeground : android.app.Service() {
             when (method) {
                 "skydive_label" -> {
                     val text = p.getString("text")
-                    speech?.status(text)
+                    if (!spoken.pending) speech?.status(text)
                     done(controls?.announce(text) == true)
                 }
                 "skydive_ink" -> {

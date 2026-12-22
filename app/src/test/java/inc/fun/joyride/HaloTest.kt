@@ -9,6 +9,8 @@ class HaloTest {
         assertEquals(PhoneCommand("open", "Clock", ""), PhoneCommand.parse("@open Clock"))
         assertEquals(PhoneCommand("sms", "Dana", "Late | sorry"), PhoneCommand.parse(" @SMS Dana | Late | sorry "))
         assertEquals(PhoneCommand("sms", "Dana", ""), PhoneCommand.parse("@sms Dana"))
+        assertEquals(PhoneCommand("sms", "דנה", "אני מאחר"), PhoneCommand.parse("\u200f@sms \u2067דנה\u2069 | אני מאחר"))
+        assertEquals(PhoneCommand("call", "אמא", ""), PhoneCommand.parse("@call אמא"))
         for (text in listOf("It is 9:41", "Email me @call Dana", "@dana hello", "@open", ""))
             assertNull(text, PhoneCommand.parse(text))
     }

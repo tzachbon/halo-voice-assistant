@@ -11,14 +11,19 @@ import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.util.Log
+import inc.`fun`.joyride.skydive.Line
+import inc.`fun`.joyride.skydive.Phrases
 
 /** Skydive cannot declare tools, so it writes these as text1 marks. Halo runs them instead of showing them. */
 internal data class PhoneCommand(val verb: String, val target: String, val text: String) {
     companion object {
         private val verbs = setOf("open", "call", "sms", "whatsapp", "remember", "forget")
 
+        // Invisible direction marks that can come with Hebrew and Arabic.
+        private val marks = Regex("[\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2066-\\u2069]")
+
         fun parse(raw: String): PhoneCommand? {
-            val match = Regex("^\\s*@(\\w+)\\s+(.+)$", RegexOption.DOT_MATCHES_ALL).find(raw) ?: return null
+            val match = Regex("^\\s*@(\\w+)\\s+(.+)$", RegexOption.DOT_MATCHES_ALL).find(raw.replace(marks, "")) ?: return null
             val verb = match.groupValues[1].lowercase()
             if (verb !in verbs) return null
             val rest = match.groupValues[2].trim()
@@ -32,7 +37,7 @@ internal data class PhoneRow(val contact: Long, val name: String, val number: St
 
 internal sealed interface Person {
     data class Found(val name: String, val number: String) : Person
-    data class Unclear(val question: String) : Person
+    data class Unclear(val question: Line) : Person
 }
 
 internal class PhoneActions(private val context: Context) {
@@ -54,11 +59,10 @@ internal class PhoneActions(private val context: Context) {
         /** Never guess between two people. */
         fun pick(words: String, rows: List<PhoneRow>): Person {
             val people = rows.filter { it.name.equals(words, true) }.ifEmpty { rows }.groupBy { it.contact }
-            if (people.isEmpty()) return Person.Unclear("I couldn't find $words in your contacts.")
+            if (people.isEmpty()) return Person.Unclear(Phrases.noContact(words))
             if (people.size > 1) {
                 val names = people.values.map { it.first().name }.distinct()
-                return Person.Unclear(if (names.size == 1) "You have more than one contact named ${names[0]}. Which number should I use?"
-                    else "I found ${names.take(3).joinToString(" and ")}. Which one?")
+                return Person.Unclear(if (names.size == 1) Phrases.sameName(names[0]) else Phrases.whichContact(names.take(3)))
             }
             val numbers = people.values.single()
             val best = numbers.firstOrNull { it.primary } ?: numbers.firstOrNull { it.mobile } ?: numbers.first()
@@ -71,19 +75,19 @@ internal class PhoneActions(private val context: Context) {
     private fun allowed(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    fun missing(verb: String): String? {
+    fun missing(verb: String): Line? {
         val needed = when (verb) {
             "call" -> Manifest.permission.CALL_PHONE
             "sms" -> Manifest.permission.SEND_SMS
             else -> return null
         }
-        return if (allowed(needed)) null else context.getString(R.string.needs_permission)
+        return if (allowed(needed)) null else Phrases.needsPermission
     }
 
     fun person(words: String): Person {
         dialable(words)?.let { return Person.Found(it, it) }
         if (!allowed(Manifest.permission.READ_CONTACTS))
-            return Person.Unclear(context.getString(R.string.needs_permission))
+            return Person.Unclear(Phrases.needsPermission)
         val rows = context.contentResolver.query(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)),
             arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.IS_SUPER_PRIMARY, Phone.TYPE),
             null, null, null)?.use { all ->

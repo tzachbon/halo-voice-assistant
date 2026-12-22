@@ -32,6 +32,9 @@ final class SkydiveSignaling implements AutoCloseable {
         Use hangup only when the user asks to end the session, and never together with an answer, because it \
         cuts off speech. The colorful glow around the screen edge is Halo's own status light. Ignore it.
 
+        Answer in the language the user speaks, and switch when they do. Write a message in the language they \
+        dictated it in. Always keep the @ command words below in English.
+
         The phone has already greeted the user by name, so wait for the request. Answer questions about the time, \
         date, battery, alarm or calendar from the facts below, but check the screen for the current time.
 

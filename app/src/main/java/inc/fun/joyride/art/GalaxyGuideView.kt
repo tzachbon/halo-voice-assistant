@@ -17,6 +17,8 @@ import inc.`fun`.joyride.R
 internal class GalaxyGuideView @JvmOverloads constructor(
     context: Context, guide: AccessGuide = AccessGuide.current()
 ) : View(context) {
+    // Stock Android gets one still picture of App info with its menu open.
+    private val stock = guide == AccessGuide.ANDROID
     private val recent = guide == AccessGuide.GALAXY_RECENT
     private val shortcuts = recent || guide == AccessGuide.GALAXY_16
     private val fullBleed = guide == AccessGuide.GALAXY_13 || guide == AccessGuide.GALAXY_14
@@ -60,6 +62,7 @@ internal class GalaxyGuideView @JvmOverloads constructor(
     private val installed = context.getString(R.string.galaxy_installed_apps)
     private val info = context.getString(R.string.galaxy_app_info)
     private val allow = context.getString(R.string.galaxy_allow_restricted)
+    private val whereToTap = context.getString(R.string.access_picture)
     private val warningOnly = context.getString(R.string.galaxy_warning_only)
     // Two conditional App info frames, then the three Accessibility frames.
     private val animation = ValueAnimator.ofFloat(0f, 5f).apply {
@@ -70,7 +73,8 @@ internal class GalaxyGuideView @JvmOverloads constructor(
     }
 
     init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        if (stock) contentDescription = context.getString(R.string.access_picture_description)
+        importantForAccessibility = if (stock) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -85,7 +89,7 @@ internal class GalaxyGuideView @JvmOverloads constructor(
 
     private fun updateAnimation(visible: Boolean) {
         animation.cancel()
-        if (visible && ValueAnimator.areAnimatorsEnabled()) {
+        if (visible && !stock && ValueAnimator.areAnimatorsEnabled()) {
             animation.start()
         }
         invalidate()
@@ -104,17 +108,33 @@ internal class GalaxyGuideView @JvmOverloads constructor(
         val phase = progress - frame
         val appInfo = frame < 2
         val step = if (appInfo) frame else frame - 2
-        val steps = if (appInfo) 2 else 3
+        val steps = when {
+            stock -> 0
+            appInfo -> 2
+            else -> 3
+        }
         translate((w - 360f * scale) / 2, (h - 276f * scale) / 2)
         scale(scale, scale)
         withSave {
             clipPath(bounds)
             drawColor(surface)
-            if (appInfo) drawInfo(step, phase) else drawAccess(step, phase)
+            when {
+                stock -> {
+                    drawInfo(0, 1f)
+                    popup(50f, 1f)
+                }
+                appInfo -> drawInfo(step, phase)
+                else -> drawAccess(step, phase)
+            }
         }
         // The caption sits on Joyride's black background in both system themes.
         val caption = 0xffb5b5ba.toInt()
-        label(if (appInfo) warningOnly else heading, 26f, 264f, 13f, caption)
+        val words = when {
+            stock -> whereToTap
+            appInfo -> warningOnly
+            else -> heading
+        }
+        label(words, 26f, 264f, 13f, caption)
         for (i in 0 until steps) {
             paint.color = if (i == step) 0xff78b6ff.toInt() else caption
             drawCircle(334f - (steps - 1 - i) * 15f, 264f, 3f, paint)
@@ -193,8 +213,8 @@ internal class GalaxyGuideView @JvmOverloads constructor(
         icon.draw(this)
         label(app, 68f, 81f)
         label(installedStatus, 68f, 101f, 13f, secondary)
-        if (shortcuts) {
-            label(privacy, 26f, 139f, 13f, secondary, bold = true)
+        if (shortcuts) label(privacy, 26f, 139f, 13f, secondary, bold = true)
+        if (shortcuts || stock) {
             group(152f, 257f)
             label(notifications, 26f, 179f)
             divider(26f, 205f)
@@ -202,16 +222,18 @@ internal class GalaxyGuideView @JvmOverloads constructor(
         }
         if (step == 0) {
             highlight(308f, 6f, 344f, 42f, 326f, 24f, phase)
-        } else {
-            paint.typeface = Typeface.DEFAULT
-            paint.textSize = 15f
-            val size = 15f * minOf(1f, 151f / paint.measureText(allow))
-            paint.textSize = size
-            val left = 346f - paint.measureText(allow) - 54f
-            box(left, 2f, 346f, 46f, 22f, if (night) 0xff353539.toInt() else Color.WHITE)
-            label(allow, left + 14f, 24f, size)
-            highlight(left, 2f, 346f, 46f, 328f, 24f, phase)
-        }
+        } else popup(2f, phase)
+    }
+
+    private fun Canvas.popup(top: Float, phase: Float) {
+        paint.typeface = Typeface.DEFAULT
+        paint.textSize = 15f
+        val size = 15f * minOf(1f, 151f / paint.measureText(allow))
+        paint.textSize = size
+        val left = 346f - paint.measureText(allow) - 54f
+        box(left, top, 346f, top + 44f, 22f, if (night) 0xff353539.toInt() else Color.WHITE)
+        label(allow, left + 14f, top + 22f, size)
+        highlight(left, top, 346f, top + 44f, 328f, top + 22f, phase)
     }
 
     private val dividerColor = if (night) 0xff323236.toInt() else 0xffe5e5e9.toInt()

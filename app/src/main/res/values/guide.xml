@@ -1,0 +1,23 @@
+<resources>
+    <!-- Shown on phones without Samsung's Settings app. -->
+    <string name="access_expected">Android will probably block the first try. That’s expected. Here’s what to do:</string>
+    <string-array name="access_steps">
+        <item>1. Open Accessibility and tap Halo Controls. Android blocks it (“Restricted setting”).</item>
+        <item>2. Come back and tap Open App info. Tap the three-dot menu, then Allow restricted settings.</item>
+        <item>3. Confirm with your PIN or fingerprint if asked.</item>
+        <item>4. Go back to Accessibility and turn on Halo Controls.</item>
+    </string-array>
+    <string name="access_current_step">Current step</string>
+    <string name="access_allow_title">Step 2: Allow restricted settings</string>
+    <string name="access_info_hint">Tap the three-dot menu, then Allow restricted settings.</string>
+    <string name="access_picture">Where to tap</string>
+    <!-- Android reads the three-dot menu aloud as More options. -->
+    <string name="access_picture_description">Picture of App info. The three-dot menu, read aloud as More options, is at the top right. Allow restricted settings is inside it.</string>
+    <string name="access_step_one">Do step 1 again</string>
+    <string name="access_turn_on_title">Step 4: Turn on Halo Controls</string>
+    <!-- Shown on every phone after app access. -->
+    <string name="assistant_title">Make Halo your assistant</string>
+    <string name="assistant_help">Tap <b>Default digital assistant app</b> and choose <b>^1</b>. Then hold the power button to talk.\n\nPower menu instead? In Settings, search for <b>Press &amp; hold power button</b> and choose <b>Digital assistant</b>.</string>
+    <string name="open_assistant_settings">Open assistant settings</string>
+    <string name="manual_assistant">In Settings, search for Digital assistant app and choose Halo.</string>
+</resources>
