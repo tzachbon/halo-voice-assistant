@@ -1,12 +1,12 @@
 name: Bug report
-description: Report a problem with installation, setup, or a Joyride session.
+description: Report a problem with installation, setup, or a Halo session.
 body:
   - type: markdown
     attributes:
       value: |
-        Joyride requires Android 13 or later. Check the [latest release](https://github.com/fundotinc/joyride/releases/latest) and [existing issues](https://github.com/fundotinc/joyride/issues) first.
+        Halo needs Android 13 or later and ChatGPT Pro with Skydive access. Check the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and [existing issues](https://github.com/tzachbon/halo-voice-assistant/issues) first.
 
-        If Google Play Protect blocked installation, please add your details to [#34](https://github.com/fundotinc/joyride/issues/34).
+        Found a security problem? [Report it privately](https://github.com/tzachbon/halo-voice-assistant/security/advisories/new) instead.
   - type: input
     id: phone
     attributes:
@@ -22,11 +22,11 @@ body:
     validations:
       required: true
   - type: input
-    id: joyride
+    id: halo
     attributes:
-      label: Joyride version
+      label: Halo version
       description: If installation failed, use the version on the download page.
-      placeholder: "0.1.27"
+      placeholder: "0.3.1"
     validations:
       required: true
   - type: textarea
@@ -37,6 +37,6 @@ body:
         Tell us what you did, what you expected, and what happened. Include the exact error message if you saw one.
 
         This report is public. Leave out sign-in links, codes, and personal details. Check screenshots before attaching them.
-      placeholder: I tapped Start and approved screen sharing. Joyride returned to the home screen and showed “Session declined or interrupted.”
+      placeholder: I held the power button. Halo returned to the home screen and showed “Session declined or interrupted.”
     validations:
       required: true

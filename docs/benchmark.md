@@ -1,5 +1,7 @@
 # Screen video performance
 
+These results are from Joyride 0.1.1, before Halo. Halo now captures about three screenshots a second and uses screen video only as a fallback.
+
 Version 0.1.1 targets up to 30 FPS at 540 pixels wide. Static screens can produce far fewer frames. WebRTC adjusts to link capacity with a 1.5 Mbps video target ceiling and prioritizes stable screen dimensions so command coordinates remain usable.
 
 To repeat the scrolling benchmark on a dedicated test phone, set `ANDROID_SERIAL` first. The debug app and test package are separate from the signed app.
