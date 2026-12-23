@@ -1,0 +1,3 @@
+- Close Halo with the small × at the right edge, or say “close” or “goodbye”.
+- All settings are now on one page with large rows. It replaces the ••• menu.
+- Halo can change its settings for you, except the ones only you should.

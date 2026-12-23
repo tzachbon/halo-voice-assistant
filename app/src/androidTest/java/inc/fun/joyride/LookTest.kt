@@ -42,6 +42,10 @@ class LookTest {
         assertEquals(Phrases.changed("glow", "Vivid") to null, ask("@set/he glow | Vivid"))
         assertEquals(Phrases.changed("speed", "Slow") to null, ask("@set speed|slow"))
         assertEquals(Glow.VIVID to Speed.SLOW, look.glow to look.speed)
+        val button = look.closeButton
+        assertEquals(Phrases.changed("close button", "Off") to null, ask("@set/en close button | off"))
+        assertEquals(CloseButton.OFF, look.closeButton)
+        look.closeButton = button
         assertEquals(Phrases.settingsOpen to true, ask("@set/en panel | open"))
         assertEquals(Phrases.settingsClosed to false, ask("@set/en panel | close"))
         for (mark in listOf("@set pointer | dragon", "@set volume | normal", "@set panel", "@set panel | closed", "@set name | Dana"))
@@ -62,7 +66,11 @@ class LookTest {
                 it.addContentView(pointer, ViewGroup.LayoutParams(match, match))
                 it.addContentView(panel, ViewGroup.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            // The pointer finds its place only after the first layout.
+            repeat(50) {
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                if (!pointer.isLaidOut || !panel.isLaidOut) Thread.sleep(100)
+            }
             fun option(name: String) = panel.all().single { it.contentDescription == name }
             fun tip() = pointer.all().filterIsInstance<ImageView>().first().let {
                 (it.translationX + it.pivotX) to (it.translationY + it.pivotY)

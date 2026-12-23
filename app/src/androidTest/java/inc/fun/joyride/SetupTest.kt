@@ -12,18 +12,19 @@ import android.service.quicksettings.TileService
 import android.text.Spanned
 import android.text.method.LinkMovementMethod
 import android.text.style.CharacterStyle
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ListView
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.art.HomeView
+import inc.`fun`.joyride.art.Setting
+import inc.`fun`.joyride.art.SettingsPage
 import inc.`fun`.joyride.art.GalaxyGuideView
 import inc.`fun`.joyride.art.SetupView
 import inc.`fun`.joyride.art.WelcomeView
@@ -95,12 +96,10 @@ class SetupTest {
             val welcome = WelcomeView(context, "Alex") {}
             val signIn = SetupView(context, false, {}, {}, {}).apply { show("ChatGPT", "", "Sign in with ChatGPT") }
             val access = SetupView(context, true, {}, {}, {}).apply { show("Apps", "", "Enable app access", true) }
-            val home = HomeView(context, {}, {})
             val next = welcome.footer("Next")
             assertEquals(height - context.dp(24), next.bottom)
             assertEquals(next, signIn.footer("Sign in with ChatGPT"))
             assertEquals(next, access.footer("Skip for now"))
-            assertEquals(height - context.dp(24), home.footer(context.getString(R.string.home_credit)).bottom)
         }
     }
 
@@ -179,13 +178,13 @@ class SetupTest {
         }
     }
 
-    @Test fun homeCreditLinksOnlyFunIncToItsProfile() {
+    @Test fun settingsCreditLinksOnlyFunIncToItsProfile() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             var opened: Intent? = null
             val host = object : ContextWrapper(context) {
                 override fun startActivity(intent: Intent) { opened = intent }
             }
-            val credit = HomeView(host, {}, {}).descendants().filterIsInstance<TextView>()
+            val credit = SettingsPage(host, "1", emptyList(), { false }, {}) {}.descendants().filterIsInstance<TextView>()
                 .single { it.text.toString() == "Based on Joyride by fun.inc\nNot affiliated with OpenAI" }
             val text = credit.text as Spanned
             val link = credit.urls.single()
@@ -194,6 +193,23 @@ class SetupTest {
             link.onClick(credit)
             assertEquals(Intent.ACTION_VIEW, opened?.action)
             assertEquals("https://x.com/fundotinc", opened?.dataString)
+        }
+    }
+
+    /** Halo can tap this page during a session, but not the rows that are only for the user. */
+    @Test fun personalSettingsAreLockedDuringASession() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            var live = false
+            val taps = mutableListOf<String>()
+            val page = SettingsPage(context, "1", listOf(R.string.settings_account to listOf(
+                Setting(R.string.sign_out, personal = true) { taps.add("sign out") },
+                Setting(R.string.memory) { taps.add("memory") })), { live }, { taps.add("locked") }) {}
+            fun tapAll() = page.descendants().filter { it is LinearLayout && it.hasOnClickListeners() }.toList().forEach { it.performClick() }
+            tapAll()
+            live = true
+            page.update()
+            tapAll()
+            assertEquals(listOf("sign out", "memory", "locked", "memory"), taps)
         }
     }
 
@@ -259,7 +275,6 @@ class SetupTest {
                 assertTrue(a.controls().none { it is EditText })
                 val start = a.button("Start")
                 assertEquals("Start Halo with voice", start.contentDescription)
-                assertTrue(start.isLongClickable)
                 start.performClick()
                 assertTrue(a.button("Enable app access").isEnabled)
                 a.button("Skip for now").performClick()
@@ -283,44 +298,45 @@ class SetupTest {
         ActivityScenario.launch(MainActivity::class.java).use { it.awaitText("Start") }
     }
 
-    @Test fun bothShortcutsOpenTheSameMenuBelowMoreOptions() = withSetup(true, true, true) {
-        for (longPress in listOf(false, true)) {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { a ->
-                    val anchor = a.controls().single { it.contentDescription == "More options" }
-                    if (longPress) assertTrue(a.button("Start").performLongClick())
-                    else assertTrue(anchor.performClick())
-                }
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                scenario.onActivity { a ->
-                    val list = WindowInspector.getGlobalWindowViews().asSequence()
-                        .flatMap { it.descendants() }.filterIsInstance<ListView>().single { it.isShown }
-                    val labels = (0 until list.count).map { (list.getItemAtPosition(it) as MenuItem).title }
-                    assertEquals(listOf("Settings", "Model", "Memory", "Voice", "Add Widget to Home", "Add to Quick Settings", "Reset Halo",
-                        "Switch account or workspace", "Sign out"), labels - context.getString(R.string.allow_phone) - context.getString(R.string.assistant_title))
-                    val anchor = a.controls().single { it.contentDescription == "More options" }
-                    val buttonPosition = IntArray(2).also(anchor::getLocationOnScreen)
-                    val menuPosition = IntArray(2).also(list::getLocationOnScreen)
-                    val gap = menuPosition[1] - buttonPosition[1] - anchor.height
-                    assertTrue("Gap below the options button was $gap px", gap in 0..a.dp(16))
-                    val replay = labels.indexOf("Reset Halo")
-                    assertTrue(list.performItemClick(list.getChildAt(replay), replay, list.getItemIdAtPosition(replay)))
-                    assertFalse("The popup should close immediately", list.isAttachedToWindow)
-                }
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                    val buttons = WindowInspector.getGlobalWindowViews().asSequence().flatMap { it.descendants() }
-                        .filterIsInstance<Button>().filter { it.isShown }.toList()
-                    assertTrue(buttons.any { it.text.toString() == context.getString(R.string.reset_erase) })
-                    // Running setup again keeps everything else.
-                    buttons.single { it.text.toString() == context.getString(R.string.reset_setup) }.performClick()
-                }
-                scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
-                assertFalse(setup.contains("asked_assistant"))
-                assertTrue(setup.getBoolean("finished", false))
-                assertEquals("test-only", account.getString("session", null))
-                setup.edit().putBoolean("asked_assistant", true).commit()
+    @Test fun settingsHoldEverythingAndGoBackHome() = withSetup(true, true, true) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun MainActivity.row(title: String) = controls().filterIsInstance<TextView>().single { it.text.toString() == title && it.parent is LinearLayout &&
+                (it.parent as View).hasOnClickListeners() }.parent as View
+            scenario.awaitText("Settings")
+            scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().single { it.text.toString() == "Settings" }.performClick()
             }
+            // The rows have a size only after the next layout.
+            var ready = false
+            for (i in 0 until 50) {
+                scenario.onActivity { a -> ready = a.row("Reset Halo").height > 0 }
+                if (ready) break
+                android.os.SystemClock.sleep(100)
+            }
+            scenario.onActivity { a ->
+                for (title in listOf("Voice", "Speaking speed", "Pointer", "Glow", "Close button", "Model", "My server", "Memory", "Calls, texts and calendar",
+                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
+                    assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
+                // Outside a session there is no microphone to mute.
+                assertFalse(a.row("Microphone").isShown)
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+                assertTrue(a.button("Start").isShown)
+                a.controls().filterIsInstance<TextView>().single { it.text.toString() == "Settings" }.performClick()
+                a.row("Reset Halo").performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val buttons = WindowInspector.getGlobalWindowViews().asSequence().flatMap { it.descendants() }
+                    .filterIsInstance<Button>().filter { it.isShown }.toList()
+                assertTrue(buttons.any { it.text.toString() == context.getString(R.string.reset_erase) })
+                // Running setup again keeps everything else.
+                buttons.single { it.text.toString() == context.getString(R.string.reset_setup) }.performClick()
+            }
+            scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
+            assertFalse(setup.contains("asked_assistant"))
+            assertTrue(setup.getBoolean("finished", false))
+            assertEquals("test-only", account.getString("session", null))
+            setup.edit().putBoolean("asked_assistant", true).commit()
         }
     }
 

@@ -42,7 +42,7 @@ internal object Phrases {
 
     val settingsOpen = Line("Here are my settings. Tell me what to change.", "אלה ההגדרות שלי. מה לשנות?")
     val settingsClosed = Line("Okay, closed.", "סבבה, סגרתי.")
-    private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור")
+    private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור", "close button" to "כפתור הסגירה")
     fun changed(setting: String, value: String) =
         Line("Okay, my $setting is $value now.", "סבבה, ${settings.getValue(setting)} עכשיו $value.")
     fun modelChanged(name: String) = Line("Okay, I'll use $name from the next time you start me.",
@@ -74,19 +74,19 @@ internal object Phrases {
     val cancelled = Line("Cancelled.", "בוטל.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
-    val serverRefused = Line("Your server refused the key. Open Halo and check Model in the menu.",
-        "השרת שלך דחה את המפתח. צריך לפתוח את Halo ולבדוק את Model בתפריט.")
-    fun serverError(status: Int) = Line("Your server answered with error $status. Open Halo and check Model in the menu.",
-        "השרת שלך החזיר שגיאה $status. צריך לפתוח את Halo ולבדוק את Model בתפריט.")
+    val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then My server.",
+        "השרת שלך דחה את המפתח. צריך לפתוח את Halo ולבדוק את My server ב-Settings.")
+    fun serverError(status: Int) = Line("Your server answered with error $status. Open Halo, then Settings, then My server.",
+        "השרת שלך החזיר שגיאה $status. צריך לפתוח את Halo ולבדוק את My server ב-Settings.")
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")
     val tooManySteps = Line("This is taking too many steps, so I stopped.", "זה דורש יותר מדי צעדים, אז עצרתי.")
 
-    // The menu itself is in English.
+    // Halo's own screens are in English.
     val needsPermission = Line(
-        "I don't have permission for that yet. Open Halo, then choose Allow calls, texts and calendar in the menu.",
-        "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור בתפריט Allow calls, texts and calendar.")
+        "I don't have permission for that yet. Open Halo, then Settings, then Calls, texts and calendar.",
+        "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור ב-Settings את Calls, texts and calendar.")
     fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
     /** Everything a yes would allow, so the user hears who and what. */

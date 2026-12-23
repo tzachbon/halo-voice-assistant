@@ -22,6 +22,7 @@
 | AC17 | Setup offers the assistant step once, and the access steps are in order | `SetupTest` |
 | AC18 | Choosing the assistant starts the first session, and the settings panel works over another app | `FirstSessionTest`, run by itself on a test device |
 | AC19 | A setting changed by voice or by touch applies at once. A new model answers from the next session | `LookTest`, `HaloTest`, `ProtocolTest` |
+| AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC10 | Upstream checks | `./gradlew testDebugUnitTest lintRelease && node --test tests/*.test.mjs` |
 
 ## Android facts

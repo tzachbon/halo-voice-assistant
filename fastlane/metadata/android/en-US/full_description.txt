@@ -1,9 +1,9 @@
 Halo is an experimental voice assistant. Choose it as your phone's digital assistant, hold the power button and talk. It can open apps, tap, scroll and type on the screen, call people, send texts and remember what you tell it. Fine dots around the screen follow your voice and show when it listens, speaks and works.
 
-It needs Android 13 or later on an ARM phone, and ChatGPT Pro with access to Skydive. Pro accounts in the EU/EEA, Switzerland and the UK don't have it.
+It needs Android 13 or later on an ARM phone, and ChatGPT Pro with access to Skydive. Pro accounts in the EU/EEA, Switzerland and the UK don't have it. If you use your own server instead, you need only the ChatGPT sign-in.
 
 During a session, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, next alarm and calendar for the next 24 hours with OpenAI. If you choose your own server instead, your words, pictures of your screen, matching contact names and the rest go there, and the phone's speech recognition can send the sound to its provider. An online voice sends the text it reads to its provider. It uses Android's Accessibility service to read the screen, tap, swipe and type. With your permission it can place calls and send texts. It reads them aloud first, and you can cancel.
 
-Hold the power button again to end a session. Sessions also end when the screen locks and after 10 minutes.
+Say “close”, tap the small × at the screen edge or hold the power button again to end a session. Sessions also end when the screen locks and after 10 minutes.
 
 Halo is a modified copy of Joyride by fun.inc. It is not affiliated with OpenAI or fun.inc.

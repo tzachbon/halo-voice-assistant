@@ -114,6 +114,7 @@ class FirstSessionTest {
         lateinit var overlays: SkydiveOverlays
         var open = false
         var closed = 0
+        var stopped = 0
         try {
             look.pointer = Pointer.HALO
             shell("settings put secure enabled_accessibility_services $service")
@@ -121,10 +122,11 @@ class FirstSessionTest {
             waitFor("Halo Controls") { SkydiveWindows.instance != null }
             val ax = SkydiveWindows.instance!!
             shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
-            waitFor("the home screen") { ax.target() != null }
-            val home = ax.target()!!.app
+            // The launcher can lose focus for a moment while it opens, so keep the answer that was found.
+            lateinit var home: String
+            waitFor("the home screen") { ax.target()?.app?.also { home = it } != null }
             driver.runOnMainSync {
-                overlays = SkydiveOverlays(ax, 4_000, closed = { closed++ })
+                overlays = SkydiveOverlays(ax, 4_000, closed = { closed++ }, stop = { stopped++ })
                 open = true
                 overlays.settings(true)
             }
@@ -152,6 +154,21 @@ class FirstSessionTest {
             }
             assertEquals(1, closed)
             waitFor("the panel to close") { panel() == null }
+            fun tab() = WindowInspector.getGlobalWindowViews().singleOrNull { it.contentDescription == context.getString(R.string.stop_session) }
+            waitFor("the close button") { tab()?.isLaidOut == true }
+            driver.runOnMainSync {
+                val at = IntArray(2).also(tab()!!::getLocationOnScreen)
+                spot.set(at[0], at[1], at[0] + tab()!!.width, at[1] + tab()!!.height)
+                // Halo's own touches are refused here.
+                assertTrue(overlays.covers(spot.exactCenterX(), spot.exactCenterY()))
+                assertFalse(overlays.covers(spot.left - 5f, spot.exactCenterY()))
+            }
+            val session = automation.takeScreenshot()
+            java.io.File(context.getExternalFilesDir("pictures"), "session-close.png").outputStream().use {
+                session.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            shell("input tap ${spot.centerX()} ${spot.centerY()}")
+            waitFor("the tap") { stopped == 1 }
         } finally {
             if (open) driver.runOnMainSync { overlays.close() }
             look.pointer = before

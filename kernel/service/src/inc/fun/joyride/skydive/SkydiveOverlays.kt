@@ -15,7 +15,9 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     /** Runs when the user closes the settings panel by touch. */
     private val closed: () -> Unit = {},
     /** Runs when the user wants to edit the server, which happens in the app. */
-    private val details: () -> Unit = {}) : AutoCloseable {
+    private val details: () -> Unit = {},
+    /** Runs when the user taps the close button. */
+    private val stop: () -> Unit = {}) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
     private fun dp(v: Int) = (v * ax.resources.displayMetrics.density).roundToInt()
     private fun layout(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(w, h, TYPE_ACCESSIBILITY_OVERLAY,
@@ -42,6 +44,48 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     init {
         pointer.connecting()
         wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
+        val look = Look(ax)
+        // Posted, because this first runs while Android is still adding the layer.
+        look.watch(layer) { layer.post { tab(look.closeButton == CloseButton.ON && layer.isAttachedToWindow) } }
+    }
+
+    private var tab: View? = null
+
+    /** A small × at the edge. It works also when Halo cannot hear the user. */
+    private fun tab(wanted: Boolean) {
+        if (wanted == (tab != null)) return
+        if (!wanted) {
+            wm.removeViewImmediate(tab)
+            tab = null
+            return
+        }
+        tab = ImageButton(ax).apply {
+            setImageResource(R.drawable.close)
+            contentDescription = ax.getString(R.string.stop_session)
+            stateListAnimator = null
+            alpha = .72f
+            val round = dp(26).toFloat()
+            background = GradientDrawable().apply {
+                setColor(0xff101014.toInt())
+                setStroke(maxOf(1, dp(1)), 0x66ffffff)
+                cornerRadii = floatArrayOf(round, round, 0f, 0f, 0f, 0f, round, round)
+            }
+            setOnClickListener { stop() }
+        }.also { view ->
+            wm.addView(view, layout(dp(32), dp(52), 0).apply {
+                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                // Beside a camera hole or the navigation buttons, not under them.
+                setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                title = "Halo close button"
+            })
+        }
+    }
+
+    /** Whether a touch that starts here would press the close button. Only the user may do that. */
+    fun covers(x: Float, y: Float): Boolean {
+        val view = tab ?: return false
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height).contains(x.toInt(), y.toInt())
     }
 
     fun connected(greeting: String?, stay: Boolean = false) {
@@ -145,6 +189,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     override fun close() {
         settings(false)
+        tab(false)
         targetChanged(false)
         if (layer.parent != null) wm.removeViewImmediate(layer)
     }

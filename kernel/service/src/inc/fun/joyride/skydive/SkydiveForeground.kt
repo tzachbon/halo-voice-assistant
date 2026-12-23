@@ -108,7 +108,7 @@ class SkydiveForeground : android.app.Service() {
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"), ::interruptInput, ::editServer)
+            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"), ::interruptInput, ::editServer) { end() }
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
@@ -203,7 +203,10 @@ class SkydiveForeground : android.app.Service() {
 
     private fun say(line: Line) {
         told = shown(line)
-        spoken.result { speech?.say(line) }
+        spoken.result {
+            confirmation.close()
+            speech?.say(line)
+        }
         controls?.announce(shown(line))
     }
 
@@ -249,6 +252,8 @@ class SkydiveForeground : android.app.Service() {
     }
 
     internal fun tell(line: Line) { if (active === this) say(line) }
+    /** The user speaks [language] now, so Halo asks and listens in it too. */
+    internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     internal fun working() { controls?.work() }
 
     /**
@@ -289,7 +294,7 @@ class SkydiveForeground : android.app.Service() {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
         if (request != null && !(toCall && !person.close && Consent.plainCall(command.target, request))) {
-            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall) { contact(command, person) })
+            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall, person.name) { contact(command, person) })
             return done(false)
         }
         // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.

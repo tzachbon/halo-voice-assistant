@@ -27,7 +27,7 @@ Halo uses Android's **Accessibility service** to see the screen, tap, swipe and 
 
 If you turn on [your own server](#use-your-own-server), it gets this instead of OpenAI: your words as text, a picture of your screen for each step, Halo's memory, the facts about your day, and what Halo says itself. That can include the names of contacts that match who you asked for. Android's speech recognition app turns your voice into text, and may send the sound to its provider.
 
-The phone's text-to-speech app reads answers aloud. Halo prefers an online voice when there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **••• → Voice** for each language you use, and for English, which Halo falls back to.
+The phone's text-to-speech app reads answers aloud. Halo prefers an online voice when there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **Settings → Voice** for each language you use, and for English, which Halo falls back to.
 
 Memory, your ChatGPT sign-in and your server's API key are stored only in the app. The sign-in and the key are encrypted. Halo has no server, ads or analytics. It keeps a small log on the phone with times, states and error names, never what you say or see, and doesn't send it anywhere.
 
@@ -73,32 +73,32 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 | Tall and fast | Doing something on the screen |
 | Grey | Microphone muted |
 
-- **Stop.** Hold the power button again, or tap the tile or the notification. A session also ends when the screen locks, and after 10 minutes.
+- **Close.** Say “close” or “goodbye”, tap the small × at the right edge, or hold the power button again. The tile and the notification work too. A session also ends when the screen locks, and after 10 minutes.
 - **Calls and texts.** Say “call Dana” or “text Dana I'm late”. Halo reads it aloud, then waits 2.5 seconds. Hold the power button to cancel. If it can't read it aloud, it doesn't run.
 - **Everything else on the screen** has no such pause. That includes WhatsApp: Halo fills in the message, then presses Send on the screen. With your own server, Halo asks before it opens the chat.
 - **Apps.** Say “open Spotify”, then ask for what you want to do there.
-- **Memory.** Say “remember…” or “forget…”, or open **••• → Memory**. You can add your name there.
-- **Settings.** Say “open your settings” or “make your pointer Comet”, or open **••• → Settings**. You can change the pointer, the glow, how fast Halo speaks and what answers you.
-- **Start over.** **••• → Reset Halo** runs setup again or erases everything.
-- **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **••• → Voice**.
+- **Memory.** Say “remember…” or “forget…”, or open **Settings → Memory** in Halo. You can add your name there.
+- **Settings.** Say “open your settings” or “make your pointer Comet”, or open Halo and tap **Settings**. Halo can change them for you too, except the ones only you should: sign-in, reset, phone permissions, the default assistant and your server's address and key. Those are locked during a session.
+- **Start over.** **Settings → Reset Halo** runs setup again or erases everything.
+- **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **Settings → Voice**.
 - **Screen capture.** If Halo Controls can't take screenshots, Android's screen sharing prompt appears instead. Your own server doesn't work without them.
 
 ## Use your own server
 
 This is an early test. Halo can send requests to a server you choose instead of OpenAI voice, if the server has an OpenAI-compatible `/chat/completions` API and the model accepts pictures and tools.
 
-1. Open **••• → Model** and choose **My server**.
-2. Enter the `https` address, such as `https://example.com/v1`, the model name and your own API key.
+1. Open Halo, then **Settings → My server**.
+2. Enter the `https` address, such as `https://example.com/v1`, the model name and your own API key. Tap **Save and use**.
 
 Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
 
 **Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
 
-Halo reads each text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change what you said yes to.
+Halo reads each text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change the call or text you said yes to. For WhatsApp, Halo opens the chat with that message, and the server then presses Send on the screen. Say yes in English or Hebrew.
 
 You still sign in with ChatGPT, but your own server doesn't need Skydive access.
 
-You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** in the same place, or say “use OpenAI”. A change counts from the next session.
+You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** under **Settings → Model**, or say “use OpenAI”. A change counts from the next session.
 
 ## Build
 

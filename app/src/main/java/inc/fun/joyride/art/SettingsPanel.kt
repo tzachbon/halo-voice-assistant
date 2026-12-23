@@ -46,6 +46,8 @@ internal class SettingsPanel(context: Context, details: () -> Unit, done: () -> 
         row(Glow.entries, { look.glow }) { look.glow = it }
         heading(R.string.setting_speed)
         row(Speed.entries, { look.speed }) { look.speed = it }
+        heading(R.string.setting_button)
+        row(CloseButton.entries, { look.closeButton }) { look.closeButton = it }
         heading(R.string.setting_model)
         row(Source.entries, { look.source }) {
             look.source = it

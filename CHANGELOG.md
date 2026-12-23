@@ -2,6 +2,15 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.9
+
+- Close Halo with the small × at the right edge of the screen. Turn it off in Settings if you don't want it.
+- Say “close” or “goodbye” to **My server** too.
+- All settings are now on one page with large rows. It replaces the **•••** menu, and the credits moved there from Home.
+- **My server** understands more ways to say yes and no, such as “yes, call Dana” and “no, call her”, and asks in the language you just spoke.
+- Before it opens a WhatsApp chat, Halo asks “Did you mean Robert?” when the name isn't an exact match. This is also new with OpenAI voice since 0.4.3.
+- Halo can change its settings on that page for you. Sign-in, reset, phone permissions, the default assistant and your server's details are locked during a session.
+
 ## 0.4.8
 
 - Fixed: Halo got stuck when its own app was open, because it could not see or use that screen.
@@ -17,7 +26,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 ## 0.4.6
 
-- **My server** reads every text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change what you said yes to.
+- **My server** reads every text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change the call or text you said yes to.
 - **My server** works without Skydive access. You still sign in with ChatGPT.
 - Fixed: Halo could call a number you had just deleted or changed.
 - A voice you chose on the phone also keeps online voices off when Halo falls back to English.

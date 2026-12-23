@@ -6,8 +6,8 @@ import org.junit.Test
 class ConfirmationTest {
     private var now = 1_000L
     private val confirmation = Confirmation { now }
-    private val first = Question(true) { false }
-    private val second = Question(false) { false }
+    private val first = Question(true, "Dana") { false }
+    private val second = Question(false, "Dana") { false }
 
     @Test fun aQuestionCountsOnceAndOnlyAfterItWasRead() {
         val asked = confirmation.ask(first)
@@ -41,6 +41,16 @@ class ConfirmationTest {
         val new = confirmation.ask(second)
         new.read()
         old.read()
+        assertSame(second, confirmation.take())
+    }
+
+    @Test fun anotherLineEndsAQuestionThatWasReadButNotOneThatWaits() {
+        confirmation.ask(first).read()
+        confirmation.close()
+        assertNull(confirmation.take())
+        val waiting = confirmation.ask(second)
+        confirmation.close()
+        waiting.read()
         assertSame(second, confirmation.take())
     }
 

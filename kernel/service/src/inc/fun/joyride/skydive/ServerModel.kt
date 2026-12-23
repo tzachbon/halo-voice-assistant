@@ -49,7 +49,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.connected(true)
             } catch (e: Exception) {
                 Log.w("Joyride", "Server setup failed: " + e.javaClass.simpleName)
-                owner.end("Could not start your server. Check ••• → Model.")
+                owner.end("Could not start your server. Check Settings → My server.")
             }
         }
     }
@@ -120,21 +120,26 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val line = owner.told
         owner.told = ""
         heard = text
+        Voices.spoken(language(), text)?.let(owner::follow)
         val question = owner.question()
         val first = early
         early = null
         task = scope.launch {
             try {
-                if (question != null && Consent.refuses(text)) {
+                if (question != null && Consent.refuses(text, question.toCall)) {
                     first?.cancel()
                     owner.tell(Phrases.cancelled)
-                } else if (question != null && Consent.agrees(text, question.toCall)) {
+                } else if (question != null && Consent.agrees(text, question.toCall, question.name)) {
                     // The server has no part in this, so it cannot change who or what.
                     first?.cancel()
                     if (question.act()) {
                         delay(SETTLE_MS)
                         work("The user said yes, and Halo opened the WhatsApp chat with the message in it. Press Send if the picture shows that chat.", null)
                     }
+                } else if (Consent.closes(text)) {
+                    // Works also when the server does not.
+                    first?.cancel()
+                    owner.end()
                 } else work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first)
             }
             catch (e: CancellationException) { throw e }
@@ -203,6 +208,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
             "done" -> "finished"
+            "close" -> "finished".also { owner.end() }
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> "stopped".also {
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)

@@ -94,8 +94,8 @@ internal class PhoneActions(private val context: Context) {
             if (found.isEmpty()) return closest(words, all())
             val wanted = Names.words(words)
             val sure = found.any { wanted.isNotEmpty() && Names.words(it.name).containsAll(wanted) }
-            if (sure) return pick(words, found)
             val score = Names.scorer(words)
+            if (sure) return pick(words, found.sortedByDescending { score(it.name) })
             // Halo names only three, so the best come first.
             val near = (found + all()).distinct().map { it to score(it.name) }
                 .filter { (row, fit) -> fit >= Names.CLOSE || row in found }.sortedByDescending { it.second }.map { it.first }

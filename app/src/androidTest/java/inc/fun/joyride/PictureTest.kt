@@ -92,6 +92,34 @@ class PictureTest {
         picture("panel")
     }
 
+    /** The real page, signed in only for the test. */
+    @Test fun settingsPage() {
+        val setup = context.getSharedPreferences("setup", android.content.Context.MODE_PRIVATE)
+        val account = context.getSharedPreferences("account", android.content.Context.MODE_PRIVATE)
+        org.junit.Assume.assumeFalse(account.contains("session"))
+        try {
+            setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).commit()
+            account.edit().putString("session", "test-only").commit()
+            androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                Thread.sleep(2_000)
+                picture("home-real")
+                fun android.view.View.all(): Sequence<android.view.View> = sequence {
+                    yield(this@all)
+                    if (this@all is android.view.ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).all())
+                }
+                scenario.onActivity { a -> a.window.decorView.all().filterIsInstance<android.widget.TextView>().single { it.text.toString() == "Settings" }.performClick() }
+                Thread.sleep(1_000)
+                picture("settings-top")
+                scenario.onActivity { a -> a.window.decorView.all().filterIsInstance<ScrollView>().first().fullScroll(android.view.View.FOCUS_DOWN) }
+                Thread.sleep(1_000)
+                picture("settings-end")
+            }
+        } finally {
+            account.edit().remove("session").commit()
+            setup.edit().clear().commit()
+        }
+    }
+
     @Test fun homeAndWelcome() {
         stage(Color.BLACK, { activity, stage -> stage.addView(HomeView(activity, {}, {}).apply { show(false, false, "") }) }) {
             Thread.sleep(2_000)

@@ -72,6 +72,8 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         if (touch != null && (touch.pending || touch.cancelled || method != "drag" ||
                 id != touch.id || id <= 0 || (phase != "move" && phase != "up"))) return done(false)
         if (phase == "down" && id <= lastId) return done(false)
+        // Later points of a touch go to the window where it started.
+        if (method != "skydive_cursor" && phase != "move" && phase != "up" && overlay.covers(x, y)) return done(false)
         overlay.point(x, y, method == "click" || phase == "down" || (method == "drag" && phase.isEmpty()))
         when (method) {
             "skydive_cursor" -> done(true)

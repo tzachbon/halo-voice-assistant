@@ -20,27 +20,45 @@ internal object Consent {
     }
 
     // ponytail: the two languages Halo asks in. Add phrases here when Halo asks in more.
-    private const val YES = "yes|yeah|yep|yup|sure|ok|okay|of course|go ahead(?: and)?|כן|בטח|אוקיי|אוקי|בסדר|סבבה|יאללה"
+    private const val YES = "yes|yeah|yep|yup|sure|ok|okay|of course|go ahead(?: and)?|כן|בטח|ברור|אוקיי|אוקי|בסדר|סבבה|יאללה"
     // "Correct" and "right" are a yes only at the end, unlike in "correct it".
     private const val END = "(?:that ?s |thats )?(?:correct|right|exactly)|נכון|בדיוק"
     private const val DO = "do (?:it|that)|go for it"
-    private const val SEND = "send(?: (?:it|that|her|him|them))?|(?:text|message) (?:her|him|them)|" +
-        "(?:תשלח|תשלחי|שלח|שלחי|לשלוח)(?: (?:את זה|לה|לו|להם))?"
-    private const val CALL = "call(?: (?:her|him|them))?|(?:תתקשר|תתקשרי|להתקשר)(?: (?:אליה|אליו|אליהם|לה|לו|להם))?"
-    private const val POLITE = "please|thanks|thank you|now|right now|בבקשה|תודה|עכשיו"
+    private const val SEND = "send(?: (?:it|that|her|him|them|the message|the text))?|(?:text|message) (?:her|him|them)|" +
+        "(?:תשלח|תשלחי|שלח|שלחי|לשלוח)(?: (?:את זה|את ההודעה|לה|לו|להם))?"
+    private const val CALL = "call(?: (?:her|him|them))?|(?:תתקשר|תתקשרי|התקשר|התקשרי|להתקשר)(?: (?:אליה|אליו|אליהם|לה|לו|להם))?"
+    private const val POLITE = "please|thanks|thank you|now|right now|בבקשה|תודה רבה|תודה|עכשיו"
+    // The name that was read back can be part of the yes, as in "yes, call Dana".
     private fun agreement(action: String) = Regex("^(?:(?:please|בבקשה) )?(?:(?:$YES) )*(?:$END|(?:$YES|$DO|$action)(?: (?:$POLITE))*)$")
-    private val toCall = agreement(CALL)
-    private val toSend = agreement(SEND)
 
-    /** Whether [speech] is only a yes. With anything else in it, it is a new request. */
-    fun agrees(speech: String, call: Boolean) = (if (call) toCall else toSend).matches(Names.words(speech).joinToString(" "))
+    private val toCall = agreement("$CALL|call (.+?)|(?:תתקשר|תתקשרי|התקשר|התקשרי) (?:ל ?|אל )(.+?)")
+    private val toSend = agreement("$SEND|send (?:it|that|the message) to (.+?)|(?:text|message) (.+?)|(?:תשלח|תשלחי|שלח|שלחי) (?:ל ?|אל )(.+?)")
+
+    /** Whether [speech] is only a yes to contacting [name]. With anything else in it, it is a new request. */
+    fun agrees(speech: String, call: Boolean, name: String): Boolean {
+        val found = (if (call) toCall else toSend).find(Names.words(speech).joinToString(" ")) ?: return false
+        val said = found.groupValues.drop(1).firstOrNull(String::isNotEmpty) ?: return true
+        fun hebrew(text: String) = text.any { it in 'א'..'ת' }
+        // A name in the other alphabet can only sound the same. In the same one, "Dina" is not "Dana".
+        return said == Names.words(name).joinToString(" ") || hebrew(said) != hebrew(name) && Names.scorer(said)(name) >= .9f
+    }
+
+    private val goodbye = Regex("^(?:(?:ok|okay|thanks|thank you|please|אוקיי|אוקי|תודה|טוב) )*(?:(?:close|stop|exit|goodbye|good bye|bye)(?: now)? halo|" +
+        "close|goodbye|good bye|bye|bye bye|(?:תסגור|תסגרי|סגור|סגרי|תעצור|ביי|להתראות) (?:את )?(?:halo|הלו|היילו)|" +
+        "תיסגר|תיסגרי|תסגור|תסגרי|סגור|ביי|ביי ביי|להתראות)(?: (?:please|thanks|thank you|בבקשה|תודה))*$")
+
+    /** Whether [speech] only asks Halo to close. */
+    fun closes(speech: String) = goodbye.matches(Names.words(speech).joinToString(" "))
 
     private val no = setOf("no", "nope", "not", "dont", "don", "never", "nevermind", "forget", "stop", "cancel", "wait",
         "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
-    private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "send", "call", "text", "her", "him", "them",
-        "yes", "yeah", "ok", "okay", "actually", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן",
-        "תשלח", "תשלחי", "לשלוח", "תתקשר", "תתקשרי", "להתקשר")
+    private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "her", "him", "them",
+        "yes", "yeah", "ok", "okay", "actually", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
+    private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
+    private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 
-    /** Whether [speech] is only a no. */
-    fun refuses(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra } }
+    /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
+    fun refuses(speech: String, call: Boolean) = Names.words(speech).let { said ->
+        said.any(no::contains) && said.all { it in no || it in extra || it in (if (call) calling else sending) }
+    }
 }

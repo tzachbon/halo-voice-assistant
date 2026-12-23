@@ -21,6 +21,9 @@ internal enum class Glow(val strength: Float) { CALM(.6f), NORMAL(1f), VIVID(1.5
 
 internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 
+/** A small × at the screen edge that ends the session. */
+internal enum class CloseButton { ON, OFF }
+
 /** What answers the user. A change counts from the next session. */
 internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("My server") }
 
@@ -41,6 +44,10 @@ internal class Look(private val context: Context) {
         get() = pick<Speed>(store.getString("speed", null)) ?: Speed.NORMAL
         set(value) = store.edit().putString("speed", value.name).apply()
 
+    var closeButton: CloseButton
+        get() = pick<CloseButton>(store.getString("close_button", null)) ?: CloseButton.ON
+        set(value) = store.edit().putString("close_button", value.name).apply()
+
     /** Stays on OpenAI until the server has an address and a model. */
     var source: Source
         get() = if (server.enabled) Source.SERVER else Source.OPENAI
@@ -60,6 +67,7 @@ internal class Look(private val context: Context) {
             "pointer" -> pick<Pointer>(value)?.also { pointer = it }
             "glow" -> pick<Glow>(value)?.also { glow = it }
             "speed" -> pick<Speed>(value)?.also { speed = it }
+            "close button" -> pick<CloseButton>(value)?.also { closeButton = it }
             "model" -> return pick<Source>(value)?.let {
                 source = it
                 if (source == it) Phrases.modelChanged(it.title) else Phrases.noServer

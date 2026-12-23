@@ -31,8 +31,7 @@ import androidx.activity.ComponentActivity
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
-import inc.`fun`.joyride.skydive.SkydiveForeground
-import inc.`fun`.joyride.skydive.SkydiveWindows
+import inc.`fun`.joyride.skydive.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -44,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, SIGN_IN, ACCESS, ASSISTANT, HOME }
+    private enum class Page { WELCOME, SIGN_IN, ACCESS, ASSISTANT, HOME, SETTINGS }
     private val login by lazy { ChatLogin(applicationContext) }
     private val memory by lazy { Memory(this) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -81,8 +80,8 @@ class MainActivity : ComponentActivity() {
     private var openModel = false
     private var offerWidget = false
     private var pendingStart = false
-    private var popup: PopupMenu? = null
     private var dialog: AlertDialog? = null
+    private var wasLive = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -110,7 +109,7 @@ class MainActivity : ComponentActivity() {
         openModel = state == null && wantsModel(intent)
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
-            live -> Page.HOME
+            live -> if (saved == Page.SETTINGS) saved else Page.HOME
             saved != null -> saved
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
             !login.signedIn -> Page.SIGN_IN
@@ -154,7 +153,8 @@ class MainActivity : ComponentActivity() {
             }, ::finishAssistant)
             Page.HOME -> HomeView(this, {
                 if (live) SkydiveForeground.active?.end() else startVoice()
-            }, ::options)
+            }) { show(Page.SETTINGS) }
+            Page.SETTINGS -> settingsPage()
         }
         pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
         if (intro != null) {
@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
         }
         container.scrollTo(0, 0)
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-        if (next == Page.SIGN_IN || next == Page.ACCESS || next == Page.ASSISTANT)
+        if (next == Page.SIGN_IN || next == Page.ACCESS || next == Page.ASSISTANT || next == Page.SETTINGS)
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
         refresh()
     }
@@ -186,13 +186,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Page.ASSISTANT -> finishAssistant()
+            Page.SETTINGS -> show(Page.HOME)
             else -> Unit
         }
     }
 
     private fun refresh() {
-        // Halo can use this app during a session, so nothing private stays open in it.
-        if (live) dialog?.dismiss()
+        // Halo can use this app during a session, so nothing private stays open when one starts.
+        if (live && !wasLive) dialog?.dismiss()
+        wasLive = live
         if (page == Page.ASSISTANT && live) return finishAssistant()
         if (page == Page.ASSISTANT && isAssistant && awaitingAssistant) return meetHalo()
         if (page == Page.HOME && denialPending && !live) {
@@ -248,6 +250,7 @@ class MainActivity : ComponentActivity() {
                     if (stock) view.showSteps(1)
                 }
             }
+            is SettingsPage -> view.update()
             is HomeView -> {
                 if ((blocked || awaitingLogin) && !live) {
                     if (signing || (blocked && (!awaitingLogin || signInError != null))) {
@@ -255,7 +258,7 @@ class MainActivity : ComponentActivity() {
                     }
                     message = signInError.orEmpty()
                     awaitingLogin = false
-                    if (!ServerSettings(this).enabled) accessDenied = false
+                    if (signInError == null || !ServerSettings(this).enabled) accessDenied = false
                 }
                 if (controlsWait.deadline != 0L && visible.value === this) {
                     main.removeCallbacks(reconnectTimeout)
@@ -484,21 +487,13 @@ class MainActivity : ComponentActivity() {
                 var skipped = false
                 memory.notes = lines.fold(emptyList()) { all, line -> Memory.remember(all, line) ?: all.also { skipped = true } }
                 if (skipped) Toast.makeText(this, R.string.memory_trimmed, Toast.LENGTH_LONG).show()
+                refresh()
             }.show()
     }
 
-    private fun showSettings() {
-        val panel = SettingsPanel(this, details = {
-            dialog?.dismiss()
-            chooseModel(own = true)
-        }) { dialog?.dismiss() }
-        dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).show().apply {
-            window?.setBackgroundDrawable(null)
-        }
-    }
-
     // ponytail: one plain dialog until this has proved fast enough to keep.
-    private fun chooseModel(own: Boolean = false) {
+    /** The form for the user's own server. Saving it also starts using it. */
+    private fun editServer() {
         val server = ServerSettings(this)
         fun field(hint: Int, text: String, type: Int) = EditText(this).apply {
             setHint(hint)
@@ -509,39 +504,23 @@ class MainActivity : ComponentActivity() {
         val address = field(R.string.server_address, server.address, InputType.TYPE_TEXT_VARIATION_URI)
         val model = field(R.string.server_model, server.model, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         val key = field(if (server.hasKey) R.string.server_key_saved else R.string.server_key, "", InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val details = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(context).apply { setText(R.string.server_notice) })
-            for (view in listOf(address, model, key)) addView(view)
-        }
-        val openai = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_openai); minHeight = dp(48) }
-        val mine = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_server); minHeight = dp(48) }
-        val choice = RadioGroup(this).apply {
-            addView(openai)
-            addView(mine)
-            setOnCheckedChangeListener { _, id -> details.visibility = if (id == mine.id) View.VISIBLE else View.GONE }
-            check(openai.id)
-            if (own || server.enabled) check(mine.id)
-        }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
-            addView(choice)
-            addView(details)
+            addView(TextView(context).apply { setText(R.string.server_notice) })
+            for (view in listOf(address, model, key)) addView(view)
         }
-        val shown = AlertDialog.Builder(this).setTitle(R.string.model).setView(ScrollView(this).apply { addView(form) })
-            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.save, null).show()
+        val shown = AlertDialog.Builder(this).setTitle(R.string.model_server).setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.server_save, null).show()
         dialog = shown
         // Set here so a mistake keeps the dialog and its text open.
         shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (mine.isChecked) {
-                val clean = ServerSettings.clean(address.text.toString())
-                if (clean == null || model.text.isBlank()) return@setOnClickListener Toast.makeText(this, R.string.server_invalid, Toast.LENGTH_LONG).show()
-                val had = server.hasKey
-                server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null })
-                if (had && !server.hasKey) Toast.makeText(this, R.string.server_key_removed, Toast.LENGTH_LONG).show()
-            }
-            server.enabled = mine.isChecked
+            val clean = ServerSettings.clean(address.text.toString())
+            if (clean == null || model.text.isBlank()) return@setOnClickListener Toast.makeText(this, R.string.server_invalid, Toast.LENGTH_LONG).show()
+            val had = server.hasKey
+            server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null })
+            if (had && !server.hasKey) Toast.makeText(this, R.string.server_key_removed, Toast.LENGTH_LONG).show()
+            server.enabled = true
             shown.dismiss()
             refresh()
         }
@@ -563,74 +542,79 @@ class MainActivity : ComponentActivity() {
     private fun missingPermissions() = PhoneActions.PERMISSIONS
         .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray()
 
-    private fun options(anchor: View) {
-        if (pendingStart || signing || popup != null) return
-        val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
-        val session = SkydiveForeground.active
-        if (session != null) {
-            val current = session.muted ?: return
-            options.menu.add(if (current) R.string.unmute_microphone else R.string.mute_microphone).setOnMenuItemClickListener {
-                session.setMicrophoneMuted(!current)
-                true
-            }
-            options.setOnDismissListener { popup = null }
-            popup = options
-            return options.show()
-        }
-        if (!isAssistant) options.menu.add(R.string.assistant_title).setOnMenuItemClickListener {
-            show(Page.ASSISTANT)
-            true
-        }
-        options.menu.add(R.string.settings).setOnMenuItemClickListener {
-            showSettings()
-            true
-        }
-        options.menu.add(R.string.model).setOnMenuItemClickListener {
-            chooseModel()
-            true
-        }
-        options.menu.add(R.string.memory).setOnMenuItemClickListener {
-            editMemory()
-            true
-        }
-        // Dismissing the dialog also closes its speech engine.
-        options.menu.add(R.string.voice).setOnMenuItemClickListener {
-            dialog = VoicePicker.show(this)
-            true
-        }
-        if (missingPermissions().isNotEmpty()) options.menu.add(R.string.allow_phone).setOnMenuItemClickListener {
-            requestPermissions(missingPermissions(), PHONE)
-            true
-        }
-        options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
-            addWidget()
-            true
-        }
-        options.menu.add(R.string.add_tile).setOnMenuItemClickListener {
-            addTile()
-            true
-        }
-        options.menu.add(R.string.reset).setOnMenuItemClickListener {
-            askReset()
-            true
-        }
-        if (!accessDenied) options.menu.add(R.string.switch_account).setOnMenuItemClickListener {
-            signIn()
-            true
-        }
-        options.menu.add(R.string.sign_out).setOnMenuItemClickListener {
-            accessDenied = false
-            awaitingLogin = false
-            login.signOut()
-            setup.edit().remove("finished").apply()
-            message = ""
-            show(Page.SIGN_IN)
-            true
-        }
-        options.setOnDismissListener { popup = null }
-        popup = options
-        options.show()
+    private fun <E : Enum<E>> choose(title: Int, options: List<E>, now: E, use: (E) -> Unit) {
+        dialog = AlertDialog.Builder(this).setTitle(title)
+            .setSingleChoiceItems(options.map { it.label }.toTypedArray(), options.indexOf(now)) { shown, index ->
+                use(options[index])
+                shown.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
+
+    private fun stopFirst() = Toast.makeText(this, R.string.stop_first, Toast.LENGTH_LONG).show()
+
+    private fun settingsPage(): SettingsPage {
+        val look = Look(this)
+        val server = ServerSettings(this)
+        val voices = VoiceSettings(this)
+        fun microphone() = SkydiveForeground.active?.muted
+        return SettingsPage(this, packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), listOf(
+            R.string.settings_session to listOf(
+                Setting(R.string.microphone, { getString(if (microphone() == true) R.string.muted else R.string.on) }, shown = { microphone() != null }) {
+                    microphone()?.let { SkydiveForeground.active?.setMicrophoneMuted(!it) }
+                    refresh()
+                }),
+            R.string.voice to listOf(
+                Setting(R.string.voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }) {
+                    // Dismissing the dialog also closes its speech engine.
+                    dialog = VoicePicker.show(this)
+                },
+                Setting(R.string.setting_speed, { look.speed.label }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
+            R.string.settings_look to listOf(
+                Setting(R.string.setting_pointer, { look.pointer.label }) { choose(R.string.setting_pointer, Pointer.entries, look.pointer) { look.pointer = it } },
+                Setting(R.string.setting_glow, { look.glow.label }) { choose(R.string.setting_glow, Glow.entries, look.glow) { look.glow = it } },
+                Setting(R.string.setting_button, { look.closeButton.label }) {
+                    choose(R.string.setting_button, CloseButton.entries, look.closeButton) { look.closeButton = it }
+                }),
+            R.string.settings_answers to listOf(
+                Setting(R.string.model, { look.source.label }) {
+                    choose(R.string.setting_model, Source.entries, look.source) {
+                        look.source = it
+                        // It stays off until it has an address and a model.
+                        if (look.source != it) if (live) stopFirst() else editServer()
+                    }
+                },
+                Setting(R.string.model_server, { getString(if (server.model.isEmpty()) R.string.not_set_up else R.string.ready) }, personal = true) { editServer() },
+                Setting(R.string.memory, { memory.notes.size.let { if (it == 0) getString(R.string.empty) else resources.getQuantityString(R.plurals.notes, it, it) } }) {
+                    editMemory()
+                }),
+            R.string.settings_phone to listOf(
+                Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {
+                    if (missingPermissions().isEmpty()) openAppSettings() else requestPermissions(missingPermissions(), PHONE)
+                },
+                Setting(R.string.default_assistant, { getString(if (isAssistant) R.string.app_name else R.string.not_set_up) }, personal = true) {
+                    if (isAssistant) openAssistantSettings() else show(Page.ASSISTANT)
+                },
+                Setting(R.string.add_widget) { addWidget() },
+                Setting(R.string.add_tile) { addTile() }),
+            R.string.settings_account to listOf(
+                Setting(R.string.switch_account, personal = true) {
+                    show(Page.HOME)
+                    signIn()
+                },
+                Setting(R.string.sign_out, personal = true) {
+                    accessDenied = false
+                    awaitingLogin = false
+                    login.signOut()
+                    setup.edit().remove("finished").apply()
+                    message = ""
+                    show(Page.SIGN_IN)
+                },
+                Setting(R.string.reset, personal = true) { askReset() })
+        ), { live }, ::stopFirst, ::goBack).also { page -> look.watch(page, page::update) }
+    }
+
+    private fun openAppSettings() =
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private fun startVoice() {
         if (page != Page.HOME || blocked || signing || live || pendingStart) return
@@ -672,7 +656,7 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(code, names, grants)
         // Android stops asking after two refusals. Only its settings can allow it then.
         if (code == PHONE && missingPermissions().any { !shouldShowRequestPermissionRationale(it) })
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            openAppSettings()
         if (code != MICROPHONE || !pendingStart) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) share()
         else {
@@ -720,7 +704,7 @@ class MainActivity : ComponentActivity() {
         if (openModel) {
             openModel = false
             dialog?.dismiss()
-            if (page == Page.HOME && !live) chooseModel(own = true)
+            if ((page == Page.HOME || page == Page.SETTINGS) && !live) editServer()
         }
         if (widgetStart) {
             widgetStart = false
@@ -741,7 +725,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         main.removeCallbacks(reconnectTimeout)
-        popup?.dismiss()
         offerWidget = false
         visible.compareAndSet(this, null)
         super.onPause()

@@ -298,27 +298,25 @@ private class AccessArt(context: Context) : View(context) {
     }
 }
 
-internal class HomeView(context: Context, start: () -> Unit, options: (View) -> Unit) :
+internal class HomeView(context: Context, start: () -> Unit, settings: () -> Unit) :
     FrameLayout(context) {
     private val art = context.orb()
     private val control = FrameLayout(context)
     private var access: SkydiveAccessView? = null
-    private val footer = LinearLayout(context)
     private val status = context.label("").apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
-    private val menu = ImageButton(context).apply {
-        setImageResource(R.drawable.more)
-        setBackgroundResource(R.drawable.more_background)
-        contentDescription = context.getString(R.string.more_options)
+    private val menu = context.label(context.getString(R.string.settings), color = Color.WHITE).apply {
+        setBackgroundResource(R.drawable.settings_background)
+        setPadding(context.dp(18), 0, context.dp(18), 0)
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = Button::class.java.name
+            }
+        }
         filterTouchesWhenObscured = true
-        setOnClickListener { options(it) }
+        setOnClickListener { settings() }
     }
     private val button = object : Button(context) {
-        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(info)
-            if (isLongClickable) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
-                AccessibilityNodeInfo.ACTION_LONG_CLICK, context.getString(R.string.more_options)))
-        }
-
         override fun setPressed(pressed: Boolean) {
             super.setPressed(pressed)
             val scale = if (pressed) .94f else 1f
@@ -338,12 +336,11 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
         gravity = Gravity.CENTER
         filterTouchesWhenObscured = true
         setOnClickListener { start() }
-        setOnLongClickListener { options(menu); true }
     }
 
     init {
         val size = context.dp(264)
-        addView(menu, LayoutParams(context.dp(48), context.dp(48), Gravity.TOP or Gravity.END).apply {
+        addView(menu, LayoutParams(WRAP_CONTENT, context.dp(48), Gravity.TOP or Gravity.END).apply {
             topMargin = context.dp(8)
             marginEnd = context.dp(14)
         })
@@ -352,38 +349,26 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
         addView(control, LayoutParams(size, size, Gravity.CENTER))
         status.setPadding(context.dp(20), 0, context.dp(20), 0)
         addView(status, MATCH_PARENT, WRAP_CONTENT)
-        footer.apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPagePadding()
-            addView(context.label(context.getText(R.string.home_credit), size = 14).apply {
-                // Match the bottom baseline of the standard setup captions.
-                setLastBaselineToBottomHeight(status.paint.fontMetricsInt.descent)
-                setLinkTextColor(ink)
-                movementMethod = LinkMovementMethod.getInstance()
-            })
-        }
-        addView(footer, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
     }
 
-    // Keep the button centered unless the footer or a multi-line error would overlap it.
+    // Keep the button centered unless a multi-line error would overlap it.
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         super.onMeasure(widthSpec, heightSpec)
         val required = (access?.measuredHeight ?: control.measuredHeight) +
-            (if (access == null) status.measuredHeight else 0) + footer.measuredHeight + context.dp(96)
+            (if (access == null) status.measuredHeight else 0) + context.dp(144)
         if (measuredHeight < required) super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(required, MeasureSpec.EXACTLY))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         access?.let {
-            // Center the visible artwork and controls between the menu and footer.
+            // Center the visible artwork and controls below the menu.
             // The top 52dp of the illustration is just the glow.
-            val top = (menu.bottom + footer.top - it.height - context.dp(52)) / 2
+            val top = (menu.bottom + height - it.height - context.dp(52)) / 2
             it.offsetTopAndBottom(top - it.top)
             return
         }
-        val room = footer.top - status.measuredHeight - context.dp(32)
+        val room = height - context.dp(48) - status.measuredHeight - context.dp(32)
         control.offsetTopAndBottom(minOf(0, room - control.bottom))
         status.offsetTopAndBottom(control.bottom + context.dp(16) - status.top)
     }
@@ -409,7 +394,6 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
         button.text = if (live) "Stop" else "Start"
         button.contentDescription = context.getString(if (live) R.string.stop_session else R.string.start_voice)
         button.isEnabled = live || !pending
-        button.isLongClickable = !live && !pending
         menu.visibility = if (pending) INVISIBLE else VISIBLE
         if (addWidget != null && !live && !pending && message.isEmpty()) {
             status.setText(R.string.add_widget)

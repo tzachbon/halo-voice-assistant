@@ -35,6 +35,9 @@ class NamesTest {
         // Only three are named, so the one that sounds the same must be among them.
         val many = rows("Daniel", "Danielle", "Daniella", "דן")
         assertTrue((PhoneActions.match("Dan", many.take(3)) { many } as Person.Unclear).question.english.contains("דן"))
+        // Also when one of them has exactly that word.
+        val whole = rows("Daniel", "Daniella", "Danny", "Shay Dan")
+        assertTrue((PhoneActions.match("Dan", whole) { whole } as Person.Unclear).question.english.contains("Shay Dan"))
         // Android can find someone by nickname.
         assertTrue(PhoneActions.match("Dad", rows("Robert")) { rows("Robert", "Dudi") } is Person.Unclear)
         assertEquals(Person.Found("Robert", "050", close = true), PhoneActions.match("Dad", rows("Robert")) { rows("Robert") })

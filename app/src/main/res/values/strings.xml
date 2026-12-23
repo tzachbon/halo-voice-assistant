@@ -8,10 +8,8 @@
     <string name="controls_timeout">Halo Controls didn’t connect. Tap Start to try again.</string>
     <string name="controls_hint">Tap %1$s.\nBlocked? Return to Halo.</string>
     <string name="home_credit">Based on Joyride by <a href="https://x.com/fundotinc">fun.inc</a>\nNot affiliated with OpenAI</string>
-    <string name="more_options">More options</string>
     <string name="settings">Settings</string>
     <string name="model">Model</string>
-    <string name="model_openai">OpenAI voice</string>
     <string name="model_server">My server</string>
     <string name="server_notice">Halo sends your words, pictures of your screen, what you asked it to remember, your time, battery, alarm and calendar, and what it says itself, such as matching contact names, to this server. Your phone’s speech recognition turns your voice into text and can send the sound to its provider.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
@@ -27,6 +25,32 @@
     <string name="server_needs_screenshots">Halo Controls can’t take screenshots, which your server needs. Turn Halo Controls off and on, or choose OpenAI voice.</string>
     <string name="setting_model">Model (from the next session)</string>
     <string name="server_details">Server details</string>
+    <string name="server_save">Save and use</string>
+    <string name="setting_button">Close button</string>
+    <string name="settings_session">This session</string>
+    <string name="settings_look">Look</string>
+    <string name="settings_answers">Answers</string>
+    <string name="settings_phone">On this phone</string>
+    <string name="settings_account">Account</string>
+    <string name="microphone">Microphone</string>
+    <string name="on">On</string>
+    <string name="muted">Muted</string>
+    <string name="automatic">Automatic</string>
+    <string name="chosen">Chosen</string>
+    <string name="ready">Ready</string>
+    <string name="empty">Empty</string>
+    <string name="not_set_up">Not set up</string>
+    <string name="allowed">Allowed</string>
+    <string name="not_allowed">Not allowed</string>
+    <string name="phone_access">Calls, texts and calendar</string>
+    <string name="default_assistant">Default assistant</string>
+    <string name="stop_first">Stop Halo first. It can’t change this itself.</string>
+    <string name="version">Halo %1$s</string>
+    <string name="back">Back</string>
+    <plurals name="notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
     <string name="settings_hint">Or tell Halo: “Make your pointer Comet.”</string>
     <string name="reset">Reset Halo</string>
     <string name="reset_help">Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You sign in and allow access again. This can’t be undone.</string>
@@ -46,8 +70,6 @@
     <string name="connecting" tools:ignore="TypographyEllipsis">Connecting...</string>
     <string name="listening">Listening</string>
     <string name="speaking">Speaking</string>
-    <string name="mute_microphone">Mute microphone</string>
-    <string name="unmute_microphone">Unmute microphone</string>
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="working">Working</string>
@@ -78,5 +100,4 @@
     <string name="memory_notes">Things to remember, one per line</string>
     <string name="memory_trimmed">Some lines didn’t fit and weren’t saved.</string>
     <string name="save">Save</string>
-    <string name="allow_phone">Allow calls, texts and calendar</string>
 </resources>

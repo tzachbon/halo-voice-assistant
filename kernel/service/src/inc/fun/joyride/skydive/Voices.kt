@@ -64,6 +64,13 @@ internal object Voices {
             all.filter { !it.online || online && !localOnly(voices, saved) }.sortedByDescending { it.name == saved }
         }
 
+    /** The language of what the user said, when its letters show a change between Halo's own two. One short word proves nothing. */
+    fun spoken(last: String, text: String) = when {
+        script(text) == UnicodeScript.HEBREW -> "he".takeIf { it != last }
+        last == "he" && text.count(Char::isLetter) >= ENOUGH_LETTERS -> "en"
+        else -> null
+    }
+
     /** The language to read [text] in, given the [last] one. */
     fun next(last: String, text: String, guess: Guess?): String {
         val script = script(text)
