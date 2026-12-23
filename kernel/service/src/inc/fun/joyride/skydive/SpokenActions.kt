@@ -90,7 +90,24 @@ internal class SpokenActions(
         if (speaking()) return
         telling = false
         if (deferred) announce() else resume()
+        settle()
     }
+
+    /** A message was handed to Android and its result is not known yet. */
+    var sending = false
+        set(value) {
+            field = value
+            if (!value) settle()
+        }
+    private var last: (() -> Unit)? = null
+
+    /** Runs [then] once nothing is waiting or being read. Null forgets it. */
+    fun afterwards(then: (() -> Unit)?) {
+        last = then
+        settle()
+    }
+
+    private fun settle() { if (!pending && !sending && held.isEmpty() && !speaking()) last.also { last = null }?.invoke() }
 
     private fun resume() {
         while (!pending && !speaking() && held.isNotEmpty()) {
@@ -106,6 +123,7 @@ internal class SpokenActions(
         queue.removeFirst()
         next.action()
         proceed()
+        settle()
     }
 
     /** False when there was nothing to cancel. */

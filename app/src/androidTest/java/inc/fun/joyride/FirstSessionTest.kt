@@ -167,6 +167,15 @@ class FirstSessionTest {
             java.io.File(context.getExternalFilesDir("pictures"), "session-close.png").outputStream().use {
                 session.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
             }
+            // Halo's own tap never gets there.
+            var tapped: Boolean? = null
+            driver.runOnMainSync {
+                val screen = Rect(ax.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds)
+                SkydiveGesture(ax, screen, overlays, 1_000).apply("click",
+                    org.json.JSONObject().put("x", spot.centerX()).put("y", spot.centerY()), screen.width(), screen.height()) { tapped = it }
+            }
+            waitFor("the refusal") { tapped == false }
+            assertEquals(0, stopped)
             shell("input tap ${spot.centerX()} ${spot.centerY()}")
             waitFor("the tap") { stopped == 1 }
         } finally {

@@ -109,9 +109,7 @@ class SkydiveWindows : AccessibilityService() {
             bound
         } else null
         val pkg = root?.packageName?.toString() ?: input?.app ?: return null
-        // Halo's own app is fine too. Its rows that are only for the user lock themselves, but the microphone row cannot,
-        // because it exists only during a session. So Halo must not reach it while the user has muted the microphone.
-        if (pkg == packageName && SkydiveForeground.active?.muted == true) return null
+        // Halo's own app is fine too. Its settings that are only for the user refuse Halo's touches themselves.
         if (!navigationAllowed(focused.type, pkg, root)) return null
         val field = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (field != null && (field.isPassword || SkydiveEditor.sensitive(field.inputType))) return null

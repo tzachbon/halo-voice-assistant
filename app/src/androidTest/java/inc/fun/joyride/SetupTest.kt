@@ -213,6 +213,19 @@ class SetupTest {
         }
     }
 
+    @Test fun theRowsOnlyForTheUserAreMarked() = withSetup(true, true, true) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { a -> a.controls().single { it.contentDescription == context.getString(R.string.settings) }.performClick() }
+            scenario.awaitText(context.getString(R.string.sign_out))
+            scenario.onActivity { a ->
+                val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
+                assertEquals(setOf(R.string.voice_server, R.string.model_server, R.string.phone_access, R.string.default_assistant,
+                    R.string.switch_account, R.string.sign_out, R.string.reset),
+                    page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
+            }
+        }
+    }
+
     @Test fun welcomeGreetsAndRequiresSignIn() = withSetup(false, false) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val name = Memory(context).name

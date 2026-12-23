@@ -49,6 +49,11 @@ internal object Consent {
     /** Whether [speech] only asks Halo to close. */
     fun closes(speech: String) = goodbye.matches(Names.words(speech).joinToString(" "))
 
+    private val bye = setOf("goodbye", "bye", "ביי", "להתראות")
+
+    /** Whether a goodbye takes leave, rather than telling Halo to stop. */
+    fun parts(speech: String) = Names.words(speech).any(bye::contains)
+
     private val no = setOf("no", "nope", "not", "dont", "don", "never", "nevermind", "forget", "stop", "cancel", "wait",
         "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
     private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "her", "him", "them",

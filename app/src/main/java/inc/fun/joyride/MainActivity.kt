@@ -565,7 +565,9 @@ class MainActivity : ComponentActivity() {
         return SettingsPage(this, packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), listOf(
             R.string.settings_session to listOf(
                 Setting(R.string.microphone, { getString(if (microphone() == true) R.string.muted else R.string.on) }, shown = { microphone() != null }) {
-                    microphone()?.let { SkydiveForeground.active?.setMicrophoneMuted(!it) }
+                    // Locking the row would lock the user out too, because it exists only during a session.
+                    if (SkydiveForeground.active?.touching == true) Toast.makeText(this, R.string.halo_tapping, Toast.LENGTH_LONG).show()
+                    else microphone()?.let { SkydiveForeground.active?.setMicrophoneMuted(!it) }
                     refresh()
                 }),
             R.string.voice to listOf(

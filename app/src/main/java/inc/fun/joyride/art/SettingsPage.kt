@@ -24,7 +24,7 @@ internal class Setting(val title: Int, val value: () -> String = { "" }, val per
     val shown: () -> Boolean = { true }, val tap: () -> Unit)
 
 /** Everything the user can change, in one list of large rows. */
-internal class SettingsPage(context: Context, version: String, groups: List<Pair<Int, List<Setting>>>, private val live: () -> Boolean,
+internal class SettingsPage(context: Context, version: String, val groups: List<Pair<Int, List<Setting>>>, private val live: () -> Boolean,
     private val locked: () -> Unit, back: () -> Unit) : LinearLayout(context) {
     private val updates = mutableListOf<() -> Unit>()
 

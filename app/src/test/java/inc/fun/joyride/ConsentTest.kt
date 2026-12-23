@@ -37,7 +37,14 @@ class ConsentTest {
             assertFalse(other, Consent.closes(other))
     }
 
+    @Test fun aGoodbyeIsNotAStop() {
+        for (bye in listOf("Thanks, bye", "goodbye Halo", "תודה, להתראות")) assertTrue(bye, Consent.closes(bye) && Consent.parts(bye))
+        for (stop in listOf("Stop Halo", "close", "תסגור")) assertTrue(stop, Consent.closes(stop) && !Consent.parts(stop))
+    }
+
     @Test fun onlyTheNameThatWasReadOrAskedForConfirms() {
+        for ((read, said) in listOf("שירה" to "Sarah", "שרה" to "Shira", "מרה" to "Mira")) for (call in listOf(true, false))
+            assertFalse(said, Consent.agrees(if (call) "yes, call $said" else "yes, text $said", call, listOf(read)))
         for (other in listOf("send it to Dina", "yes, text Dana")) assertFalse(other, Consent.agrees(other, false, listOf("דנה")))
         assertFalse(Consent.agrees("call *123#", true, listOf("123")))
         assertTrue(Consent.agrees("yes, call 123", true, listOf("123")))

@@ -139,7 +139,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 } else if (Consent.closes(text)) {
                     // Works also when the server does not.
                     first?.cancel()
-                    owner.end()
+                    // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
+                    owner.leave(keep = Consent.parts(text))
                 } else work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first)
             }
             catch (e: CancellationException) { throw e }
@@ -208,7 +209,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
             "done" -> "finished"
-            "close" -> "finished".also { owner.end() }
+            "close" -> "finished".also { owner.leave(keep = false) }
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> "stopped".also {
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)

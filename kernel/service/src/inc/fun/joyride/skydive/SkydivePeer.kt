@@ -63,7 +63,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     @Volatile private var live = false
     private val calls = SkydiveCalls(owner, ::send, ::activate, { outcome ->
         when (outcome) {
-            SkydiveCalls.Outcome.FINISHED -> finish(null)
+            // A call or text that still waits is cancelled aloud, and an answer is read to its end.
+            SkydiveCalls.Outcome.FINISHED -> main.post { if (!closed) owner.leave(keep = false) }
             SkydiveCalls.Outcome.FAILED -> finish("Session declined or interrupted")
             SkydiveCalls.Outcome.ACCESS_DENIED -> finish("Skydive access denied", denied = true)
             SkydiveCalls.Outcome.LIMITED -> finish(USAGE_LIMIT_MESSAGE)

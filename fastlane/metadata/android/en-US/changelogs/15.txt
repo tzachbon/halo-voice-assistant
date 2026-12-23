@@ -1,0 +1,3 @@
+- "Thanks, bye" no longer drops a text you just agreed to.
+- Halo can't mute or unmute the microphone itself.
+- Choosing a voice during a session no longer confuses Halo.

@@ -53,6 +53,8 @@ class SkydiveForeground : android.app.Service() {
     private var speech: LabelSpeech? = null
     private val voiceSettings by lazy { VoiceSettings(this) }
     internal val muted get() = microphone?.muted
+    /** Whether a touch that arrives now can be Halo's own. */
+    internal val touching get() = gesture?.touching == true
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
     private var w = 0
@@ -146,8 +148,6 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         if (value) confirmation.drop()
         microphone?.mute(value)
-        // Halo's own app is usable only while the microphone is on.
-        observe()
     }
 
     private var voiced = 0L
@@ -188,7 +188,18 @@ class SkydiveForeground : android.app.Service() {
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
     /** What the user was asked, now that they said something. */
-    internal fun question() = confirmation.take()
+    internal fun question(): Question? {
+        // They are still here.
+        spoken.afterwards(null)
+        return confirmation.take()
+    }
+
+    /** Ends the session after what is being read. A call or text that waits runs first with [keep], and is cancelled aloud without. */
+    internal fun leave(keep: Boolean) {
+        if (active !== this) return
+        if (!keep && spoken.pending) gestureAgain()
+        spoken.afterwards { end() }
+    }
 
     /** Halo could not hear an answer. A later yes could be about something else, so the question ends here. */
     internal fun missed() { if (confirmation.drop() && active === this) say(Phrases.noAnswer) }
@@ -291,7 +302,10 @@ class SkydiveForeground : android.app.Service() {
         // Comparing everyone in a long contact list takes a moment.
         val mine = requests
         contacts.execute {
-            val found = runCatching { actions.person(target) }.getOrElse { Person.Unclear(Phrases.noContact(target)) }
+            val found = runCatching { actions.person(target) }.getOrElse {
+                Diary.note("contact lookup failed: ${it.javaClass.simpleName}")
+                Person.Unclear(Phrases.lookupFailed)
+            }
             main.post { if (active !== this || mine != requests) done(false) else reach(command, found, request, { tell(it) }, done) }
         }
     }
@@ -318,8 +332,14 @@ class SkydiveForeground : android.app.Service() {
                 if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
             "sms" -> spoken.add(key, Phrases.texting(person.name, command.text)) {
+                spoken.sending = true
+                // Android can take minutes to give up. A goodbye does not wait that long.
+                main.postDelayed({ spoken.sending = false }, 10_000)
                 actions.sms(person.number, command.text) { ok ->
-                    if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
+                    if (active === this) {
+                        say(if (ok) Phrases.sent else Phrases.notSent(person.name))
+                        spoken.sending = false
+                    }
                 }
             }
             "whatsapp" -> if (actions.whatsapp(person.number, command.text)) {

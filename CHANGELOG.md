@@ -2,6 +2,14 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.5.1
+
+- With **My server**, “thanks, bye” right after you agree to a text no longer drops it. Halo sends it, tells you, and then closes. “Stop Halo” and “close” still cancel it, and Halo says so.
+- When Halo closes itself, it finishes what it is saying first. If a call or text was still waiting, it says that it cancelled it.
+- Halo can't mute or unmute the microphone itself. It can use its own app again while the microphone is muted.
+- Choosing a voice during a session no longer plays a sample that Halo hears as your words.
+- When your contacts can't be read, Halo says that instead of “I couldn't find Dana”.
+
 ## 0.5.0
 
 - A more natural English voice: Halo can read English with your own speech server, such as Kokoro, under **Settings → Voice server**. The text it reads goes to that server. The phone's voice takes over when it can't be reached.

@@ -13,6 +13,7 @@ import android.widget.*
 import inc.`fun`.joyride.art.dp
 import inc.`fun`.joyride.skydive.Look
 import inc.`fun`.joyride.skydive.Phrases
+import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.VoiceOption
 import inc.`fun`.joyride.skydive.VoiceSettings
 import inc.`fun`.joyride.skydive.Voices
@@ -122,6 +123,8 @@ internal class VoicePicker private constructor(private val activity: Activity) {
     ).joinToString(", ")
 
     private fun play(option: VoiceOption?) {
+        // Halo would hear the sample as if the user said it.
+        if (SkydiveForeground.active != null) return Toast.makeText(activity, R.string.voice_sample_live, Toast.LENGTH_LONG).show()
         if (option == null || (option.online && !activity.online())) {
             engine.stop()
             return Toast.makeText(activity, R.string.voice_offline, Toast.LENGTH_LONG).show()

@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 
@@ -16,6 +17,10 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
     private val main = Handler(Looper.getMainLooper())
     private var held: Touch? = null
     private var lastId = 0L
+    private var flying = 0
+    private var landed = Long.MIN_VALUE / 2
+    // The click can run just after Android reports the end of the touch.
+    val touching get() = flying > 0 || SystemClock.uptimeMillis() - landed < 500L
 
     private inner class Touch(val id: Long, var x: Float, var y: Float) {
         var stroke = StrokeDescription(at(x, y), 0, 16, true)
@@ -113,15 +118,21 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
 
     private fun dispatch(stroke: StrokeDescription, done: (Boolean) -> Unit) {
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        flying++
+        fun land(ok: Boolean) {
+            flying--
+            landed = SystemClock.uptimeMillis()
+            done(ok)
+        }
         val callback = object : AccessibilityService.GestureResultCallback() {
-            override fun onCompleted(description: GestureDescription) = done(true)
-            override fun onCancelled(description: GestureDescription) = done(false)
+            override fun onCompleted(description: GestureDescription) = land(true)
+            override fun onCancelled(description: GestureDescription) = land(false)
         }
         val accepted = try { ax.dispatchGesture(gesture, callback, main) }
         catch (e: RuntimeException) {
             Log.w("Joyride", "Touch dispatch failed", e)
             false
         }
-        if (!accepted) done(false)
+        if (!accepted) land(false)
     }
 }

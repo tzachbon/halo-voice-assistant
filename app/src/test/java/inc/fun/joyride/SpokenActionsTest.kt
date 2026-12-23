@@ -83,6 +83,41 @@ class SpokenActionsTest {
         assertEquals("did one", log.last())
     }
 
+    @Test fun aGoodbyeWaitsForTheTextAndItsResult() {
+        actions.add("a", line("one")) { log.add("did one"); actions.sending = true }
+        read()
+        actions.afterwards { log.add("bye") }
+        advance(SpokenActions.CANCEL_MS)
+        assertEquals(listOf("say one", "did one"), log)
+        actions.result { log.add("sent"); speaking = true }
+        actions.sending = false
+        assertEquals("sent", log.last())
+        speaking = false
+        actions.idle()
+        assertEquals("bye", log.last())
+        actions.idle()
+        assertEquals(1, log.count { it == "bye" })
+    }
+
+    @Test fun aGoodbyeIsForgottenWhenTheUserGoesOnAndFollowsACancel() {
+        actions.add("a", line("one")) { log.add("did one") }
+        actions.afterwards { log.add("bye") }
+        actions.afterwards(null)
+        read()
+        advance(30_000)
+        assertEquals(listOf("say one", "did one"), log)
+        actions.add("b", line("two")) { log.add("did two") }
+        actions.afterwards { log.add("bye") }
+        assertTrue(actions.cancel())
+        actions.urgent { log.add("cancelled"); speaking = true }
+        assertEquals("cancelled", log.last())
+        speaking = false
+        actions.idle()
+        assertEquals(listOf("cancelled", "bye"), log.takeLast(2))
+        actions.afterwards { log.add("at once") }
+        assertEquals("at once", log.last())
+    }
+
     @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {
         actions.add("a", line("one")) { log.add("did one") }
         read()
