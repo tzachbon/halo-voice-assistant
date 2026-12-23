@@ -27,11 +27,14 @@ class NamesTest {
         assertTrue(PhoneActions.match("Dan", dana) { both } is Person.Unclear)
         assertEquals(Person.Found("Dana Levi", "050"), PhoneActions.match("dana", rows("Dana Levi")) { book })
         val daniel = rows("Daniel Cohen", "Dina")
-        assertEquals(Person.Unclear(Phrases.whichContact(listOf("Daniel Cohen", "Dina"))), PhoneActions.match("Dan", daniel.take(1)) { daniel })
+        assertEquals(Person.Unclear(Phrases.whichContact(listOf("Dina", "Daniel Cohen"))), PhoneActions.match("Dan", daniel.take(1)) { daniel })
         assertEquals("Daniel Cohen", (PhoneActions.match("Daniel", daniel.take(1)) { daniel } as Person.Found).name)
         // Android found both, so one that fits better is still a question, but the exact name is not.
         assertTrue(PhoneActions.match("Dana", rows("Dana Levi", "Danaher")) { book } is Person.Unclear)
         assertEquals("Dana", (PhoneActions.match("Dana", rows("Dana Levi", "Dana")) { book } as Person.Found).name)
+        // Only three are named, so the one that sounds the same must be among them.
+        val many = rows("Daniel", "Danielle", "Daniella", "דן")
+        assertTrue((PhoneActions.match("Dan", many.take(3)) { many } as Person.Unclear).question.english.contains("דן"))
         // Android can find someone by nickname.
         assertTrue(PhoneActions.match("Dad", rows("Robert")) { rows("Robert", "Dudi") } is Person.Unclear)
         assertEquals(Person.Found("Robert", "050", close = true), PhoneActions.match("Dad", rows("Robert")) { rows("Robert") })

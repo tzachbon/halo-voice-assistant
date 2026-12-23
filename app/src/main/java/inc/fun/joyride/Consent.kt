@@ -17,13 +17,14 @@ internal object Consent {
     }
 
     // ponytail: the two languages Halo asks in. Add words here when Halo asks in more.
-    private val yes = setOf("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "exactly", "right", "do", "ahead",
+    private val yes = setOf("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "exactly", "right", "do", "go", "ahead", "course",
         "כן", "בטח", "נכון", "אוקיי", "אוקי", "בסדר", "סבבה", "יאללה", "בדיוק")
-    private val no = setOf("no", "nope", "not", "dont", "don", "never", "nevermind", "stop", "cancel", "wait",
-        "לא", "אל", "עזוב", "עזבי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
-    private val extra = setOf("please", "thanks", "it", "go", "that", "thats", "mind", "t", "בבקשה", "תודה", "את", "זה")
+    private val no = setOf("no", "nope", "not", "dont", "don", "never", "nevermind", "forget", "stop", "cancel", "wait",
+        "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
+    private val extra = setOf("please", "thanks", "it", "of", "for", "that", "thats", "mind", "t", "now", "her", "him", "them",
+        "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם")
     private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
-    private val sending = setOf("send", "תשלח", "תשלחי", "שלח", "שלחי", "לשלוח")
+    private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "שלח", "שלחי", "לשלוח")
 
     /** Whether [speech] is only a yes. With any other word it is a new request. */
     fun agrees(speech: String, toCall: Boolean): Boolean {

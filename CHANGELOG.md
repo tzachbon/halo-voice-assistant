@@ -2,6 +2,12 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.7
+
+- When a name could mean several contacts, Halo names the closest ones first.
+- **My server** understands more ways to say yes and no, such as “go for it”, “yes, text her” and “forget it”.
+- **My server** keeps working in long conversations with servers that don't number their actions.
+
 ## 0.4.6
 
 - **My server** reads every text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change what you said yes to.

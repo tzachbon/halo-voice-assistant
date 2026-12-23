@@ -1,0 +1,2 @@
+- When a name could mean several contacts, Halo names the closest ones first.
+- My server understands more ways to say yes and no, such as “go for it” and “forget it”.

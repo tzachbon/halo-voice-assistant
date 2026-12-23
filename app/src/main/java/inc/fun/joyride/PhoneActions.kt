@@ -94,11 +94,11 @@ internal class PhoneActions(private val context: Context) {
             if (found.isEmpty()) return closest(words, all())
             val wanted = Names.words(words)
             val sure = found.any { wanted.isNotEmpty() && Names.words(it.name).containsAll(wanted) }
-            val others = if (sure) emptyList() else {
-                val score = Names.scorer(words)
-                all().map { it to score(it.name) }.filter { it.second >= Names.CLOSE }.sortedByDescending { it.second }.map { it.first }
-            }
-            return pick(words, found + others).let { if (it is Person.Found) it.copy(close = !sure) else it }
+            if (sure) return pick(words, found)
+            val score = Names.scorer(words)
+            // Halo names only three, so the best come first.
+            val near = (found + all().filter { score(it.name) >= Names.CLOSE }).distinct().sortedByDescending { score(it.name) }
+            return pick(words, near).let { if (it is Person.Found) it.copy(close = true) else it }
         }
 
         fun dialable(words: String) = words.takeIf { it.matches(Regex("\\+?[0-9][0-9 ()-]{2,18}")) }

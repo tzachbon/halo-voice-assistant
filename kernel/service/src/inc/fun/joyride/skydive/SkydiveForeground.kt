@@ -23,6 +23,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
+/** A call or message that was decided before the user stopped the last turn must not start. */
+internal fun tooLate(command: PhoneCommand?, old: Boolean) = old && command?.verb in setOf("call", "sms", "whatsapp")
+
+/** A touch aimed before Halo's panel appeared or went away could hit something else. */
+internal fun missesPanel(method: String, p: JSONObject, panels: Int) =
+    (method == "click" || method == "drag") && p.optInt("panel", panels) != panels
+
 class SkydiveForeground : android.app.Service() {
     companion object {
         private val current = MutableStateFlow<SkydiveForeground?>(null)
@@ -362,7 +369,7 @@ class SkydiveForeground : android.app.Service() {
             // The screen changed or cannot be used, but the user still waits for the answer.
             val text = p.optString("text")
             val command = PhoneCommand.parse(text)
-            if (p.optBoolean("old") && command?.verb in setOf("call", "sms", "whatsapp")) {
+            if (tooLate(command, p.optBoolean("old"))) {
                 // It was decided before the user stopped the last turn, or no picture can prove otherwise.
                 if (target != null) return done(false)
                 say(Phrases.cannotSee)
@@ -375,7 +382,7 @@ class SkydiveForeground : android.app.Service() {
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
         // The panel changed on this thread while the tap was on its way.
-        if ((method == "click" || method == "drag") && p.optInt("panel", panels) != panels) return done(false)
+        if (missesPanel(method, p, panels)) return done(false)
         if (method != "skydive_label" && method != "skydive_ink") controls?.work()
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()

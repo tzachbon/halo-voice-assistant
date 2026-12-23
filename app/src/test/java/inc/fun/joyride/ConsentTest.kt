@@ -22,15 +22,15 @@ class ConsentTest {
     }
 
     @Test fun onlyABareYesAgrees() {
-        for (yes in listOf("Yes", "yeah, do it", "go ahead", "that's right", "yes please", "כן", "בטח", "כן תודה")) for (toCall in listOf(true, false)) assertTrue(yes, Consent.agrees(yes, toCall))
-        for (yes in listOf("send it", "yes, send it", "כן, תשלח")) assertTrue(yes, Consent.agrees(yes, false) && !Consent.agrees(yes, true))
-        for (yes in listOf("call", "yes, call", "כן, תתקשר")) assertTrue(yes, Consent.agrees(yes, true) && !Consent.agrees(yes, false))
+        for (yes in listOf("Yes", "yeah, do it", "go ahead", "that's right", "yes please", "yes please, now", "go for it", "of course", "כן", "בטח", "כן תודה")) for (toCall in listOf(true, false)) assertTrue(yes, Consent.agrees(yes, toCall))
+        for (yes in listOf("send it", "yes, send it", "yes, text her", "כן, תשלח", "כן, תשלח לה")) assertTrue(yes, Consent.agrees(yes, false) && !Consent.agrees(yes, true))
+        for (yes in listOf("call", "yes, call her", "כן, תתקשר אליה")) assertTrue(yes, Consent.agrees(yes, true) && !Consent.agrees(yes, false))
         for (other in listOf("no", "yes, no wait", "please don't send it", "don't do it", "I'm not sure", "לא", "אל תשלח", "text Dana", "תשלח לדנה", "why Dana?", "Dana", "yes what time is it",
-            "yes but say I'm late", "ask me later", "מה", "please", "never mind", "")) for (toCall in listOf(true, false)) assertFalse(other, Consent.agrees(other, toCall))
+            "yes but say I'm late", "ask me later", "מה", "please", "forget it", "not now", "actually never mind", "I changed my mind", "תעזוב", "never mind", "")) for (toCall in listOf(true, false)) assertFalse(other, Consent.agrees(other, toCall))
     }
 
     @Test fun aBareNoRefusesAndMoreIsANewRequest() {
-        for (no in listOf("No", "no, stop", "please don't send it", "don't do it", "never mind", "לא", "לא תודה", "אל תשלח")) assertTrue(no, Consent.refuses(no))
+        for (no in listOf("No", "no, stop", "please don't send it", "don't do it", "never mind", "forget it", "not now", "תעזוב", "לא", "לא תודה", "אל תשלח")) assertTrue(no, Consent.refuses(no))
         for (other in listOf("yes", "no, call Robert", "no, say I'm late", "לא, תשלח ליעל", "")) assertFalse(other, Consent.refuses(other))
     }
 }

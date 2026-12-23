@@ -36,6 +36,8 @@ internal class ServerChat(private val address: String, private val key: String, 
         }
     }
 
+    private var made = 0
+
     /** Remembers the answer and returns its actions. A plain text answer counts as a reply. */
     fun read(response: JSONObject): List<ToolCall> {
         val message = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
@@ -48,7 +50,7 @@ internal class ServerChat(private val address: String, private val key: String, 
             // Some servers refuse every later request that repeats broken or empty arguments.
             if (arguments == null) function.put("arguments", "{}")
             // Without an ID the result could not be matched, and some servers then refuse every later request.
-            if (call.isNull("id") || call.optString("id").isBlank()) call.put("id", "halo_${messages.length()}_$i")
+            if (call.isNull("id") || call.optString("id").isBlank()) call.put("id", "halo_${++made}")
             ToolCall(call.getString("id"), function.getString("name"), arguments ?: JSONObject())
         }
         val kept = JSONObject().put("role", "assistant").put("content", text)

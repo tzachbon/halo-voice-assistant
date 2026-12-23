@@ -68,6 +68,18 @@ class ServerChatTest {
         assertEquals(id, messages.getJSONObject(3).getString("tool_call_id"))
     }
 
+    @Test fun madeUpIdsNeverRepeatInALongConversation() {
+        val chat = chat()
+        lateinit var body: JSONObject
+        repeat(60) {
+            body = chat.ask("Request $it", null)
+            chat.read(answer("""{"content":null,"tool_calls":[${call("", "go_back", "{}")}]}""")).forEach { chat.result(it, "done") }
+        }
+        val messages = body.getJSONArray("messages")
+        val ids = List(messages.length()) { messages.getJSONObject(it).optString("tool_call_id") }.filter(String::isNotEmpty)
+        assertEquals(ids.distinct(), ids)
+    }
+
     @Test fun aLongConversationStillStartsWithTheUser() {
         val chat = chat()
         lateinit var body: JSONObject
