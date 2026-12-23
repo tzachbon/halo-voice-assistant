@@ -319,8 +319,15 @@ class ConversationTest {
         assertEquals(40, asked.size)
         assertTrue(asked.last(), "play the game" in asked.last())
         next("reply" to """{"text":"Checkmate."}""")
-        say("go on")
+        // No fixed words are needed, and the task is still known.
+        say("yeah, sure")
         hears("Checkmate.")
+        assertTrue(asked.last(), "yeah, sure" in asked.last() && "play the game" in asked.last())
+        // It counts for one answer only.
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        assertFalse(asked.last(), "play the game" in asked.last())
     }
 
     private fun user(text: String) {

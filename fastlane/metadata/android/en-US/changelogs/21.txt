@@ -1,0 +1,1 @@
+- When a long task pauses, Halo asks whether to keep going. Answer in your own words.

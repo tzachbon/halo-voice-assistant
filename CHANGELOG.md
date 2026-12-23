@@ -2,6 +2,10 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.6.2
+
+- When a long task pauses, Halo now asks you to let it know whether to keep going. Answer in your own words. It also remembers the task for your answer.
+
 ## 0.6.1
 
 - With **My server** and **GPT-Live**, Halo no longer gives up on a long task after 12 rounds. It now pauses after 40, and “go on” continues.

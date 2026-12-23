@@ -88,8 +88,8 @@ internal object Phrases {
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")
-    val tooManySteps = Line("That was a lot of steps, so I paused. Say go on, and I'll continue.",
-        "עשיתי הרבה צעדים, אז עצרתי רגע. אפשר להגיד תמשיך, ואני אמשיך.")
+    val tooManySteps = Line("This is taking a while. Let me know if I should keep going.",
+        "זה לוקח קצת זמן. להמשיך עם זה?")
 
     // Halo's own screens are in English.
     val needsPermission = Line(

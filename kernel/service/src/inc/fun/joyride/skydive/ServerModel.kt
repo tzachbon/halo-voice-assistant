@@ -71,6 +71,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var heard = ""
     private var switching = true
     private var failures = 0
+    // What Halo was doing when it asked whether to keep going. It counts for the next thing the user says.
+    private var paused = ""
 
     private fun mark(what: String) = Diary.note(what)
 
@@ -135,6 +137,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
+        val unfinished = paused
+        paused = ""
         heard = said
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
@@ -165,7 +169,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     if (question != null) owner.tell(Phrases.cancelled)
                     // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                     owner.leave(keep = Consent.parts(said))
-                } else work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first)
+                } else work((if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+                    "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first)
             }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -221,6 +226,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             text = "The screen now. The request was: $request"
         }
         mark("step limit")
+        paused = request
         owner.tell(Phrases.tooManySteps)
     }
 
