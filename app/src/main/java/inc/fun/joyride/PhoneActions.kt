@@ -76,13 +76,27 @@ internal class PhoneActions(private val context: Context) {
 
         /** The one contact that sounds most like [words], or a question when that is not clear. */
         fun closest(words: String, rows: List<PhoneRow>): Person {
-            val scored = rows.map { it to Names.score(words, it.name) }.filter { it.second >= Names.MAYBE }.sortedByDescending { it.second }
+            val score = Names.scorer(words)
+            val scored = rows.map { it to score(it.name) }.filter { it.second >= Names.MAYBE }.sortedByDescending { it.second }
             val best = scored.firstOrNull()?.second ?: return Person.Unclear(Phrases.noContact(words))
             val near = scored.filter { it.second > best - Names.TIE }.map { it.first }
             return when (val found = pick(words, near)) {
                 is Person.Unclear -> found
                 is Person.Found -> if (best < Names.CLOSE) Person.Unclear(Phrases.didYouMean(found.name)) else found.copy(close = true)
             }
+        }
+
+        /**
+         * [found] is Android's own search, which also knows nicknames but takes "Dan" for "Dana".
+         * Only a whole word is a sure match, so otherwise everyone in [all] is compared.
+         */
+        fun match(words: String, found: List<PhoneRow>, all: () -> List<PhoneRow>): Person {
+            val wanted = Names.words(words)
+            val sure = found.filter { wanted.isNotEmpty() && Names.words(it.name).containsAll(wanted) }
+            if (sure.isNotEmpty()) return pick(words, sure)
+            val close = closest(words, all())
+            if (found.isEmpty() || close != Person.Unclear(Phrases.noContact(words))) return close
+            return pick(words, found).let { if (it is Person.Found) it.copy(close = true) else it }
         }
 
         fun dialable(words: String) = words.takeIf { it.matches(Regex("\\+?[0-9][0-9 ()-]{2,18}")) }
@@ -104,9 +118,7 @@ internal class PhoneActions(private val context: Context) {
         dialable(words)?.let { return Person.Found(it, it) }
         if (!allowed(Manifest.permission.READ_CONTACTS))
             return Person.Unclear(Phrases.needsPermission)
-        val rows = phones(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)))
-        // Android only finds names that start with the same letters.
-        return if (rows.isNotEmpty()) pick(words, rows) else closest(words, phones(Phone.CONTENT_URI))
+        return match(words, phones(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)))) { phones(Phone.CONTENT_URI) }
     }
 
     private fun phones(from: Uri): List<PhoneRow> =

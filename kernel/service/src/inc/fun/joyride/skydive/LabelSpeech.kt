@@ -259,7 +259,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
         null -> { waiting = Triple(words, id, online); true }
         // The engine rejects longer text. Skydive is asked for one short sentence.
         true -> prepare(words, online && context.online())?.let {
-            Diary.note("say ${it.length} letters, ${words.language}, ${if (engine.voice?.isNetworkConnectionRequired == true) "online" else "local"} voice")
+            Diary.note("say with ${if (engine.voice?.isNetworkConnectionRequired == true) "an online" else "a local"} voice")
             engine.setSpeechRate(Look(context).rate)
             engine.speak(it.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         } ?: false

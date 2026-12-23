@@ -2,13 +2,13 @@ package inc.`fun`.joyride.skydive
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Log
 import android.view.Display
 import inc.`fun`.joyride.Briefing
-import inc.`fun`.joyride.Names
+import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.PhoneCommand
-import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.ServerSettings
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -59,13 +59,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun interrupt() {}
     override fun cover() { moved = true }
 
-    // The user's last two requests, because the name can come before the message. Something on the screen must not choose who to call.
-    private var said = listOf<String>()
-    // What Halo asked permission for, as verb and person. A yes counts only right after the question.
-    private var asked = ""
-    private var allowed = ""
-    // Another question from Halo that got a yes, such as "Did you mean Dana?".
-    private var agreed = ""
+    private val consent = Consent()
+    private var switching = true
     private var failures = 0
 
     private fun mark(what: String) = Diary.note(what)
@@ -78,7 +73,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
         if (!enabled) forgetEarly()
-        if (!enabled) ears.cancel() else if (task?.isActive != true) ears.listen(language())
+        if (!enabled) ears.cancel() else if (task?.isActive != true) ears.listen(language(), switching)
         applied()
     }
 
@@ -92,12 +87,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("nothing heard")
         failures = 0
         forgetEarly()
-        if (wanted) ears.listen(language())
+        if (wanted) ears.listen(language(), switching)
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
         forgetEarly()
         failures++
+        // Android can only switch between languages that are both installed.
+        if (code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) switching = false
         when {
             // A missing language or a short network problem. Try again without switching languages.
             failures <= 3 -> scope.launch {
@@ -117,14 +114,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun heard(text: String) {
         mark("text ready")
         failures = 0
-        said = said.takeLast(1) + text
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
-        val yes = Names.agrees(text)
-        allowed = if (yes) asked else ""
-        agreed = if (yes && asked.isEmpty() && line.endsWith("?")) line else ""
-        asked = ""
+        consent.heard(text, line)
         val first = early
         early = null
         task = scope.launch {
@@ -141,7 +134,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             task = null
             // A spoken answer pauses the microphone and opens it again itself.
-            if (wanted) ears.listen(language())
+            if (wanted) ears.listen(language(), switching)
         }
     }
 
@@ -151,7 +144,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         var next = first?.await() ?: picture()
         repeat(STEPS) {
             val seen = next
-            moved = false
             owner.working()
             mark("asking")
             val body = chat.ask(if (seen == null) text else "$text\n\n(The picture is ${seen.size} pixels.)", seen?.data)
@@ -191,14 +183,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     } ?: throw IOException()
 
-    /** Runs [act] for someone the user named, or after the user said yes to a question about them. */
+    /** Runs [act] for someone the user asked to contact. Otherwise Halo asks first. */
     private fun named(verb: String, who: String, act: () -> Unit) {
-        val spoken = PhoneActions.dialable(who)?.filter(Char::isDigit)
-        val heard = said + agreed
-        val ok = "$verb $who" == allowed ||
-            if (spoken != null) heard.any { spoken in it.filter(Char::isDigit) } else Names.mentioned(who, heard.joinToString(" "))
-        if (ok) return act()
-        asked = "$verb $who"
+        if (consent.allows(verb, who)) {
+            act()
+            return consent.ran(verb, who, owner.told)
+        }
+        consent.asked(verb)
         owner.tell(Phrases.confirmPerson(verb == "call", who))
     }
 
@@ -250,6 +241,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(3) {
             owner.observe()
             val epoch = owner.generation
+            // From here on, a change also makes this picture old.
+            moved = false
             val shot = shoot()
             if (shot != null) {
                 val (width, height) = SkydiveVideo.captureSize(shot.width, shot.height)

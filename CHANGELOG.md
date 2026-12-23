@@ -4,9 +4,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 ## 0.4.3
 
+- Halo no longer takes “Dana” for “Dan” without asking when both are in your contacts.
 - Fixed: a call or text from before you stopped Halo could still start afterwards.
 - Cancelling a call or text also drops everything else from the same answer.
-- **My server** calls or texts someone you didn't name only after a clear yes.
+- **My server** calls or texts only someone you asked for, or after a clear yes. Before, ordinary words could count as a name.
 - The same text to one person is sent once, even when the name was spelled in two ways.
 - If you choose a voice on the phone, Halo no longer uses an online voice in that language.
 

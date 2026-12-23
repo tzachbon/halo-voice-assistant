@@ -333,8 +333,8 @@ class SkydiveForeground : android.app.Service() {
         if (method == "skydive_tell") {
             // The screen changed or cannot be used, but the user still waits for the answer.
             val text = p.optString("text")
-            PhoneCommand.parse(text)?.let(::run) ?: answer(text)
-            return done(true)
+            val ok = runCatching { PhoneCommand.parse(text)?.let(::run) ?: answer(text) }
+            return done(ok.isSuccess)
         }
         observe()
         val window = target ?: return done(false)

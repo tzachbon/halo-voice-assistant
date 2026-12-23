@@ -75,11 +75,15 @@ internal class ServerChat(private val address: String, private val key: String, 
     @Volatile private var plain = false
 
     /** Blocks. Sends nothing once [wanted] is false. Android keeps the connection open between requests. */
-    fun send(body: JSONObject, wanted: () -> Boolean): JSONObject = try { post(body, wanted) } catch (e: Refused) {
-        if (e.status !in listOf(400, 422) || plain) throw e
+    fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+        try {
+            val answer = post(body, wanted)
+            // A thinking model can use up the limit before it answers.
+            if (plain || answer.optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason") != "length") return answer
+        } catch (e: Refused) { if (e.status !in listOf(400, 422) || plain) throw e }
         plain = true
         EXTRAS.keys.forEach(body::remove)
-        post(body, wanted)
+        return post(body, wanted)
     }
 
     private fun post(body: JSONObject, wanted: () -> Boolean): JSONObject {

@@ -22,7 +22,7 @@ internal object Diary {
     private val clock = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS")
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-log").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
-    private val word = Regex("\"(?:type|status|code|op)\":\"([a-z0-9_.]{1,48})\"")
+    private val word = Regex("\"(?:type|status|op)\":\"([a-z0-9_.]{1,48})\"|\"code\":\"(stale_context|invalid_command)\"")
     @Volatile private var folder: File? = null
     private var expected = 0L
 
@@ -45,7 +45,7 @@ internal object Diary {
     }
 
     /** The kinds of messages in protocol JSON. Text inside a message has escaped quotes, so it never matches. */
-    fun kinds(json: String) = word.findAll(json).map { it.groupValues[1] }.take(12).joinToString(" ")
+    fun kinds(json: String) = word.findAll(json).map { it.groupValues[1] + it.groupValues[2] }.take(12).joinToString(" ")
 
     @Synchronized private fun write(what: String, at: LocalDateTime = LocalDateTime.now()) {
         val file = File(folder ?: return, "halo-log.txt")
