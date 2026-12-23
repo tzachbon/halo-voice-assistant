@@ -20,7 +20,7 @@ internal data class PhoneCommand(val verb: String, val target: String, val text:
     /** What the user is speaking, when Skydive said so. */
     val language: String? = null) {
     companion object {
-        private val verbs = setOf("open", "call", "sms", "whatsapp", "remember", "forget", "set")
+        private val verbs = setOf("open", "call", "sms", "whatsapp", "remember", "forget", "set", "confirm")
 
         // Invisible direction marks that can come with Hebrew and Arabic.
         private val marks = Regex("[\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2066-\\u2069]")
@@ -31,7 +31,7 @@ internal data class PhoneCommand(val verb: String, val target: String, val text:
             if (verb !in verbs) return null
             val language = match.groupValues[2].lowercase().ifEmpty { null }
             val rest = match.groupValues[3].trim()
-            if (verb !in setOf("sms", "whatsapp", "set")) return PhoneCommand(verb, rest, "", language)
+            if (verb !in setOf("sms", "whatsapp", "set", "confirm")) return PhoneCommand(verb, rest, "", language)
             return PhoneCommand(verb, rest.substringBefore('|').trim(), rest.substringAfter('|', "").trim(), language)
         }
     }

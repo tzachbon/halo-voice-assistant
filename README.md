@@ -76,8 +76,9 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 | Grey | Microphone muted |
 
 - **Close.** Say “close” or “goodbye”, tap the small × at the right edge, or hold the power button again. The tile and the notification work too. A session also ends when the screen locks, and after 10 minutes.
-- **Calls and texts.** Say “call Dana” or “text Dana I'm late”. Halo reads it aloud, then waits 2.5 seconds. Hold the power button to cancel. If it can't read it aloud, it doesn't run.
-- **Everything else on the screen** has no such pause. That includes WhatsApp: Halo fills in the message, then presses Send on the screen. With your own server, Halo asks before it opens the chat.
+- **Calls and texts.** Say “call Dana” or “text Dana I'm late”. A text waits for your yes on a card. Halo then reads the call or text aloud and waits 2.5 seconds. Hold the power button to cancel. If it can't read it aloud, it doesn't run.
+- **Critical buttons.** Before Halo presses something like Send, Submit, Post, Pay, Book or Delete, it shows a card with the app, the button and what it holds. Tap to answer. With your own server or GPT-Live you can also answer aloud. Without an answer for 30 seconds, or if the screen changes, it doesn't press it. Halo can't tap its own card.
+- **What the card can miss.** Halo finds these buttons by their name in English or Hebrew, and asks the model to point out the rest. A button with only a picture can slip through if the model doesn't notice it. Other taps, swipes and typing don't ask.
 - **Apps.** Say “open Spotify”, then ask for what you want to do there.
 - **Memory.** Say “remember…” or “forget…”, or open **Settings → Memory** in Halo. You can add your name there.
 - **Settings.** Say “open your settings” or “make your pointer Comet”, or open Halo and tap **Settings**. Halo can change them for you too, except the ones only you should: sign-in, reset, phone permissions, the default assistant and your server's address and key. Those are locked during a session.
@@ -96,7 +97,7 @@ Halo doesn't ask for Android 17's local network permission, so a server on your 
 
 **Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
 
-Halo reads each text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change the call or text you said yes to. For WhatsApp, Halo opens the chat with that message, and the server then presses Send on the screen. Say yes in English or Hebrew.
+Halo reads each text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. You can answer aloud or on the card. The server can't change the call or text you said yes to. For WhatsApp, Halo opens the chat with that message, and the server then presses Send on the screen. Say yes in English or Hebrew.
 
 You still sign in with ChatGPT, but your own server doesn't need Skydive access.
 

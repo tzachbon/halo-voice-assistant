@@ -35,7 +35,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "a message, an app, a setting, something to remember, or facts such as the time, battery or calendar. That includes look at this, what do you see, " +
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
-            "Halo itself reads calls and messages back in another voice and waits for a yes. Never ask for that yes and stay silent until it is settled. " +
+            "Halo itself asks before it calls, sends, submits, pays or deletes, in another voice and on a card, and waits for a yes. Never ask for that yes and stay silent until it is settled. " +
             "When you are given words to say, say them as they are, in the user's language."
 
         fun body(sdp: String): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL).put("instructions", PROMPT)
@@ -195,7 +195,11 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         wanted = false
         update()
     }
-    override fun speak(text: String) = turns.speak(text)
+    override fun speak(text: String) {
+        // A question that was answered by touch silenced it.
+        update()
+        turns.speak(text)
+    }
     override fun note(text: String) = turns.note(text)
     override fun done() = turns.done()
 

@@ -103,6 +103,38 @@ internal object Phrases {
         "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?")
         else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?")
     }
+
+    val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
+    val cancel = Line("Cancel", "ביטול")
+    val keepGoing = Line("Keep going", "להמשיך")
+    val stopHere = Line("Stop here", "לעצור כאן")
+    val tapOrTalk = Line("Tap, or just answer out loud", "אפשר ללחוץ או פשוט לענות בקול")
+    val tapToAnswer = Line("Tap to answer", "צריך ללחוץ כדי לענות")
+    val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
+    val screenChanged = Line("The screen changed, so I didn't do it. Want me to try again?", "המסך השתנה, אז זה לא בוצע. לנסות שוב?")
+    fun yes(kind: Critical?, label: String) = when (kind) {
+        Critical.SEND -> Line("Send", "לשלוח")
+        Critical.POST -> Line("Post", "לפרסם")
+        Critical.PAY -> Line("Pay", "לשלם")
+        Critical.DELETE -> Line("Delete", "למחוק")
+        else -> if (label.length in 1..14) Line(label, label) else Line("Yes", "כן")
+    }
+    fun press(kind: Critical?, label: String) = when {
+        kind == Critical.SEND -> Line("Send this message?", "לשלוח את ההודעה?")
+        kind == Critical.POST -> Line("Post this?", "לפרסם את זה?")
+        kind == Critical.PAY -> Line("Pay now?", "לשלם עכשיו?")
+        kind == Critical.DELETE -> Line("Delete this?", "למחוק את זה?")
+        label.isEmpty() -> Line("Should I press this?", "ללחוץ על זה?")
+        else -> Line("Should I press $label?", "ללחוץ על $label?")
+    }
+    /** The whole card as one sentence. */
+    fun aloud(title: Line, app: String, text: String) = Line("In $app${if (text.isEmpty()) "" else ": $text"}. ${title.english}",
+        "ב-$app${if (text.isEmpty()) "" else ": $text"}. ${title.hebrew}")
+    fun pressed(label: Line) = Line("${label.english} tapped", "נלחץ: ${label.hebrew}")
+    fun contactTitle(verb: String, name: String) = when (verb) {
+        "call" -> Line("Call $name?", "להתקשר אל $name?")
+        else -> Line("Send this to $name?", "לשלוח אל $name?")
+    }
     fun sameName(name: String) = Line("You have more than one contact named $name. Which number should I use?",
         "יש יותר מאיש קשר אחד בשם $name. באיזה מספר להשתמש?")
     fun whichContact(names: List<String>) = Line("I found ${names.joinToString(" and ")}. Which one?",

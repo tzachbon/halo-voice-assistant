@@ -6,7 +6,9 @@ import android.view.*
 import android.view.WindowManager.LayoutParams.*
 import android.widget.*
 import inc.`fun`.joyride.R
+import inc.`fun`.joyride.art.ApprovalCard
 import inc.`fun`.joyride.art.SettingsPanel
+import inc.`fun`.joyride.art.Spotlight
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -32,9 +34,11 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     private val aura = AuraView(ax).apply { state = Aura.CONNECTING }
     private val ink = SkydiveInk(ax)
     private val pointer = SkydivePointer(ax)
+    private val spotlight = Spotlight(ax)
     private val layer = FrameLayout(ax).apply {
         clipChildren = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        addView(spotlight, MATCH_PARENT, MATCH_PARENT)
         addView(aura, MATCH_PARENT, MATCH_PARENT)
         addView(ink, MATCH_PARENT, MATCH_PARENT)
         addView(pointer, MATCH_PARENT, MATCH_PARENT)
@@ -81,11 +85,39 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         }
     }
 
-    /** Whether a touch that starts here would press the close button. Only the user may do that. Android rounds a touch too. */
-    fun covers(x: Float, y: Float): Boolean {
-        val view = tab ?: return false
-        val at = IntArray(2).also(view::getLocationOnScreen)
-        return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height).contains(x.roundToInt(), y.roundToInt())
+    private fun View.holds(x: Float, y: Float): Boolean {
+        val at = IntArray(2).also(::getLocationOnScreen)
+        return Rect(at[0], at[1], at[0] + width, at[1] + height).contains(x.roundToInt(), y.roundToInt())
+    }
+
+    /** Whether a touch that starts here would press the close button or the card. Only the user may do that. Android rounds a touch too. */
+    fun covers(x: Float, y: Float) = listOfNotNull(tab, asked).any { it.holds(x, y) }
+
+    /** Whether a touch here goes to Halo's settings panel. */
+    fun panel(x: Float, y: Float) = settings?.holds(x, y) == true
+
+    private var asked: View? = null
+
+    /** Shows [card] in place of the last one, or none. */
+    fun ask(card: Card?, language: String, hint: Line, mine: () -> Boolean, answer: (Boolean) -> Unit) {
+        asked?.let(wm::removeViewImmediate)
+        asked = null
+        spotlight.show(card != null, card?.spot)
+        if (card == null) return
+        pointer.dismissGreeting()
+        banner.dismiss()
+        val metrics = wm.currentWindowMetrics
+        val safe = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val room = metrics.bounds.width() - safe.left - safe.right - dp(24)
+        // Never over the button it asks about.
+        val above = card.spot != null && card.spot.centerY() > metrics.bounds.height() / 2
+        asked = ApprovalCard(ContextThemeWrapper(ax, R.style.App), card, language, hint, mine, answer).also { view ->
+            wm.addView(view, layout(minOf(room, dp(400)), WRAP_CONTENT, 0).apply {
+                gravity = (if (above) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+                y = (if (above) safe.top else safe.bottom) + dp(12)
+                title = "Halo question"
+            })
+        }
     }
 
     fun connected(greeting: String?, stay: Boolean = false) {
@@ -189,6 +221,8 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     override fun close() {
         settings(false)
+        asked?.let(wm::removeViewImmediate)
+        asked = null
         tab(false)
         targetChanged(false)
         if (layer.parent != null) wm.removeViewImmediate(layer)

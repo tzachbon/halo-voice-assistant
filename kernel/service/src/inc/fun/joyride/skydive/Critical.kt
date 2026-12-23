@@ -1,0 +1,48 @@
+package inc.`fun`.joyride.skydive
+
+import android.graphics.Rect
+import inc.`fun`.joyride.Names
+
+/** What the app says about the thing under a touch. [label] is empty when it says nothing. */
+internal data class Button(val label: String, val spot: Rect)
+
+/** What Halo asks before it touches something critical. [spot] is the button, when there is one. */
+internal class Card(val title: Line, val place: String, val text: String, val yes: Line, val no: Line = Phrases.cancel,
+    val spot: Rect? = null,
+    /** Learns the answer that was given by touch, or why there was none. A spoken answer closes the card without this. */
+    val answered: (Answer) -> Unit) {
+    enum class Answer { YES, NO, LATE, CHANGED }
+}
+
+/** Buttons that send, submit, post, pay, order, book, call or delete. */
+internal enum class Critical {
+    SEND, POST, PAY, DELETE, OTHER;
+
+    companion object {
+        // Longer text is a message or a headline that only starts with such a word.
+        private const val LONGEST = 5
+        // ponytail: English and Hebrew only. A server's model flags other languages itself. Add words here when more are needed.
+        private val first = mapOf(
+            SEND to "send resend שלח שלחי שלחו שליחה שליחת לשלוח",
+            POST to "publish tweet פרסם פרסמי פרסום לפרסם",
+            PAY to "pay buy purchase donate checkout שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה",
+            DELETE to "delete erase מחק מחקי מחקו מחיקה מחיקת למחוק",
+            OTHER to "submit transfer unsubscribe הגש הגשה להגיש העבר"
+        ).flatMap { (kind, words) -> words.split(' ').map { it to kind } }.toMap()
+        // These are also ordinary words, such as in "Order history", so all of the label has to match.
+        private val whole = mapOf(
+            PAY to "check out|proceed to checkout|place order|place your order|order|order now|confirm order|confirm payment|confirm purchase|" +
+                "confirm and pay|continue to payment|subscribe|הזמן|הזמיני|הזמן עכשיו|להזמין|להזמנה|בצע הזמנה|ביצוע הזמנה|שליחת הזמנה|למעבר לתשלום|מעבר לתשלום",
+            POST to "post|post now|post all|share now",
+            DELETE to "remove|discard|empty trash|empty bin|reset|factory reset|erase all data|הסר|הסרה|להסיר|איפוס",
+            OTHER to "book|book now|book it|reserve|reserve now|confirm|confirm booking|place bid|apply now|" +
+                "call|call now|voice call|video call|audio call|אשר|אשרי|שריין|הזמן מקום|התקשר|חייג|שיחה קולית|שיחת וידאו"
+        ).flatMap { (kind, labels) -> labels.split('|').map { it to kind } }.toMap()
+
+        fun of(label: String): Critical? {
+            val words = Names.words(label)
+            if (words.isEmpty() || words.size > LONGEST) return null
+            return first[words[0]] ?: whole[words.joinToString(" ")]
+        }
+    }
+}

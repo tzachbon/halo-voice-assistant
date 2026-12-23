@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Rect
 import android.os.PowerManager
 import android.text.InputType
 import android.view.View
@@ -94,6 +95,73 @@ class SkydiveWindows : AccessibilityService() {
     var hidden = ""
         private set
     private fun none(why: String): Target? { hidden = why; return null }
+
+    /** Whether the Enter key would send what is typed. */
+    internal val sends get() = inputMethod?.currentInputEditorInfo?.imeOptions?.let {
+        it and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 && it and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
+    } == true
+
+    /** Everything typed in the fields on the screen, such as who gets a mail, its subject and its text. */
+    internal fun typed(): String {
+        val open = ArrayDeque(listOfNotNull(windows.firstOrNull { it.isFocused }?.root))
+        val found = mutableListOf<String>()
+        var left = 500
+        while (open.isNotEmpty() && left-- > 0) {
+            val node = open.removeFirst()
+            if (!node.isVisibleToUser) continue
+            if (node.isEditable && !node.isPassword && !node.isShowingHintText && !SkydiveEditor.sensitive(node.inputType))
+                node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(found::add)
+            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+        }
+        return found.joinToString("\n")
+    }
+
+    /** The button that a touch at this point would press. */
+    internal fun button(x: Int, y: Int): Button? {
+        val at = Rect()
+        val window = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
+            .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) } ?: return null
+        if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+            // ponytail: keyboards rarely describe their keys, so this takes the corner where Enter is. Read the key when they do.
+            if (!sends || x < at.right - at.width() / 5 || y < at.bottom - at.height() * 45 / 100) return null
+            return Button("Send", Rect(at.right - at.width() / 5, at.bottom - at.height() * 45 / 100, at.right, at.bottom))
+        }
+        var found: AccessibilityNodeInfo? = null
+        var size = Long.MAX_VALUE
+        var labelled: AccessibilityNodeInfo? = null
+        val open = ArrayDeque(listOfNotNull(window.root))
+        var left = 500
+        while (open.isNotEmpty() && left-- > 0) {
+            val node = open.removeLast()
+            node.getBoundsInScreen(at)
+            if (!at.contains(x, y) || !node.isVisibleToUser) continue
+            val area = at.width().toLong() * at.height()
+            if (node.isClickable && area <= size) { found = node; size = area }
+            if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) labelled = node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+        }
+        val button = found ?: labelled ?: return null
+        if (button.isEditable) return null
+        button.getBoundsInScreen(at)
+        return Button(label(button), at)
+    }
+
+    private fun label(node: AccessibilityNodeInfo): String {
+        fun own(it: AccessibilityNodeInfo) = it.contentDescription?.toString()?.trim().orEmpty().ifEmpty { it.text?.toString()?.trim().orEmpty() }
+        own(node).let { if (it.isNotEmpty()) return it }
+        val words = mutableListOf<String>()
+        val open = ArrayDeque(listOf(node))
+        var left = 16
+        while (open.isNotEmpty() && left-- > 0) {
+            val next = open.removeFirst()
+            own(next).let { if (it.isNotEmpty()) words.add(it) }
+            for (i in 0 until next.childCount) next.getChild(i)?.let(open::add)
+        }
+        // A picture without words often still has a name in the app, such as "send" or "btnSend".
+        return words.joinToString(" ").ifEmpty { node.viewIdResourceName?.substringAfterLast('/').orEmpty()
+            .replace(Regex("([a-z])([A-Z])"), "$1 $2").split('_', ' ').filterNot { it.lowercase() in setOf("btn", "button", "ib", "iv", "icon", "image", "fab", "action") }
+            .joinToString(" ") }
+    }
 
     fun target(): Target? {
         if (instance !== this || getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked ||

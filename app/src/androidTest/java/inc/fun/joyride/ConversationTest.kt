@@ -4,11 +4,23 @@ import android.app.UiAutomation
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import inc.`fun`.joyride.art.ApprovalCard
+import java.io.File
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.skydive.*
 import org.json.JSONArray
@@ -207,11 +219,16 @@ class ConversationTest {
         assertTrue(acts.isEmpty())
     }
 
-    @Test fun anAnswerThatWasNotHeardEndsTheQuestion() {
+    /** Silence is no answer. The card stays for a while, and then a yes means something else. */
+    @Test fun aQuestionWithoutAnAnswerEnds() {
         textDana()
         waitFor("Halo to listen") { hearing != null }
         driver.runOnMainSync { hearing!!.nothing() }
+        shows()
+        SystemClock.sleep(20_000)
+        assertNotNull(card())
         hears(Phrases.noAnswer.english)
+        gone()
         next("reply" to """{"text":"Yes to what?"}""")
         say("yes")
         hears("Yes to what?")
@@ -390,6 +407,220 @@ class ConversationTest {
         assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
         SystemClock.sleep(1_000)
         over()
+    }
+
+    private val pressed = CopyOnWriteArrayList<String>()
+    private lateinit var page: LinearLayout
+
+    /** A page with a message, three buttons and one that has only a picture. */
+    private fun page() {
+        shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+        var activity: MainActivity? = null
+        waitFor("the page's app") {
+            driver.runOnMainSync {
+                activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().firstOrNull()
+            }
+            activity != null
+        }
+        driver.runOnMainSync {
+            page = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(40, 160, 200, 0)
+                addView(EditText(activity).apply { setText("Ten minutes late") })
+                for (name in listOf("Send", "Open", "Pay now", "")) addView(Button(activity).apply {
+                    text = name
+                    setOnClickListener { pressed.add(name) }
+                })
+            }
+            activity!!.setContentView(page)
+        }
+        waitFor("the page") { page.isLaidOut && SkydiveWindows.instance?.target()?.app == context.packageName }
+        SystemClock.sleep(1_000)
+    }
+    /** The middle of a button, in the pixels of the picture that the server gets. */
+    private fun at(name: String): Pair<Int, Int> {
+        val spot = Rect()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == name }.getGlobalVisibleRect(spot) }
+        val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+        return spot.centerX() * width / screen.width() to spot.centerY() * height / screen.height()
+    }
+    private fun tap(name: String) = at(name).let { (x, y) -> "tap" to """{"x":$x,"y":$y}""" }
+    private fun View.all(): Sequence<View> = sequence {
+        yield(this@all)
+        if (this@all is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).all())
+    }
+    private fun card(): ApprovalCard? {
+        var found: ApprovalCard? = null
+        driver.runOnMainSync { found = WindowInspector.getGlobalWindowViews().filterIsInstance<ApprovalCard>().firstOrNull { it.isAttachedToWindow } }
+        return found
+    }
+    /** The user's own touch on the card, as Android would deliver it. */
+    private fun touch(label: String) {
+        val spot = IntArray(2)
+        lateinit var button: Button
+        driver.runOnMainSync {
+            button = card!!.all().filterIsInstance<Button>().single { it.text.toString() == label }
+            button.getLocationOnScreen(spot)
+        }
+        shell("input tap ${spot[0] + button.width / 2} ${spot[1] + button.height / 2}")
+    }
+    private var card: ApprovalCard? = null
+    private fun shows() {
+        waitFor("the card") { card().also { card = it }?.isLaidOut == true }
+        // Android places a new window a moment after it was laid out.
+        SystemClock.sleep(500)
+    }
+    private fun gone() { waitFor("no card") { card() == null } }
+    private fun picture(name: String) {
+        SystemClock.sleep(600)
+        File(context.getExternalFilesDir("pictures"), "$name.png").outputStream().use {
+            automation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun aSendButtonWaitsForAYesOnTheCard() {
+        page()
+        // The server did not even say that this one matters.
+        next(tap("Send"))
+        say("send it")
+        shows()
+        picture("card-send")
+        assertTrue("$said", said.any { "Ten minutes late" in it && "Send this message?" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+        next("done" to "{}")
+        touch("Send")
+        waitFor("the button") { pressed.toList() == listOf("Send") }
+        gone()
+        waitFor("the rest of the request") { asked.size == 2 }
+        assertTrue(asked.last(), "said yes" in asked.last() && "send it" in asked.last())
+        settled()
+        assertEquals(listOf("Send"), pressed.toList())
+    }
+
+    @Test fun aSpokenYesPressesItToo() {
+        page()
+        val (x, y) = at("")
+        // A button without a name, which only the server can know about.
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Book the table?","details":"Example bistro, 20:00"}""")
+        say("book a table")
+        hears("In ${context.applicationInfo.loadLabel(context.packageManager)}: Example bistro, 20:00. Book the table?")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        shows()
+        picture("card-book")
+        next("done" to "{}")
+        say("yes, book it")
+        waitFor("the button") { pressed.toList() == listOf("") }
+        gone()
+    }
+
+    @Test fun cancelAndNoPressNothing() {
+        page()
+        next(tap("Pay now"))
+        say("pay for it")
+        shows()
+        touch("Cancel")
+        hears("Cancelled.")
+        gone()
+        next(tap("Pay now"))
+        say("pay for it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        said.clear()
+        say("no, don't pay")
+        hears("Cancelled.")
+        gone()
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals(2, asked.size)
+    }
+
+    @Test fun ordinaryButtonsNeedNoCard() {
+        page()
+        next(tap("Open"))
+        next("done" to "{}")
+        say("open it")
+        waitFor("the button") { pressed.toList() == listOf("Open") }
+        assertNull(card())
+    }
+
+    /** What the user agreed to is gone, so a yes must not press what is there now. */
+    @Test fun anotherScreenEndsTheQuestion() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        shows()
+        shell("am start -W -a android.settings.SETTINGS")
+        hears(Phrases.screenChanged.english)
+        gone()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The text changed after Halo read it. */
+    @Test fun anotherMessageIsNotSent() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        shows()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("Something else") }
+        SystemClock.sleep(500)
+        touch("Send")
+        hears(Phrases.screenChanged.english)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun haloCannotAnswerItsOwnCard() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        shows()
+        val session = SkydiveForeground.active!!
+        val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+        val spot = IntArray(2)
+        var done: Boolean? = null
+        driver.runOnMainSync {
+            val yes = card!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }.also { it.getLocationOnScreen(spot) }
+            session.dispatch("click", JSONObject().put("input_window", session.generation).put("x", (spot[0] + yes.width / 2) * width / screen.width())
+                .put("y", (spot[1] + yes.height / 2) * height / screen.height())) { done = it }
+        }
+        waitFor("a refusal") { done == false }
+        assertNotNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** OpenAI voice has no tools, so it says it with a command and then clicks. */
+    @Test fun aCommandBeforeTheClickAsksToo() {
+        page()
+        next("done" to "{}")
+        say("hi")
+        waitFor("a picture") { asked.size == 1 }
+        SystemClock.sleep(700)
+        val (x, y) = at("")
+        next("done" to "{}")
+        driver.runOnMainSync {
+            val session = SkydiveForeground.active!!
+            session.run(PhoneCommand.parse("@confirm/he \u05dc\u05e9\u05dc\u05dd 269 \u05e9\u05e7\u05dc\u05d9\u05dd? | \u05d7\u05e0\u05d5\u05ea \u05dc\u05d3\u05d5\u05d2\u05de\u05d4, \u05d0\u05d5\u05d6\u05e0\u05d9\u05d5\u05ea")!!)
+            session.dispatch("click", JSONObject().put("input_window", session.generation).put("x", x).put("y", y)) {}
+        }
+        shows()
+        picture("card-hebrew")
+        assertTrue("$pressed", pressed.isEmpty())
+        touch("\u05db\u05df")
+        waitFor("the button") { pressed.toList() == listOf("") }
+    }
+
+    @Test fun keepGoingIsAButtonToo() {
+        repeat(40) { next("tap" to """{"x":4,"y":600}""") }
+        say("play the game")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        shows()
+        picture("card-keep-going")
+        next("reply" to """{"text":"Checkmate."}""")
+        touch("Keep going")
+        hears("Checkmate.")
+        gone()
+        assertTrue(asked.last(), "play the game" in asked.last())
     }
 
     @Test fun aTextThatFailsIsSaidAloud() {

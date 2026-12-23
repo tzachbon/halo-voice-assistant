@@ -1,11 +1,19 @@
 package inc.`fun`.joyride.skydive
 
-/** What Halo read back to the user. [names] are what a yes can call the person. [act] runs after a yes, and is true when a chat came to the front. */
-internal class Question(val toCall: Boolean, val names: List<String>, val act: () -> Boolean)
+import inc.`fun`.joyride.Consent
+
+/**
+ * What Halo read back to the user. [names] are what a yes can call the person, and null when it is about a button.
+ * [act] runs after a yes, and is true when the screen shows what comes next. A server's model then learns [after].
+ */
+internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val act: () -> Boolean) {
+    fun agreed(speech: String) = if (names == null) Consent.approves(speech) else Consent.agrees(speech, toCall, names)
+    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall)
+}
 
 /** Holds one question. It counts only for the very next thing the user says, and only when all of it was read aloud. */
 internal class Confirmation(private val now: () -> Long) {
-    private companion object { const val ANSWER_MS = 30_000L }
+    companion object { const val ANSWER_MS = 30_000L }
 
     private var latest = 0
     private var open: Question? = null

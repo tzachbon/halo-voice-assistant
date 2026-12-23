@@ -1,0 +1,3 @@
+- New: Halo asks on a card before buttons such as Send, Submit, Pay or Delete. Tap it, or answer aloud with My server or GPT-Live.
+- Texts always wait for your yes.
+- When a long task pauses, you can tap Keep going.

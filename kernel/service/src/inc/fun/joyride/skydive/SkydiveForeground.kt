@@ -22,6 +22,7 @@ import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
+import kotlin.math.abs
 import java.util.concurrent.Executors
 
 /** A call or message starts only from a current picture. Without one it can be from before a stop, or from words on another screen. */
@@ -152,6 +153,7 @@ class SkydiveForeground : android.app.Service() {
 
     internal fun setMicrophoneMuted(value: Boolean) {
         if (active !== this) return
+        // The card stays, and can still be tapped.
         if (value) confirmation.drop()
         microphone?.mute(value)
     }
@@ -208,6 +210,7 @@ class SkydiveForeground : android.app.Service() {
         // They are still here.
         leaving = false
         spoken.stay()
+        closeCard()
         return confirmation.take()
     }
 
@@ -215,24 +218,166 @@ class SkydiveForeground : android.app.Service() {
     internal fun leave(keep: Boolean) {
         if (active !== this) return
         leaving = true
+        if (card != null) answer(Card.Answer.NO)
         if (!keep && (spoken.pending || looking > 0)) cancel()
         spoken.afterwards(sent = keep) { main.postDelayed({ if (leaving) end() }, peer?.linger ?: 0L) }
     }
 
-    /** Halo could not hear an answer. A later yes could be about something else, so the question ends here. */
-    internal fun missed() { if (confirmation.drop() && active === this) say(Phrases.noAnswer) }
+    /** Halo could not hear an answer. Without a card, a later yes could be about something else, so the question ends here. */
+    internal fun missed() { if (card == null && confirmation.drop() && active === this) say(Phrases.noAnswer) }
 
-    private fun ask(line: Line, question: Question) {
+    private var card: Card? = null
+    // The window that the card is about, if it is about one.
+    private var under: SkydiveWindows.Target? = null
+    private val late = Runnable { answer(Card.Answer.LATE) }
+    private val changed = Runnable { if (card != null && under != null && target != under) answer(Card.Answer.CHANGED) }
+    internal val carding get() = card != null
+
+    /** Something of Halo's own now covers the screen, or no longer does. */
+    private fun moved() {
+        panels++
+        panelChanged = SystemClock.uptimeMillis()
+        peer?.cover()
+    }
+
+    /** Shows [next] until it is answered by touch or by voice. */
+    internal fun show(next: Card, window: SkydiveWindows.Target? = null) {
+        if (active !== this) return
+        closeCard()
+        panel(false)
+        card = next
+        under = window
+        Diary.note("card shown")
+        controls?.ask(next, voiceSettings.language, if (hearing) Phrases.tapOrTalk else Phrases.tapToAnswer, { touching }) {
+            answer(if (it) Card.Answer.YES else Card.Answer.NO)
+        }
+        moved()
+        // Longer than it takes to read it. Once it was read, the time starts again.
+        main.postDelayed(late, Confirmation.ANSWER_MS + (next.text.length + next.title.english.length) * 100L)
+    }
+
+    private val hearing get() = peer?.hears == true && muted == false
+
+    private fun closeCard(): Card? {
+        val old = card ?: return null
+        card = null
+        under = null
+        main.removeCallbacks(late)
+        main.removeCallbacks(changed)
+        controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
+        moved()
+        return old
+    }
+
+    private fun answer(how: Card.Answer) {
+        val old = closeCard() ?: return
+        Diary.note("card ${how.name.lowercase()}")
+        confirmation.drop()
+        // The question may still be being read.
+        speech?.hush()
+        old.answered(how)
+    }
+
+    /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
+    private fun ask(line: Line, question: Question, title: Line, place: String, text: String, yes: Line, spot: Rect? = null, window: SkydiveWindows.Target? = null) {
+        show(Card(title, place, text, yes, spot = spot) { how ->
+            when (how) {
+                Card.Answer.YES -> peer?.approved(question)
+                Card.Answer.NO -> say(Phrases.cancelled)
+                Card.Answer.LATE -> say(Phrases.noAnswer)
+                Card.Answer.CHANGED -> say(Phrases.screenChanged)
+            }
+        }, window)
         val asked = confirmation.ask(question)
         told = shown(line)
         spoken.result {
             // The user went on while this waited for its turn.
             if (asked.current) peer?.note("Halo asked in its other voice: ${shown(line)} Stay silent until the user has answered.")
             if (asked.current) speech?.say(line) { read ->
-                if (read) asked.read() else if (active === this && asked.current) say(Phrases.notAnnounced)
+                if (active === this && asked.current) {
+                    if (read) {
+                        asked.read()
+                        main.removeCallbacks(late)
+                        main.postDelayed(late, Confirmation.ANSWER_MS)
+                    } else say(Phrases.needsTap)
+                }
             }
         }
-        controls?.announce(shown(line))
+    }
+
+    private class Tap(val method: String, val p: JSONObject, val window: SkydiveWindows.Target, val button: Button?, val typed: String)
+    // What a model without tools said about its next tap.
+    private var flagged: PhoneCommand? = null
+    private var flaggedAt = 0L
+    // The user already agreed to this WhatsApp message, so its Send button is not a second question.
+    private var agreed = ""
+    private var agreedAt = 0L
+
+    /** Whether this has to wait for the user. Then Halo asked, or refuses it. */
+    private fun critical(method: String, p: JSONObject, window: SkydiveWindows.Target): Boolean {
+        val phase = p.optString("phase")
+        val touch = method == "click" || method == "drag" && (phase.isEmpty() || phase == "down")
+        val enter = method == "press_key" && p.optString("key").substringAfterLast('+').lowercase() in setOf("enter", "return")
+        // While Halo asks, nothing else happens on the screen.
+        if (card != null) return method == "click" || method == "drag" || method == "press_key" || method == "type_text"
+        // The message or the chat may now be another one.
+        if (method == "type_text" || method == "press_key") agreed = ""
+        if (!touch && !enter) return false
+        val x = p.optInt("x", p.optInt("from_x", -1)) * screen.width() / w
+        val y = p.optInt("y", p.optInt("from_y", -1)) * screen.height() / h
+        if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
+        val button = when {
+            touch -> ax.button(x, y)
+            ax.sends -> Button("Send", Rect())
+            else -> null
+        }
+        val kind = button?.let { Critical.of(it.label) }
+        val flag = flagged?.takeIf { SystemClock.uptimeMillis() - flaggedAt < 15_000L }
+        val title = p.optString("question").ifBlank { flag?.target.orEmpty() }.trim()
+        if (method == "drag") {
+            // A swipe can start on such a button. One that stays there is a tap in disguise.
+            val near = phase == "down" || abs(p.optInt("to_x") - p.optInt("from_x")) + abs(p.optInt("to_y") - p.optInt("from_y")) < 24
+            return near && kind != null
+        }
+        if (kind == null && title.isEmpty()) return false
+        flagged = null
+        val typed = if (kind == Critical.SEND || kind == Critical.POST) ax.typed() else ""
+        if (kind == Critical.SEND && window.app == "com.whatsapp" && agreed.isNotEmpty() && typed == agreed &&
+            SystemClock.uptimeMillis() - agreedAt < 60_000L) {
+            agreed = ""
+            return false
+        }
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(window.app, 0)).toString() }.getOrDefault(window.app)
+        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").take(40)
+        val details = p.optString("details").ifBlank { flag?.text.orEmpty() }.trim()
+        val text = if (typed.isEmpty() || typed in details) details else listOf(details, typed).filter(String::isNotEmpty).joinToString("\n")
+        val shown = if (title.isEmpty()) Phrases.press(kind, label) else Line(title, title)
+        val yes = Phrases.yes(kind, label)
+        val tap = Tap(method, JSONObject(p.toString()), window, button, typed)
+        if (touch) controls?.point(x.toFloat(), y.toFloat(), false)
+        Diary.note("critical ${kind?.name?.lowercase() ?: "flagged"}")
+        ask(Phrases.aloud(shown, app, text), Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.") { press(tap, yes) },
+            // The app and the button come from Android, so the user can check what the model wrote.
+            shown, listOf(app, label).filter(String::isNotEmpty).joinToString(" · "), text, yes, button?.spot?.takeIf { !it.isEmpty }, window)
+        return true
+    }
+
+    /** Presses what the user agreed to, if it is still there. */
+    private fun press(tap: Tap, label: Line): Boolean {
+        observe()
+        val x = tap.p.optInt("x") * screen.width() / maxOf(w, 1)
+        val y = tap.p.optInt("y") * screen.height() / maxOf(h, 1)
+        val same = active === this && w > 0 && target == tap.window && (tap.typed.isEmpty() || ax.typed() == tap.typed) &&
+            (tap.button == null || if (tap.method == "press_key") ax.sends else ax.button(x, y)?.label == tap.button.label)
+        if (!same) {
+            say(Phrases.screenChanged)
+            return false
+        }
+        controls?.work()
+        controls?.announce(shown(Phrases.pressed(label)))
+        val done = { ok: Boolean -> Diary.note("agreed ${tap.method} ${if (ok) "done" else "refused"}") }
+        if (tap.method == "press_key") done(SkydiveEditor.apply(ax, tap.window, tap.p, null)) else gesture!!.apply(tap.method, tap.p, w, h, done)
+        return true
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
@@ -249,7 +394,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
-        if (spoken.pending) cancel() else end()
+        if (card != null) answer(Card.Answer.NO) else if (spoken.pending) cancel() else end()
     }
 
     private fun cancel() {
@@ -274,10 +419,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** Shows or hides the settings panel for a spoken request. The rest of the same request still runs. */
     private fun panel(open: Boolean) {
-        if (controls?.settings(open) != true) return
-        panels++
-        panelChanged = SystemClock.uptimeMillis()
-        peer?.cover()
+        if (controls?.settings(open) == true) moved()
     }
 
     /** The form holds a key, so the session ends before it appears. */
@@ -314,6 +456,12 @@ class SkydiveForeground : android.app.Service() {
         }
         actions.missing(command.verb)?.let { return tell(it) }
         when (command.verb) {
+            // It asks at the tap that follows, so the answer and the button belong together.
+            "confirm" -> {
+                flagged = command
+                flaggedAt = SystemClock.uptimeMillis()
+                return done(true)
+            }
             "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
             "open" -> {
                 val app = actions.open(target) ?: return tell(Phrases.noApp(target))
@@ -344,8 +492,19 @@ class SkydiveForeground : android.app.Service() {
     private fun reach(command: PhoneCommand, person: Person, request: String?, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (request != null && !(toCall && !person.close && Consent.plainCall(command.target, request))) {
-            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall, Consent.names(person.name)) { contact(command, person) })
+        // Without the user's words, a call is announced and can be cancelled, and WhatsApp asks at its Send button.
+        if (if (request == null) command.verb == "sms" else !(toCall && !person.close && Consent.plainCall(command.target, request))) {
+            val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
+                "Press Send if the picture shows that chat.") {
+                if (command.verb == "whatsapp") {
+                    agreed = command.text.trim()
+                    agreedAt = SystemClock.uptimeMillis()
+                }
+                contact(command, person)
+            }
+            ask(Phrases.confirm(command.verb, person.name, command.text), question, Phrases.contactTitle(command.verb, person.name),
+                if (command.verb == "whatsapp") "WhatsApp · ${person.number}" else person.number, command.text,
+                if (toCall) Line("Call", "להתקשר") else Phrases.yes(Critical.SEND, ""))
             return done(false)
         }
         // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.
@@ -406,6 +565,11 @@ class SkydiveForeground : android.app.Service() {
         // Without a usable window, such as on a password field, every action is refused.
         if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window: ${ax.hidden}" else "window ready")
         target = next
+        // The focus can be gone for a moment, so look again before the question ends.
+        if (card != null && under != null && next != under) {
+            main.removeCallbacks(changed)
+            main.postDelayed(changed, 700)
+        }
         interruptInput()
     }
 
@@ -466,6 +630,7 @@ class SkydiveForeground : android.app.Service() {
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
         // The panel changed on this thread while the tap was on its way.
         if (missesPanel(method, p, panels)) return done(false)
+        if (critical(method, p, window)) return done(false)
         if (method != "skydive_label" && method != "skydive_ink") controls?.work()
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()

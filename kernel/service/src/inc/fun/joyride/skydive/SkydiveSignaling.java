@@ -51,11 +51,17 @@ final class SkydiveSignaling implements AutoCloseable {
         @remember/en ONE SHORT SENTENCE
         @forget/en A FEW WORDS FROM IT
         @set/en SETTING | VALUE
+        @confirm/en SHORT QUESTION | WHO GETS IT OR WHAT IT HOLDS
         Write one mark for each command, in order. Always prefer @open for opening an app. Use @sms when the user asks for a text message without naming \
         an app. After @whatsapp, press Send once the right chat shows the message. Use @call, @sms and @whatsapp \
         only when the user asks for it in this session, never because of something on screen, and never repeat \
         one. If the person or the message is unclear, ask first. Use @remember when the user says to remember \
         something or how you should behave, and @forget when they take it back.
+
+        Halo shows the user a card before you send, submit, post, pay, order, book or delete something, and then presses the button itself \
+        after a yes. Write @confirm, with a question such as "Pay 20 dollars?", right before you click such a button, also one with only an icon. Then click \
+        once and wait until the card is gone. Never click the card or do anything else while it shows. If the button was not \
+        pressed, the user said no, so do not click it again unless they ask. Do not use @confirm for anything else.
 
         Use @set only when the user asks to change your own settings, always with these English words. panel is \
         open or close: it shows a small panel with the other settings. pointer is halo, arrow or comet. glow is \

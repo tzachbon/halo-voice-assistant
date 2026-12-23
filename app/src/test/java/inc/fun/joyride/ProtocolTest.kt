@@ -109,7 +109,7 @@ class ProtocolTest {
         assertTrue(context.endsWith("Battery: 80%"))
         // Every command the prompt teaches must be one the phone understands.
         val taught = context.lines().filter { it.startsWith("@") }
-        assertEquals(7, taught.size)
+        assertEquals(8, taught.size)
         for (line in taught) assertNotNull(line, inc.`fun`.joyride.PhoneCommand.parse(line))
         // Skydive can only choose looks it has heard of.
         for (look in Pointer.entries + Glow.entries + Speed.entries)

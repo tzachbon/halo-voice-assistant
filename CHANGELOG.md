@@ -2,6 +2,12 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.7.0
+
+- New: **Halo asks on a card before critical buttons**, such as Send, Submit, Post, Pay, Book or Delete. Tap the card or, with **My server** or **GPT-Live**, answer aloud. Without an answer, or if the screen changes, Halo doesn't press it.
+- Texts now always wait for your yes. With OpenAI voice, that is a tap on the card.
+- When a long task pauses, you can also tap **Keep going** or **Stop here**.
+
 ## 0.6.2
 
 - When a long task pauses, Halo now asks you to let it know whether to keep going. Answer in your own words. It also remembers the task for your answer.

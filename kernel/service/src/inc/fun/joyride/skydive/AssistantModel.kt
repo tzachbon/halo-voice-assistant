@@ -14,6 +14,10 @@ internal interface AssistantModel : AutoCloseable {
     fun speak(text: String) = false
     /** What Halo said in the phone's voice, for a model that did not hear it. */
     fun note(text: String) {}
+    /** Whether the user can also answer Halo's questions aloud. Otherwise Halo never learns what was said. */
+    val hears get() = false
+    /** The user said yes to [question] by touch. */
+    fun approved(question: Question) { question.act() }
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = 0L
 }

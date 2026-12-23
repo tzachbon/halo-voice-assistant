@@ -129,6 +129,22 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return live
     }
     override fun note(text: String) = ears.note(text)
+    override val hears get() = true
+    override fun approved(question: Question) {
+        mark("approved by touch")
+        if (!ears.steady) ears.cancel()
+        turn { go(question) }
+    }
+
+    private suspend fun go(question: Question) {
+        if (!question.act()) return
+        delay(SETTLE_MS)
+        work("${question.after} Do what is left of the request, if anything: $doing", null, doing)
+    }
+
+    // The user's own request, also after a yes.
+    private var doing = ""
+
     override val linger get() = if (live) 2_500L else 0L
 
     override fun heard(text: String, said: String) {
@@ -140,38 +156,42 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val unfinished = paused
         paused = ""
         heard = said
-        // Someone who can interrupt can also ask for something else before the last request is done.
-        val last = task
         Voices.spoken(language(), said)?.let(owner::follow)
+        // That picture shows the card.
+        if (owner.carding) forgetEarly()
         val question = owner.question()
         val first = early
         early = null
+        turn {
+            if (question == null && owner.pending && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+                first?.cancel()
+                owner.cancelPending()
+            } else if (question != null && question.refused(said)) {
+                first?.cancel()
+                owner.tell(Phrases.cancelled)
+            } else if (question != null && question.agreed(said)) {
+                // The server has no part in this, so it cannot change who or what.
+                first?.cancel()
+                go(question)
+            } else if (Consent.closes(said)) {
+                // Works also when the server does not.
+                first?.cancel()
+                // It was not a yes, so the user hears that nothing was sent.
+                if (question != null) owner.tell(Phrases.cancelled)
+                // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
+                owner.leave(keep = Consent.parts(said))
+            } else work((if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+                "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
+                if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
+        }
+    }
+
+    private fun turn(body: suspend () -> Unit) {
+        // Someone who can interrupt can also ask for something else before the last request is done.
+        val last = task
         task = scope.launch {
             last?.cancelAndJoin()
-            try {
-                if (question == null && owner.pending && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
-                    first?.cancel()
-                    owner.cancelPending()
-                } else if (question != null && Consent.refuses(said, question.toCall)) {
-                    first?.cancel()
-                    owner.tell(Phrases.cancelled)
-                } else if (question != null && Consent.agrees(said, question.toCall, question.names)) {
-                    // The server has no part in this, so it cannot change who or what.
-                    first?.cancel()
-                    if (question.act()) {
-                        delay(SETTLE_MS)
-                        work("The user said yes, and Halo opened the WhatsApp chat with the message in it. Press Send if the picture shows that chat.", null)
-                    }
-                } else if (Consent.closes(said)) {
-                    // Works also when the server does not.
-                    first?.cancel()
-                    // It was not a yes, so the user hears that nothing was sent.
-                    if (question != null) owner.tell(Phrases.cancelled)
-                    // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
-                    owner.leave(keep = Consent.parts(said))
-                } else work((if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
-                    "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first)
-            }
+            try { body() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
@@ -189,7 +209,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    private suspend fun work(request: String, first: Deferred<Picture?>?) {
+    /** [root] is what the user asked for, when [request] says more. */
+    private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request) {
+        doing = root
         var text = request
         var next = first?.await() ?: picture()
         repeat(STEPS) {
@@ -223,11 +245,22 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             delay(SETTLE_MS)
             next = picture() ?: return owner.tell(Phrases.cannotSee)
             // A long task can outlast the conversation that is kept.
-            text = "The screen now. The request was: $request"
+            text = "The screen now. The request was: $root"
         }
         mark("step limit")
-        paused = request
+        paused = root
         owner.tell(Phrases.tooManySteps)
+        // Any spoken answer works as well, and goes to the server in the user's own words.
+        owner.show(Card(Phrases.tooManySteps, "", "", Phrases.keepGoing, Phrases.stopHere) { how ->
+            if (how == Card.Answer.YES) {
+                paused = ""
+                if (!ears.steady) ears.cancel()
+                turn { work("The user wants you to keep going with this task: $root", null, root) }
+            } else if (how == Card.Answer.NO) {
+                paused = ""
+                owner.tell(Phrases.stopped)
+            }
+        })
     }
 
     /** Stopping the session or waiting too long also ends the transfer. */
@@ -266,6 +299,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (run(command("open", "name"))) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }
+            "tap_critical" -> input("click", seen, true) {
+                put("x", a.getInt("x")).put("y", a.getInt("y")).put("question", call.text("question")).put("details", call.text("details"))
+            }
             "swipe" -> input("drag", seen, true) {
                 put("from_x", a.getInt("x1")).put("from_y", a.getInt("y1")).put("to_x", a.getInt("x2")).put("to_y", a.getInt("y2"))
             }
@@ -290,7 +326,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         } == true
         // The next point needs a new picture. Typing goes to the focused field, so it can follow.
         if (method != "type_text") moves++
-        return if (ok) "done" else "failed"
+        // The rest waits for the answer. After a yes, Halo presses it itself.
+        return if (ok) "done" else if (owner.carding) "stopped" else "failed"
     }
 
     private suspend fun picture(): Picture? {

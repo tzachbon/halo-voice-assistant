@@ -178,6 +178,9 @@ internal class LabelSpeech(
         idle()
     }
 
+    /** Stops reading, such as when the user already answered by touch. */
+    fun hush() { current?.let(::giveUp) }
+
     fun shutdown() {
         if (closed) return
         closed = true
