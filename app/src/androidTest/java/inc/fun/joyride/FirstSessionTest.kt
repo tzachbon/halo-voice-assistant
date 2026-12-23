@@ -92,6 +92,11 @@ class FirstSessionTest {
                 val done = context.getString(R.string.assistant_done_title)
                 waitFor(done) { scenario.sees(done) }
                 assertTrue(scenario.sees(context.getString(R.string.talk_to_halo)))
+                // Holding the power button there, as the page suggests, gives the same first session.
+                setup.edit().remove("first_call").commit()
+                scenario.onActivity { it.startActivity(StartWidget.start(it)) }
+                waitFor("the access gate") { scenario.sees("Enable app access") }
+                assertTrue(setup.getBoolean("first_call", false))
             }
         } finally {
             account.edit().remove("session").commit()

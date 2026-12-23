@@ -241,6 +241,37 @@ test('typed foreground drawing requires an offer and keeps marks and clear in or
   }
 });
 
+test('after the settings panel changes, only a newer picture can aim a tap', async () => {
+  const pictures = [video(1),{...video(2),covered:true},video(3)];
+  const {stream,calls} = await live({skydive_frame:() => pictures.shift()});
+  await stream.next({video:true});
+  stream.cover();
+  // The rest of a spoken request still runs, but nothing is tapped.
+  const same = await stream.receive(commands(1,ready('more',inkText),ready('aim',move(10,10)),ready('tap',click)));
+  assert.deepEqual(same.results.map(r => r.status),['succeeded','skipped','skipped']);
+  // A picture taken before the change can still arrive after it.
+  await stream.next({video:true});
+  const late = await stream.receive(commands(2,ready('late',move(10,10),2),ready('tap2',click,2)));
+  assert.deepEqual(late.results.map(r => r.status),['skipped','skipped']);
+  assert.equal(calls.filter(c => c.op === 'click').length,0);
+  await stream.next({video:true});
+  const fresh = await stream.receive(commands(3,ready('fresh',move(10,10),3),ready('tap3',click,3)));
+  assert.deepEqual(fresh.results.map(r => r.status),['succeeded','succeeded']);
+  assert.equal(calls.filter(c => c.op === 'click').length,1);
+  await stream.stop();
+});
+
+test('a drag in progress is cancelled when the settings panel changes', async () => {
+  const {stream,calls} = await live();
+  await stream.next({video:true});
+  await stream.receive(commands(1,ready('aim',move(10,10)),ready('down',{type:'computer.drag',button:'left'})));
+  stream.cover();
+  const up = await stream.receive(commands(2,ready('up',{type:'computer.release'})));
+  assert.deepEqual(up.results.map(r => r.status),['skipped']);
+  assert.deepEqual(calls.filter(c => c.op === 'drag').map(c => c.params.phase),['down','cancel']);
+  await stream.stop();
+});
+
 test('status updates only display on an eligible live picture', async () => {
   const {stream,calls} = await live();
   const client = typedSession({voice:true,ready(){},close(){},send(){},commands:stream.receive,onLabel:stream.announce});

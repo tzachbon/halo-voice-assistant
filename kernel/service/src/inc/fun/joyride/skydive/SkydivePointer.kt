@@ -199,10 +199,14 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
         val bubble = greeting ?: return
         if (bubble.visibility == VISIBLE) {
             // Align the middle of the bubble with the pointer, including wrapped text.
-            val top = (cursor.y + 22*d - bubble.height / 2f).roundToInt()
+            val top = if (below) (cursor.y + cursor.height + 16*d).roundToInt().coerceIn(0, maxOf(0, height - bubble.height))
+                else (cursor.y + 22*d - bubble.height / 2f).roundToInt()
             bubble.offsetTopAndBottom(top - bubble.top)
         }
     }
+
+    // In large type, words to repeat need the whole width, so they go under the pointer.
+    private val below get() = !connecting && greetingStays && resources.configuration.fontScale > 1.15f
 
     private fun showIfReady() {
         if ((!available && !connecting) || width == 0 || height == 0) return
@@ -224,7 +228,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
             return
         }
         val params = bubble.layoutParams as LayoutParams
-        params.leftMargin = (cursor.x + cursor.width + 16*d).roundToInt()
+        params.leftMargin = (if (below) 12*d else cursor.x + cursor.width + 16*d).roundToInt()
         val text = if (connecting) context.getString(R.string.connecting) else greetingText
         greetingPending = !bubble.show(text, persistent = connecting || greetingStays)
     }

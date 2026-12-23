@@ -647,7 +647,10 @@ class MainActivity : ComponentActivity() {
         if (widgetStart) {
             widgetStart = false
             // Setup must not swallow a shortcut. Start asks for anything that is still missing.
-            if (page != Page.HOME && !pendingStart && login.signedIn) {
+            if (page == Page.ASSISTANT && isAssistant && !live && !pendingStart && login.signedIn) {
+                // The page just asked the user to try this, so say what it promised.
+                meetHalo()
+            } else if (page != Page.HOME && !pendingStart && login.signedIn) {
                 accessStep = AccessStep.INTRO
                 show(Page.HOME)
             }

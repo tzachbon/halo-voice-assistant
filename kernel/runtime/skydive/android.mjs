@@ -151,7 +151,8 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       // can reuse the same device buffer but must retire the previous ID.
       const id = video ? frame_id : Math.max(frame_id, (frame?.frame_id ?? -1) + 1);
       if (!Number.isSafeInteger(id)) throw Error('Frame sequence exhausted');
-      frame = {frame_id:id, deviceFrame:frame_id, width, height, input_window:image.input_window};
+      frame = {frame_id:id, deviceFrame:frame_id, width, height, input_window:image.input_window,
+        ...(image.covered === true && {covered:true})};
       // Advance the device reader even across a lost link, without making
       // an unsent picture addressable by a command.
       if (publish && !publish()) return {unchanged:true};
@@ -281,6 +282,13 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     if (!keyboard && body.type !== 'computer.text') edit = undefined;
     if (edit?.finished && body.type !== 'computer.release') edit = undefined;
     if (!pictures.has(input_video_capture_ntp_ms) && edit?.stamp !== input_video_capture_ntp_ms) {
+      events.interrupt();
+      return {interrupted:true};
+    }
+    // Halo's own panel appeared or went away after this picture, so the point
+    // may now be something else. Typing and drawing do not depend on it.
+    if (pictures.get(input_video_capture_ntp_ms)?.covered &&
+        ['computer.move','computer.click','computer.scroll','computer.drag','computer.release'].includes(body.type)) {
       events.interrupt();
       return {interrupted:true};
     }
@@ -443,6 +451,8 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     const picture = pictures.get(stamp);
     await rpc('skydive_label', {stream_id, input_window:picture.input_window, text});
   }
+  // Later commands in the same reply still run, unless they point at the screen.
+  function cover() { for (const picture of pictures.values()) picture.covered = true; }
   function audio() { active(); return rpc('skydive_audio', {stream_id}); }
-  return {next, audio, announce, requestKeyFrame, execute:input => execute(input), receive, redirect, stop};
+  return {next, audio, announce, requestKeyFrame, execute:input => execute(input), receive, redirect, cover, stop};
 }

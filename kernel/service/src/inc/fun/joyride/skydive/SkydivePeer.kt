@@ -90,6 +90,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     }
 
     fun interrupt() = calls.post("interrupt")
+    /** The pictures sent so far no longer show what a tap would hit. */
+    fun cover() = calls.post("cover")
 
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
         scope.launch {
@@ -132,7 +134,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     if (live && !closed) main.post {
                         if (!closed && owner.frame(epoch, stamp, w, h)) calls.post("frame", JSONObject()
                             .put("input_window", epoch).put("frame_id", stamp).put("input_video_capture_ntp_ms", stamp)
-                            .put("width", w).put("height", h))
+                            .put("width", w).put("height", h).put("covered", owner.covered))
                     }
                 }, { finish("Video encoding failed") })
                 stage = "H.264"

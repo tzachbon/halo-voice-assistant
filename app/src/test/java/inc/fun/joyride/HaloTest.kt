@@ -65,6 +65,7 @@ class HaloTest {
         assertEquals("Hey Alex, how can I help?", Phrases.greeting("Alex").english)
         assertEquals("Hey Alex, you did it! Now say: open your settings and make your pointer Comet.", Phrases.firstCall("Alex").english)
         assertTrue(Phrases.firstCall("").english.startsWith("Hey, you did it!"))
+        assertTrue(Phrases.firstCall("Cohen, Dana").let { it.english.startsWith("Hey Cohen, Dana, you") && it.hebrew.startsWith("היי Cohen, Dana, ") })
     }
 
     @Test fun theBriefingTellsEmptyFromUnknownAndKeepsTitlesOnOneLine() {

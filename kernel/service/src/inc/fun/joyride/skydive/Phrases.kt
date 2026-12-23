@@ -34,10 +34,10 @@ internal object Phrases {
     val sample = Line("Hey, I'm Halo. This is how I sound.", "היי, אני Halo. ככה נשמע הקול שלי.")
 
     /** Said once, in the first session after setup. */
-    fun firstCall(name: String) = greeting(name).let { hey ->
-        val (english, hebrew) = hey.english.substringBefore(',') to hey.hebrew.substringBefore(',')
-        Line("$english, you did it! Now say: open your settings and make your pointer Comet.",
-            "$hebrew, זה עובד! עכשיו אפשר להגיד: פתח את ההגדרות שלך ותחליף את הסמן ל-Comet.")
+    fun firstCall(name: String): Line {
+        val to = if (name.isEmpty()) "" else " $name"
+        return Line("Hey$to, you did it! Now say: open your settings and make your pointer Comet.",
+            "היי$to, זה עובד! עכשיו אפשר להגיד: פתח את ההגדרות שלך ותחליף את הסמן ל-Comet.")
     }
 
     val settingsOpen = Line("Here are my settings. Tell me what to change.", "אלה ההגדרות שלי. מה לשנות?")

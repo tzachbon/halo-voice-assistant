@@ -12,8 +12,8 @@ import kotlin.math.roundToInt
 
 /** The cursor, ink and messages never intercept user touches. */
 internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: Long,
-    /** Runs when the settings panel covers part of the screen, or uncovers it. */
-    private val covered: () -> Unit = {}) : AutoCloseable {
+    /** Runs when the user closes the settings panel by touch. */
+    private val closed: () -> Unit = {}) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
     private fun dp(v: Int) = (v * ax.resources.displayMetrics.density).roundToInt()
     private fun layout(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(w, h, TYPE_ACCESSIBILITY_OVERLAY,
@@ -70,20 +70,24 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     // The only part that takes touches. It never takes focus, so the app below stays in use.
     private var settings: View? = null
 
-    fun settings(open: Boolean) {
+    /** True when the panel appeared or went away. */
+    fun settings(open: Boolean): Boolean {
+        if (open == (settings != null)) return false
         if (!open) {
-            wm.removeViewImmediate(settings ?: return)
+            wm.removeViewImmediate(settings)
             settings = null
-            return covered()
+            return true
         }
-        if (settings != null) return
         pointer.dismissGreeting()
         val metrics = wm.currentWindowMetrics
         val safe = metrics.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val room = metrics.bounds.width() - safe.left - safe.right - dp(24)
         settings = ScrollView(ax).apply {
-            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App)) { settings(false) })
+            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App)) {
+                settings(false)
+                closed()
+            })
         }.also { view ->
             wm.addView(view, layout(minOf(room, dp(400)), WRAP_CONTENT, 0).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -91,7 +95,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
                 title = "Halo settings"
             })
         }
-        covered()
+        return true
     }
 
     fun point(x: Float, y: Float, press: Boolean, travelMs: Long = 100) {
