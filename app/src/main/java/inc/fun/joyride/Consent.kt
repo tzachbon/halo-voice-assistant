@@ -40,8 +40,10 @@ internal object Consent {
         "תגיש|תגישי|להגיש|תאשר|תאשרי|לאשר|תשלח|תשלחי|לשלוח)(?: (?:את זה|על זה))?"
     private val toPress = agreement(PRESS)
 
-    /** Whether [speech] is only a yes to pressing the button that Halo asked about. */
-    fun approves(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))
+    private val toSave = agreement("(?:save|remember|keep|delete|remove)(?: (?:it|that|this))?|(?:תשמור|תשמרי|שמור|שמרי|לשמור|תזכור|תזכרי|לזכור|תמחק|תמחקי|למחוק)(?: את זה)?")
+
+    /** Whether [speech] is only a yes to pressing the button that Halo asked about, or with [saves] to keeping or deleting something of its own. */
+    fun approves(speech: String, saves: Boolean = false) = (if (saves) toSave else toPress).matches(Names.words(speech).joinToString(" "))
 
     /** What a yes can call the person that was read aloud: the whole name or its first word. Never what the server called them. */
     fun names(read: String) = listOfNotNull(read, Names.words(read).firstOrNull())
@@ -68,7 +70,7 @@ internal object Consent {
     private val no = setOf("no", "nope", "not", "dont", "don", "never", "nevermind", "forget", "stop", "cancel", "wait",
         "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
     private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "her", "him", "them",
-        "yes", "yeah", "ok", "okay", "actually", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
+        "yes", "yeah", "ok", "okay", "actually", "save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
     private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
     private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 

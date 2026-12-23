@@ -6,8 +6,8 @@ import inc.`fun`.joyride.Consent
  * What Halo read back to the user. [names] are what a yes can call the person, and null when it is about a button.
  * [act] runs after a yes, and is true when the screen shows what comes next. A server's model then learns [after].
  */
-internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val act: () -> Boolean) {
-    fun agreed(speech: String) = if (names == null) Consent.approves(speech) else Consent.agrees(speech, toCall, names)
+internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val saves: Boolean = false, val act: () -> Boolean) {
+    fun agreed(speech: String) = if (names == null) Consent.approves(speech, saves) else Consent.agrees(speech, toCall, names)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall)
 }
 

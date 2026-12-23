@@ -11,6 +11,7 @@ import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
+import inc.`fun`.joyride.Skills
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -150,6 +151,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         work("${question.after} Do what is left of the request, if anything: $doing", null, doing)
     }
 
+    // The workflow that is being followed. A long one can outlast the conversation that is kept.
+    private var workflow = ""
     // The user's own request, also after a yes.
     private var doing = ""
 
@@ -221,6 +224,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** [root] is what the user asked for, when [request] says more. */
     private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request) {
         doing = root
+        workflow = ""
         var text = request
         var next = first?.await() ?: picture()
         repeat(STEPS) {
@@ -253,7 +257,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             delay(SETTLE_MS)
             next = picture(acted = true) ?: return owner.tell(Phrases.cannotSee)
             // A long task can outlast the conversation that is kept.
-            text = "The screen now. The request was: $root"
+            text = "The screen now. The request was: $root" +
+                if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
         }
         mark("step limit")
         paused = root
@@ -300,6 +305,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "remember" -> "said".also { run(command("remember", "note")) }
             "forget" -> "said".also { run(command("forget", "words")) }
+            // Halo asks the user, so nothing follows until they answer.
+            "offer_to_remember" -> "stopped".also { owner.offerMemory(call.text("note")) }
+            "save_workflow" -> "stopped".also { owner.saveWorkflow(call.text("title"), call.text("description"), call.text("steps"), a.optBoolean("asked")) }
+            "delete_workflow" -> "stopped".also { owner.deleteWorkflow(call.text("name")) }
+            "use_workflow" -> Skills(owner).find(call.text("name"))?.let {
+                workflow = it.title
+                "The steps of ${it.title}:\n${it.steps}"
+            } ?: "There is no such workflow. Tell the user."
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
             "open_app" -> {

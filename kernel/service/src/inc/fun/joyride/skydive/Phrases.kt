@@ -109,6 +109,24 @@ internal object Phrases {
         else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?", listOf(name, message))
     }
 
+    /** [first] also explains what a workflow is, because the user has none yet. */
+    fun saveWorkflow(title: String, first: Boolean) = if (first)
+        Line("I can save this as a workflow, so next time you just ask for $title. Should I save it?",
+            "אפשר לשמור את זה כתהליך, ובפעם הבאה פשוט לבקש $title. לשמור?", listOf(title))
+        else Line("Should I save this as the workflow $title?", "לשמור את זה כתהליך $title?", listOf(title))
+    fun updateWorkflow(title: String) = Line("Should I change your workflow $title?", "לשנות את התהליך $title?", listOf(title))
+    fun deleteWorkflow(title: String) = Line("Should I delete your workflow $title?", "למחוק את התהליך $title?", listOf(title))
+    fun offerMemory(note: String) = Line("Should I remember this: $note?", "לזכור את זה: $note?", listOf(note))
+    fun workflowSaved(title: String) = Line("Saved. Next time, just ask for $title.", "נשמר. בפעם הבאה פשוט לבקש $title.", listOf(title))
+    fun workflowDeleted(title: String) = Line("Okay, I deleted $title.", "סבבה, מחקתי את $title.", listOf(title))
+    fun noWorkflow(name: String) = Line("I couldn't find a workflow called $name.", "לא מצאתי תהליך בשם $name.")
+    val workflowNotSaved = Line("I couldn't save that workflow. It may be too long, or you have too many.", "לא הצלחתי לשמור את התהליך. אולי הוא ארוך מדי, או שיש יותר מדי תהליכים.")
+    val save = Line("Save", "לשמור")
+    val saveTitle = Line("Save this workflow?", "לשמור את התהליך?")
+    val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
+    val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
+    val rememberTitle = Line("Remember this?", "לזכור את זה?")
+
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
     val cancel = Line("Cancel", "ביטול")
     val keepGoing = Line("Keep going", "להמשיך")

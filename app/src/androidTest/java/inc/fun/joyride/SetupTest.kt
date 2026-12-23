@@ -221,7 +221,7 @@ class SetupTest {
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
-                assertEquals(setOf(R.string.voice_server, R.string.model_server, R.string.phone_access, R.string.default_assistant,
+                assertEquals(setOf(R.string.voice_server, R.string.model_server, R.string.workflows, R.string.phone_access, R.string.default_assistant,
                     R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }

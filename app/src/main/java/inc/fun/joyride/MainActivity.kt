@@ -492,6 +492,53 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun showWorkflows() {
+        val all = Skills(this).all()
+        dialog = AlertDialog.Builder(this).setTitle(R.string.workflows).apply {
+            if (all.isEmpty()) setMessage(R.string.no_workflows)
+            else setItems(all.map { if (it.workflow) it.title else getString(R.string.skill, it.title) }.toTypedArray()) { _, index -> editWorkflow(all[index]) }
+        }.setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.add) { _, _ -> editWorkflow(null) }.show()
+    }
+
+    /** The steps can also be a whole SKILL.md from somewhere else. */
+    private fun editWorkflow(old: Skill?) {
+        fun field(hint: Int, text: String, lines: Int) = EditText(this).apply {
+            setHint(hint)
+            contentDescription = getString(hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or (if (lines > 1) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+            minLines = lines
+            gravity = Gravity.TOP or Gravity.START
+            setText(text)
+        }
+        val title = field(R.string.workflow_title, old?.title.orEmpty(), 1)
+        val steps = field(R.string.workflow_steps, old?.steps.orEmpty(), 6)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(title)
+            addView(steps)
+        }
+        val shown = AlertDialog.Builder(this).setTitle(R.string.workflow).setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.save, null).apply {
+                if (old != null) setNeutralButton(R.string.delete) { _, _ ->
+                    dialog = AlertDialog.Builder(context).setMessage(getString(R.string.delete_workflow, old.title))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.delete) { _, _ -> Skills(context).delete(old); refresh() }.show()
+                }
+            }.show()
+        dialog = shown
+        // Set here so a mistake keeps the dialog and its text open.
+        shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val text = steps.text.toString().trim()
+            val found = Skill.parse(text)
+            val called = title.text.toString().ifBlank { found?.title.orEmpty() }
+            if (text.startsWith("---") && found == null || !Skills(this).save(called, found?.description ?: old?.description.orEmpty(), found?.steps ?: text, old, found?.workflow ?: old?.workflow ?: true))
+                return@setOnClickListener Toast.makeText(this, R.string.workflow_invalid, Toast.LENGTH_LONG).show()
+            shown.dismiss()
+            refresh()
+        }
+    }
+
     // ponytail: one plain dialog until this has proved fast enough to keep.
     /** The form for one of the user's own servers. Saving it also starts using it. [speech] is the one that reads aloud. */
     private fun editServer(speech: Boolean = false) {
@@ -602,6 +649,10 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.model_server, { getString(if (server.model.isEmpty()) R.string.not_set_up else R.string.ready) }, personal = true) { editServer() },
                 Setting(R.string.memory, { memory.notes.size.let { if (it == 0) getString(R.string.empty) else resources.getQuantityString(R.plurals.notes, it, it) } }) {
                     editMemory()
+                },
+                // Halo asks before it saves one, so it must not write one here by itself.
+                Setting(R.string.workflows, { Skills(this).all().size.let { if (it == 0) getString(R.string.none) else it.toString() } }, personal = true) {
+                    showWorkflows()
                 }),
             R.string.settings_phone to listOf(
                 Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {

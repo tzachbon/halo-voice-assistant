@@ -637,6 +637,38 @@ class ConversationTest {
         assertFalse("$phoneSaid", phoneSaid.isNotEmpty())
     }
 
+    /** The first offer explains what a workflow is. Nothing is saved before the user's yes, and Halo offers only once. */
+    @Test fun aWorkflowIsOfferedSavedAndUsed() {
+        val skills = Skills(context)
+        assumeTrue(skills.all().isEmpty())
+        fun save(title: String, asked: Boolean) = "save_workflow" to """{"title":"$title","description":"Orders lunch","steps":"1. Open Wolt","asked":$asked}"""
+        try {
+            next("reply" to """{"text":"Ordered."}""", save("Lunch", false))
+            say("open Wolt, then my orders, then order again")
+            hears(Phrases.saveWorkflow("Lunch", first = true).english)
+            shows()
+            assertTrue(skills.all().isEmpty())
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            say("yes, save it")
+            hears("Saved. Next time, just ask for Lunch.")
+            assertEquals("1. Open Wolt", skills.find("lunch")!!.steps)
+            next("use_workflow" to """{"name":"Lunch"}""")
+            next("reply" to """{"text":"On it."}""", save("Dinner", false))
+            say("do lunch")
+            hears("On it.")
+            assertTrue(asked.last(), "following the workflow Lunch" in asked.last())
+            settled()
+            assertNull(card())
+            next("delete_workflow" to """{"name":"Lunch"}""")
+            say("delete my lunch workflow")
+            hears(Phrases.deleteWorkflow("Lunch").english)
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            say("yes")
+            hears("Okay, I deleted Lunch.")
+            assertTrue(skills.all().isEmpty())
+        } finally { skills.all().forEach(skills::delete) }
+    }
+
     @Test fun ordinaryButtonsNeedNoCard() {
         page()
         next(tap("Open"))

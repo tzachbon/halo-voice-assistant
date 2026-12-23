@@ -18,6 +18,7 @@ import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.ServerSettings
+import inc.`fun`.joyride.Skills
 import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -332,6 +333,42 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         }
+    }
+
+    // Halo offers to save something at most once in a session, so it never nags.
+    private var offered = false
+    private fun offer(asked: Boolean) = active === this && (asked || !offered).also { if (!asked) offered = true }
+
+    /** What a model saves can come back in every session, so the user agrees to it first, with all of it on the card. */
+    internal fun saveWorkflow(title: String, description: String, steps: String, asked: Boolean) {
+        val all = Skills(this)
+        if (!asked && all.all().any { it.workflow } || !offer(asked)) return
+        val called = Memory.clean(title).take(60)
+        val old = all.all().firstOrNull { it.title.equals(called, true) }
+        ask(if (old != null) Phrases.updateWorkflow(called) else Phrases.saveWorkflow(called, first = !asked),
+            Question(false, null, saves = true) {
+                say(if (all.save(called, description, steps, workflow = old?.workflow != false)) Phrases.workflowSaved(called) else Phrases.workflowNotSaved)
+                false
+            }, if (old != null) Phrases.updateTitle else Phrases.saveTitle, called, steps, Phrases.save)
+    }
+
+    internal fun deleteWorkflow(name: String) {
+        if (active !== this) return
+        val old = Skills(this).find(name) ?: return say(Phrases.noWorkflow(name))
+        ask(Phrases.deleteWorkflow(old.title), Question(false, null, saves = true) {
+            Skills(this).delete(old)
+            say(Phrases.workflowDeleted(old.title))
+            false
+        }, Phrases.deleteTitle, old.title, old.steps, Phrases.yes(Critical.DELETE, ""))
+    }
+
+    internal fun offerMemory(note: String) {
+        if (!offer(asked = false)) return
+        val clean = Memory.clean(note)
+        ask(Phrases.offerMemory(clean), Question(false, null, saves = true) {
+            say(if (Memory(this).remember(clean)) Phrases.remembered(clean) else Phrases.memoryFull)
+            false
+        }, Phrases.rememberTitle, "", clean, Phrases.save)
     }
 
     private class Tap(val method: String, val p: JSONObject, val window: SkydiveWindows.Target, val button: Button?, val typed: String)

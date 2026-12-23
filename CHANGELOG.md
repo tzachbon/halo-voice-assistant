@@ -2,6 +2,13 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.9.0
+
+- New: **workflows**. Teach Halo a task once, give it a name, and next time just ask for it. Lead Halo through the steps and say “save this as a workflow”. Until you have your first one, Halo offers this itself when a task looks worth keeping.
+- Halo can now also offer to remember something you mention. Nothing is saved without your yes.
+- See, change, add and delete workflows under **Settings → Workflows**. They are Agent Skills, so you can paste a `SKILL.md` made for another agent. Halo can't run scripts.
+- With **OpenAI voice**, Halo can use your workflows but not save new ones yet.
+
 ## 0.8.1
 
 - **GPT-Live now says everything itself**, also the greeting and the questions on cards. The phone's own voice is no longer used with it, and you can interrupt a question too.

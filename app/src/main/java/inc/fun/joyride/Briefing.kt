@@ -22,14 +22,15 @@ internal object Briefing {
     private const val MAX_EVENTS = 10
     private val clock = DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.US)
 
-    fun collect(context: Context): String {
+    /** [steps] also gives the steps of the user's workflows, for a model that can't load them later. */
+    fun collect(context: Context, steps: Boolean = false): String {
         val memory = Memory(context)
         val battery = context.getSystemService(BatteryManager::class.java)
         return text(memory.name, memory.notes, ZonedDateTime.now(),
             battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 },
             battery?.isCharging == true,
             context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime,
-            events(context))
+            events(context)) + Skills(context).briefing(steps)
     }
 
     /** Null without calendar access, so an empty day is not confused with an unknown one. */
