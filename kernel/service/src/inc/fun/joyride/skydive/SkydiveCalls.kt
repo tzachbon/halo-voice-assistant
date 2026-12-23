@@ -46,6 +46,7 @@ internal class SkydiveCalls(
                     Unit
                 }
                 engine.function("sendMessage") { if (!closed) send(it[0] as String) }
+                engine.function("note") { Diary.note(it[0] as String) }
                 engine.function("alarm") { args ->
                     val id = (args[0] as Number).toLong()
                     val task = Runnable { post("alarm", id = id) }
@@ -73,7 +74,7 @@ internal class SkydiveCalls(
                 engine.evaluate<Unit>("const timing = " + asset("skydive/timing.json") + ";\n" + code + "\nvoid 0;")
                 pump = engine.compile("pump()", "message.js")
             } catch (e: Exception) {
-                android.util.Log.e("Joyride", "Protocol initialization failed " + e.javaClass.simpleName)
+                Diary.note("Protocol initialization failed " + e.javaClass.simpleName)
                 main.post { end(Outcome.FAILED) }
             }
         }
@@ -86,7 +87,10 @@ internal class SkydiveCalls(
             if (type == "alarm") alarms.remove(id)
             current = JSONObject().put("type", type).put("value", value).put("id", id).toString()
             try { js?.evaluate<Unit>(pump) }
-            catch (_: Exception) { main.post { end(Outcome.FAILED) } }
+            catch (e: Exception) {
+                Diary.note("protocol failed on $type: " + e.javaClass.simpleName)
+                main.post { end(Outcome.FAILED) }
+            }
             finally { current = "" }
         }
     }

@@ -2,6 +2,15 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.1
+
+- Halo finds the contact that sounds closest to what you said, also between Hebrew and English spelling. It asks when two are equally close.
+- Halo talks more casually, and prefers an online voice when the phone has a good one. The voice's provider gets the text it reads.
+- Fixed: Halo stayed silent when the screen changed, or could not be used, just as it was about to answer.
+- Halo keeps a small log on the phone to help find why it was slow or stuck: times, states and error names, never what you say or see.
+- Change the model in Halo's settings, or say “use my server” or “use OpenAI”.
+- **My server** can now change Halo's settings, remember, forget and fill in WhatsApp messages.
+
 ## 0.4.0
 
 - After you choose Halo as your assistant, it starts by itself and tells you what to say first. Setup shows an animation of the steps.

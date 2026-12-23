@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     // The user was asked to choose the assistant. Halo starts when they come back with it chosen.
     private var awaitingAssistant = false
     private var widgetStart = false
+    private var openModel = false
     private var offerWidget = false
     private var pendingStart = false
     private var popup: PopupMenu? = null
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
         accessDenied = state?.getBoolean("accessDenied") == true
         awaitingAssistant = state?.getBoolean("awaitingAssistant") == true
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
+        openModel = state == null && wantsModel(intent)
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
             live -> Page.HOME
@@ -482,14 +484,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSettings() {
-        val panel = SettingsPanel(this) { dialog?.dismiss() }
+        val panel = SettingsPanel(this, details = {
+            dialog?.dismiss()
+            chooseModel(own = true)
+        }) { dialog?.dismiss() }
         dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(panel) }).show().apply {
             window?.setBackgroundDrawable(null)
         }
     }
 
     // ponytail: one plain dialog until this has proved fast enough to keep.
-    private fun chooseModel() {
+    private fun chooseModel(own: Boolean = false) {
         val server = ServerSettings(this)
         fun field(hint: Int, text: String, type: Int) = EditText(this).apply {
             setHint(hint)
@@ -506,13 +511,13 @@ class MainActivity : ComponentActivity() {
             for (view in listOf(address, model, key)) addView(view)
         }
         val openai = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_openai); minHeight = dp(48) }
-        val own = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_server); minHeight = dp(48) }
+        val mine = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_server); minHeight = dp(48) }
         val choice = RadioGroup(this).apply {
             addView(openai)
-            addView(own)
-            setOnCheckedChangeListener { _, id -> details.visibility = if (id == own.id) View.VISIBLE else View.GONE }
+            addView(mine)
+            setOnCheckedChangeListener { _, id -> details.visibility = if (id == mine.id) View.VISIBLE else View.GONE }
             check(openai.id)
-            if (server.enabled) check(own.id)
+            if (own || server.enabled) check(mine.id)
         }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -525,12 +530,12 @@ class MainActivity : ComponentActivity() {
         dialog = shown
         // Set here so a mistake keeps the dialog and its text open.
         shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (own.isChecked) {
+            if (mine.isChecked) {
                 val clean = ServerSettings.clean(address.text.toString())
                 if (clean == null || model.text.isBlank()) return@setOnClickListener Toast.makeText(this, R.string.server_invalid, Toast.LENGTH_LONG).show()
                 server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null })
             }
-            server.enabled = own.isChecked
+            server.enabled = mine.isChecked
             shown.dismiss()
         }
     }
@@ -641,6 +646,12 @@ class MainActivity : ComponentActivity() {
 
     private fun share() {
         if (SkydiveWindows.instance?.canCapture == true) return begin(null)
+        if (ServerSettings(this).enabled) {
+            // Android's screen sharing only feeds OpenAI voice.
+            pendingStart = false
+            message = getString(R.string.server_needs_screenshots)
+            return refresh()
+        }
         val manager = getSystemService(MediaProjectionManager::class.java)!!
         val prompt = if (Build.VERSION.SDK_INT >= 34) {
             manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
@@ -686,15 +697,24 @@ class MainActivity : ComponentActivity() {
     private fun isWidgetStart(source: Intent) = source.component?.className == "$packageName.WidgetStart" &&
         source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
+    private fun wantsModel(source: Intent) = source.getBooleanExtra(MODEL, false) &&
+        source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         widgetStart = isWidgetStart(intent)
+        openModel = wantsModel(intent)
     }
 
     override fun onResume() {
         super.onResume()
         visible.value = this
         refresh()
+        if (openModel) {
+            openModel = false
+            dialog?.dismiss()
+            if (page == Page.HOME && !live) chooseModel(own = true)
+        }
         if (widgetStart) {
             widgetStart = false
             // Setup must not swallow a shortcut. Start asks for anything that is still missing.
@@ -731,6 +751,8 @@ class MainActivity : ComponentActivity() {
             return enabled?.split(':')?.any { ComponentName.unflattenFromString(it) == service } == true
         }
 
+        /** Opens the server form. */
+        internal const val MODEL = "model"
         private const val MICROPHONE = 1
         private const val SCREEN = 2
         private const val PHONE = 3

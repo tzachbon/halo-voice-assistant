@@ -218,19 +218,20 @@ private class SystemVoice(private val context: Context, private val main: Handle
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) {
                 // Times only, never words. Used to measure how fast Halo answers.
-                Log.i("HaloTiming", "speaking")
+                Diary.note("speaking")
                 main.post { onStarted(id) }
             }
-            override fun onDone(id: String) { main.post { done(id) } }
+            override fun onDone(id: String) { Diary.note("spoken"); main.post { done(id) } }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String) { main.post { failed(id) } }
+            override fun onError(id: String) { Diary.note("speech stopped"); main.post { failed(id) } }
+            override fun onError(id: String, code: Int) { Diary.note("speech error $code"); main.post { failed(id) } }
             override fun onStop(id: String, interrupted: Boolean) = onError(id)
         })
     }
 
     private fun started(ok: Boolean) {
         ready = ok
-        if (ok) engine.setAudioAttributes(attributes) else Log.w("Joyride", "Text to speech is unavailable")
+        if (ok) engine.setAudioAttributes(attributes) else Diary.note("text to speech is unavailable")
         val next = waiting ?: return
         waiting = null
         val (words, id, online) = next
@@ -258,6 +259,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
         null -> { waiting = Triple(words, id, online); true }
         // The engine rejects longer text. Skydive is asked for one short sentence.
         true -> prepare(words, online && context.online())?.let {
+            Diary.note("say ${it.length} letters, ${words.language}, ${if (engine.voice?.isNetworkConnectionRequired == true) "online" else "local"} voice")
             engine.setSpeechRate(Look(context).rate)
             engine.speak(it.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         } ?: false

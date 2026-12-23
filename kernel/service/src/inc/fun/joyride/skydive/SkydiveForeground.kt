@@ -66,6 +66,8 @@ class SkydiveForeground : android.app.Service() {
         val task = intent?.getStringExtra("task")
         val access = SkydiveWindows.instance
         if (access == null || task == null || (projection == null && !access.canCapture)) { stopSelf(); return START_NOT_STICKY }
+        Diary.open(this)
+        Diary.watch(true)
         ax = access
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
@@ -87,6 +89,7 @@ class SkydiveForeground : android.app.Service() {
                         R.string.listening -> Aura.LISTENING
                         else -> Aura.CONNECTING
                     })
+                    Diary.note(resources.getResourceEntryName(it))
                     MainActivity.update(getString(it))
                 }
             }
@@ -96,12 +99,14 @@ class SkydiveForeground : android.app.Service() {
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"), ::interruptInput)
+            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"), ::interruptInput, ::editServer)
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             val server = ServerSettings(this)
+            val version = packageManager.getPackageInfo(packageName, 0).versionName
+            Diary.note("session $version ${if (server.enabled) "server" else "openai"} ${if (projection == null) "screenshots" else "sharing"}")
             peer = (if (task.isEmpty() && server.enabled) ServerModel(this, ax, server) { voiceSettings.language }
                 else SkydivePeer(this, task, projection, captureSize())).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
@@ -123,14 +128,25 @@ class SkydiveForeground : android.app.Service() {
         if (voice) speech?.say(greeting)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
-        Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+        Diary.note("connected in ${SystemClock.elapsedRealtime()-start} ms")
     }
 
     internal fun setMicrophoneMuted(value: Boolean) {
         if (active === this) microphone?.mute(value)
     }
 
-    internal fun heard(bands: DoubleArray) { controls?.hear(bands) }
+    private var voiced = 0L
+    internal fun heard(bands: DoubleArray) {
+        controls?.hear(bands)
+        val now = SystemClock.uptimeMillis()
+        if (bands.average() > .12) {
+            if (voiced == 0L) Diary.note("voice begins")
+            voiced = now
+        } else if (voiced != 0L && now - voiced > 600) {
+            Diary.note("voice ended ${now - voiced} ms ago")
+            voiced = 0
+        }
+    }
 
     private val actions by lazy { PhoneActions(ax) }
     private val waiting = Any()
@@ -146,7 +162,12 @@ class SkydiveForeground : android.app.Service() {
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
+    /** The last of Halo's own lines, so a server knows what the user is answering. */
+    internal var told = ""
+        private set
+
     private fun say(line: Line) {
+        told = shown(line)
         spoken.result { speech?.say(line) }
         controls?.announce(shown(line))
     }
@@ -170,6 +191,12 @@ class SkydiveForeground : android.app.Service() {
         peer?.cover()
     }
 
+    /** The form holds a key, so the session ends before it appears. */
+    private fun editServer() {
+        end()
+        ax.startActivity(Intent(ax, MainActivity::class.java).putExtra(MainActivity.MODEL, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     /** An answer in the model's own words. */
     internal fun answer(text: String) {
         if (active !== this || text.isBlank()) return
@@ -180,8 +207,10 @@ class SkydiveForeground : android.app.Service() {
     internal fun tell(line: Line) { if (active === this) say(line) }
     internal fun working() { controls?.work() }
 
-    internal fun run(command: PhoneCommand) {
+    /** [opened] runs when an app or a chat came to the front. Otherwise Halo has said why not. */
+    internal fun run(command: PhoneCommand, opened: () -> Unit = {}) {
         if (active !== this) return
+        Diary.note("command ${command.verb}")
         val target = command.target
         command.language?.let { speech?.follow(it) }
         // The language is not part of the request, so a repeat with another one is still a repeat.
@@ -192,6 +221,7 @@ class SkydiveForeground : android.app.Service() {
             "open" -> return say(actions.open(target)?.let {
                 // The panel would cover the app.
                 panel(false)
+                opened()
                 Phrases.opening(it)
             } ?: Phrases.noApp(target))
             "remember" -> return say(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
@@ -212,7 +242,12 @@ class SkydiveForeground : android.app.Service() {
                     if (active === this) say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                 }
             }
-            "whatsapp" -> if (actions.whatsapp(person.number, command.text)) panel(false) else say(Phrases.noWhatsapp)
+            // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.
+            "whatsapp" -> if (person.close) say(Phrases.didYouMean(person.name))
+                else if (actions.whatsapp(person.number, command.text)) {
+                    panel(false)
+                    opened()
+                } else say(Phrases.noWhatsapp)
         }
     }
 
@@ -238,6 +273,8 @@ class SkydiveForeground : android.app.Service() {
             peer?.resize(captureSize())
         }
         controls?.targetChanged(next != null)
+        // Without a usable window, such as on a password field, every action is refused.
+        if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window" else "window ready")
         target = next
         interruptInput()
     }
@@ -263,14 +300,29 @@ class SkydiveForeground : android.app.Service() {
             inSecond = 0
         }
         peak = maxOf(peak, ++inSecond)
-        if (++count == 1) Log.i("Joyride", "First picture ${w}x$h in ${SystemClock.elapsedRealtime()-start} ms")
+        if (++count == 1) Diary.note("first picture ${w}x$h in ${SystemClock.elapsedRealtime()-start} ms")
         return true
     }
 
     fun dispatch(method: String, p: JSONObject, done: (Boolean) -> Unit) {
+        if (method == "skydive_cursor") return perform(method, p, done)
+        val began = SystemClock.uptimeMillis()
+        perform(method, p) { ok ->
+            Diary.note("$method ${if (ok) "done" else "refused"} in ${SystemClock.uptimeMillis() - began} ms")
+            done(ok)
+        }
+    }
+
+    private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
         if (active !== this) return done(false)
         if (method == "drag" && p.optString("phase") == "cancel") {
             gesture?.cancel(p.optLong("gesture_id", -1))
+            return done(true)
+        }
+        if (method == "skydive_tell") {
+            // The screen changed or cannot be used, but the user still waits for the answer.
+            val text = p.optString("text")
+            PhoneCommand.parse(text)?.let(::run) ?: answer(text)
             return done(true)
         }
         observe()
@@ -294,7 +346,8 @@ class SkydiveForeground : android.app.Service() {
                     }
                     // Written ink is how Skydive answers the user.
                     spoken.reply(text) { speech?.reply(text) }
-                    done(controls?.draw(p, w, h) == true)
+                    // Spoken is enough. A refusal here would make it speak twice.
+                    done(controls?.draw(p, w, h) == true || text.isNotBlank())
                 }
                 "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))
                 "press_key" -> done(when (p.getString("key").lowercase()) {
@@ -316,6 +369,7 @@ class SkydiveForeground : android.app.Service() {
     fun end(reason: String? = null, timedOut: Boolean = false, accessDenied: Boolean = false) {
         if (active !== this) return
         current.value = null
+        Diary.watch(false)
         ax.clearBinding()
         generation = -1
         main.removeCallbacksAndMessages(null)
@@ -346,7 +400,7 @@ class SkydiveForeground : android.app.Service() {
         } else MainActivity.update(reason.orEmpty())
         val message = reason ?: "Session ended"
         if (reason != null && !pillShown && !accessDenied) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
-        Log.i("Joyride", "$message · $count usable frames · peak $peak in one second")
+        Diary.note("$message · $count usable frames · peak $peak in one second")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

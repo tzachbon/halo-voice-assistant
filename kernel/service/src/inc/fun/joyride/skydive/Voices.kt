@@ -48,12 +48,12 @@ internal object Voices {
 
     fun region(code: String) = code.uppercase().let { if (it.length == 3) regions[it] ?: it else it }
 
-    /** Installed voices for [language], best first. Earlier [regions] are preferred. */
+    /** Installed voices for [language], best first. Earlier [regions] are preferred. Online voices sound more natural at the same quality. */
     fun ranked(voices: Collection<VoiceOption>, language: String, regions: List<String>) =
         voices.filter { it.installed && it.language == language }.sortedWith(
             compareByDescending<VoiceOption> { it.quality }
                 .thenBy { voice -> regions.indexOf(voice.region).let { if (it < 0) regions.size else it } }
-                .thenBy { it.online }.thenBy { it.name })
+                .thenByDescending { it.online }.thenBy { it.name })
 
     /** Voices that can speak now: the [saved] one, then the best. */
     fun usable(voices: Collection<VoiceOption>, language: String, regions: List<String>, saved: String?, online: Boolean) =

@@ -40,7 +40,8 @@ internal data class PhoneCommand(val verb: String, val target: String, val text:
 internal data class PhoneRow(val contact: Long, val name: String, val number: String, val primary: Boolean, val mobile: Boolean)
 
 internal sealed interface Person {
-    data class Found(val name: String, val number: String) : Person
+    /** [close] means the name only sounds like what was heard. */
+    data class Found(val name: String, val number: String, val close: Boolean = false) : Person
     data class Unclear(val question: Line) : Person
 }
 
@@ -73,6 +74,17 @@ internal class PhoneActions(private val context: Context) {
             return Person.Found(best.name, best.number)
         }
 
+        /** The one contact that sounds most like [words], or a question when that is not clear. */
+        fun closest(words: String, rows: List<PhoneRow>): Person {
+            val scored = rows.map { it to Names.score(words, it.name) }.filter { it.second >= Names.MAYBE }.sortedByDescending { it.second }
+            val best = scored.firstOrNull()?.second ?: return Person.Unclear(Phrases.noContact(words))
+            val near = scored.filter { it.second > best - Names.TIE }.map { it.first }
+            return when (val found = pick(words, near)) {
+                is Person.Unclear -> found
+                is Person.Found -> if (best < Names.CLOSE) Person.Unclear(Phrases.didYouMean(found.name)) else found.copy(close = true)
+            }
+        }
+
         fun dialable(words: String) = words.takeIf { it.matches(Regex("\\+?[0-9][0-9 ()-]{2,18}")) }
     }
 
@@ -92,7 +104,13 @@ internal class PhoneActions(private val context: Context) {
         dialable(words)?.let { return Person.Found(it, it) }
         if (!allowed(Manifest.permission.READ_CONTACTS))
             return Person.Unclear(Phrases.needsPermission)
-        val rows = context.contentResolver.query(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)),
+        val rows = phones(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)))
+        // Android only finds names that start with the same letters.
+        return if (rows.isNotEmpty()) pick(words, rows) else closest(words, phones(Phone.CONTENT_URI))
+    }
+
+    private fun phones(from: Uri): List<PhoneRow> =
+        context.contentResolver.query(from,
             arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.IS_SUPER_PRIMARY, Phone.TYPE),
             null, null, null)?.use { all ->
             buildList {
@@ -100,8 +118,6 @@ internal class PhoneActions(private val context: Context) {
                     all.getString(2) ?: continue, all.getInt(3) != 0, all.getInt(4) == Phone.TYPE_MOBILE))
             }
         }.orEmpty()
-        return pick(words, rows)
-    }
 
     private fun start(intent: Intent) = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

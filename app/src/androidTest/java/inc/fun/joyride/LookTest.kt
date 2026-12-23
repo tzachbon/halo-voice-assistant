@@ -58,7 +58,7 @@ class LookTest {
             val match = ViewGroup.LayoutParams.MATCH_PARENT
             scenario.onActivity {
                 pointer = SkydivePointer(it)
-                panel = SettingsPanel(it) {}
+                panel = SettingsPanel(it, {}) {}
                 it.addContentView(pointer, ViewGroup.LayoutParams(match, match))
                 it.addContentView(panel, ViewGroup.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
             }

@@ -261,6 +261,18 @@ test('after the settings panel changes, only a newer picture can aim a tap', asy
   await stream.stop();
 });
 
+test('a pointer aimed before the settings panel changed cannot tap through a newer picture', async () => {
+  const pictures = [video(1),video(2)];
+  const {stream,calls} = await live({skydive_frame:() => pictures.shift()});
+  await stream.next({video:true});
+  await stream.receive(commands(1,ready('aim',move(10,10))));
+  stream.cover();
+  await stream.next({video:true});
+  await stream.receive(commands(2,ready('tap',click,2)));
+  assert.equal(calls.filter(c => c.op === 'click').length,0);
+  await stream.stop();
+});
+
 test('a drag in progress is cancelled when the settings panel changes', async () => {
   const {stream,calls} = await live();
   await stream.next({video:true});
@@ -393,6 +405,43 @@ test('a rejected Home overlay never acknowledges a mark as shown or retries it',
   assert.deepEqual(results,[{command_id:'mark',status:'skipped',code:'stale_context'}]);
   await stream.next({video:true});
   assert.equal(calls.filter(c => c.op === 'skydive_ink').length,1);
+  await stream.stop();
+});
+
+test('an answer is still spoken when the screen moved on, but nothing is tapped', async () => {
+  const pictures = [video(1),{...video(2),input_window:8}];
+  const {stream,calls} = await live({skydive_frame:() => pictures.shift()});
+  const told = () => calls.filter(c => c.op === 'skydive_tell').map(c => c.params.text);
+  await stream.next({video:true});
+  await stream.receive(commands(1,{op:'begin',command_id:'answer',command_type:'computer.ink'}));
+  await stream.next({video:true});
+  const late = await stream.receive(commands(2,ready('answer',inkText),ready('tap',click),ready('drawing',stroke)));
+  assert.deepEqual(late.results.map(r => r.status),['succeeded','skipped','skipped']);
+  assert.deepEqual(told(),['391']);
+  stream.redirect({forgetPictures:true});
+  const again = await stream.receive(commands(3,ready('more',{...inkText,text:'392'})));
+  assert.equal(again.results[0].status,'succeeded');
+  assert.deepEqual(told(),['391','392']);
+  assert.equal(calls.filter(c => c.op === 'click').length,0);
+  await stream.stop();
+});
+
+test('an answer is spoken once when Android refuses to draw it', async () => {
+  const {stream,calls} = await live({skydive_ink:() => false});
+  await stream.next({video:true});
+  const {results} = await stream.receive(commands(1,ready('answer',inkText)));
+  assert.equal(results[0].status,'succeeded');
+  assert.equal(calls.filter(c => c.op === 'skydive_tell').length,1);
+  await stream.stop();
+});
+
+test('an answer from before the user stopped the turn stays unsaid', async () => {
+  const {stream,calls} = await live();
+  await stream.next({video:true});
+  await stream.receive(commands(1,{op:'begin',command_id:'old',command_type:'computer.ink'},ready('stop',stopTurn)));
+  const {results} = await stream.receive(commands(2,ready('old',inkText)));
+  assert.equal(results[0].status,'skipped');
+  assert.equal(calls.filter(c => c.op === 'skydive_tell').length,0);
   await stream.stop();
 });
 

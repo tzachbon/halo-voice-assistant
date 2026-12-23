@@ -16,19 +16,20 @@ class VoicesTest {
         assertEquals("", Voices.region(""))
     }
 
-    @Test fun theBestVoiceIsInstalledThenClearThenLocalThenOffline() {
+    @Test fun theBestVoiceIsInstalledThenClearThenLocalThenOnline() {
         val all = listOf(voice("missing", quality = 500, installed = false), voice("low", quality = 300),
             voice("british", region = "GB"), voice("online", online = true), voice("offline"),
             voice("hebrew", quality = 500, language = "he"))
         fun best(vararg regions: String, saved: String? = null, online: Boolean = true) =
             Voices.usable(all, "en", regions.toList(), saved, online).firstOrNull()?.name
-        assertEquals("offline", best("US"))
+        assertEquals("online", best("US"))
+        assertEquals("offline", best("US", online = false))
         assertEquals("british", best("GB", "US"))
         // No English voice is from Israel, so the usual region wins.
-        assertEquals("offline", best("IL", "US"))
+        assertEquals("offline", best("IL", "US", online = false))
         assertEquals("low", best("US", saved = "low"))
-        assertEquals("offline", best("US", saved = "missing"))
-        assertEquals("online", best("US", saved = "online"))
+        assertEquals("online", best("US", saved = "missing"))
+        assertEquals("offline", best("US", saved = "offline"))
         assertEquals("offline", best("US", saved = "online", online = false))
         assertTrue(Voices.usable(all, "fr", listOf("FR"), null, true).isEmpty())
     }

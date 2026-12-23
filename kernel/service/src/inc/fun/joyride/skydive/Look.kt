@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.provider.Settings
 import android.view.View
 import inc.`fun`.joyride.R
+import inc.`fun`.joyride.ServerSettings
 
 /**
  * [art] is a still picture for lists and messages. [x] and [y] are the point that taps, inside a 44 dp box.
@@ -20,11 +21,15 @@ internal enum class Glow(val strength: Float) { CALM(.6f), NORMAL(1f), VIVID(1.5
 
 internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 
-internal val Enum<*>.label get() = name.lowercase().replaceFirstChar(Char::uppercase)
+/** What answers the user. A change counts from the next session. */
+internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("My server") }
+
+internal val Enum<*>.label get() = (this as? Source)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
 /** How Halo looks and sounds. Every change applies at once, also during a session. */
 internal class Look(private val context: Context) {
     private val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+    private val server = ServerSettings(context)
 
     var pointer: Pointer
         get() = pick<Pointer>(store.getString("pointer", null)) ?: Pointer.HALO
@@ -35,6 +40,11 @@ internal class Look(private val context: Context) {
     var speed: Speed
         get() = pick<Speed>(store.getString("speed", null)) ?: Speed.NORMAL
         set(value) = store.edit().putString("speed", value.name).apply()
+
+    /** Stays on OpenAI until the server has an address and a model. */
+    var source: Source
+        get() = if (server.enabled) Source.SERVER else Source.OPENAI
+        set(value) { server.enabled = value == Source.SERVER }
 
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f
@@ -50,6 +60,10 @@ internal class Look(private val context: Context) {
             "pointer" -> pick<Pointer>(value)?.also { pointer = it }
             "glow" -> pick<Glow>(value)?.also { glow = it }
             "speed" -> pick<Speed>(value)?.also { speed = it }
+            "model" -> return pick<Source>(value)?.let {
+                source = it
+                if (source == it) Phrases.modelChanged(it.title) else Phrases.noServer
+            } ?: Phrases.noSetting
             else -> null
         }
         return if (now == null) Phrases.noSetting else Phrases.changed(setting, now.label)
@@ -57,13 +71,15 @@ internal class Look(private val context: Context) {
 
     /** Runs [changed] when [view] appears and after each change while it is on screen. */
     fun watch(view: View, changed: () -> Unit) {
+        val stores = listOf(store, server.store)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> changed() }
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
-                store.registerOnSharedPreferenceChangeListener(listener)
+                stores.forEach { it.registerOnSharedPreferenceChangeListener(listener) }
                 changed()
             }
-            override fun onViewDetachedFromWindow(view: View) = store.unregisterOnSharedPreferenceChangeListener(listener)
+            override fun onViewDetachedFromWindow(view: View) =
+                stores.forEach { it.unregisterOnSharedPreferenceChangeListener(listener) }
         })
     }
 

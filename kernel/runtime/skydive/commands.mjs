@@ -139,10 +139,14 @@ export function desktopCommand(command, cursor, frame) {
   throw new InvalidCommand('Unsupported or invalid desktop command');
 }
 
-export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding) {
+// [tell] speaks an answer whose picture is gone. It returns true when it took the command.
+export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding, tell) {
   let lastBatch, serial = 0, busy = false, check, revision = 0;
   let tail, waiting = 0;
   const deferredReports = [];
+  // Answers from before a stop or a safety check stay unsaid.
+  const unsaid = new Set();
+  let quiet = 0;
   const pending = new Map(), completed = new Set();
   // A sleep can own the queue while a ready modifier is waiting to run.
   // Track those holds until dispatch takes over or the sequence is cancelled.
@@ -153,8 +157,12 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
   }
   // A new instruction or safety hold can arrive during an Android gesture.
   // Finish that one dispatch, but never run the remainder of the old batch.
-  function interrupt({voiceStop = false} = {}) {
+  function interrupt({voiceStop = false, silence = voiceStop} = {}) {
     revision++;
+    if (silence) {
+      quiet = revision;
+      for (const id of pending.keys()) unsaid.add(id);
+    }
     queuedHolds.clear();
     resetCursor(voiceStop && pending.size === 0);
     // Keep only IDs. Late deltas and final updates can still arrive after
@@ -201,7 +209,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
         if (op !== 'ready') throw Error('Invalid command update');
         pending.delete(id);
         completed.add(id);
-        ready.push({id});
+        ready.push({id, late:unsaid.delete(id) ? undefined : command});
         continue;
       }
       if (op === 'begin' && previous === undefined) {
@@ -270,7 +278,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
     if (event.type === 'computer.safety.started') {
       if (check) throw Error('Overlapping safety checks');
       check = identifier(event.check_id);
-      interrupt();
+      interrupt({silence:true});
       return;
     }
     if (event.type === 'computer.safety.finished') {
@@ -338,12 +346,14 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
       finally { await released; }
     }
     try {
-      for (const {id, command, stamp, terminal} of ready) {
+      for (const {id, command, stamp, terminal, late} of ready) {
         if (command?.type === 'computer.hold') queuedHolds.delete(id);
         const previousTap = tap;
         tap = undefined;
         if (!command || (started !== revision && !terminal)) {
-          acknowledge(id, 'skipped');
+          // The screen moved on, but the user still waits for the answer.
+          const answer = late ?? (started >= quiet ? command : undefined);
+          acknowledge(id, answer && await tell?.(answer) ? 'succeeded' : 'skipped');
           continue;
         }
         // Mac Live Voice can send several stops on the same channel. End
@@ -361,7 +371,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding)
         // act twice on a spent observation.
         if (occupied || (command.type === 'computer.scroll' && wheel.has(stamp))) {
           if (breaksSequence(command.type)) interrupt();
-          acknowledge(id, 'skipped');
+          acknowledge(id, occupied && await tell?.(command) ? 'succeeded' : 'skipped');
           continue;
         }
         const result = await execute(command, ++serial, stamp, previousTap);

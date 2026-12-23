@@ -25,7 +25,8 @@ const timers = {setTimeout(ms, _, {signal}) {
   });
 }};
 const Buffer = {byteLength: utf8Size};
-const console = {error() {}};
+// Only fixed words are logged. Never pass text from the session.
+const console = {error(...parts) { globalThis.note?.(parts.join(' ')); }};
 function finish(error) {
   endCall(Boolean(error), error?.code === 'SKYDIVE_ACCESS', error?.code === 'SKYDIVE_LIMIT');
 }

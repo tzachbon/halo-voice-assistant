@@ -3,7 +3,6 @@ package inc.`fun`.joyride.skydive
 import android.content.*
 import android.media.projection.MediaProjection
 import android.os.*
-import android.util.Log
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.StartWidget
@@ -83,6 +82,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     }
     private fun send(text: String) {
         if (closed) return
+        Diary.note("sent " + Diary.kinds(text))
         scope.launch {
             if (!closed && channel?.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray()), false)) != true)
                 finish("Connection lost")
@@ -108,6 +108,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
 
     private val events = object : PeerEvents() {
         override fun onConnectionChange(state: PeerConnectionState) {
+            Diary.note("link " + state.name.lowercase())
             if (state == PeerConnectionState.FAILED || state == PeerConnectionState.DISCONNECTED ||
                 state == PeerConnectionState.CLOSED) finish("Connection lost")
         }
@@ -120,6 +121,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         override fun onMessage(buffer: DataChannel.Buffer) {
             if (buffer.binary || buffer.data.remaining() > 65536) return finish("Invalid message")
             val data = Charsets.UTF_8.decode(buffer.data).toString()
+            Diary.note("received " + Diary.kinds(data))
             calls.post("event", data)
         }
     }
@@ -201,7 +203,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 if (e.usageLimited()) finish(USAGE_LIMIT_MESSAGE)
                 else finish("Skydive HTTP ${e.code} ${e.category}".trimEnd(), e.accessDenied())
             } catch (e: Exception) {
-                Log.w("Joyride", "$stage failed: " + e.javaClass.simpleName)
+                Diary.note("$stage failed: " + e.javaClass.simpleName)
                 finish("$stage failed")
             }
         }

@@ -73,7 +73,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   let stopped, reading = false, acting = false, cursor, frame, stream_id, showCursor, foreground, wheel;
   let drag, edit, sleeping, modifierTimer, modifiers = [];
   let liveVoice = false, ink = false;
-  let sequence = -1, refresh, inputEpoch = 0, lastStamp = -1, resample = false;
+  let sequence = -1, refresh, covers = 0, inputEpoch = 0, lastStamp = -1, resample = false;
   const pictures = new Map();
   function endDrag() {
     if (!drag) return;
@@ -199,7 +199,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       op.method = 'drag';
       op.params = {...op.cursor, gesture_id:drag.gesture_id, phase};
     }
-    const started = events.revision;
+    const started = events.revision, before = covers;
     sequence = command_id;
     acting = true;
     try {
@@ -230,7 +230,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       // UP itself can open a different window before its receipt arrives.
       // Never restore a retired cursor, but report a delivered release once.
       if (started !== events.revision && phase && phase !== 'up') return {interrupted:true};
-      if (started === events.revision) cursor = op.cursor ?? origin;
+      if (started === events.revision && before === covers) cursor = op.cursor ?? origin;
       return {type:'command_result', command_id, frame_id, cursor};
     } catch (error) { return fail(error); }
     finally { acting = false; }
@@ -281,6 +281,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     const key = keyboard?.key;
     if (!keyboard && body.type !== 'computer.text') edit = undefined;
     if (edit?.finished && body.type !== 'computer.release') edit = undefined;
+    if (!pictures.has(input_video_capture_ntp_ms) && await tell(body)) return {};
     if (!pictures.has(input_video_capture_ntp_ms) && edit?.stamp !== input_video_capture_ntp_ms) {
       events.interrupt();
       return {interrupted:true};
@@ -352,7 +353,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       const picture = pictures.get(input_video_capture_ntp_ms);
       const shown = await rpc('skydive_ink', {stream_id, input_window:picture.input_window,
         ...desktopInk(body, picture)});
-      return {interrupted:shown !== true};
+      return {interrupted:shown !== true && !await tell(body)};
     }
     if (body.type === 'computer.label') {
       // An annotation is output, never keyboard input or an approval.
@@ -384,6 +385,12 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       return result;
     }
     return execute({...decoded, ...source}, undefined, drag ? 'move' : undefined);
+  }
+  // A spoken answer or an @ command does not depend on the screen, so it needs no picture.
+  async function tell({type, tool, text}) {
+    if (!liveVoice || !ink || stopped || type !== 'computer.ink' || tool !== 'text1' ||
+        typeof text !== 'string' || !text.trim() || text.length > 8192) return false;
+    return await rpc('skydive_tell', {stream_id, text}) === true;
   }
   const events = commandEvents(async (...args) => {
     try { return await dispatch(...args); }
@@ -433,7 +440,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     pictures.clear();
     inputEpoch++;
     resample = true;
-  } : undefined, () => drag ? 'held' : modifiers.length ? 'editing' : undefined);
+  } : undefined, () => drag ? 'held' : modifiers.length ? 'editing' : undefined, tell);
   async function receive(event, report, skip = false) {
     active();
     try { return await events.receive(event, report, skip); }
@@ -452,7 +459,13 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     await rpc('skydive_label', {stream_id, input_window:picture.input_window, text});
   }
   // Later commands in the same reply still run, unless they point at the screen.
-  function cover() { for (const picture of pictures.values()) picture.covered = true; }
+  // The pointer was aimed before the change too, so the next click needs a new move.
+  function cover() {
+    for (const picture of pictures.values()) picture.covered = true;
+    covers++;
+    if (drag) events.interrupt();
+    cursor = undefined;
+  }
   function audio() { active(); return rpc('skydive_audio', {stream_id}); }
   return {next, audio, announce, requestKeyFrame, execute:input => execute(input), receive, redirect, cover, stop};
 }

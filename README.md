@@ -27,9 +27,9 @@ Halo uses Android's **Accessibility service** to see the screen, tap, swipe and 
 
 If you turn on [your own server](#use-your-own-server), it gets this instead of OpenAI: your words as text, a picture of your screen for each step, Halo's memory and the facts about your day. Android's speech recognition app turns your voice into text, and may send the sound to its provider.
 
-The phone's text-to-speech app reads answers aloud. If it uses an online voice, it sends the text to that voice's provider.
+The phone's text-to-speech app reads answers aloud. Halo prefers an online voice when there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **••• → Voice**.
 
-Memory, your ChatGPT sign-in and your server's API key are stored only in the app. The sign-in and the key are encrypted. Halo has no server, ads or analytics.
+Memory, your ChatGPT sign-in and your server's API key are stored only in the app. The sign-in and the key are encrypted. Halo has no server, ads or analytics. It keeps a small log on the phone with times, states and error names, never what you say or see, and doesn't send it anywhere.
 
 ## Install
 
@@ -78,7 +78,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Everything else on the screen** has no such pause. That includes WhatsApp: Halo fills in the message, then presses Send on the screen.
 - **Apps.** Say “open Spotify”, then ask for what you want to do there.
 - **Memory.** Say “remember…” or “forget…”, or open **••• → Memory**. You can add your name there.
-- **Settings.** Say “open your settings” or “make your pointer Comet”, or open **••• → Settings**. You can change the pointer, the glow and how fast Halo speaks.
+- **Settings.** Say “open your settings” or “make your pointer Comet”, or open **••• → Settings**. You can change the pointer, the glow, how fast Halo speaks and what answers you.
 - **Start over.** **••• → Reset Halo** runs setup again or erases everything.
 - **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **••• → Voice**.
 - **Screen capture.** If Halo Controls can't take screenshots, Android's screen sharing prompt appears instead.
@@ -92,7 +92,7 @@ This is an early test. Halo can send requests to a server you choose instead of 
 
 **Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
 
-You still need the ChatGPT sign-in. Changing Halo's settings by voice, “remember”, “forget” and the WhatsApp shortcut work only with OpenAI voice. To go back, choose **OpenAI voice** in the same place.
+You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** in the same place, or say “use OpenAI”. A change counts from the next session.
 
 ## Build
 

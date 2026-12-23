@@ -20,11 +20,14 @@ class SkydiveWindows : AccessibilityService() {
     }
     override fun onServiceConnected() {
         instance = this
+        Diary.open(this)
+        Diary.note("controls connected")
         // Restore the widget if Android killed the previous process before the session could end.
         StartWidget.refresh(this)
         MainActivity.update()
     }
     override fun onUnbind(intent: Intent): Boolean {
+        Diary.note("controls disconnected")
         dismissEndAlert()
         binding = null
         instance = null
@@ -32,7 +35,7 @@ class SkydiveWindows : AccessibilityService() {
         MainActivity.update()
         return super.onUnbind(intent)
     }
-    override fun onInterrupt() { SkydiveForeground.active?.end() }
+    override fun onInterrupt() { Diary.note("controls interrupted"); SkydiveForeground.active?.end() }
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()

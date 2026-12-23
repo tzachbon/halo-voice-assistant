@@ -18,8 +18,11 @@ import android.widget.TextView
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.*
 
-/** Halo's own settings, shown over any app during a session and in a dialog on Home. Each tap applies at once. */
-internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(context) {
+/**
+ * Halo's own settings, shown over any app during a session and in a dialog on Home. Each tap applies at once.
+ * [details] opens the server form, which needs a keyboard.
+ */
+internal class SettingsPanel(context: Context, details: () -> Unit, done: () -> Unit) : LinearLayout(context) {
     private val look = Look(context)
     private val marks = mutableListOf<() -> Unit>()
 
@@ -35,16 +38,7 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(words(R.string.settings, 20f).apply { isAccessibilityHeading = true }, LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(Button(context).apply {
-                setText(R.string.done)
-                isAllCaps = false
-                textSize = 16f
-                background = null
-                stateListAnimator = null
-                setTextColor(context.getColor(R.color.halo_violet))
-                minimumHeight = context.dp(48)
-                setOnClickListener { done() }
-            }, WRAP_CONTENT, WRAP_CONTENT)
+            addView(link(R.string.done, done), WRAP_CONTENT, WRAP_CONTENT)
         }, MATCH_PARENT, WRAP_CONTENT)
         heading(R.string.setting_pointer)
         row(Pointer.entries, { look.pointer }) { look.pointer = it }
@@ -52,8 +46,15 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
         row(Glow.entries, { look.glow }) { look.glow = it }
         heading(R.string.setting_speed)
         row(Speed.entries, { look.speed }) { look.speed = it }
+        heading(R.string.setting_model)
+        row(Source.entries, { look.source }) {
+            look.source = it
+            // It stays off until it has an address and a model.
+            if (look.source != it) details()
+        }
+        addView(link(R.string.server_details, details), WRAP_CONTENT, WRAP_CONTENT)
         addView(words(R.string.settings_hint, 14f, 0xffb4b4ba.toInt()), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            topMargin = context.dp(14)
+            topMargin = context.dp(4)
         })
         look.watch(this) { marks.forEach { it() } }
     }
@@ -63,6 +64,17 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
         textSize = size
         setTextColor(color)
         typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+    }
+
+    private fun link(text: Int, run: () -> Unit) = Button(context).apply {
+        setText(text)
+        isAllCaps = false
+        textSize = 16f
+        background = null
+        stateListAnimator = null
+        setTextColor(context.getColor(R.color.halo_violet))
+        minimumHeight = context.dp(48)
+        setOnClickListener { run() }
     }
 
     private fun heading(text: Int) = addView(words(text, 14f, 0xffb4b4ba.toInt()).apply { isAccessibilityHeading = true },

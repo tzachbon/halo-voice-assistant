@@ -41,20 +41,24 @@ internal object Phrases {
     }
 
     val settingsOpen = Line("Here are my settings. Tell me what to change.", "אלה ההגדרות שלי. מה לשנות?")
-    val settingsClosed = Line("Settings closed.", "ההגדרות נסגרו.")
+    val settingsClosed = Line("Okay, closed.", "סבבה, סגרתי.")
     private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור")
     fun changed(setting: String, value: String) =
-        Line("Done. My $setting is now $value.", "בוצע. ${settings.getValue(setting)} עכשיו: $value.")
+        Line("Okay, my $setting is $value now.", "סבבה, ${settings.getValue(setting)} עכשיו $value.")
+    fun modelChanged(name: String) = Line("Okay, I'll use $name from the next time you start me.",
+        "סבבה, מהפעם הבאה אשתמש ב-$name.")
+    val noServer = Line("Your server isn't set up yet. Open my settings and tap Server details.",
+        "השרת שלך עדיין לא מוגדר. אפשר לפתוח את ההגדרות שלי וללחוץ על Server details.")
     val noSetting = Line("I don't have that option. Say open your settings to see them all.",
         "אין לי אפשרות כזאת. אפשר לבקש ממני לפתוח את ההגדרות שלי ולראות הכול.")
 
     fun opening(app: String) = Line("Opening $app", "פותחים את $app")
     fun noApp(name: String) = Line("I couldn't find an app called $name.", "לא מצאתי אפליקציה בשם $name.")
 
-    fun remembered(note: String) = Line("I'll remember: $note", "אזכור: $note")
+    fun remembered(note: String) = Line("Got it, I'll remember: $note", "הבנתי, אזכור: $note")
     val memoryFull = Line("My memory is full. Ask me to forget something first.",
         "הזיכרון שלי מלא. צריך קודם לבקש ממני לשכוח משהו.")
-    fun forgotten(note: String) = Line("I forgot: $note", "שכחתי: $note")
+    fun forgotten(note: String) = Line("Okay, I forgot: $note", "סבבה, שכחתי: $note")
     val notRemembered = Line("I couldn't find one matching thing to forget.", "לא מצאתי דבר אחד מתאים לשכוח.")
 
     fun calling(name: String) = Line("Calling $name", "מתקשרים אל $name")
@@ -77,6 +81,8 @@ internal object Phrases {
         "I don't have permission for that yet. Open Halo, then choose Allow calls, texts and calendar in the menu.",
         "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור בתפריט Allow calls, texts and calendar.")
     fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
+    fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
+    fun confirmPerson(name: String) = Line("Do you want me to contact $name?", "ליצור קשר עם $name?")
     fun sameName(name: String) = Line("You have more than one contact named $name. Which number should I use?",
         "יש יותר מאיש קשר אחד בשם $name. באיזה מספר להשתמש?")
     fun whichContact(names: List<String>) = Line("I found ${names.joinToString(" and ")}. Which one?",

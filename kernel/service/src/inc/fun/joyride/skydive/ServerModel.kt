@@ -6,11 +6,14 @@ import android.util.Base64
 import android.util.Log
 import android.view.Display
 import inc.`fun`.joyride.Briefing
+import inc.`fun`.joyride.Names
 import inc.`fun`.joyride.PhoneCommand
+import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.ServerSettings
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.coroutines.resume
 
 /** Answers with the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
@@ -22,6 +25,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         const val SETTLE_MS = 450L
         // A tap can open something else. Give the window time to change before the next action checks it.
         const val BETWEEN_MS = 250L
+        const val ANSWER_MS = 45_000L
+        const val ACTION_MS = 5_000L
     }
 
     private class Picture(val epoch: Long, val data: String)
@@ -54,10 +59,22 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun interrupt() {}
     override fun cover() { moved = true }
 
-    private fun mark(what: String) { Log.i("HaloTiming", what) }
+    // What the user said in this session. Something on the screen must not choose who to call.
+    private val said = mutableListOf<String>()
+    // Someone Halo asked about. The question counts only for the next request.
+    private var asked: String? = null
+    private var answered: String? = null
+
+    private fun mark(what: String) = Diary.note(what)
+
+    private fun forgetEarly() {
+        early?.cancel()
+        early = null
+    }
 
     override fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
+        if (!enabled) forgetEarly()
         if (!enabled) ears.cancel() else if (task?.isActive != true) ears.listen(language())
         applied()
     }
@@ -68,23 +85,27 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = scope.async { picture() }
     }
     override fun nothing() {
-        early = null
+        mark("nothing heard")
+        forgetEarly()
         if (wanted) ears.listen(language())
     }
     override fun failed(code: Int) {
-        Log.w("Joyride", "Speech recognition failed: $code")
+        mark("speech recognition failed: $code")
         owner.end("Speech recognition failed ($code)")
     }
 
     override fun heard(text: String) {
         mark("text ready")
+        said.add(text)
+        answered = asked
+        asked = null
         val first = early
         early = null
         task = scope.launch {
             try { work(text, first) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                Log.w("Joyride", "Server request failed: " + e.javaClass.simpleName)
+                mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
                 owner.tell(if ((e as? ServerChat.Refused)?.status in listOf(401, 403)) Phrases.serverRefused else Phrases.serverFailed)
             }
             task = null
@@ -102,19 +123,22 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             owner.working()
             mark("asking")
             val body = chat.ask(text, seen?.data)
-            val calls = chat.read(withContext(Dispatchers.IO) { chat.send(body) })
+            val calls = chat.read(send(body))
             mark("answered with ${calls.size}")
             var over = calls.isEmpty()
             var dropped = false
+            var said = false
             for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !over && !dropped) delay(BETWEEN_MS)
+                val before = owner.told
                 val outcome = if (over || dropped) "skipped" else act(call, seen)
                 if (outcome == "finished") over = true
+                said = outcome == "said"
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome == "failed") dropped = true
-                chat.result(call, outcome)
+                chat.result(call, if (owner.told == before) outcome else "$outcome. Halo told the user: ${owner.told}")
             }
-            if (over) return
+            if (over || said) return
             delay(SETTLE_MS)
             next = picture()
             text = "The screen now."
@@ -122,19 +146,44 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         owner.tell(Phrases.tooManySteps)
     }
 
-    /** "finished" ends the turn, "failed" drops the rest of this reply. */
+    /** Stopping the session or waiting too long also ends the transfer. */
+    private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(ANSWER_MS) {
+        val answer = async(Dispatchers.IO) { chat.send(body) }
+        try { answer.await() } catch (e: CancellationException) {
+            withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
+            throw e
+        }
+    } ?: throw IOException()
+
+    /** Runs [act] for someone the user named, or after the user answered a question about them. */
+    private fun named(who: String, act: () -> Unit) {
+        val spoken = PhoneActions.dialable(who)?.filter(Char::isDigit)
+        val ok = who == answered || said.any { words ->
+            if (spoken != null) spoken in words.filter(Char::isDigit) else Names.mentioned(who, words)
+        }
+        if (!ok) asked = who
+        if (ok) act() else owner.tell(Phrases.confirmPerson(who))
+    }
+
+    /** "finished" ends the turn, "said" ends it unless more follows, and "failed" drops the rest of this reply. */
     private suspend fun act(call: ToolCall, seen: Picture?): String {
         val a = call.arguments
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, a.optString(target).trim(), text.trim())
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(a.optString("text")) }
             "done" -> "finished"
-            "call" -> "finished".also { owner.run(command("call", "who")) }
-            "sms" -> "finished".also { owner.run(command("sms", "who", a.optString("message"))) }
-            "open_app" -> "done".also {
-                mark("open")
+            "call" -> "finished".also { named(a.optString("who").trim()) { owner.run(command("call", "who")) } }
+            "sms" -> "finished".also { named(a.optString("who").trim()) { owner.run(command("sms", "who", a.optString("message"))) } }
+            "remember" -> "said".also { owner.run(command("remember", "note")) }
+            "forget" -> "said".also { owner.run(command("forget", "words")) }
+            "change_setting" -> "said".also { owner.run(command("set", "setting", a.optString("value"))) }
+            // Halo has already said why when nothing opened.
+            "whatsapp", "open_app" -> {
+                var opened = false
                 moved = true
-                owner.run(command("open", "name"))
+                if (call.name == "open_app") owner.run(command("open", "name")) { opened = true }
+                else named(a.optString("who").trim()) { owner.run(command("whatsapp", "who", a.optString("message"))) { opened = true } }
+                if (opened) "done" else "finished"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }
             "swipe" -> input("drag", seen, true) {
@@ -150,8 +199,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, fill: JSONObject.() -> Unit): String {
         if (seen == null || (aimed && moved)) return "failed"
         val params = try { JSONObject().put("input_window", seen.epoch).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
-        mark(method)
-        val ok = suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
+        val ok = withTimeoutOrNull(ACTION_MS) {
+            suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
+        } == true
         if (method == "drag" || method == "press_key") moved = true
         return if (ok) "done" else "failed"
     }

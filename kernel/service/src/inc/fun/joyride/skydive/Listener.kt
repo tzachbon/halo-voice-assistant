@@ -3,6 +3,7 @@ package inc.`fun`.joyride.skydive
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -27,9 +28,14 @@ internal class Listener(private val context: Context, private val events: Events
         /** Halo is the assistant, so Android's default can be Halo itself, which recognizes nothing. */
         fun services(context: Context): List<ComponentName> = context.packageManager
             .queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), PackageManager.ResolveInfoFlags.of(0))
+            // What it hears becomes a request, so only an app that came with the phone may do this.
+            .filter { it.serviceInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
             .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
             .filter { it.packageName != context.packageName }
-            .sortedByDescending { it.packageName.startsWith("com.google.") }
+            .sortedBy {
+                // The app that Android itself uses for speech on most phones comes first.
+                if (it.packageName == "com.google.android.tts") 0 else if (it.packageName.startsWith("com.google.")) 1 else 2
+            }
 
         fun intent(language: String): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -48,6 +54,7 @@ internal class Listener(private val context: Context, private val events: Events
     }
 
     private var engine: SpeechRecognizer? = null
+    private var busy = false
     // Results of a cancelled turn can still arrive.
     private var turn = 0
 
@@ -61,12 +68,14 @@ internal class Listener(private val context: Context, private val events: Events
             override fun onResults(results: Bundle) {
                 if (mine != turn) return
                 turn++
+                busy = false
                 val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                 if (text.isEmpty()) events.nothing() else events.heard(text)
             }
             override fun onError(code: Int) {
                 if (mine != turn) return
                 turn++
+                busy = false
                 if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) events.nothing()
                 else events.failed(code)
             }
@@ -76,16 +85,19 @@ internal class Listener(private val context: Context, private val events: Events
             override fun onPartialResults(results: Bundle?) {}
             override fun onEvent(type: Int, params: Bundle?) {}
         })
+        busy = true
         engine.startListening(intent(language))
     }
 
+    /** Android 13 can hand a cancelled result to the next listener, so an unfinished turn takes its engine along. */
     fun cancel() {
         turn++
-        engine?.cancel()
+        if (busy) close()
     }
 
     override fun close() {
         turn++
+        busy = false
         engine?.destroy()
         engine = null
     }

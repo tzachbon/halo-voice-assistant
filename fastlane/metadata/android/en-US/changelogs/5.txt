@@ -1,0 +1,3 @@
+Halo finds the contact that sounds closest to what you said, also between Hebrew and English spelling.
+More casual wording and more natural voices. Halo prefers an online voice, whose provider gets the text it reads.
+Change the model in Halo's settings or by voice.

@@ -12,7 +12,7 @@
     <string name="settings">Settings</string>
     <string name="model">Model</string>
     <string name="model_openai">OpenAI voice</string>
-    <string name="model_server">My server (test)</string>
+    <string name="model_server">My server</string>
     <string name="server_notice">Halo sends your words, pictures of your screen, what you asked it to remember, and your time, battery, alarm and calendar to this server. Your phone’s speech service turns your voice into text.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
     <string name="server_model">Model name</string>
@@ -23,6 +23,9 @@
     <string name="setting_pointer">Pointer</string>
     <string name="setting_glow">Glow</string>
     <string name="setting_speed">Speaking speed</string>
+    <string name="server_needs_screenshots">Halo Controls can’t take screenshots, which your server needs. Turn Halo Controls off and on, or choose OpenAI voice.</string>
+    <string name="setting_model">Model (from the next session)</string>
+    <string name="server_details">Server details</string>
     <string name="settings_hint">Or tell Halo: “Make your pointer Comet.”</string>
     <string name="reset">Reset Halo</string>
     <string name="reset_help">Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You sign in and allow access again. This can’t be undone.</string>

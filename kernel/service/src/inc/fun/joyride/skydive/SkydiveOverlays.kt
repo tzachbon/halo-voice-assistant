@@ -13,7 +13,9 @@ import kotlin.math.roundToInt
 /** The cursor, ink and messages never intercept user touches. */
 internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: Long,
     /** Runs when the user closes the settings panel by touch. */
-    private val closed: () -> Unit = {}) : AutoCloseable {
+    private val closed: () -> Unit = {},
+    /** Runs when the user wants to edit the server, which happens in the app. */
+    private val details: () -> Unit = {}) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
     private fun dp(v: Int) = (v * ax.resources.displayMetrics.density).roundToInt()
     private fun layout(w: Int, h: Int, flags: Int) = WindowManager.LayoutParams(w, h, TYPE_ACCESSIBILITY_OVERLAY,
@@ -84,7 +86,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val room = metrics.bounds.width() - safe.left - safe.right - dp(24)
         settings = ScrollView(ax).apply {
-            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App)) {
+            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App), details) {
                 settings(false)
                 closed()
             })

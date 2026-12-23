@@ -85,7 +85,7 @@ class PictureTest {
     }
 
     @Test fun settingsPanel() = stage(0xff30343f.toInt(), { activity, stage ->
-        stage.addView(ScrollView(activity).apply { addView(SettingsPanel(activity) {}) },
+        stage.addView(ScrollView(activity).apply { addView(SettingsPanel(activity, {}) {}) },
             FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(24, 500, 24, 0) })
     }) {
         Thread.sleep(1_000)

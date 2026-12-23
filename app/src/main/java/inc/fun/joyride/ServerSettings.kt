@@ -1,11 +1,12 @@
 package inc.`fun`.joyride
 
 import android.content.Context
+import android.content.SharedPreferences
 import java.net.URI
 
 /** The user's own OpenAI-compatible server. Off until the user turns it on. */
 internal class ServerSettings(context: Context) {
-    private val store = context.getSharedPreferences("server", Context.MODE_PRIVATE)
+    val store: SharedPreferences = context.getSharedPreferences("server", Context.MODE_PRIVATE)
     private val vault = Vault("halo.server")
 
     var enabled: Boolean
