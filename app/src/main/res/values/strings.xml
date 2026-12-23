@@ -10,6 +10,15 @@
     <string name="home_credit">Based on Joyride by <a href="https://x.com/fundotinc">fun.inc</a>\nNot affiliated with OpenAI</string>
     <string name="more_options">More options</string>
     <string name="settings">Settings</string>
+    <string name="model">Model</string>
+    <string name="model_openai">OpenAI voice</string>
+    <string name="model_server">My server (test)</string>
+    <string name="server_notice">Halo sends your words, pictures of your screen, what you asked it to remember, and your time, battery, alarm and calendar to this server. Your phone’s speech service turns your voice into text.</string>
+    <string name="server_address">Address, such as https://example.com/v1</string>
+    <string name="server_model">Model name</string>
+    <string name="server_key">API key</string>
+    <string name="server_key_saved">API key (saved, leave empty to keep it)</string>
+    <string name="server_invalid">Enter an https address and a model name.</string>
     <string name="done">Done</string>
     <string name="setting_pointer">Pointer</string>
     <string name="setting_glow">Glow</string>

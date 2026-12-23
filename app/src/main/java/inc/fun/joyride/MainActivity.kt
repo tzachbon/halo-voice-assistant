@@ -488,6 +488,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ponytail: one plain dialog until this has proved fast enough to keep.
+    private fun chooseModel() {
+        val server = ServerSettings(this)
+        fun field(hint: Int, text: String, type: Int) = EditText(this).apply {
+            setHint(hint)
+            contentDescription = getString(hint)
+            inputType = InputType.TYPE_CLASS_TEXT or type
+            setText(text)
+        }
+        val address = field(R.string.server_address, server.address, InputType.TYPE_TEXT_VARIATION_URI)
+        val model = field(R.string.server_model, server.model, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val key = field(if (server.hasKey) R.string.server_key_saved else R.string.server_key, "", InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply { setText(R.string.server_notice) })
+            for (view in listOf(address, model, key)) addView(view)
+        }
+        val openai = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_openai); minHeight = dp(48) }
+        val own = RadioButton(this).apply { id = View.generateViewId(); setText(R.string.model_server); minHeight = dp(48) }
+        val choice = RadioGroup(this).apply {
+            addView(openai)
+            addView(own)
+            setOnCheckedChangeListener { _, id -> details.visibility = if (id == own.id) View.VISIBLE else View.GONE }
+            check(openai.id)
+            if (server.enabled) check(own.id)
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(choice)
+            addView(details)
+        }
+        val shown = AlertDialog.Builder(this).setTitle(R.string.model).setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.save, null).show()
+        dialog = shown
+        // Set here so a mistake keeps the dialog and its text open.
+        shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (own.isChecked) {
+                val clean = ServerSettings.clean(address.text.toString())
+                if (clean == null || model.text.isBlank()) return@setOnClickListener Toast.makeText(this, R.string.server_invalid, Toast.LENGTH_LONG).show()
+                server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null })
+            }
+            server.enabled = own.isChecked
+            shown.dismiss()
+        }
+    }
+
     private fun askReset() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.reset).setMessage(R.string.reset_help)
             .setNegativeButton(android.R.string.cancel, null)
@@ -524,6 +571,10 @@ class MainActivity : ComponentActivity() {
         }
         options.menu.add(R.string.settings).setOnMenuItemClickListener {
             showSettings()
+            true
+        }
+        options.menu.add(R.string.model).setOnMenuItemClickListener {
+            chooseModel()
             true
         }
         options.menu.add(R.string.memory).setOnMenuItemClickListener {

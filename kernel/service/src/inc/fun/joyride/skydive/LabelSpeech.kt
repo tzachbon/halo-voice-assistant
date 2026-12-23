@@ -216,7 +216,11 @@ private class SystemVoice(private val context: Context, private val main: Handle
 
     init {
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String) { main.post { onStarted(id) } }
+            override fun onStart(id: String) {
+                // Times only, never words. Used to measure how fast Halo answers.
+                Log.i("HaloTiming", "speaking")
+                main.post { onStarted(id) }
+            }
             override fun onDone(id: String) { main.post { done(id) } }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String) { main.post { failed(id) } }

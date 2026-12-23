@@ -42,7 +42,7 @@ internal class Description : SdpObserver {
 }
 
 internal class SkydivePeer(private val owner: SkydiveForeground, private val task: String,
-    private val permission: Intent?, private var size: Pair<Int, Int>) : AutoCloseable {
+    private val permission: Intent?, private var size: Pair<Int, Int>) : AssistantModel {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Skydive-WebRTC") }.asCoroutineDispatcher()
     private val scope = CoroutineScope(worker + SupervisorJob())
@@ -89,11 +89,11 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         }
     }
 
-    fun interrupt() = calls.post("interrupt")
+    override fun interrupt() = calls.post("interrupt")
     /** The pictures sent so far no longer show what a tap would hit. */
-    fun cover() = calls.post("cover")
+    override fun cover() = calls.post("cover")
 
-    fun setRecording(enabled: Boolean, applied: () -> Unit) {
+    override fun setRecording(enabled: Boolean, applied: () -> Unit) {
         scope.launch {
             if (closed || !voice || (enabled && owner.muted != false)) return@launch
             try {
@@ -124,7 +124,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
         }
     }
 
-    fun start() {
+    override fun start() {
         scope.launch {
             var stage = "WebRTC"
             try {
@@ -209,7 +209,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
 
     // Serialize with activation and shutdown. Resize the existing projection
     // rather than consuming the single-use screen sharing grant again.
-    fun resize(next: Pair<Int, Int>) {
+    override fun resize(next: Pair<Int, Int>) {
         scope.launch {
             if (closed || next == size) return@launch
             size = next

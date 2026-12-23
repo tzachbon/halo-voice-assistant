@@ -16,6 +16,7 @@ import inc.`fun`.joyride.Person
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.R
+import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +39,7 @@ class SkydiveForeground : android.app.Service() {
     private lateinit var screen: Rect
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
-    private var peer: SkydivePeer? = null
+    private var peer: AssistantModel? = null
     private var microphone: SessionMicrophone? = null
     private var speech: LabelSpeech? = null
     private val voiceSettings by lazy { VoiceSettings(this) }
@@ -100,7 +101,9 @@ class SkydiveForeground : android.app.Service() {
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
-            peer = SkydivePeer(this, task, projection, captureSize()).also { it.start() }
+            val server = ServerSettings(this)
+            peer = (if (task.isEmpty() && server.enabled) ServerModel(this, ax, server) { voiceSettings.language }
+                else SkydivePeer(this, task, projection, captureSize())).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
                 transport.getLong("skydiveCallMs"))
@@ -167,7 +170,18 @@ class SkydiveForeground : android.app.Service() {
         peer?.cover()
     }
 
-    private fun run(command: PhoneCommand) {
+    /** An answer in the model's own words. */
+    internal fun answer(text: String) {
+        if (active !== this || text.isBlank()) return
+        spoken.reply(text) { speech?.reply(text) }
+        controls?.announce(text)
+    }
+
+    internal fun tell(line: Line) { if (active === this) say(line) }
+    internal fun working() { controls?.work() }
+
+    internal fun run(command: PhoneCommand) {
+        if (active !== this) return
         val target = command.target
         command.language?.let { speech?.follow(it) }
         // The language is not part of the request, so a repeat with another one is still a repeat.

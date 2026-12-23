@@ -1,0 +1,92 @@
+package inc.`fun`.joyride.skydive
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognitionService
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+
+/** Turns the user's speech into text with the phone's own recognizer. Main thread only. */
+internal class Listener(private val context: Context, private val events: Events) : AutoCloseable {
+    interface Events {
+        /** From 0 to 1. */
+        fun loud(level: Float)
+        fun ended()
+        fun heard(text: String)
+        /** Nothing was said, or it could not be understood. */
+        fun nothing()
+        fun failed(code: Int)
+    }
+
+    companion object {
+        /** Halo is the assistant, so Android's default can be Halo itself, which recognizes nothing. */
+        fun services(context: Context): List<ComponentName> = context.packageManager
+            .queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), PackageManager.ResolveInfoFlags.of(0))
+            .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
+            .filter { it.packageName != context.packageName }
+            .sortedByDescending { it.packageName.startsWith("com.google.") }
+
+        fun intent(language: String): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (language == "he") "he-IL" else if (language == "en") "en-US" else language)
+            .apply {
+                // One recognizer listens for one language, so let it change between the two Halo speaks itself.
+                if (Build.VERSION.SDK_INT >= 34) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                    .putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("en-US", "he-IL"))
+            }
+
+        fun create(context: Context): SpeechRecognizer? {
+            services(context).firstOrNull()?.let { return SpeechRecognizer.createSpeechRecognizer(context, it) }
+            return if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
+        }
+    }
+
+    private var engine: SpeechRecognizer? = null
+    // Results of a cancelled turn can still arrive.
+    private var turn = 0
+
+    fun listen(language: String) {
+        cancel()
+        val engine = engine ?: create(context)?.also { engine = it } ?: return events.failed(SpeechRecognizer.ERROR_CLIENT)
+        val mine = ++turn
+        engine.setRecognitionListener(object : RecognitionListener {
+            override fun onRmsChanged(db: Float) { if (mine == turn) events.loud(((db + 2) / 12).coerceIn(0f, 1f)) }
+            override fun onEndOfSpeech() { if (mine == turn) events.ended() }
+            override fun onResults(results: Bundle) {
+                if (mine != turn) return
+                turn++
+                val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                if (text.isEmpty()) events.nothing() else events.heard(text)
+            }
+            override fun onError(code: Int) {
+                if (mine != turn) return
+                turn++
+                if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) events.nothing()
+                else events.failed(code)
+            }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onPartialResults(results: Bundle?) {}
+            override fun onEvent(type: Int, params: Bundle?) {}
+        })
+        engine.startListening(intent(language))
+    }
+
+    fun cancel() {
+        turn++
+        engine?.cancel()
+    }
+
+    override fun close() {
+        turn++
+        engine?.destroy()
+        engine = null
+    }
+}

@@ -2,14 +2,10 @@ package inc.`fun`.joyride
 
 import android.content.Context
 import android.net.Uri
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties.*
 import android.util.Base64
 import org.json.JSONObject
 import java.net.*
 import java.security.*
-import javax.crypto.*
-import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.HttpsURLConnection
 
 /** Public-client PKCE. Only the system browser sees the login page. */
@@ -26,21 +22,12 @@ class ChatLogin(context: Context) {
     private val client = "app_EMoamEEZ73f0CkXaXp7hrann"
     private val issuer = "https://auth.openai.com"
     private val callback = "http://127.0.0.1:1455/auth/callback"
-    private val alias = "joyride.login"
+    private val vault = Vault("joyride.login")
     val signedIn get() = store.contains("session")
-
-    private fun key(): Key {
-        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        return keys.getKey(alias, null) ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
-                .setBlockModes(BLOCK_MODE_GCM).setEncryptionPaddings(ENCRYPTION_PADDING_NONE).build())
-            generateKey()
-        }
-    }
 
     fun signOut() {
         store.edit().clear().apply()
-        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
+        vault.clear()
     }
 
     private fun encode(bytes: ByteArray) =
@@ -132,10 +119,7 @@ class ChatLogin(context: Context) {
     class ExchangeFailed(val status: Int) : Exception()
 
     private fun readSession(): JSONObject {
-        val data = Base64.decode(store.getString("session", ""), Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOf(12)))
-        return JSONObject(String(cipher.doFinal(data, 12, data.size - 12)))
+        return JSONObject(vault.open(store.getString("session", "").orEmpty()))
     }
 
     internal fun access(refresh: Boolean): ChatCredentials {
@@ -165,10 +149,7 @@ class ChatLogin(context: Context) {
                 .put("account_id", access.accountId)
                 .put("refresh_token", result.optString("refresh_token").ifEmpty { fields["refresh_token"] })
                 .put("expires", System.currentTimeMillis() + result.optLong("expires_in", 3600) * 1000)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key())
-            val bytes = cipher.iv + cipher.doFinal(auth.toString().toByteArray())
-            check(store.edit().putString("session", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit())
+            check(store.edit().putString("session", vault.seal(auth.toString())).commit())
             return access
         } finally { request.disconnect() }
     }

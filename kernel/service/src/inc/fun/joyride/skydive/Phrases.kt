@@ -67,6 +67,11 @@ internal object Phrases {
     val notAnnounced = Line("I couldn't read that aloud, so I didn't do it.", "לא הצלחתי להקריא את זה, אז זה לא בוצע.")
     val cancelled = Line("Cancelled.", "בוטל.")
 
+    val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
+    val serverRefused = Line("Your server refused the key. Open Halo and check Model in the menu.",
+        "השרת שלך דחה את המפתח. צריך לפתוח את Halo ולבדוק את Model בתפריט.")
+    val tooManySteps = Line("This is taking too many steps, so I stopped.", "זה דורש יותר מדי צעדים, אז עצרתי.")
+
     // The menu itself is in English.
     val needsPermission = Line(
         "I don't have permission for that yet. Open Halo, then choose Allow calls, texts and calendar in the menu.",

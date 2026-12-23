@@ -1,0 +1,54 @@
+package inc.`fun`.joyride.skydive
+
+import inc.`fun`.joyride.ServerSettings
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ServerChatTest {
+    private fun chat() = ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%")
+    private fun answer(message: String) = JSONObject("""{"choices":[{"message":$message}]}""")
+    private fun call(id: String, name: String, arguments: String) =
+        """{"id":"$id","type":"function","function":{"name":"$name","arguments":${JSONObject.quote(arguments)}}}"""
+
+    @Test fun onlyTheNewestPictureIsSentAndTheKeyIsNotInTheBody() {
+        val chat = chat()
+        chat.ask("Open the clock", "OLD")
+        val calls = chat.read(answer("""{"content":null,"tool_calls":[${call("a", "tap", """{"x":1,"y":2}""")},${call("b", "tap", "broken")}]}"""))
+        assertEquals(listOf("tap", "tap"), calls.map { it.name })
+        assertEquals(2, calls[0].arguments.getInt("y"))
+        assertEquals(0, calls[1].arguments.length())
+        chat.result(calls[0], "done")
+        chat.result(calls[1], "failed")
+        val body = chat.ask("The screen now.", "NEW").toString()
+        assertFalse(body.contains("OLD"))
+        assertTrue(body.contains("NEW") && body.contains("Battery: 80%"))
+        assertFalse(body.contains("secret-key"))
+    }
+
+    @Test fun aPlainAnswerIsAReplyButNotesNextToActionsAreNot() {
+        assertEquals("It is ten.", chat().read(answer("""{"content":"It is ten."}""")).single().let { assertEquals("reply", it.name); it.arguments.getString("text") })
+        assertEquals(listOf("go_back"), chat().read(answer("""{"content":"Going back","tool_calls":[${call("a", "go_back", "")}]}""")).map { it.name })
+        assertTrue(chat().read(answer("""{"content":""}""")).isEmpty())
+    }
+
+    @Test fun aLongConversationStillStartsWithTheUser() {
+        val chat = chat()
+        lateinit var body: JSONObject
+        repeat(60) { i ->
+            body = chat.ask("Request $i", "P")
+            chat.read(answer("""{"content":null,"tool_calls":[${call("c$i", "done", "{}")}]}""")).forEach { chat.result(it, "finished") }
+        }
+        val messages = body.getJSONArray("messages")
+        assertTrue("${messages.length()}", messages.length() <= 64)
+        assertEquals(listOf("system", "user"), listOf(0, 1).map { messages.getJSONObject(it).getString("role") })
+        assertTrue(body.toString().contains("Request 59") && !body.toString().contains("Request 1\""))
+    }
+
+    @Test fun onlyAPlainHttpsAddressIsAccepted() {
+        assertEquals("https://example.com/v1", ServerSettings.clean(" https://example.com/v1/ "))
+        assertEquals("https://example.com/v1", ServerSettings.clean("https://example.com/v1/chat/completions"))
+        for (bad in listOf("http://example.com/v1", "example.com/v1", "https://", "https://user:pass@example.com", "https://example.com?key=1", ""))
+            assertNull(bad, ServerSettings.clean(bad))
+    }
+}
