@@ -46,6 +46,18 @@ class ServerChatTest {
     @Test fun anAnswerNextToDoneIsSpoken() = assertEquals(listOf("reply", "done"),
         chat().read(answer("""{"content":"It is ten.","tool_calls":[${call("a", "done", "{}")}]}""")).map { it.name })
 
+    @Test fun aBrokenReplyIsNotAnAnswer() {
+        val broken = call("a", "reply", "{\"text")
+        assertFalse(chat().read(answer("""{"content":null,"tool_calls":[$broken]}""")).single().complete)
+        val calls = chat().read(answer("""{"content":"It is ten.","tool_calls":[$broken]}"""))
+        assertEquals("It is ten.", calls.first().text("text"))
+        assertEquals(listOf(true, false), calls.map { it.complete })
+        // Halo asks for a missing message itself, and typing numbers is fine.
+        assertTrue(ToolCall("", "sms", JSONObject("{\"who\":\"Dana\"}")).complete)
+        assertFalse(ToolCall("", "call", JSONObject("{\"who\":null}")).complete)
+        assertTrue(ToolCall("", "tap", JSONObject("{\"x\":0,\"y\":2}")).complete)
+    }
+
     @Test fun aLongConversationStillStartsWithTheUser() {
         val chat = chat()
         lateinit var body: JSONObject

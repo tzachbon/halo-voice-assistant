@@ -59,14 +59,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun interrupt() {}
     override fun cover() { moved = true }
 
-    // What the user said in this session. Something on the screen must not choose who to call.
-    private val said = mutableListOf<String>()
-    // Someone Halo asked about. The question counts only for the next request.
-    private var asked: String? = null
-    private var answered: String? = null
-
-    // The last of Halo's own lines the server knows about.
-    private var known = ""
+    // The user's last two requests, because the name can come before the message. Something on the screen must not choose who to call.
+    private var said = listOf<String>()
+    // What Halo asked permission for, as verb and person. A yes counts only right after the question.
+    private var asked = ""
+    private var allowed = ""
+    // Another question from Halo that got a yes, such as "Did you mean Dana?".
+    private var agreed = ""
     private var failures = 0
 
     private fun mark(what: String) = Diary.note(what)
@@ -86,6 +85,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun loud(level: Float) = owner.heard(DoubleArray(VoiceSpectrum.BANDS) { level.toDouble() })
     override fun ended() {
         mark("speech ended")
+        forgetEarly()
         early = scope.async { picture() }
     }
     override fun nothing() {
@@ -96,6 +96,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
+        forgetEarly()
         failures++
         when {
             // A missing language or a short network problem. Try again without switching languages.
@@ -116,13 +117,18 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun heard(text: String) {
         mark("text ready")
         failures = 0
-        said.add(text)
-        answered = asked
-        asked = null
+        said = said.takeLast(1) + text
+        // Such as a question about which contact, or that a message was sent or cancelled.
+        val line = owner.told
+        owner.told = ""
+        val yes = Names.agrees(text)
+        allowed = if (yes) asked else ""
+        agreed = if (yes && asked.isEmpty() && line.endsWith("?")) line else ""
+        asked = ""
         val first = early
         early = null
         task = scope.launch {
-            try { work(text, first) }
+            try { work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
@@ -140,9 +146,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     private suspend fun work(request: String, first: Deferred<Picture?>?) {
-        // Such as a question about which contact, or that a message was sent or cancelled.
-        var text = if (owner.told == known) request else "Halo told the user: ${owner.told}\n\nThe user: $request"
-        known = owner.told
+        var text = request
+        val cancels = owner.cancels
         var next = first?.await() ?: picture()
         repeat(STEPS) {
             val seen = next
@@ -159,6 +164,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val before = owner.told
+                // The user cancelled what this answer started, so nothing else in it may run.
+                if (owner.cancels != cancels) { dropped = true; over = true }
                 val outcome = if (dropped) "skipped" else act(call, seen)
                 // A call, a text or an answer ends the turn, but not before the rest of the same request ran.
                 if (outcome == "finished" || outcome == "stopped") over = true
@@ -166,7 +173,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome in listOf("failed", "stopped", "skipped")) dropped = true
                 chat.result(call, if (owner.told == before) outcome else "$outcome. Halo told the user: ${owner.told}")
-                known = owner.told
             }
             if (over || said) return
             delay(SETTLE_MS)
@@ -178,41 +184,43 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** Stopping the session or waiting too long also ends the transfer. */
     private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(ANSWER_MS) {
-        val answer = async(Dispatchers.IO) { chat.send(body) }
+        val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
         try { answer.await() } catch (e: CancellationException) {
             withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
             throw e
         }
     } ?: throw IOException()
 
-    /** Runs [act] for someone the user named, or after the user answered a question about them. */
-    private fun named(who: String, act: () -> Unit) {
+    /** Runs [act] for someone the user named, or after the user said yes to a question about them. */
+    private fun named(verb: String, who: String, act: () -> Unit) {
         val spoken = PhoneActions.dialable(who)?.filter(Char::isDigit)
-        val ok = who == answered || said.any { words ->
-            if (spoken != null) spoken in words.filter(Char::isDigit) else Names.mentioned(who, words)
-        }
-        if (!ok) asked = who
-        if (ok) act() else owner.tell(Phrases.confirmPerson(who))
+        val heard = said + agreed
+        val ok = "$verb $who" == allowed ||
+            if (spoken != null) heard.any { spoken in it.filter(Char::isDigit) } else Names.mentioned(who, heard.joinToString(" "))
+        if (ok) return act()
+        asked = "$verb $who"
+        owner.tell(Phrases.confirmPerson(verb == "call", who))
     }
 
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
     private suspend fun act(call: ToolCall, seen: Picture?): String {
         val a = call.arguments
-        fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, a.optString(target).trim(), text.trim())
+        if (!call.complete) return "failed"
+        fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
-            "reply" -> "finished".also { owner.answer(a.optString("text")) }
+            "reply" -> "finished".also { owner.answer(call.text("text")) }
             "done" -> "finished"
-            "call" -> "finished".also { named(a.optString("who").trim()) { owner.run(command("call", "who")) } }
-            "sms" -> "finished".also { named(a.optString("who").trim()) { owner.run(command("sms", "who", a.optString("message"))) } }
+            "call" -> "finished".also { named("call", call.text("who")) { owner.run(command("call", "who")) } }
+            "sms" -> "finished".also { named("sms", call.text("who")) { owner.run(command("sms", "who", "message")) } }
             "remember" -> "said".also { owner.run(command("remember", "note")) }
             "forget" -> "said".also { owner.run(command("forget", "words")) }
-            "change_setting" -> "said".also { owner.run(command("set", "setting", a.optString("value"))) }
+            "change_setting" -> "said".also { owner.run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
             "whatsapp", "open_app" -> {
                 var opened = false
                 moved = true
                 if (call.name == "open_app") owner.run(command("open", "name")) { opened = true }
-                else named(a.optString("who").trim()) { owner.run(command("whatsapp", "who", a.optString("message"))) { opened = true } }
+                else named("whatsapp", call.text("who")) { owner.run(command("whatsapp", "who", "message")) { opened = true } }
                 if (opened) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }

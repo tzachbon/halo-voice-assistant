@@ -21,10 +21,16 @@ class NamesTest {
     }
 
     @Test fun onlyAPersonTheUserNamedCanBeContacted() {
-        assertTrue(Names.mentioned("Dana Levi", "please call dana"))
+        assertTrue(Names.mentioned("Dana Levi", "please call dana levy"))
         assertTrue(Names.mentioned("דנה", "תתקשר לדנה"))
         assertTrue(Names.mentioned("Dana", "תתקשר לדנה"))
+        assertFalse(Names.mentioned("Dana Levi", "please call dana"))
         assertFalse(Names.mentioned("Robert", "what does this message say"))
+    }
+
+    @Test fun onlyAClearYesConfirms() {
+        for (yes in listOf("Yes", "yeah, do it", "כן", "בטח, תתקשר")) assertTrue(yes, Names.agrees(yes))
+        for (no in listOf("no", "yes, no wait", "I'm not sure", "don't", "לא", "what time is it", "")) assertFalse(no, Names.agrees(no))
     }
 
     @Test fun itAsksInsteadOfGuessing() {

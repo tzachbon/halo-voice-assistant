@@ -1,0 +1,4 @@
+- Fixed: a call or text from before you stopped Halo could still start afterwards.
+- Cancelling a call or text also drops everything else from the same answer.
+- My server calls or texts someone you didn't name only after a clear yes.
+- If you choose a voice on the phone, Halo no longer uses an online voice in that language.

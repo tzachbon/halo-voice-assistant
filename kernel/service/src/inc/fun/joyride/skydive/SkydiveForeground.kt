@@ -165,6 +165,9 @@ class SkydiveForeground : android.app.Service() {
 
     /** The last of Halo's own lines, so a server knows what the user is answering. */
     internal var told = ""
+
+    /** How often the user cancelled, so a server's answer can drop the rest of its actions. */
+    internal var cancels = 0
         private set
 
     private fun say(line: Line) {
@@ -176,11 +179,16 @@ class SkydiveForeground : android.app.Service() {
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
         if (!spoken.cancel()) return end()
+        cancels++
         // This one replaces the announcement that is still being read.
         told = shown(Phrases.cancelled)
         spoken.urgent { speech?.say(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
     }
+
+    @Volatile private var panels = 0
+    /** Changes with the window and with Halo's panel. A screenshot from before that is dropped, however late it is. */
+    internal val view get() = generation.let { if (it < 0) it else it + panels }
 
     private var panelChanged = Long.MIN_VALUE / 2
     // ponytail: a picture can be this old when it arrives. Carry the capture time through the encoder if that is ever too short.
@@ -189,6 +197,7 @@ class SkydiveForeground : android.app.Service() {
     /** Shows or hides the settings panel for a spoken request. The rest of the same request still runs. */
     private fun panel(open: Boolean) {
         if (controls?.settings(open) != true) return
+        panels++
         panelChanged = SystemClock.uptimeMillis()
         peer?.cover()
     }
@@ -215,8 +224,6 @@ class SkydiveForeground : android.app.Service() {
         Diary.note("command ${command.verb}")
         val target = command.target
         command.language?.let { speech?.follow(it) }
-        // The language is not part of the request, so a repeat with another one is still a repeat.
-        val key = command.copy(language = null)
         actions.missing(command.verb)?.let { return say(it) }
         when (command.verb) {
             "set" -> return say(Look(this).change(target.lowercase(), command.text, ::panel))
@@ -234,6 +241,8 @@ class SkydiveForeground : android.app.Service() {
             is Person.Unclear -> return say(found.question)
             is Person.Found -> found
         }
+        // The same person in another spelling or language is still a repeat.
+        val key = PhoneCommand(command.verb, person.number, command.text)
         when (command.verb) {
             "call" -> spoken.add(key, Phrases.calling(person.name)) {
                 // The call needs the microphone.

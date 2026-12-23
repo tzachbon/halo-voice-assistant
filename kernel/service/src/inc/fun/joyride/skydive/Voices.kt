@@ -55,9 +55,12 @@ internal object Voices {
                 .thenBy { voice -> regions.indexOf(voice.region).let { if (it < 0) regions.size else it } }
                 .thenByDescending { it.online }.thenBy { it.name })
 
-    /** Voices that can speak now: the [saved] one, then the best. */
+    /** Voices that can speak now: the [saved] one, then the best. Someone who chose a voice on the phone gets no online one in that language. */
     fun usable(voices: Collection<VoiceOption>, language: String, regions: List<String>, saved: String?, online: Boolean) =
-        ranked(voices, language, regions).filter { online || !it.online }.sortedByDescending { it.name == saved }
+        ranked(voices, language, regions).let { all ->
+            val local = all.any { it.name == saved && !it.online }
+            all.filter { !it.online || online && !local }.sortedByDescending { it.name == saved }
+        }
 
     /** The language to read [text] in, given the [last] one. */
     fun next(last: String, text: String, guess: Guess?): String {

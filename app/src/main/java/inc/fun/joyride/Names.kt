@@ -47,14 +47,23 @@ internal object Names {
         .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
         .split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty)
 
-    /** Whether any part of [who] was said in [speech]. */
+    /** Whether every part of [who] was said in [speech]. */
     fun mentioned(who: String, speech: String): Boolean {
         val heard = words(speech)
-        return words(who).any { part -> part.length > 1 && heard.any { word ->
+        val parts = words(who).filter { it.length > 1 }
+        return parts.isNotEmpty() && parts.all { part -> heard.any { word ->
             // Hebrew joins "to" and "the" to the name.
             maxOf(alike(part, word), if (word.length > 2 && word[0] in "לאהו") alike(part, word.drop(1)) else 0f) >= CLOSE
         } }
     }
+
+    // ponytail: only the languages Halo asks in. In another language, saying the name works too.
+    private val yes = setOf("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "right", "correct", "please", "exactly",
+        "כן", "בטח", "נכון", "אוקיי", "אוקי", "בסדר", "סבבה", "יאללה", "בדיוק", "בבקשה")
+    private val no = setOf("no", "nope", "not", "don", "dont", "never", "stop", "cancel", "wait", "לא", "אל", "עזוב", "עזבי", "עצור", "עצרי", "רגע", "בטל", "תבטל", "תבטלי")
+
+    /** Whether [speech] is a clear yes. */
+    fun agrees(speech: String) = words(speech).let { said -> said.any(yes::contains) && said.none(no::contains) }
 
     /** From 0 to 1. Every word that was heard has to fit. Extra words in [name] cost a little. */
     fun score(heard: String, name: String): Float {

@@ -224,7 +224,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
 
     private fun screenshots(): VideoCapturer {
         val ax = checkNotNull(SkydiveWindows.instance)
-        return ScreenshotCapturer(ax, { owner.generation }) {
+        return ScreenshotCapturer(ax, { owner.view }) {
             main.post {
                 if (closed) return@post
                 ax.captureBroken = true

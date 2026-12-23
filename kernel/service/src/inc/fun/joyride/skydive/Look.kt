@@ -26,7 +26,7 @@ internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("
 
 internal val Enum<*>.label get() = (this as? Source)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
-/** How Halo looks and sounds. Every change applies at once, also during a session. */
+/** How Halo looks and sounds. Every change applies at once, also during a session, except [source]. */
 internal class Look(private val context: Context) {
     private val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private val server = ServerSettings(context)

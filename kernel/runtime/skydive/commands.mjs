@@ -167,7 +167,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
     resetCursor(voiceStop && pending.size === 0);
     // Keep only IDs. Late deltas and final updates can still arrive after
     // steering, a window change, a safety hold or a temporary link loss.
-    for (const id of pending.keys()) pending.set(id, null);
+    for (const [id, {stamp}] of pending) pending.set(id, {gone:true, stamp});
   }
   // A cancelled or skipped transition must not turn a drag into a stationary
   // long press, or leave Command down for an unrelated letter.
@@ -188,7 +188,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
       if (completed.has(id)) throw Error('Command already ended');
       if (completed.size >= 65536 || (!pending.has(id) && pending.size >= 128)) throw Error('Command session limit reached');
       if (skip && !(op === 'ready' && terminal)) {
-        if (op === 'begin' || op === 'delta') pending.set(id, null);
+        if (op === 'begin' || op === 'delta') pending.set(id, {gone:true});
         else {
           if (op === 'ready') ready.push({id});
           pending.delete(id);
@@ -204,12 +204,12 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
         completed.add(id);
         continue;
       }
-      if (previous === null && !terminal) {
+      if (previous?.gone && !terminal) {
         if (op === 'delta') continue;
         if (op !== 'ready') throw Error('Invalid command update');
         pending.delete(id);
         completed.add(id);
-        ready.push({id, late:unsaid.delete(id) ? undefined : command});
+        ready.push({id, stamp, late:unsaid.delete(id) ? undefined : command});
         continue;
       }
       if (op === 'begin' && previous === undefined) {
@@ -352,8 +352,8 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
         tap = undefined;
         if (!command || (started !== revision && !terminal)) {
           // The screen moved on, but the user still waits for the answer.
-          const answer = late ?? (started >= quiet ? command : undefined);
-          acknowledge(id, answer && await tell?.(answer) ? 'succeeded' : 'skipped');
+          const answer = started >= quiet ? late ?? command : undefined;
+          acknowledge(id, answer && await tell?.(answer, stamp) ? 'succeeded' : 'skipped');
           continue;
         }
         // Mac Live Voice can send several stops on the same channel. End
@@ -371,7 +371,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
         // act twice on a spent observation.
         if (occupied || (command.type === 'computer.scroll' && wheel.has(stamp))) {
           if (breaksSequence(command.type)) interrupt();
-          acknowledge(id, occupied && await tell?.(command) ? 'succeeded' : 'skipped');
+          acknowledge(id, occupied && await tell?.(command, stamp) ? 'succeeded' : 'skipped');
           continue;
         }
         const result = await execute(command, ++serial, stamp, previousTap);
@@ -391,5 +391,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
       }
     }
   }
-  return {receive, interrupt, get paused() { return Boolean(check); }, get revision() { return revision; }};
+  return {receive, interrupt, get paused() { return Boolean(check); }, get revision() { return revision; },
+    /** Changes with every stop and safety check. */
+    get quiet() { return quiet; }};
 }

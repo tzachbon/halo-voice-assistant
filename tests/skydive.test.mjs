@@ -445,6 +445,45 @@ test('an answer from before the user stopped the turn stays unsaid', async () =>
   await stream.stop();
 });
 
+test('a command from before a stop or a safety check never runs, also without its picture', async () => {
+  const phone = {...inkText,text:' \u200e@call Dana'};
+  const told = calls => calls.filter(c => c.op === 'skydive_tell').map(c => c.params.text);
+  {
+    const pictures = [video(1),video(2)];
+    const {stream,calls} = await live({skydive_frame:() => pictures.shift() ?? video(3)});
+    await stream.next({video:true});
+    await stream.receive(commands(1,ready('stop',stopTurn)));
+    assert.equal((await stream.receive(commands(2,ready('old',phone)))).results[0].status,'skipped');
+    // An answer is only words, and a command from a new picture is a new request.
+    await stream.receive(commands(3,ready('words',inkText)));
+    assert.deepEqual(told(calls),['391']);
+    await stream.receive(commands(4,ready('new',phone,2)));
+    assert.deepEqual(told(calls),['391',phone.text]);
+    await stream.stop();
+  }
+  {
+    const {stream,calls} = await live();
+    await stream.next({video:true});
+    await stream.receive(commands(1,{op:'begin',command_id:'old',command_type:'computer.ink'}));
+    stream.redirect({forgetPictures:true});
+    await stream.receive(commands(2,ready('stop',stopTurn),ready('old',phone)));
+    assert.deepEqual(told(calls),[]);
+    await stream.stop();
+  }
+  for (const interruption of [commands(2,ready('stop',stopTurn)),{type:'computer.safety.started',check_id:'check'}]) {
+    const drawing = Promise.withResolvers();
+    const {stream,calls} = await live({skydive_ink:() => drawing.promise});
+    await stream.next({video:true});
+    const old = stream.receive(commands(1,ready('old',phone)));
+    await Promise.resolve();
+    await stream.receive(interruption);
+    drawing.resolve(false);
+    assert.equal((await old).results[0].status,'skipped');
+    assert.deepEqual(told(calls),[]);
+    await stream.stop();
+  }
+});
+
 test('ink is bounded to its picture and unavailable to background calls', async () => {
   for (const command of [{...stroke,points:['540,0']},{...stroke,points:['0,0 click']},
     {...stroke,tool:'selection'},{...inkText,text:' '},{...stroke,points:Array(4097).fill('0,0')}]) {

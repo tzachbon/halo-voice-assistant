@@ -47,6 +47,12 @@ class VoicesTest {
         assertEquals("en", Voices.next("en", french, Guess("und", 1f)))
     }
 
+    @Test fun aChosenVoiceOnThePhoneKeepsThatLanguageOffline() {
+        val all = listOf(VoiceOption("cloud", "en", "US", 500, true), VoiceOption("mine", "en", "US", 300, false), VoiceOption("other", "en", "US", 400, false))
+        assertEquals(listOf("mine", "other"), Voices.usable(all, "en", listOf("US"), "mine", true).map { it.name })
+        assertEquals("cloud", Voices.usable(all, "en", listOf("US"), null, true).first().name)
+    }
+
     @Test fun anAnnouncementIsOnlyReadByAVoiceThatKnowsItsLetters() {
         assertEquals(Words("Calling Dana", "en", exact = true), Phrases.calling("Dana").announcement("en"))
         val hebrew = Phrases.texting("דנה", "אני מאחר")

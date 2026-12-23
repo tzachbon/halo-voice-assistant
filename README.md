@@ -25,9 +25,9 @@ Read this before you install. During a session, Halo sends OpenAI:
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
 
-If you turn on [your own server](#use-your-own-server), it gets this instead of OpenAI: your words as text, a picture of your screen for each step, Halo's memory and the facts about your day. Android's speech recognition app turns your voice into text, and may send the sound to its provider.
+If you turn on [your own server](#use-your-own-server), it gets this instead of OpenAI: your words as text, a picture of your screen for each step, Halo's memory, the facts about your day, and what Halo says itself. That can include the names of contacts that match who you asked for. Android's speech recognition app turns your voice into text, and may send the sound to its provider.
 
-The phone's text-to-speech app reads answers aloud. Halo prefers an online voice when there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **••• → Voice**.
+The phone's text-to-speech app reads answers aloud. Halo prefers an online voice when there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **••• → Voice** for each language you use, and for English, which Halo falls back to.
 
 Memory, your ChatGPT sign-in and your server's API key are stored only in the app. The sign-in and the key are encrypted. Halo has no server, ads or analytics. It keeps a small log on the phone with times, states and error names, never what you say or see, and doesn't send it anywhere.
 
@@ -81,7 +81,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Settings.** Say “open your settings” or “make your pointer Comet”, or open **••• → Settings**. You can change the pointer, the glow, how fast Halo speaks and what answers you.
 - **Start over.** **••• → Reset Halo** runs setup again or erases everything.
 - **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **••• → Voice**.
-- **Screen capture.** If Halo Controls can't take screenshots, Android's screen sharing prompt appears instead.
+- **Screen capture.** If Halo Controls can't take screenshots, Android's screen sharing prompt appears instead. Your own server doesn't work without them.
 
 ## Use your own server
 

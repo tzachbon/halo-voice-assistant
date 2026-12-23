@@ -2,9 +2,17 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.3
+
+- Fixed: a call or text from before you stopped Halo could still start afterwards.
+- Cancelling a call or text also drops everything else from the same answer.
+- **My server** calls or texts someone you didn't name only after a clear yes.
+- The same text to one person is sent once, even when the name was spelled in two ways.
+- If you choose a voice on the phone, Halo no longer uses an online voice in that language.
+
 ## 0.4.2
 
-- **My server** works with more servers and models, does everything you ask for in one request, and says what went wrong when it can't continue.
+- **My server** works with more servers and models, can do several things in one step, and says what went wrong when it can't continue.
 - **My server** keeps going after a short speech recognition problem instead of ending the session.
 
 ## 0.4.1

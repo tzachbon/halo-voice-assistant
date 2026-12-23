@@ -124,7 +124,7 @@ class FirstSessionTest {
             waitFor("the home screen") { ax.target() != null }
             val home = ax.target()!!.app
             driver.runOnMainSync {
-                overlays = SkydiveOverlays(ax, 4_000) { closed++ }
+                overlays = SkydiveOverlays(ax, 4_000, closed = { closed++ })
                 open = true
                 overlays.settings(true)
             }

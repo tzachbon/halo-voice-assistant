@@ -13,7 +13,7 @@
     <string name="model">Model</string>
     <string name="model_openai">OpenAI voice</string>
     <string name="model_server">My server</string>
-    <string name="server_notice">Halo sends your words, pictures of your screen, what you asked it to remember, and your time, battery, alarm and calendar to this server. Your phone’s speech service turns your voice into text.</string>
+    <string name="server_notice">Halo sends your words, pictures of your screen, what you asked it to remember, your time, battery, alarm and calendar, and what it says itself, such as matching contact names, to this server. Your phone’s speech recognition turns your voice into text and can send the sound to its provider.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
     <string name="server_model">Model name</string>
     <string name="server_key">API key</string>
@@ -52,7 +52,7 @@
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="working">Working</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT, or with your own server if you choose one. Tap the Halo notification to end control.</string>
-    <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT. If you choose your own server, it gets your words as text and the rest instead.</string>
+    <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT. If you choose your own server, it gets your words as text and the rest instead. An online voice sends the text it reads to its provider.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>
