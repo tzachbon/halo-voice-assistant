@@ -58,6 +58,16 @@ class ServerChatTest {
         assertTrue(ToolCall("", "tap", JSONObject("{\"x\":0,\"y\":2}")).complete)
     }
 
+    @Test fun anActionWithoutAnIdStillGetsItsResult() {
+        val chat = chat()
+        chat.ask("Go back", null)
+        chat.read(answer("""{"content":null,"tool_calls":[${call("", "go_back", "{}")}]}""")).forEach { chat.result(it, "done") }
+        val messages = chat.ask("The screen now.", null).getJSONArray("messages")
+        val id = messages.getJSONObject(2).getJSONArray("tool_calls").getJSONObject(0).getString("id")
+        assertTrue(id.isNotEmpty())
+        assertEquals(id, messages.getJSONObject(3).getString("tool_call_id"))
+    }
+
     @Test fun aLongConversationStillStartsWithTheUser() {
         val chat = chat()
         lateinit var body: JSONObject

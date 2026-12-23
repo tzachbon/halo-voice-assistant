@@ -42,7 +42,8 @@ internal data class PhoneRow(val contact: Long, val name: String, val number: St
 internal sealed interface Person {
     /** [close] means the name only sounds like what was heard. */
     data class Found(val name: String, val number: String, val close: Boolean = false) : Person
-    data class Unclear(val question: Line) : Person
+    /** [names] are the people in the question. */
+    data class Unclear(val question: Line, val names: List<String> = emptyList()) : Person
 }
 
 internal class PhoneActions(private val context: Context) {
@@ -67,7 +68,7 @@ internal class PhoneActions(private val context: Context) {
             if (people.isEmpty()) return Person.Unclear(Phrases.noContact(words))
             if (people.size > 1) {
                 val names = people.values.map { it.first().name }.distinct()
-                return Person.Unclear(if (names.size == 1) Phrases.sameName(names[0]) else Phrases.whichContact(names.take(3)))
+                return Person.Unclear(if (names.size == 1) Phrases.sameName(names[0]) else Phrases.whichContact(names.take(3)), names.take(3).takeIf { names.size > 1 }.orEmpty())
             }
             val numbers = people.values.single()
             val best = numbers.firstOrNull { it.primary } ?: numbers.firstOrNull { it.mobile } ?: numbers.first()
@@ -82,7 +83,7 @@ internal class PhoneActions(private val context: Context) {
             val near = scored.filter { it.second > best - Names.TIE }.map { it.first }
             return when (val found = pick(words, near)) {
                 is Person.Unclear -> found
-                is Person.Found -> if (best < Names.CLOSE) Person.Unclear(Phrases.didYouMean(found.name)) else found.copy(close = true)
+                is Person.Found -> if (best < Names.CLOSE) Person.Unclear(Phrases.didYouMean(found.name), listOf(found.name)) else found.copy(close = true)
             }
         }
 
@@ -114,11 +115,21 @@ internal class PhoneActions(private val context: Context) {
         return if (allowed(needed)) null else Phrases.needsPermission
     }
 
-    fun person(words: String): Person {
+    // Everyone with a number, as of the start of the session.
+    private val book by lazy { phones(Phone.CONTENT_URI) }
+
+    /** Reads the contacts ahead of time, on another thread. */
+    fun prepare() {
+        if (allowed(Manifest.permission.READ_CONTACTS)) runCatching { book.forEach { Names.learn(it.name) } }
+    }
+
+    fun person(spoken: String): Person {
+        // Longer than any name, and comparing it would take long too.
+        val words = spoken.take(80)
         dialable(words)?.let { return Person.Found(it, it) }
         if (!allowed(Manifest.permission.READ_CONTACTS))
             return Person.Unclear(Phrases.needsPermission)
-        return match(words, phones(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)))) { phones(Phone.CONTENT_URI) }
+        return match(words, phones(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)))) { book }
     }
 
     private fun phones(from: Uri): List<PhoneRow> =

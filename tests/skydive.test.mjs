@@ -408,6 +408,14 @@ test('a rejected Home overlay never acknowledges a mark as shown or retries it',
   await stream.stop();
 });
 
+test('a tap says which state of the settings panel it was aimed at', async () => {
+  const {stream,calls} = await live({skydive_frame:() => ({...video(1),panel:3})});
+  await stream.next({video:true});
+  await stream.receive(commands(1,ready('aim',move(10,10)),ready('tap',click)));
+  assert.equal(calls.find(c => c.op === 'click').params.panel,3);
+  await stream.stop();
+});
+
 test('an answer is still spoken when the screen moved on, but nothing is tapped', async () => {
   const pictures = [video(1),{...video(2),input_window:8}];
   const {stream,calls} = await live({skydive_frame:() => pictures.shift()});
@@ -445,20 +453,20 @@ test('an answer from before the user stopped the turn stays unsaid', async () =>
   await stream.stop();
 });
 
-test('a command from before a stop or a safety check never runs, also without its picture', async () => {
-  const phone = {...inkText,text:' \u200e@call Dana'};
+test('a command from before a stop or a safety check is marked or skipped, also without its picture', async () => {
+  const phone = {...inkText,text:'@call Dana'};
   const told = calls => calls.filter(c => c.op === 'skydive_tell').map(c => c.params.text);
   {
     const pictures = [video(1),video(2)];
     const {stream,calls} = await live({skydive_frame:() => pictures.shift() ?? video(3)});
     await stream.next({video:true});
     await stream.receive(commands(1,ready('stop',stopTurn)));
-    assert.equal((await stream.receive(commands(2,ready('old',phone)))).results[0].status,'skipped');
-    // An answer is only words, and a command from a new picture is a new request.
-    await stream.receive(commands(3,ready('words',inkText)));
-    assert.deepEqual(told(calls),['391']);
-    await stream.receive(commands(4,ready('new',phone,2)));
-    assert.deepEqual(told(calls),['391',phone.text]);
+    // Android can drop a picture that the peer still saw, so a newer stamp alone proves nothing.
+    await stream.receive(commands(2,ready('old',phone),ready('dropped',phone,99)));
+    await stream.next({video:true});
+    stream.redirect({forgetPictures:true});
+    await stream.receive(commands(3,ready('new',phone,2)));
+    assert.deepEqual(calls.filter(c => c.op === 'skydive_tell').map(c => c.params.old),[true,true,undefined]);
     await stream.stop();
   }
   {

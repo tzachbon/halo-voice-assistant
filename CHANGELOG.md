@@ -2,6 +2,15 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.4
+
+- **My server** calls or texts right away only when you ask directly, such as “call Dana”. For anything else, Halo asks first.
+- When you choose between two people Halo asked about, it contacts only that one.
+- Cancelling a text also stops an answer that said it was sent.
+- Fixed: a call from before you stopped Halo could still start in rare cases, and a tap could hit the wrong thing when Halo's settings opened at the same moment.
+- A voice you chose on the phone keeps online voices off, also when that voice stops working.
+- Finding a contact with a similar name is faster.
+
 ## 0.4.3
 
 - Halo no longer takes “Dana” for “Dan” without asking when both are in your contacts.

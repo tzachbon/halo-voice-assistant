@@ -288,7 +288,8 @@ private class SystemVoice(private val context: Context, private val main: Handle
         if (use(words.language, online)) return words.text
         // The engine's own choice could need the network, so take only a voice that can speak now.
         val found = use("en", online) && (words.english != null || !words.exact) ||
-            !words.exact && voices.keys.filter { it.installed && (online || !it.online) }.any(::use)
+            !words.exact && voices.keys.filter { it.installed && (!it.online || online && listOf(words.language, it.language).none { language ->
+                Voices.localOnly(voices.keys, settings.voice(language)) }) }.any(::use)
         return if (found) words.english ?: words.text else null
     }
 

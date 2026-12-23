@@ -117,7 +117,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
-        consent.heard(text, line)
+        consent.heard(text)
         val first = early
         early = null
         task = scope.launch {
@@ -155,6 +155,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             var said = false
             for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
+                // What follows can depend on a call or message, such as an answer that it was sent.
+                while (i > 0 && owner.pending) delay(BETWEEN_MS)
                 val before = owner.told
                 // The user cancelled what this answer started, so nothing else in it may run.
                 if (owner.cancels != cancels) { dropped = true; over = true }
@@ -183,14 +185,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     } ?: throw IOException()
 
-    /** Runs [act] for someone the user asked to contact. Otherwise Halo asks first. */
-    private fun named(verb: String, who: String, act: () -> Unit) {
-        if (consent.allows(verb, who)) {
-            act()
-            return consent.ran(verb, who, owner.told)
+    /** Contacts someone the user asked for. Otherwise Halo asks first. */
+    private fun contact(verb: String, call: ToolCall, opened: () -> Unit = {}) {
+        val who = call.text("who")
+        val text = if (verb == "call") "" else call.text("message")
+        val person = consent.allows(verb, who)
+        if (person == null) {
+            consent.asking(verb, who)
+            return owner.tell(Phrases.confirmPerson(verb == "call", who))
         }
-        consent.asked(verb)
-        owner.tell(Phrases.confirmPerson(verb == "call", who))
+        owner.run(PhoneCommand(verb, person, text), { consent.asking(verb, person, it, message = verb != "call" && text.isEmpty()) }, opened)
     }
 
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
@@ -201,8 +205,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
             "done" -> "finished"
-            "call" -> "finished".also { named("call", call.text("who")) { owner.run(command("call", "who")) } }
-            "sms" -> "finished".also { named("sms", call.text("who")) { owner.run(command("sms", "who", "message")) } }
+            "call" -> "finished".also { contact("call", call) }
+            "sms" -> "finished".also { contact("sms", call) }
             "remember" -> "said".also { owner.run(command("remember", "note")) }
             "forget" -> "said".also { owner.run(command("forget", "words")) }
             "change_setting" -> "said".also { owner.run(command("set", "setting", "value")) }
@@ -210,8 +214,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "whatsapp", "open_app" -> {
                 var opened = false
                 moved = true
-                if (call.name == "open_app") owner.run(command("open", "name")) { opened = true }
-                else named("whatsapp", call.text("who")) { owner.run(command("whatsapp", "who", "message")) { opened = true } }
+                if (call.name == "open_app") owner.run(command("open", "name"), opened = { opened = true })
+                else contact("whatsapp", call) { opened = true }
                 if (opened) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }

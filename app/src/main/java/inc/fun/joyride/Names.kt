@@ -46,16 +46,14 @@ internal object Names {
     private fun alike(a: List<Pair<String, String>>, b: List<Pair<String, String>>) =
         a.maxOf { one -> b.maxOf { two -> (near(one.first, two.first) + 2 * near(one.second, two.second)) / 3 } }
 
-    private fun alike(a: String, b: String) = alike(sounds(a), sounds(b))
-
     fun words(text: String) = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
         .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
         .split(between).filter(String::isNotEmpty)
 
-    /** Whether [word], as it was heard, is [part] of a name. */
-    fun same(part: String, word: String) =
-        // Hebrew joins "to" and "the" to the name.
-        maxOf(alike(part, word), if (word.length > 2 && word[0] in "לאהו") alike(part, word.drop(1)) else 0f) >= CLOSE
+    private val known = java.util.concurrent.ConcurrentHashMap<String, Pair<List<List<Pair<String, String>>>, List<Pair<String, String>>>>()
+
+    /** Works out the sounds of [name] once, because that is the slow part. */
+    fun learn(name: String) = known.getOrPut(name) { words(name).let { it.map(::sounds) to sounds(it.joinToString("")) } }
 
     /** Scores names from 0 to 1 against [heard]. Every word that was heard has to fit. Extra words in a name cost a little. */
     fun scorer(heard: String): (String) -> Float {
@@ -63,9 +61,8 @@ internal object Names {
         val each = wanted.map(::sounds)
         val joined = sounds(wanted.joinToString(""))
         return { name ->
-            val parts = words(name)
-            val found = parts.map(::sounds)
-            if (wanted.isEmpty() || parts.isEmpty()) 0f else maxOf(alike(joined, sounds(parts.joinToString(""))),
+            val (found, whole) = learn(name)
+            if (wanted.isEmpty() || found.isEmpty()) 0f else maxOf(alike(joined, whole),
                 each.map { word -> found.maxOf { alike(word, it) } }.average().toFloat() - .02f * maxOf(0, found.size - wanted.size))
         }
     }

@@ -28,7 +28,9 @@ class VoicesTest {
         // No English voice is from Israel, so the usual region wins.
         assertEquals("offline", best("IL", "US", online = false))
         assertEquals("low", best("US", saved = "low"))
-        assertEquals("online", best("US", saved = "missing"))
+        // A chosen voice that is gone was not a known online one.
+        assertEquals("offline", best("US", saved = "gone"))
+        assertEquals("offline", best("US", saved = "missing"))
         assertEquals("offline", best("US", saved = "offline"))
         assertEquals("offline", best("US", saved = "online", online = false))
         assertTrue(Voices.usable(all, "fr", listOf("FR"), null, true).isEmpty())

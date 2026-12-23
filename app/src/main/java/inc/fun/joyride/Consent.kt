@@ -2,89 +2,80 @@ package inc.`fun`.joyride
 
 /**
  * Whether the user asked to contact someone. A server's model also reads the screen, so what it wants is not proof.
- * Anything this doesn't allow is a question for the user.
+ * Only a direct request counts, such as "call Dana", or the answer to Halo's own question. Halo asks about anything else.
  */
 internal class Consent {
+    /** [choices] are the people Halo named, and none when it needs a number. [message] means only the text is missing. */
+    private class Question(val verb: String, val who: String, val choices: List<String>, val message: Boolean)
+
     private var request = ""
-    // The name can come before the message, so an unfinished request counts for one more answer.
-    private var earlier = ""
-    private var finished = false
-    // Halo's last question, and the action it was about.
-    private var question = ""
-    private var about = ""
-    // Someone already allowed, when only the message was missing.
-    private var open = ""
+    private var question: Question? = null
+    // Halo asked it in this turn. It counts for the next thing the user says, and for nothing after that.
+    private var next: Question? = null
 
-    /** The user said [text]. [line] is what Halo said last. */
-    fun heard(text: String, line: String) {
-        val no = refuses(text)
-        question = if (no || !line.endsWith("?")) "" else line
-        if (question.isEmpty()) open = ""
-        earlier = if (no || finished) "" else request
+    fun heard(text: String) {
         request = text
-        finished = false
+        question = next
+        next = null
     }
 
-    fun allows(verb: String, who: String) = asks(verb, who, request) || asks(verb, who, earlier) || "$verb $who" == open ||
-        verb == about && within(who, question) && (agrees(request) || Names.words(who).any { part -> Names.words(request).any { Names.same(part, it) } })
-
-    /** The action ran, or Halo said [line] instead, such as a question. */
-    fun ran(verb: String, who: String, line: String) {
-        about = verb
-        finished = !line.endsWith("?")
-        open = if (finished) "" else "$verb $who"
+    fun asking(verb: String, who: String, choices: List<String> = listOf(who), message: Boolean = false) {
+        next = Question(verb, who, choices, message)
     }
 
-    /** Halo asks whether to do it. */
-    fun asked(verb: String) {
-        about = verb
-        open = ""
+    /** The person to contact, or null when Halo has to ask first. A request or an answer counts once. */
+    fun allows(verb: String, who: String): String? {
+        val person = question?.takeIf { it.verb == verb }?.let { answer(it, who) } ?: who.takeIf { asks(verb, who, request) } ?: return null
+        question = null
+        request = ""
+        return person
+    }
+
+    private fun answer(asked: Question, who: String): String? {
+        val said = Names.words(request)
+        val same = Names.words(who) == Names.words(asked.who)
+        if (asked.message) return who.takeIf { same && said.isNotEmpty() && said[0] !in no }
+        if (said.any(no::contains)) return null
+        val rest = said.filter { it !in yes && it !in extra }
+        if (asked.choices.isEmpty()) return who.takeIf { rest.isNotEmpty() && digits(who) == rest.joinToString("") }
+        val person = (if (rest.isEmpty()) asked.choices.takeIf { said.any(yes::contains) }.orEmpty()
+            else asked.choices.filter { choice -> Names.words(choice).let { parts -> rest.all { it in parts || it.removePrefix("ל") in parts } } }).singleOrNull()
+        // The model can repeat the name the user said first, or part of the chosen one.
+        val meant = asked.choices.filter { Names.words(it).containsAll(Names.words(who)) }
+        return person?.takeIf { same || meant == listOf(it) }
     }
 
     companion object {
-        private val call = setOf("call", "phone", "ring", "dial", "give",
-            "תתקשר", "תתקשרי", "התקשר", "התקשרי", "להתקשר", "תחייג", "תחייגי", "חייג", "חייגי", "לחייג", "תצלצל", "תצלצלי", "צלצל", "צלצלי", "לצלצל")
-        private val write = setOf("text", "message", "sms", "whatsapp", "send", "tell", "write", "reply", "answer", "let",
-            "תשלח", "תשלחי", "שלח", "שלחי", "לשלוח", "תכתוב", "תכתבי", "כתוב", "כתבי", "לכתוב", "תגיד", "תגידי", "להגיד", "תענה", "תעני", "לענות",
-            "תסמס", "תסמסי", "סמס", "לסמס")
-        // What can stand between "send" and a name.
-        private val filler = setOf("a", "an", "the", "my", "to", "up", "text", "message", "sms", "whatsapp", "on", "please", "quick", "back",
-            "הודעה", "הודעת", "סמס", "וואטסאפ", "ווטסאפ", "טקסט", "אל", "את", "בבקשה")
-        // After these, "call" and "text" are things or refusals, as in "read the text to Dana" and "don't call Dana".
-        private val before = setOf("a", "an", "the", "my", "his", "her", "their", "your", "this", "that", "last", "missed", "from",
-            "t", "dont", "not", "never", "אל", "לא", "בלי")
+        private const val POLITE = "(?:(?:hey|hi|ok|okay|halo|please|just|can you|could you|will you|would you|" +
+            "היי|הלו|בבקשה|אתה יכול|את יכולה|תוכל|תוכלי) )*"
+        private const val CALL = "(?:call|phone|ring|dial) (?:my )?"
+        private const val CALL_HE = "(?:תתקשר|תתקשרי|התקשר|התקשרי|להתקשר|תחייג|תחייגי|חייג|חייגי|לחייג|תצלצל|תצלצלי|לצלצל) (?:ל ?|אל )?"
+        private const val KIND = "(?:text message|whatsapp message|sms message|text|message|whatsapp|sms)"
+        private const val SEND_HE = "(?:תשלח|תשלחי|שלח|שלחי|לשלוח) "
+        private const val KIND_HE = "(?:הודעת וואטסאפ|הודעת ווטסאפ|הודעת טקסט|הודעה|סמס|וואטסאפ|ווטסאפ)"
+        private const val END = "(?: (?:please|now|right now|for me|back|בבקשה|עכשיו))*$"
 
-        /** Whether [speech] tells Halo to call or write to [who], such as "send a message to Dana". */
+        private fun digits(who: String) = PhoneActions.dialable(who)?.filter(Char::isDigit)
+
+        /** Whether [speech] is a direct request to call or write to [who]. The name has to be the one that was heard. */
         fun asks(verb: String, who: String, speech: String): Boolean {
-            val said = Names.words(speech)
-            val wanted = Names.words(who).dropWhile { it in filler }
-            if (wanted.isEmpty()) return false
-            val number = PhoneActions.dialable(who)?.filter(Char::isDigit)
-            val verbs = if (verb == "call") call else write
-            return said.indices.any { i ->
-                if ((said[i] !in verbs && said[i].removePrefix("ו") !in verbs) || said.getOrNull(i - 1) in before) return@any false
-                var at = i + 1
-                while (at < said.size) {
-                    if (number != null) {
-                        if (said.drop(at).takeWhile { it.all(Char::isDigit) }.joinToString("") == number) return@any true
-                    } else if (at + wanted.size <= said.size && wanted.indices.all { Names.same(wanted[it], said[at + it]) }) return@any true
-                    if (said[at] !in filler) break
-                    at++
-                }
-                false
-            }
+            val name = Names.words(who).joinToString(" ")
+            if (name.isEmpty()) return false
+            val person = digits(who)?.let { it.toList().joinToString(" ?") + "(?! ?[0-9])" } ?: Regex.escape(name)
+            val request = if (verb == "call") "(?:$CALL|$CALL_HE)$person$END"
+                // Not "text Dana's boss" or "the text Dana sent".
+                else "(?:$KIND (?:my )?$person|send (?:a |an )?(?:quick )?$KIND to (?:my )?$person|send (?:my )?$person (?:a |an )?(?:quick )?$KIND|" +
+                    "$SEND_HE$KIND_HE (?:ל ?|אל )$person|$SEND_HE(?:ל ?|אל )$person $KIND_HE)(?! (?:s|sent|wrote)(?: |$))(?: |$)"
+            return Regex("^$POLITE$request").containsMatchIn(Names.words(speech).joinToString(" "))
         }
 
-        private fun within(who: String, line: String) = Names.words(who).let { parts -> parts.isNotEmpty() && Names.words(line).containsAll(parts) }
-
-        // ponytail: only the languages Halo asks in. In another language, Halo asks again.
+        // ponytail: only the languages Halo asks in. In another language, saying the name works too.
         private val yes = setOf("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "exactly",
             "כן", "בטח", "נכון", "אוקיי", "אוקי", "בסדר", "סבבה", "יאללה", "בדיוק")
         private val no = setOf("no", "nope", "not", "don", "dont", "never", "nevermind", "stop", "cancel", "wait",
             "לא", "אל", "עזוב", "עזבי", "עצור", "עצרי", "רגע", "בטל", "תבטל", "תבטלי")
-
-        fun refuses(speech: String) = Names.words(speech).any(no::contains)
-        /** Whether [speech] starts with a yes and has no refusal in it. */
-        fun agrees(speech: String) = Names.words(speech).firstOrNull() in yes && !refuses(speech)
+        // Words that add nothing to a yes or a name.
+        private val extra = setOf("please", "thanks", "do", "it", "go", "ahead", "call", "text", "message", "to", "that", "one", "the", "i", "meant",
+            "בבקשה", "תודה", "תתקשר", "תתקשרי", "תשלח", "תשלחי", "התכוונתי")
     }
 }

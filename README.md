@@ -94,6 +94,8 @@ Halo doesn't ask for Android 17's local network permission, so a server on your 
 
 **Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
 
+Halo calls or texts right away only after a direct request, such as “call Dana” or “send a message to Dana”. For anything else the model wants to send, Halo asks you first.
+
 You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** in the same place, or say “use OpenAI”. A change counts from the next session.
 
 ## Build

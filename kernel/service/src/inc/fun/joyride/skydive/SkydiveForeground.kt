@@ -104,6 +104,8 @@ class SkydiveForeground : android.app.Service() {
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
             check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            // Comparing names is slow the first time, so do it before the user asks for someone.
+            Thread(actions::prepare).start()
             val server = ServerSettings(this)
             val version = packageManager.getPackageInfo(packageName, 0).versionName
             Diary.note("session $version ${if (server.enabled) "server" else "openai"} ${if (projection == null) "screenshots" else "sharing"}")
@@ -186,7 +188,9 @@ class SkydiveForeground : android.app.Service() {
         controls?.announce(shown(Phrases.cancelled))
     }
 
-    @Volatile private var panels = 0
+    /** How often Halo's panel appeared or went away. A tap belongs to one of these states. */
+    @Volatile internal var panels = 0
+        private set
     /** Changes with the window and with Halo's panel. A screenshot from before that is dropped, however late it is. */
     internal val view get() = generation.let { if (it < 0) it else it + panels }
 
@@ -218,8 +222,14 @@ class SkydiveForeground : android.app.Service() {
     internal fun tell(line: Line) { if (active === this) say(line) }
     internal fun working() { controls?.work() }
 
-    /** [opened] runs when an app or a chat came to the front. Otherwise Halo has said why not. */
-    internal fun run(command: PhoneCommand, opened: () -> Unit = {}) {
+    /** A call or message is waiting to run, or being read aloud. */
+    internal val pending get() = spoken.pending
+
+    /**
+     * [opened] runs when an app or a chat came to the front. Otherwise Halo has said why not.
+     * [asks] gets the people Halo asked the user about, or none when it needs a number.
+     */
+    internal fun run(command: PhoneCommand, asks: (List<String>) -> Unit = {}, opened: () -> Unit = {}) {
         if (active !== this) return
         Diary.note("command ${command.verb}")
         val target = command.target
@@ -236,9 +246,15 @@ class SkydiveForeground : android.app.Service() {
             "remember" -> return say(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
             "forget" -> return say(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
         }
-        if (command.verb != "call" && command.text.isEmpty()) return say(Phrases.whatMessage)
+        if (command.verb != "call" && command.text.isEmpty()) {
+            asks(listOf(target))
+            return say(Phrases.whatMessage)
+        }
         val person = when (val found = actions.person(target)) {
-            is Person.Unclear -> return say(found.question)
+            is Person.Unclear -> {
+                asks(found.names)
+                return say(found.question)
+            }
             is Person.Found -> found
         }
         // The same person in another spelling or language is still a repeat.
@@ -254,8 +270,10 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
             // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.
-            "whatsapp" -> if (person.close) say(Phrases.didYouMean(person.name))
-                else if (actions.whatsapp(person.number, command.text)) {
+            "whatsapp" -> if (person.close) {
+                asks(listOf(person.name))
+                say(Phrases.didYouMean(person.name))
+            } else if (actions.whatsapp(person.number, command.text)) {
                     panel(false)
                     opened()
                 } else say(Phrases.noWhatsapp)
@@ -333,12 +351,21 @@ class SkydiveForeground : android.app.Service() {
         if (method == "skydive_tell") {
             // The screen changed or cannot be used, but the user still waits for the answer.
             val text = p.optString("text")
-            val ok = runCatching { PhoneCommand.parse(text)?.let(::run) ?: answer(text) }
+            val command = PhoneCommand.parse(text)
+            if (p.optBoolean("old") && command?.verb in setOf("call", "sms", "whatsapp")) {
+                // It was decided before the user stopped the last turn, or no picture can prove otherwise.
+                if (target != null) return done(false)
+                say(Phrases.cannotSee)
+                return done(true)
+            }
+            val ok = runCatching { if (command != null) run(command) else answer(text) }
             return done(ok.isSuccess)
         }
         observe()
         val window = target ?: return done(false)
         if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        // The panel changed on this thread while the tap was on its way.
+        if ((method == "click" || method == "drag") && p.optInt("panel", panels) != panels) return done(false)
         if (method != "skydive_label" && method != "skydive_ink") controls?.work()
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()

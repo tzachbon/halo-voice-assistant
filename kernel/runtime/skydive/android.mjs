@@ -73,7 +73,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   let stopped, reading = false, acting = false, cursor, frame, stream_id, showCursor, foreground, wheel;
   let drag, edit, sleeping, modifierTimer, modifiers = [];
   let liveVoice = false, ink = false;
-  let sequence = -1, refresh, covers = 0, inputEpoch = 0, lastStamp = -1, stopStamp = -1, resample = false;
+  let sequence = -1, refresh, covers = 0, inputEpoch = 0, lastStamp = -1, current, resample = false;
   const pictures = new Map();
   function endDrag() {
     if (!drag) return;
@@ -152,7 +152,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       const id = video ? frame_id : Math.max(frame_id, (frame?.frame_id ?? -1) + 1);
       if (!Number.isSafeInteger(id)) throw Error('Frame sequence exhausted');
       frame = {frame_id:id, deviceFrame:frame_id, width, height, input_window:image.input_window,
-        ...(image.covered === true && {covered:true})};
+        ...(image.panel !== undefined && {panel:image.panel}), ...(image.covered === true && {covered:true})};
       // Advance the device reader even across a lost link, without making
       // an unsent picture addressable by a command.
       if (publish && !publish()) return {unchanged:true};
@@ -168,6 +168,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       if (fresh) lastStamp = stamp;
       if (epoch === inputEpoch && fresh) {
         pictures.set(image.input_video_capture_ntp_ms, frame);
+        current?.add(image.input_video_capture_ntp_ms);
         // A release can still refer to the button-down picture after
         // many intervening video frames. Pin only that one observation.
         if (pictures.size > 64) {
@@ -207,6 +208,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
         const params = {...(op.method ? op.params : op.cursor), stream_id};
         if (foreground && op.method === 'drag' && (phase || command.startsWith('drag '))) params.pointer_drag = true;
         if (picture.input_window !== undefined) params.input_window = picture.input_window;
+        if (picture.panel !== undefined) params.panel = picture.panel;
         // A delivered Ctrl+A does not prove selection. Keep checking on
         // every destructive key and the insertion, even after a Delete.
         if (edit?.replacement && (typedText !== undefined ||
@@ -390,10 +392,9 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   async function tell({type, tool, text}, stamp) {
     if (!liveVoice || !ink || stopped || events.paused || type !== 'computer.ink' || tool !== 'text1' ||
         typeof text !== 'string' || !text.trim() || text.length > 8192) return false;
-    // A call or message decided before the last stop must not start after it. Other commands
-    // still run, because a screen that cannot be captured never sends a newer picture.
-    if (stopStamp >= 0 && !(stamp > stopStamp) && /^[\s\u061c\u200e-\u202e\u2066-\u2069]*@(call|sms|whatsapp)\b/i.test(text)) return false;
-    return await rpc('skydive_tell', {stream_id, text}) === true;
+    // Android starts no call or message that was decided before the last stop. Only a picture from
+    // after the stop proves otherwise.
+    return await rpc('skydive_tell', {stream_id, text, ...(current && !current.has(stamp) && {old:true})}) === true;
   }
   const events = commandEvents(async (...args) => {
     try { return await dispatch(...args); }
@@ -441,7 +442,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   }, liveVoice ? () => {
     // The next spoken instruction needs its own post-stop observation.
     pictures.clear();
-    stopStamp = lastStamp;
+    current = new Set();
     inputEpoch++;
     resample = true;
   } : undefined, () => drag ? 'held' : modifiers.length ? 'editing' : undefined, tell);

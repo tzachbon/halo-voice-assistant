@@ -1,0 +1,4 @@
+- My server calls or texts right away only when you ask directly, such as “call Dana”. Otherwise Halo asks first.
+- When you choose between two people, Halo contacts only that one.
+- Cancelling a text also stops an answer that said it was sent.
+- Finding a contact with a similar name is faster.

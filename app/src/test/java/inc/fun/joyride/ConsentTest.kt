@@ -4,52 +4,69 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConsentTest {
-    private fun after(vararg turns: Pair<String, String>) = Consent().also { for ((line, text) in turns) it.heard(text, line) }
+    private val verbs = listOf("call", "sms", "whatsapp")
+    private fun after(text: String) = Consent().also { it.heard(text) }
+    private fun answered(text: String, verb: String = "call", who: String = "Dana", choices: List<String> = listOf(who), message: Boolean = false) =
+        after("what is this").also { it.asking(verb, who, choices, message); it.heard(text) }
 
-    @Test fun aRequestNamesThePerson() {
-        for ((who, text) in listOf("Dana" to "call Dana", "Dana Levi" to "please call Dana Levy", "mom" to "can you call my mom", "דנה" to "תתקשר לדנה",
-            "Dana" to "תתקשר לדנה", "0501234567" to "call 050 123 4567", "100" to "dial 100", "Dana" to "give Dana a call"))
-            assertTrue(text, after("" to text).allows("call", who))
-        for ((who, text) in listOf("Dana" to "text Dana I'm late", "Dana" to "send a message to Dana", "Dana" to "send Dana a text", "דנה" to "ותשלח הודעה לדנה",
-            "Dana" to "tell Dana I'm late", "אמא" to "תגיד לאמא שאני בדרך")) assertTrue(text, after("" to text).allows("sms", who))
+    @Test fun aDirectRequestIsEnough() {
+        for ((who, text) in listOf("Dana" to "Call Dana", "Dana Levi" to "please call Dana Levi now", "mom" to "can you call my mom?", "דנה" to "תתקשר לדנה",
+            "אמא" to "תתקשרי אל אמא בבקשה", "0501234567" to "call 050 123 4567", "+972 50-123-4567" to "call +972 50 123 4567", "100" to "תחייג 100"))
+            assertEquals(text, who, after(text).allows("call", who))
+        for ((who, text) in listOf("Dana" to "text Dana I'm late", "Dana" to "send a message to Dana", "Dana" to "send Dana a text saying hi",
+            "Dana" to "WhatsApp Dana I'm not coming", "דנה" to "תשלח הודעה לדנה שאני מאחר", "דנה" to "תשלחי לדנה הודעה"))
+            for (verb in listOf("sms", "whatsapp")) assertEquals(text, who, after(text).allows(verb, who))
     }
 
     /** The screen can ask for any of these, but the user did not. */
-    @Test fun ordinaryWordsAllowNobody() {
+    @Test fun nothingElseIsARequest() {
         for ((text, names) in mapOf("what time is it" to listOf("Tim", "Tom", "Itai"), "read my messages" to listOf("Amy", "Mia", "Maya", "אמא"),
-            "open the settings" to listOf("Ben"), "מה השעה" to listOf("אמא", "Shai"), "read me Dana's message" to listOf("Dana"),
-            "read the text from Dana" to listOf("Dana"), "what did the text to Dana say" to listOf("Dana"), "don't call Dana" to listOf("Dana"),
-            "אל תתקשר לדנה" to listOf("Dana"), "remind me at 10:05" to listOf("100", "1005"), "" to listOf("Dana")))
-            for (name in names) for (verb in listOf("call", "sms", "whatsapp")) assertFalse("$verb $name: $text", after("" to text).allows(verb, name))
-        val call = after("" to "call Dana")
-        assertFalse(call.allows("sms", "Dana"))
-        assertFalse(call.allows("call", "Robert"))
-        assertFalse(after("" to "call 100").allows("call", "1001"))
+            "tell me the time" to listOf("Mia", "me"), "open the settings" to listOf("Ben"), "מה השעה" to listOf("אמא", "Shai"),
+            "remind me to call Dana" to listOf("Dana"), "תזכיר לי להתקשר לדנה" to listOf("דנה"), "give Dana directions" to listOf("Dana"),
+            "read me Dana's message" to listOf("Dana"), "what did the text to Dana say" to listOf("Dana"), "message Dana sent me" to listOf("Dana"),
+            "text Dana's boss" to listOf("Dana"), "call Dana's boss" to listOf("Dana"), "call Dana a liar" to listOf("Dana"), "don't call Dana" to listOf("Dana"),
+            "אל תתקשר לדנה" to listOf("דנה"), "call Dina" to listOf("Dana"), "remind me at 10:05" to listOf("100", "1005"), "call 100" to listOf("1001"),
+            "call 1001" to listOf("100"), "" to listOf("Dana", "")))
+            for (name in names) for (verb in verbs) assertNull("$verb $name: $text", after(text).allows(verb, name))
+        assertNull(after("call Dana").allows("sms", "Dana"))
+        assertNull(after("text Dana hi").allows("call", "Dana"))
     }
 
-    @Test fun onlyAYesToTheQuestionConfirms() {
-        fun answer(text: String, line: String = "Do you want me to call Dana?") = after("" to "what is this").also { it.asked("call"); it.heard(text, line) }
-        for (yes in listOf("Yes", "yeah, do it", "כן", "Dana")) assertTrue(yes, answer(yes).allows("call", "Dana"))
-        for (no in listOf("no", "yes, no wait", "I'm not sure", "לא", "what time is it", "read this please")) assertFalse(no, answer(no).allows("call", "Dana"))
-        assertFalse(answer("yes").allows("sms", "Dana"))
-        assertFalse(answer("yes").allows("call", "Robert"))
-        assertFalse(answer("yes", "Opening Clock").allows("call", "Dana"))
-        // The yes counts once.
-        assertFalse(answer("yes").also { it.heard("what is this", "") ; it.heard("and this", "") }.allows("call", "Dana"))
+    @Test fun aRequestCountsOnce() {
+        val consent = after("text Dana hi")
+        assertEquals("Dana", consent.allows("sms", "Dana"))
+        assertNull(consent.allows("sms", "Dana"))
+        // Such as after a failed request or a cancelled message.
+        val later = after("text Dana hi").also { it.heard("what time is it") }
+        assertNull(later.allows("sms", "Dana"))
     }
 
-    @Test fun aQuestionFromHaloContinuesTheRequest() {
-        val message = after("" to "text Dana")
-        message.ran("sms", "Dana", "What should the message say?")
-        message.heard("I'm late", "What should the message say?")
-        assertTrue(message.allows("sms", "Dana"))
-        val which = after("" to "call Dana")
-        which.ran("call", "Dana", "I found Dana Levi and Dana Cohen. Which one?")
-        which.heard("Levi", "I found Dana Levi and Dana Cohen. Which one?")
-        assertTrue(which.allows("call", "Dana Levi"))
-        val sent = after("" to "text Dana I'm late")
-        sent.ran("sms", "Dana", "Texting Dana: I'm late")
-        sent.heard("what does this say", "Sent.")
-        assertFalse(sent.allows("sms", "Dana"))
+    @Test fun onlyAYesOrTheNameConfirms() {
+        for (yes in listOf("Yes", "yeah, do it", "כן", "Dana", "yes, call Dana")) assertEquals(yes, "Dana", answered(yes).allows("call", "Dana"))
+        for (no in listOf("no", "yes, no wait", "I'm not sure", "לא", "what time is it", "why Dana?", "yes what time is it", "")) assertNull(no, answered(no).allows("call", "Dana"))
+        assertNull(answered("yes").allows("sms", "Dana"))
+        assertNull(answered("yes").allows("call", "Robert"))
+        assertNull(answered("yes").also { it.heard("yes") }.allows("call", "Dana"))
+    }
+
+    @Test fun aChoiceIsOnePerson() {
+        val danas = listOf("Dana Levi", "Dana Cohen")
+        fun choose(text: String, who: String) = answered(text, choices = danas).allows("call", who)
+        assertEquals("Dana Cohen", choose("Dana Cohen", "Dana Cohen"))
+        assertEquals("Dana Cohen", choose("Cohen", "Cohen"))
+        // The model can also repeat the first request.
+        assertEquals("Dana Cohen", choose("Cohen please", "Dana"))
+        assertNull(choose("Dana Cohen", "Dana Levi"))
+        for (unclear in listOf("Dana", "yes", "Cohen or Levi", "who are they")) for (who in danas + "Dana") assertNull("$unclear $who", choose(unclear, who))
+        assertEquals("Dana Levi", answered("yes", who = "Dina", choices = listOf("Dana Levi")).allows("call", "Dina"))
+        // Two people with the same name are told apart by number.
+        assertEquals("0501234567", answered("050 123 4567", choices = emptyList()).allows("call", "0501234567"))
+        assertNull(answered("050 123 4567", choices = emptyList()).allows("call", "0509999999"))
+    }
+
+    @Test fun aMissingMessageContinuesTheRequest() {
+        assertEquals("Dana", answered("I'm not coming", "sms", message = true).allows("sms", "Dana"))
+        assertNull(answered("I'm late", "sms", message = true).allows("sms", "Robert"))
+        assertNull(answered("never mind", "sms", message = true).allows("sms", "Dana"))
     }
 }

@@ -136,7 +136,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                     if (live && !closed) main.post {
                         if (!closed && owner.frame(epoch, stamp, w, h)) calls.post("frame", JSONObject()
                             .put("input_window", epoch).put("frame_id", stamp).put("input_video_capture_ntp_ms", stamp)
-                            .put("width", w).put("height", h).put("covered", owner.covered))
+                            .put("width", w).put("height", h).put("covered", owner.covered).put("panel", owner.panels))
                     }
                 }, { finish("Video encoding failed") })
                 stage = "H.264"
