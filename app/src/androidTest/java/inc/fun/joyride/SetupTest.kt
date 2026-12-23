@@ -224,9 +224,6 @@ class SetupTest {
                 assertEquals(setOf(R.string.voice_server, R.string.model_server, R.string.phone_access, R.string.default_assistant,
                     R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
-                // Nothing to tap, only an explanation.
-                val hint = page.descendants().filterIsInstance<TextView>().single { it.text.toString() == context.getString(R.string.no_workflows) }
-                assertTrue(hint.isShown && !(hint.parent as View).isClickable)
             }
         }
     }

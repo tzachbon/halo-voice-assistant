@@ -603,8 +603,6 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.memory, { memory.notes.size.let { if (it == 0) getString(R.string.empty) else resources.getQuantityString(R.plurals.notes, it, it) } }) {
                     editMemory()
                 }),
-            // ponytail: only the hint, because Halo recognizes no patterns yet. List the suggestions here once it does.
-            R.string.settings_workflows to listOf(Setting(R.string.no_workflows)),
             R.string.settings_phone to listOf(
                 Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {
                     if (missingPermissions().isEmpty()) openAppSettings() else requestPermissions(missingPermissions(), PHONE)

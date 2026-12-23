@@ -36,8 +36,6 @@
     <string name="settings_session">This session</string>
     <string name="settings_look">Look</string>
     <string name="settings_answers">Answers</string>
-    <string name="settings_workflows">Suggested workflows</string>
-    <string name="no_workflows">No suggestions yet. When Halo recognizes a pattern in what you ask for, it can do it for you.</string>
     <string name="settings_phone">On this phone</string>
     <string name="settings_account">Account</string>
     <string name="microphone">Microphone</string>
