@@ -26,7 +26,14 @@ class NamesTest {
         assertTrue((PhoneActions.match("Dan", dana) { dana } as Person.Found).close)
         assertTrue(PhoneActions.match("Dan", dana) { both } is Person.Unclear)
         assertEquals(Person.Found("Dana Levi", "050"), PhoneActions.match("dana", rows("Dana Levi")) { book })
+        val daniel = rows("Daniel Cohen", "Dina")
+        assertEquals(listOf("Daniel Cohen", "Dina"), (PhoneActions.match("Dan", daniel.take(1)) { daniel } as Person.Unclear).names)
+        assertEquals("Daniel Cohen", (PhoneActions.match("Daniel", daniel.take(1)) { daniel } as Person.Found).name)
+        // Android found both, so one that fits better is still a question, but the exact name is not.
+        assertTrue(PhoneActions.match("Dana", rows("Dana Levi", "Danaher")) { book } is Person.Unclear)
+        assertEquals("Dana", (PhoneActions.match("Dana", rows("Dana Levi", "Dana")) { book } as Person.Found).name)
         // Android can find someone by nickname.
+        assertTrue(PhoneActions.match("Dad", rows("Robert")) { rows("Robert", "Dudi") } is Person.Unclear)
         assertEquals(Person.Found("Robert", "050", close = true), PhoneActions.match("Dad", rows("Robert")) { rows("Robert") })
     }
 

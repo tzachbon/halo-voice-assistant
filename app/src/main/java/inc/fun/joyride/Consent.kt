@@ -13,6 +13,9 @@ internal class Consent {
     // Halo asked it in this turn. It counts for the next thing the user says, and for nothing after that.
     private var next: Question? = null
 
+    /** Halo asked something in this turn. */
+    val waiting get() = next != null
+
     fun heard(text: String) {
         request = text
         question = next
@@ -65,7 +68,7 @@ internal class Consent {
             val request = if (verb == "call") "(?:$CALL|$CALL_HE)$person$END"
                 // Not "text Dana's boss" or "the text Dana sent".
                 else "(?:$KIND (?:my )?$person|send (?:a |an )?(?:quick )?$KIND to (?:my )?$person|send (?:my )?$person (?:a |an )?(?:quick )?$KIND|" +
-                    "$SEND_HE$KIND_HE (?:ל ?|אל )$person|$SEND_HE(?:ל ?|אל )$person $KIND_HE)(?! (?:s|sent|wrote)(?: |$))(?: |$)"
+                    "$SEND_HE$KIND_HE (?:ל ?|אל )$person|$SEND_HE(?:ל ?|אל )$person $KIND_HE)(?! (?:sent|wrote)(?: |$))(?: |$)"
             return Regex("^$POLITE$request").containsMatchIn(Names.words(speech).joinToString(" "))
         }
 

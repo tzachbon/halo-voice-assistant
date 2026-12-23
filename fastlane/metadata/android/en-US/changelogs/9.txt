@@ -1,0 +1,3 @@
+- Fixed: “call Dan” could choose Dina when the phone had found Daniel. Halo now asks which one.
+- My server understands Hebrew names such as ג׳ון in a direct request.
+- The voice menu always lists English.

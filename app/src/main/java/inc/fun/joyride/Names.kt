@@ -46,9 +46,12 @@ internal object Names {
     private fun alike(a: List<Pair<String, String>>, b: List<Pair<String, String>>) =
         a.maxOf { one -> b.maxOf { two -> (near(one.first, two.first) + 2 * near(one.second, two.second)) / 3 } }
 
+    // "Dana's" is not "Dana", and a Hebrew name can have such a mark inside.
+    private val inside = Regex("(?<=\\p{L})['’׳](?=\\p{L})")
+
     fun words(text: String) = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
         .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
-        .split(between).filter(String::isNotEmpty)
+        .replace(inside, "").split(between).filter(String::isNotEmpty)
 
     private val known = java.util.concurrent.ConcurrentHashMap<String, Pair<List<List<Pair<String, String>>>, List<Pair<String, String>>>>()
 

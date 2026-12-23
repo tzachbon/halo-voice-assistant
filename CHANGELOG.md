@@ -2,6 +2,12 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.5
+
+- Fixed: “call Dan” could choose Dina when the phone had found Daniel. Halo now asks which one, also with OpenAI voice.
+- **My server** understands Hebrew names such as ג׳ון in a direct request.
+- **••• → Voice** always lists English, which Halo falls back to.
+
 ## 0.4.4
 
 - **My server** calls or texts right away only when you ask directly, such as “call Dana”. For anything else, Halo asks first.

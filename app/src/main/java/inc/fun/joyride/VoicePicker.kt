@@ -69,7 +69,7 @@ internal class VoicePicker private constructor(private val activity: Activity) {
             override fun onError(id: String) { main.post { if (!closed) sampleFailed() } }
         })
         voices = Voices.of(engine)
-        for (language in listOf(settings.phoneLanguage, settings.language).distinct()) section(language)
+        for (language in listOf(settings.phoneLanguage, settings.language, "en").distinct()) section(language)
     }
 
     private fun section(language: String) {

@@ -205,8 +205,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
             "done" -> "finished"
-            "call" -> "finished".also { contact("call", call) }
-            "sms" -> "finished".also { contact("sms", call) }
+            // One question at a time, or a yes could mean either.
+            "call", "sms" -> contact(call.name, call).let { if (consent.waiting) "stopped" else "finished" }
             "remember" -> "said".also { owner.run(command("remember", "note")) }
             "forget" -> "said".also { owner.run(command("forget", "words")) }
             "change_setting" -> "said".also { owner.run(command("set", "setting", "value")) }

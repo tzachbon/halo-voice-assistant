@@ -11,7 +11,7 @@ class ConsentTest {
 
     @Test fun aDirectRequestIsEnough() {
         for ((who, text) in listOf("Dana" to "Call Dana", "Dana Levi" to "please call Dana Levi now", "mom" to "can you call my mom?", "דנה" to "תתקשר לדנה",
-            "אמא" to "תתקשרי אל אמא בבקשה", "0501234567" to "call 050 123 4567", "+972 50-123-4567" to "call +972 50 123 4567", "100" to "תחייג 100"))
+            "אמא" to "תתקשרי אל אמא בבקשה", "ג׳ון" to "תתקשר לג'ון", "0501234567" to "call 050 123 4567", "+972 50-123-4567" to "call +972 50 123 4567", "100" to "תחייג 100"))
             assertEquals(text, who, after(text).allows("call", who))
         for ((who, text) in listOf("Dana" to "text Dana I'm late", "Dana" to "send a message to Dana", "Dana" to "send Dana a text saying hi",
             "Dana" to "WhatsApp Dana I'm not coming", "דנה" to "תשלח הודעה לדנה שאני מאחר", "דנה" to "תשלחי לדנה הודעה"))
@@ -25,11 +25,20 @@ class ConsentTest {
             "remind me to call Dana" to listOf("Dana"), "תזכיר לי להתקשר לדנה" to listOf("דנה"), "give Dana directions" to listOf("Dana"),
             "read me Dana's message" to listOf("Dana"), "what did the text to Dana say" to listOf("Dana"), "message Dana sent me" to listOf("Dana"),
             "text Dana's boss" to listOf("Dana"), "call Dana's boss" to listOf("Dana"), "call Dana a liar" to listOf("Dana"), "don't call Dana" to listOf("Dana"),
-            "אל תתקשר לדנה" to listOf("דנה"), "call Dina" to listOf("Dana"), "remind me at 10:05" to listOf("100", "1005"), "call 100" to listOf("1001"),
+            "אל תתקשר לדנה" to listOf("דנה"), "don't text or call Dana" to listOf("Dana"), "did I call Dana today" to listOf("Dana"),
+            "tell me what this says" to listOf("Mia", "Amy"), "give me the news" to listOf("Mia"), "תגיד לי מה כתוב פה" to listOf("אלי", "Lee"), "call Dina" to listOf("Dana"), "remind me at 10:05" to listOf("100", "1005"), "call 100" to listOf("1001"),
             "call 1001" to listOf("100"), "" to listOf("Dana", "")))
             for (name in names) for (verb in verbs) assertNull("$verb $name: $text", after(text).allows(verb, name))
         assertNull(after("call Dana").allows("sms", "Dana"))
         assertNull(after("text Dana hi").allows("call", "Dana"))
+    }
+
+    @Test fun aQuestionWaitsForTheNextWords() {
+        val consent = after("text Dana hi").also { it.asking("sms", "Dana") }
+        assertTrue(consent.waiting)
+        consent.heard("yes")
+        assertFalse(consent.waiting)
+        assertEquals("Dana", consent.allows("sms", "Dana"))
     }
 
     @Test fun aRequestCountsOnce() {
@@ -43,7 +52,7 @@ class ConsentTest {
 
     @Test fun onlyAYesOrTheNameConfirms() {
         for (yes in listOf("Yes", "yeah, do it", "כן", "Dana", "yes, call Dana")) assertEquals(yes, "Dana", answered(yes).allows("call", "Dana"))
-        for (no in listOf("no", "yes, no wait", "I'm not sure", "לא", "what time is it", "why Dana?", "yes what time is it", "")) assertNull(no, answered(no).allows("call", "Dana"))
+        for (no in listOf("no", "yes, no wait", "I'm not sure", "לא", "what time is it", "why Dana?", "ask me later", "מה", "yes what time is it", "")) assertNull(no, answered(no).allows("call", "Dana"))
         assertNull(answered("yes").allows("sms", "Dana"))
         assertNull(answered("yes").allows("call", "Robert"))
         assertNull(answered("yes").also { it.heard("yes") }.allows("call", "Dana"))

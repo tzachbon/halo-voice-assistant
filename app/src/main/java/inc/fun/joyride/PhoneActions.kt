@@ -88,16 +88,18 @@ internal class PhoneActions(private val context: Context) {
         }
 
         /**
-         * [found] is Android's own search, which also knows nicknames but takes "Dan" for "Dana".
-         * Only a whole word is a sure match, so otherwise everyone in [all] is compared.
+         * [found] is Android's own search, which also knows nicknames but takes "Dan" for "Daniel".
+         * Without a whole word that fits, others in [all] who sound like it are part of the question.
          */
         fun match(words: String, found: List<PhoneRow>, all: () -> List<PhoneRow>): Person {
+            if (found.isEmpty()) return closest(words, all())
             val wanted = Names.words(words)
-            val sure = found.filter { wanted.isNotEmpty() && Names.words(it.name).containsAll(wanted) }
-            if (sure.isNotEmpty()) return pick(words, sure)
-            val close = closest(words, all())
-            if (found.isEmpty() || close != Person.Unclear(Phrases.noContact(words))) return close
-            return pick(words, found).let { if (it is Person.Found) it.copy(close = true) else it }
+            val sure = found.any { wanted.isNotEmpty() && Names.words(it.name).containsAll(wanted) }
+            val others = if (sure) emptyList() else {
+                val score = Names.scorer(words)
+                all().map { it to score(it.name) }.filter { it.second >= Names.CLOSE }.sortedByDescending { it.second }.map { it.first }
+            }
+            return pick(words, found + others).let { if (it is Person.Found) it.copy(close = !sure) else it }
         }
 
         fun dialable(words: String) = words.takeIf { it.matches(Regex("\\+?[0-9][0-9 ()-]{2,18}")) }
