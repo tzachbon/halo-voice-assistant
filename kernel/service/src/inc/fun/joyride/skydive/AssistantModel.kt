@@ -12,7 +12,14 @@ internal interface AssistantModel : AutoCloseable {
     fun cover()
     /** Says it in the model's own voice. False when the phone has to read it. */
     fun speak(text: String) = false
-    /** What Halo said in the phone's voice, for a model that did not hear it. */
+    /** Whether it has a voice of its own, so the phone's voice says nothing. */
+    val talks get() = false
+    /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard all that it [must] hold. False when the phone has to. */
+    fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?) = false
+    val reading get() = false
+    /** What is being read is not needed any more. */
+    fun cut() {}
+    /** Something it should know but not say. */
     fun note(text: String) {}
     /** Whether the user can also answer Halo's questions aloud. Otherwise Halo never learns what was said. */
     val hears get() = false

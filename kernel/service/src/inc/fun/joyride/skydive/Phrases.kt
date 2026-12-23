@@ -8,8 +8,11 @@ import java.lang.Character.UnicodeScript
  */
 internal data class Words(val text: String, val language: String, val english: String? = null, val exact: Boolean = false)
 
-/** Something Halo says itself. Names and messages inside it never decide which voice reads it. */
-internal data class Line(val english: String, val hebrew: String) {
+/**
+ * Something Halo says itself. Names and messages inside it never decide which voice reads it.
+ * [must] is what the user has to hear as it is, when a voice model reads it. Empty means all of it.
+ */
+internal data class Line(val english: String, val hebrew: String, val must: List<String> = emptyList()) {
     fun words(language: String) = if (language == "he") Words(hebrew, "he", english) else Words(english, "en")
 
     /**
@@ -65,10 +68,12 @@ internal object Phrases {
     fun forgotten(note: String) = Line("Okay, I forgot: $note", "סבבה, שכחתי: $note")
     val notRemembered = Line("I couldn't find one matching thing to forget.", "לא מצאתי דבר אחד מתאים לשכוח.")
 
-    fun calling(name: String) = Line("Calling $name", "מתקשרים אל $name")
+    fun calling(name: String) = Line("Calling $name", "מתקשרים אל $name", listOf(name))
     val callFailed = Line("I couldn't start the call.", "לא הצלחתי להתחיל את השיחה.")
     val whatMessage = Line("What should the message say?", "מה לכתוב בהודעה?")
     fun texting(name: String, message: String) = Line("Texting $name: $message", "שולחים הודעה אל $name: $message")
+    /** After a yes to the whole message. */
+    fun texting(name: String) = Line("Texting $name", "שולחים הודעה אל $name", listOf(name))
     val sent = Line("Sent.", "נשלח.")
     fun notSent(name: String) = Line("The message to $name wasn't sent.", "ההודעה אל $name לא נשלחה.")
     val noWhatsapp = Line("I couldn't open that WhatsApp chat.", "לא הצלחתי לפתוח את הצ'אט הזה בוואטסאפ.")
@@ -99,9 +104,9 @@ internal object Phrases {
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
     /** Everything a yes would allow, so the user hears who and what. */
     fun confirm(verb: String, name: String, message: String) = when (verb) {
-        "call" -> Line("Should I call $name?", "להתקשר אל $name?")
-        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?")
-        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?")
+        "call" -> Line("Should I call $name?", "להתקשר אל $name?", listOf(name))
+        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?", listOf(name, message))
+        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?", listOf(name, message))
     }
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
@@ -127,9 +132,9 @@ internal object Phrases {
         label.isEmpty() -> Line("Should I press this?", "ללחוץ על זה?")
         else -> Line("Should I press $label?", "ללחוץ על $label?")
     }
-    /** The whole card as one sentence. */
-    fun aloud(title: Line, app: String, text: String) = Line("In $app${if (text.isEmpty()) "" else ": $text"}. ${title.english}",
-        "ב-$app${if (text.isEmpty()) "" else ": $text"}. ${title.hebrew}")
+    /** The whole card as one sentence. [own] is false for a title that a model wrote. */
+    fun aloud(title: Line, app: String, text: String, own: Boolean = true) = Line("In $app${if (text.isEmpty()) "" else ": $text"}. ${title.english}",
+        "ב-$app${if (text.isEmpty()) "" else ": $text"}. ${title.hebrew}", listOfNotNull(app, text, title.english.takeIf { !own }))
     fun pressed(label: Line) = Line("${label.english} tapped", "נלחץ: ${label.hebrew}")
     fun contactTitle(verb: String, name: String) = when (verb) {
         "call" -> Line("Call $name?", "להתקשר אל $name?")

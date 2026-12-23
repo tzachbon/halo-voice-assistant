@@ -1,6 +1,6 @@
 package inc.`fun`.joyride.skydive
 
-import android.os.SystemClock
+import inc.`fun`.joyride.Names
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,15 +11,36 @@ import org.json.JSONObject
 internal class LiveTurns(private val asking: () -> Boolean, private val closes: (String) -> Boolean,
     /** Work to do, with what the user really said, or an empty text when that is not known. */
     private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit,
-    private val now: () -> Long = SystemClock::uptimeMillis) {
+    private val later: (Long, () -> Unit) -> Unit,
+    /** Runs when a line from [read] is over. */
+    private val idle: () -> Unit) {
     companion object {
         private const val LONGEST = 500
         // The service reads anything without a channel aloud, so what must stay silent needs this one.
         private const val SILENT = "commentary"
+        private const val SPOKEN = "speakable"
         // The end of a sentence can still be playing this long after its last words arrived as text.
-        private const val TAIL_MS = 3_000L
-        // Never silent for longer, in case the end of the sentence was not reported.
-        private const val STALE_MS = 10_000L
+        private const val TAIL_MS = 1_000L
+        // A line that it has not begun by then does not come any more.
+        private const val BEGIN_MS = 3_000L
+
+        // "אל" is left out, because it also means "to".
+        private val not = "no not dont doesnt didnt wont cant never without isnt arent לא בלי אין".split(' ').toSet()
+
+        /**
+         * The voice model may word a line in its own way. Whether [said] still holds all of [must], in order, and turns nothing around.
+         * ponytail: a number said as a word is not checked, only one that was written with other digits. The card shows the right one.
+         */
+        fun covers(line: String, must: List<String>, said: String): Boolean {
+            val heard = Names.words(said)
+            val all = Names.words(line).toSet()
+            val digits = line.filter(Char::isDigit)
+            if (heard.any { it in not && it !in all || it.any(Char::isDigit) && it.filter(Char::isDigit) !in digits }) return false
+            val wanted = must.ifEmpty { listOf(line) }.flatMap { it.split(Regex("\\s+")) }.filter { it.none(Char::isDigit) }.flatMap(Names::words)
+            var next = 0
+            for (word in heard) if (next < wanted.size && word == wanted[next]) next++
+            return heard.isNotEmpty() && next == wanted.size
+        }
 
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
 
@@ -43,18 +64,65 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     private var begun = false
     private var current: String? = null
 
-    private var hushed = false
-    // When the voice model last said something in a turn that is still open.
-    private var talked: Long? = null
-    private var stale: Long? = null
+    /** A line of Halo's that the voice model reads now. */
+    private class Reading(val line: String, val must: List<String>, val told: (Boolean) -> Unit) {
+        var said = ""
+        var cut = false
+        // Changes when the user or the voice model begins or ends a sentence.
+        var turn = 0
+        val covered get() = covers(line, must, said)
+    }
+    private var reading: Reading? = null
+    // What to say once the voice model has finished a line that nobody needs any more.
+    private val held = mutableListOf<() -> Unit>()
 
-    /** Whether the voice model must not be heard: Halo asks something itself, or the model is still in a sentence from then. */
-    val quiet get() = hushed || stale?.let { now() - it < STALE_MS } == true
+    /** Whether a line is being read that the user still needs. */
+    val busy get() = reading?.cut == false
+    /** Whether the voice model must not be heard, because it still reads a question that was already answered by touch. */
+    val quiet get() = reading?.cut == true
 
-    fun hush(on: Boolean) {
-        if (on == hushed) return
-        hushed = on
-        stale = now().takeIf { !on && talked?.let { last -> it - last < TAIL_MS } == true }
+    /** Reads one of Halo's own [line]s aloud. [told] learns whether the user really heard what it [must] hold. */
+    fun read(line: String, must: List<String> = emptyList(), told: ((Boolean) -> Unit)? = null) {
+        if (quiet) { held.add { read(line, must, told) }; return }
+        if (told != null) {
+            val before = reading
+            val mine = Reading(line, must, told).also { reading = it }
+            before?.told?.invoke(false)
+            later(8_000L + line.length * 100L) { finish(mine, false) }
+        }
+        // Without an order it takes the line for something the user said, and says nothing before the user has spoken.
+        append(current, SPOKEN, "Read this to the user now, word for word, and add nothing: \"$line\"")
+    }
+
+    /** The line that is being read is not needed any more. The service cannot stop it, so it goes on unheard. */
+    fun cut() { reading?.cut = true }
+
+    private fun finish(mine: Reading, ok: Boolean) {
+        if (reading !== mine) return
+        reading = null
+        if (!mine.cut) mine.told(ok)
+        held.toList().also { held.clear() }.forEach { it() }
+        idle()
+    }
+
+    private fun heardModel(kind: String, text: String) {
+        val mine = reading ?: return
+        if (kind == "text") {
+            mine.said += text
+            if (mine.cut || !mine.covered) return
+            // The user can answer a question while its last word is still playing.
+            if (!mine.line.endsWith("?")) later(TAIL_MS) { finish(mine, true) }
+            else if (mine.said.trimEnd().endsWith("?")) finish(mine, true)
+            return
+        }
+        mine.turn++
+        if (kind == "turn.done") if (mine.covered) finish(mine, true) else expire(mine)
+    }
+
+    /** That was another sentence, or not what the line says. The line counts as unread unless someone goes on talking. */
+    private fun expire(mine: Reading) {
+        val turn = ++mine.turn
+        later(BEGIN_MS) { if (mine.turn == turn) finish(mine, false) }
     }
 
     fun event(event: JSONObject) {
@@ -62,18 +130,16 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 handled = false
                 begun = asking()
-            } else {
-                // A new sentence, so the one from before is over.
-                talked = null
-                stale = null
-            }
+                // It stops talking when the user does.
+                reading?.let { if (it.cut) finish(it, false) else it.turn++ }
+            } else heardModel("turn.created", "")
             "turn.done" -> event.optJSONObject("turn")?.let {
-                if (it.optString("role") == "user") heard(it.optString("transcript").trim()) else {
-                    talked = null
-                    stale = null
-                }
+                if (it.optString("role") == "user") {
+                    reading?.let(::expire)
+                    heard(it.optString("transcript").trim())
+                } else heardModel("turn.done", "")
             }
-            "output_transcript.added" -> talked = now()
+            "output_transcript.added" -> heardModel("text", event.optJSONObject("item")?.optString("text").orEmpty())
             "delegation.created" -> event.optJSONObject("item")?.let { item ->
                 val parts = item.optJSONArray("content") ?: JSONArray()
                 val text = (0 until parts.length()).joinToString(" ") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim()
@@ -122,8 +188,8 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         })
     }
 
-    /** Says [text] aloud in the voice of the model. */
-    fun speak(text: String) = append(current, "speakable", text)
+    /** An answer to what the user asked, in the model's own voice and words. */
+    fun speak(text: String) { if (quiet) held.add { speak(text) } else append(current, SPOKEN, text) }
 
     /** Something the model should know but not say. */
     fun note(text: String) = append(null, SILENT, text)

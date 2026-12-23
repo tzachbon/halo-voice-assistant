@@ -105,7 +105,7 @@ You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** under **
 
 ## Talk over Halo with GPT-Live
 
-GPT-Live listens and talks at the same time, so you can interrupt Halo. Your own server still looks at the screen and taps, and Halo itself still asks before a text and waits for your own yes.
+GPT-Live listens and talks at the same time, so you can interrupt Halo. Your own server still looks at the screen and taps, and Halo itself still asks before a text and waits for your own yes. GPT-Live reads that question. If it changes the name or the message, only a tap on the card counts. A number it says as a word isn't checked, so look at the card when the number matters.
 
 1. Set up [your own server](#use-your-own-server).
 2. Choose **GPT-Live** under **Settings → Model**, or say “use live”. It counts from the next session.

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.provider.Settings
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -14,6 +15,7 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import inc.`fun`.joyride.skydive.Line
 import inc.`fun`.joyride.skydive.Phrases
+import java.util.concurrent.ConcurrentHashMap
 
 /** Skydive cannot declare tools, so it writes these as text1 marks. Halo runs them instead of showing them. */
 internal data class PhoneCommand(val verb: String, val target: String, val text: String,
@@ -117,8 +119,17 @@ internal open class PhoneActions(private val context: Context) {
         return if (allowed(needed)) null else Phrases.needsPermission
     }
 
-    /** Works out how every name sounds, on another thread. Names and numbers are read again for each request. */
+    // Reading an app's name opens its package, which takes seconds for a whole phone. A name can only change with an update.
+    private val labels = ConcurrentHashMap<String, String>()
+    private fun apps() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+        PackageManager.ResolveInfoFlags.of(0))
+    private fun label(app: ResolveInfo) = labels.getOrPut("${app.activityInfo.packageName}/${app.activityInfo.name}") {
+        app.loadLabel(context.packageManager).toString()
+    }
+
+    /** Reads the names of the apps and works out how every contact sounds, on another thread. Contacts are read again for each request. */
     fun prepare() {
+        runCatching { apps().forEach(::label) }
         if (allowed(Manifest.permission.READ_CONTACTS)) runCatching { phones(Phone.CONTENT_URI).forEach { Names.learn(it.name) } }
     }
 
@@ -154,10 +165,8 @@ internal open class PhoneActions(private val context: Context) {
     fun open(words: String): String? {
         // Apps are listed in the phone's language, but Skydive asks for this one in English.
         if (words.equals("settings", ignoreCase = true)) return "Settings".takeIf { start(Intent(Settings.ACTION_SETTINGS)) }
-        val packages = context.packageManager
-        val apps = packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
-            PackageManager.ResolveInfoFlags.of(0))
-        val names = apps.map { it.loadLabel(packages).toString() }
+        val apps = apps()
+        val names = apps.map(::label)
         val index = bestMatch(words, names) ?: return null
         val app = apps[index].activityInfo
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

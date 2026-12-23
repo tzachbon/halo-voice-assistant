@@ -71,7 +71,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun interrupt() {}
     override fun cover() {
         moves++
-        ears.hush(owner.asks)
     }
 
     private var heard = ""
@@ -133,6 +132,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun speak(text: String): Boolean {
         return live && ears.speak(text)
     }
+    override val talks get() = live
+    override fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?) = live && ears.read(line, must, told)
+    override val reading get() = ears.reading
+    override fun cut() = ears.cut()
     override fun note(text: String) = ears.note(text)
     override val hears get() = true
     override fun approved(question: Question) {

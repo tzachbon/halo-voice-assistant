@@ -52,9 +52,12 @@ class ConversationTest {
     private val live get() = name.methodName.startsWith("live")
     private val real get() = name.methodName == "liveVoiceWithoutASignInEndsTheSession"
     @Volatile private var turns: LiveTurns? = null
+    /** GPT-Live says Halo's next question in its own words. */
+    @Volatile private var misread = false
 
     /** What Halo said aloud, and what it did on the phone. */
     private val said = CopyOnWriteArrayList<String>()
+    private val phoneSaid = CopyOnWriteArrayList<String>()
     private val acts = CopyOnWriteArrayList<String>()
     /** What reached the server. */
     private val asked = CopyOnWriteArrayList<String>()
@@ -71,6 +74,11 @@ class ConversationTest {
             SystemClock.sleep(30)
         }
     }
+
+    @Volatile private var slowly = false
+    /** What GPT-Live reports while it talks. */
+    private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
+        else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
 
     private inner class TestPhone(context: Context) : PhoneActions(context) {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true),
@@ -105,12 +113,23 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, events::heard, {}) }
+                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, events::heard, {}, { ms, run -> main.postDelayed(run, ms) }, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
-                override fun speak(text: String) = !turns!!.quiet && said.add(text)
-                override fun hush(on: Boolean) = turns!!.hush(on)
+                override fun speak(text: String) = said.add(text)
+                override fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?): Boolean {
+                    said.add(line)
+                    turns!!.read(line, must, told)
+                    // It says the first half at once, and the rest a moment later.
+                    val text = if (misread && told != null) "Something about that?" else line
+                    talk("turn.created")
+                    talk(text.take(text.length / 2))
+                    main.postDelayed({ talk(text.drop(text.length / 2)); talk("turn.done") }, if (slowly) 5_000 else 200)
+                    return true
+                }
+                override val reading get() = turns!!.busy
+                override fun cut() = turns!!.cut()
                 override fun close() { hearing = null }
             } },
             ears = { _, events -> object : Ears {
@@ -122,6 +141,7 @@ class ConversationTest {
                 override fun detect(text: String, done: (Guess?) -> Unit) = done(null)
                 override fun speak(words: Words, id: String, online: Boolean): Boolean {
                     said.add(words.text)
+                    phoneSaid.add(words.text)
                     main.postDelayed({ started(id) }, 20)
                     main.postDelayed({ finished(id) }, 200)
                     return true
@@ -372,7 +392,7 @@ class ConversationTest {
         settled()
         assertTrue(acts.isEmpty())
         user("yes")
-        hears("Texting Dana Levi: I'm late")
+        hears("Texting Dana Levi")
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
         assertEquals(1, asked.size)
@@ -381,7 +401,7 @@ class ConversationTest {
     @Test fun liveANoAfterTheYesStillStopsIt() {
         liveTextDana()
         user("yes")
-        hears("Texting Dana Levi: I'm late")
+        hears("Texting Dana Levi")
         user("no, stop")
         hears("Cancelled.")
         settled()
@@ -586,20 +606,35 @@ class ConversationTest {
         return busy
     }
 
-    @Test fun liveOnlyHaloTalksWhileTheCardIsOpen() {
-        liveTextDana()
+    /** The phone's own voice would be a second one. */
+    @Test fun liveATapEndsTheQuestionAtOnce() {
+        slowly = true
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        model("d1", "Text Dana that the user is late")
+        hears(question)
         shows()
-        assertTrue(turns!!.quiet)
-        // The voice model talks anyway, and is still in that sentence when the card closes.
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"so"}}""")) }
         touch("Cancel")
-        hears("Cancelled.")
         gone()
         assertTrue(turns!!.quiet)
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant","transcript":"so"}}""")) }
-        assertFalse(turns!!.quiet)
+        waitFor("the end of the question") { !turns!!.quiet }
         settled()
         assertTrue(acts.isEmpty())
+        assertFalse("$phoneSaid", phoneSaid.isNotEmpty())
+    }
+
+    @Test fun liveOtherWordsNeedATap() {
+        misread = true
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        model("d1", "Text Dana that the user is late")
+        hears(Phrases.needsTap.english)
+        shows()
+        misread = false
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertFalse("$phoneSaid", phoneSaid.isNotEmpty())
     }
 
     @Test fun ordinaryButtonsNeedNoCard() {

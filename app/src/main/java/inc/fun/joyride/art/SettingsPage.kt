@@ -19,9 +19,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import inc.`fun`.joyride.R
 
-/** One row. Only the user may use a [personal] one, so it is locked while Halo can tap the screen. */
+/** One row. Only the user may use a [personal] one, so it is locked while Halo can tap the screen. Without a [tap] it only says something. */
 internal class Setting(val title: Int, val value: () -> String = { "" }, val personal: Boolean = false,
-    val shown: () -> Boolean = { true }, val tap: () -> Unit)
+    val shown: () -> Boolean = { true }, val tap: (() -> Unit)? = null)
 
 /** Everything the user can change, in one list of large rows. */
 internal class SettingsPage(context: Context, version: String, val groups: List<Pair<Int, List<Setting>>>, private val live: () -> Boolean,
@@ -100,12 +100,16 @@ internal class SettingsPage(context: Context, version: String, val groups: List<
 
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(info)
-            info.className = Button::class.java.name
+            if (setting.tap != null) info.className = Button::class.java.name
         }
     }.apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = context.dp(60)
         setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+        if (setting.tap == null) {
+            addView(words(context.getString(setting.title), 15f, GREY), MATCH_PARENT, WRAP_CONTENT)
+            return@apply
+        }
         background = RippleDrawable(ColorStateList.valueOf(0x33ffffff), null, GradientDrawable().apply { setColor(Color.WHITE) })
         filterTouchesWhenObscured = true
         val value = words("", 15f, GREY).apply { gravity = Gravity.END }

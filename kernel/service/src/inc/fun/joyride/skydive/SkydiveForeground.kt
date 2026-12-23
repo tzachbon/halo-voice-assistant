@@ -208,11 +208,17 @@ class SkydiveForeground : android.app.Service() {
         { line, told ->
             this.told = shown(line)
             controls?.announce(shown(line))
-            peer?.note("Halo said in its other voice: ${shown(line)}")
-            speech?.say(line, told) ?: told(false)
+            read(line, told)
         },
-        { speech?.speaking == true },
+        { peer?.reading == true || speech?.speaking == true },
         Phrases.notAnnounced)
+
+    /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
+    private fun read(line: Line, told: (Boolean) -> Unit) {
+        if (peer?.read(shown(line), line.must, told) != true) speech?.say(line, told) ?: told(false)
+    }
+    /** The model's voice has finished a line. */
+    internal fun silent() { if (active === this) spoken.idle() }
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
@@ -253,9 +259,6 @@ class SkydiveForeground : android.app.Service() {
     private val late = Runnable { answer(Card.Answer.LATE) }
     private val changed = Runnable { if (card != null && under != null && target != under) answer(Card.Answer.CHANGED) }
     internal val carding get() = card != null
-    /** Whether Halo reads this card aloud itself, so only it may talk. */
-    internal var asks = false
-        private set
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {
@@ -265,13 +268,12 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Shows [next] until it is answered by touch or by voice. */
-    internal fun show(next: Card, window: SkydiveWindows.Target? = null, aloud: Boolean = false) {
+    internal fun show(next: Card, window: SkydiveWindows.Target? = null) {
         if (active !== this) return
         closeCard()
         panel(false)
         card = next
         under = window
-        asks = aloud
         Diary.note("card shown")
         controls?.ask(next, voiceSettings.language, if (hearing) Phrases.tapOrTalk else Phrases.tapToAnswer, { touching }) {
             answer(if (it) Card.Answer.YES else Card.Answer.NO)
@@ -287,7 +289,6 @@ class SkydiveForeground : android.app.Service() {
         val old = card ?: return null
         card = null
         under = null
-        asks = false
         main.removeCallbacks(late)
         main.removeCallbacks(changed)
         controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
@@ -301,6 +302,8 @@ class SkydiveForeground : android.app.Service() {
         confirmation.drop()
         // The question may still be being read.
         speech?.hush()
+        peer?.cut()
+        if (how == Card.Answer.YES || how == Card.Answer.NO) peer?.note("The user tapped ${how.name.lowercase()} on the card. Say nothing about it.")
         old.answered(how)
     }
 
@@ -309,17 +312,17 @@ class SkydiveForeground : android.app.Service() {
         show(Card(title, place, text, yes, spot = spot) { how ->
             when (how) {
                 Card.Answer.YES -> peer?.approved(question)
-                Card.Answer.NO -> say(Phrases.cancelled)
+                // The user is looking at the screen, and the question can still be on its way to its end.
+                Card.Answer.NO -> if (peer?.talks == true) controls?.announce(shown(Phrases.cancelled)) else say(Phrases.cancelled)
                 Card.Answer.LATE -> say(Phrases.noAnswer)
                 Card.Answer.CHANGED -> say(Phrases.screenChanged)
             }
-        }, window, aloud = true)
+        }, window)
         val asked = confirmation.ask(question)
         told = shown(line)
         spoken.result {
             // The user went on while this waited for its turn.
-            if (asked.current) peer?.note("Halo asked in its other voice: ${shown(line)} Stay silent until the user has answered.")
-            if (asked.current) speech?.say(line) { read ->
+            if (asked.current) read(line) { read ->
                 if (active === this && asked.current) {
                     if (read) {
                         asked.read()
@@ -382,7 +385,7 @@ class SkydiveForeground : android.app.Service() {
         val tap = Tap(method, JSONObject(p.toString()), window, button, typed)
         if (touch) controls?.point(x.toFloat(), y.toFloat(), false)
         Diary.note("critical ${kind?.name?.lowercase() ?: "flagged"}")
-        ask(Phrases.aloud(shown, app, text), Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.") { press(tap, yes) },
+        ask(Phrases.aloud(shown, app, text, own = title.isEmpty()), Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.") { press(tap, yes) },
             // The app and the button come from Android, so the user can check what the model wrote.
             shown, listOf(app, label).filter(String::isNotEmpty).joinToString(" · "), text, yes, button?.spot?.takeIf { !it.isEmpty }, window)
         return true
@@ -407,7 +410,7 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
-    private fun utter(line: Line) { if (peer?.speak(shown(line)) != true) speech?.say(line) }
+    private fun utter(line: Line) { if (peer?.read(shown(line), line.must, null) != true) speech?.say(line) }
 
     private fun say(line: Line) {
         told = shown(line)
@@ -547,7 +550,7 @@ class SkydiveForeground : android.app.Service() {
                 // The call needs the microphone.
                 if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
-            "sms" -> spoken.add(key, Phrases.texting(person.name, command.text)) {
+            "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text)) {
                 val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)

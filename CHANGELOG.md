@@ -2,6 +2,14 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.8.1
+
+- **GPT-Live now says everything itself**, also the greeting and the questions on cards. The phone's own voice is no longer used with it, and you can interrupt a question too.
+- Fixed: with GPT-Live, the greeting at the start was never said.
+- Halo checks that GPT-Live really said the name and the message. If it put them in other words, such as when it sums up a long message, only a tap on the card counts.
+- Fixed: Halo could freeze for a few seconds when it opened an app.
+- New in **Settings**: **Suggested workflows** explains that when Halo recognizes a pattern, it can do it for you. For now this is only the hint. Halo doesn't look for patterns yet.
+
 ## 0.8.0
 
 - New: while Halo runs, Android shows a **Halo chip in the status bar**, like it does for a recording. Tap it to **stop** or **mute** Halo. It needs Android 16 QPR1 or later.

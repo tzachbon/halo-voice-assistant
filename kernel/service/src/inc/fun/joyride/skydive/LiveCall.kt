@@ -35,8 +35,10 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "a message, an app, a setting, something to remember, or facts such as the time, battery or calendar. That includes look at this, what do you see, " +
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
-            "Halo itself asks before it calls, sends, submits, pays or deletes, in another voice and on a card, and waits for a yes. Never ask for that yes and stay silent until it is settled. " +
-            "When you are given words to say, say them as they are, in the user's language."
+            "When you hand something over, say no more than okay or one moment, never that you are doing it. " +
+            "Halo itself decides when to ask before it calls, sends, submits, pays or deletes, and gives you the question to read. Never ask for that yes on your own. " +
+            "When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. " +
+            "Never turn a message around: \"I'm late\" stays \"I'm late\". After a question, wait for the user, and do not ask it again."
 
         fun body(sdp: String): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL).put("instructions", PROMPT)
             .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")))
@@ -62,7 +64,10 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private val turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, { request, said ->
         events.heard(request, said)
         update()
-    }, ::send)
+    }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }) {
+        update()
+        owner.silent()
+    }
 
     private fun send(event: JSONObject) {
         if (!closed) channel?.send(DataChannel.Buffer(ByteBuffer.wrap(event.toString().toByteArray()), false))
@@ -178,12 +183,11 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         main.post { if (!closed && wanted) owner.heard(bands) }
     }
 
-    /** While Halo itself talks or waits for a yes, the voice model is silent, so there is one voice and its words cannot be taken for the user's. */
     private fun update() {
         if (closed) return
         mic?.setEnabled(wanted)
         // The last step before the speaker, so nothing that was already on its way is heard either.
-        device?.setSpeakerMute(turns.quiet || owner.asking || !(wanted || owner.muted == true))
+        device?.setSpeakerMute(turns.quiet || !(wanted || owner.muted == true))
     }
 
     override fun listen(language: String, switch: Boolean) {
@@ -195,17 +199,19 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         update()
     }
     override fun speak(text: String): Boolean {
-        if (turns.quiet) {
-            turns.note("Halo said in its other voice: $text")
-            return false
-        }
-        update()
         turns.speak(text)
         return true
     }
-    override fun hush(on: Boolean) {
-        turns.hush(on)
-        if (turns.quiet) Diary.note("live voice quiet")
+    override fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?): Boolean {
+        turns.read(line, must, told?.let { { ok ->
+            Diary.note(if (ok) "read aloud" else "not read as written")
+            it(ok)
+        } })
+        return true
+    }
+    override val reading get() = turns.busy
+    override fun cut() {
+        turns.cut()
         update()
     }
     override fun note(text: String) = turns.note(text)
