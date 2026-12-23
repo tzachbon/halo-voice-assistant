@@ -1,7 +1,9 @@
 package inc.`fun`.joyride.skydive
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.provider.Settings
 import android.view.View
 import inc.`fun`.joyride.R
@@ -21,7 +23,7 @@ internal enum class Glow(val strength: Float) { CALM(.6f), NORMAL(1f), VIVID(1.5
 
 internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 
-/** A small × at the screen edge that ends the session. */
+/** A small × at the screen edge that ends the session. It is off by default where Android shows Halo's chip in the status bar. */
 internal enum class CloseButton { ON, OFF }
 
 /** What reads English aloud. Every other language uses the phone. */
@@ -48,8 +50,12 @@ internal class Look(private val context: Context) {
         get() = pick<Speed>(store.getString("speed", null)) ?: Speed.NORMAL
         set(value) = store.edit().putString("speed", value.name).apply()
 
+    /** Whether Android shows a running session as a chip in the status bar. */
+    private val chip get() = Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 &&
+        context.getSystemService(NotificationManager::class.java)!!.run { areNotificationsEnabled() && canPostPromotedNotifications() }
+
     var closeButton: CloseButton
-        get() = pick<CloseButton>(store.getString("close_button", null)) ?: CloseButton.ON
+        get() = pick<CloseButton>(store.getString("close_button", null)) ?: if (chip) CloseButton.OFF else CloseButton.ON
         set(value) = store.edit().putString("close_button", value.name).apply()
 
     /** Stays on the phone until the voice server has an address, a model and a voice. */

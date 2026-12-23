@@ -75,7 +75,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 | Tall and fast | Doing something on the screen |
 | Grey | Microphone muted |
 
-- **Close.** Say “close” or “goodbye”, tap the small × at the right edge, or hold the power button again. The tile and the notification work too. A session also ends when the screen locks, and after 10 minutes.
+- **Close.** Say “close” or “goodbye”, or hold the power button again. On Android 16 QPR1 and later, a **Halo** chip sits in the status bar while it runs: tap it to stop or mute Halo. Where there is no chip, tap the small × at the right edge. You can turn the × on or off in **Settings**. The tile and the notification work too. A session also ends when the screen locks, and after 10 minutes.
 - **Calls and texts.** Say “call Dana” or “text Dana I'm late”. A text waits for your yes on a card. Halo then reads the call or text aloud and waits 2.5 seconds. Hold the power button to cancel. If it can't read it aloud, it doesn't run.
 - **Critical buttons.** Before Halo presses something like Send, Submit, Post, Pay, Book or Delete, it shows a card with the app, the button and what it holds. Tap to answer. With your own server or GPT-Live you can also answer aloud. Without an answer for 30 seconds, or if the screen changes, it doesn't press it. Halo can't tap its own card.
 - **What the card can miss.** Halo finds these buttons by their name in English or Hebrew, and asks the model to point out the rest. A button with only a picture can slip through if the model doesn't notice it. Other taps, swipes and typing don't ask.

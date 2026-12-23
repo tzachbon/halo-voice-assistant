@@ -562,6 +562,24 @@ class ConversationTest {
         assertTrue(working)
         waitFor("the end of the work") { !working() }
     }
+    /** Android shows the running session in the status bar, and its buttons mute and stop Halo. */
+    @Test fun theNotificationMutesAndStops() {
+        fun note() = context.getSystemService(android.app.NotificationManager::class.java)!!.activeNotifications.single { it.id == 1 }.notification
+        fun press(label: Int) = note().actions.single { it.title.toString() == context.getString(label) }.actionIntent.send()
+        waitFor("the notification") { runCatching { note() }.isSuccess }
+        if (android.os.Build.VERSION.SDK_INT >= 36 && android.os.Build.VERSION.SDK_INT_FULL >= android.os.Build.VERSION_CODES_FULL.BAKLAVA_1) {
+            assertTrue(note().hasPromotableCharacteristics())
+            waitFor("the chip") { note().flags and android.app.Notification.FLAG_PROMOTED_ONGOING != 0 }
+        }
+        picture("chip")
+        press(R.string.mute)
+        waitFor("the mute") { SkydiveForeground.active?.muted == true && note().actions.any { it.title.toString() == context.getString(R.string.unmute) } }
+        picture("chip-muted")
+        press(R.string.unmute)
+        waitFor("the microphone") { SkydiveForeground.active?.muted == false }
+        press(R.string.stop_session)
+        over()
+    }
     private fun working(): Boolean {
         var busy = false
         driver.runOnMainSync { busy = WindowInspector.getGlobalWindowViews().flatMap { it.all() }.filterIsInstance<AuraView>().any { it.busy } }

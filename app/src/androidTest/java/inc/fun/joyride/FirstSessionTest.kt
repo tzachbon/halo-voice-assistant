@@ -109,6 +109,7 @@ class FirstSessionTest {
     @Test fun thePanelFloatsOverAnotherApp() {
         val look = Look(context)
         val before = look.pointer
+        val button = look.closeButton
         val service = ComponentName(context, SkydiveWindows::class.java).flattenToString()
         val enabled = shell("settings get secure enabled_accessibility_services")
         lateinit var overlays: SkydiveOverlays
@@ -117,6 +118,7 @@ class FirstSessionTest {
         var stopped = 0
         try {
             look.pointer = Pointer.HALO
+            look.closeButton = CloseButton.ON
             shell("settings put secure enabled_accessibility_services $service")
             shell("settings put secure accessibility_enabled 1")
             waitFor("Halo Controls") { SkydiveWindows.instance != null }
@@ -183,6 +185,7 @@ class FirstSessionTest {
         } finally {
             if (open) driver.runOnMainSync { overlays.close() }
             look.pointer = before
+            look.closeButton = button
             shell(if (enabled == "null" || enabled.isEmpty()) "settings delete secure enabled_accessibility_services"
                 else "settings put secure enabled_accessibility_services $enabled")
         }

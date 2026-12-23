@@ -76,6 +76,13 @@ class SkydiveForeground : android.app.Service() {
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") { end(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "mute") {
+            // Halo can open the notifications too, and only the user may turn the microphone on.
+            if (active !== this) stopSelf()
+            else if (touching) Toast.makeText(this, R.string.halo_tapping, Toast.LENGTH_LONG).show()
+            else muted?.let { setMicrophoneMuted(!it) }
+            return START_NOT_STICKY
+        }
         if (active != null) return START_NOT_STICKY
         val projection = intent?.getParcelableExtra("projection", Intent::class.java)
         val task = intent?.getStringExtra("task")
@@ -87,13 +94,9 @@ class SkydiveForeground : android.app.Service() {
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
         manager.createNotificationChannel(NotificationChannel("session", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
-        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-        val note = Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
-            .setContentTitle(getString(R.string.session_active)).setContentText(getString(R.string.tap_to_stop))
-            .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         val sharing = if (projection != null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
-        startForeground(1, note, sharing or audio)
+        startForeground(1, notification(audio != 0), sharing or audio)
         microphone = if (task.isEmpty()) SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = {
@@ -136,6 +139,23 @@ class SkydiveForeground : android.app.Service() {
         return START_NOT_STICKY
     }
 
+    /** Android 16 QPR1 and later also show this as a chip in the status bar. A tap on the chip opens it. */
+    private fun notification(voice: Boolean): Notification {
+        fun button(label: Int, action: String) = Notification.Action.Builder(null, getString(label),
+            PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(action), PendingIntent.FLAG_IMMUTABLE)).build()
+        val quiet = muted == true
+        val note = Notification.Builder(this, "session").setSmallIcon(R.drawable.notification_cursor)
+            .setContentTitle(getString(R.string.session_active))
+            .setContentText(getString(if (quiet) R.string.microphone_muted else R.string.session_help))
+            .addAction(button(R.string.stop_session, "stop"))
+            .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        if (voice) note.addAction(button(if (quiet) R.string.unmute else R.string.mute, "mute"))
+        if (Build.VERSION.SDK_INT >= 36) note.setShortCriticalText(getString(if (quiet) R.string.muted else R.string.app_name))
+        return note.build()
+    }
+
     fun connected(voice: Boolean) {
         if (active !== this) return
         main.removeCallbacks(deadline)
@@ -156,6 +176,7 @@ class SkydiveForeground : android.app.Service() {
         // The card stays, and can still be tapped.
         if (value) confirmation.drop()
         microphone?.mute(value)
+        getSystemService(NotificationManager::class.java)!!.notify(1, notification(true))
     }
 
     private var voiced = 0L

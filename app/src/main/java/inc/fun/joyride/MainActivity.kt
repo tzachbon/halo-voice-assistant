@@ -646,8 +646,10 @@ class MainActivity : ComponentActivity() {
         val microphone = Manifest.permission.RECORD_AUDIO
         // Ask for calls, texts and calendar only once. The menu can ask again.
         val extra = if (setup.getBoolean("asked_phone", false)) emptyArray() else missingPermissions()
-        val wanted = if (checkSelfPermission(microphone) != PackageManager.PERMISSION_GRANTED) arrayOf(microphone) + extra else extra
-        setup.edit().putBoolean("asked_phone", true).apply()
+        // Without this one, Android hides that a session is running. It came later than the others, so it is counted alone.
+        val shown = if (setup.getBoolean("asked_notifications", false)) emptyArray() else arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        val wanted = (arrayOf(microphone) + shown).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray() + extra
+        setup.edit().putBoolean("asked_phone", true).putBoolean("asked_notifications", true).apply()
         if (wanted.isEmpty()) share() else requestPermissions(wanted, MICROPHONE)
     }
 

@@ -2,6 +2,12 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.8.0
+
+- New: while Halo runs, Android shows a **Halo chip in the status bar**, like it does for a recording. Tap it to **stop** or **mute** Halo. It needs Android 16 QPR1 or later.
+- The small × at the edge is now off where the chip works. Turn it back on under **Settings**. A choice you already made stays.
+- Halo asks once for permission to show notifications. Without it, Android hid Halo's notification, and the × stays.
+
 ## 0.7.1
 
 - Fixed: with **My server** and **GPT-Live**, Halo stopped with “I can't use this screen” when an app took more than a second or two to open. It now waits up to 8 seconds for it.
