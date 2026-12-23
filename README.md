@@ -100,6 +100,15 @@ You still sign in with ChatGPT, but your own server doesn't need Skydive access.
 
 You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** under **Settings → Model**, or say “use OpenAI”. A change counts from the next session.
 
+## A better English voice
+
+Halo can read English with a speech server of yours instead of the phone, for example [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). Any server with OpenAI's `/audio/speech` works, if it can answer with `pcm`: 24 kHz, 16-bit, mono.
+
+1. Open Halo, then **Settings → Voice server**.
+2. Enter the `https` address, such as `https://example.com/v1`, the model and the voice, such as `af_heart`. Tap **Save and use**.
+
+**The English text Halo reads goes to that server**, including names and messages. Other languages stay with the phone's voice, and so does English when the server can't be reached. Switch back under **Settings → English is read by**, or say “use the phone's voice”.
+
 ## Build
 
 You need JDK 21, Android SDK 37 and Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`, then run:

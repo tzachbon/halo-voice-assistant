@@ -11,6 +11,7 @@ import android.speech.tts.Voice
 import android.util.Log
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextLanguage
+import inc.`fun`.joyride.ServerSettings
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -200,13 +201,15 @@ internal fun labelSpeech(context: Context, main: Handler, microphone: SessionMic
 }
 
 private class SystemVoice(private val context: Context, private val main: Handler, private val settings: VoiceSettings,
-    onStarted: (String) -> Unit, done: (String) -> Unit, private val failed: (String) -> Unit) : LabelSpeech.Speaker {
+    private val onStarted: (String) -> Unit, private val done: (String) -> Unit, private val failed: (String) -> Unit) : LabelSpeech.Speaker {
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val audio = context.getSystemService(AudioManager::class.java)
     private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes).build()
     private val worker = Executors.newSingleThreadExecutor()
+    private val server = ServerSettings(context, ServerSettings.SPEECH)
+    private val cloud = ServerVoice(server, attributes)
     private var ready: Boolean? = null
     private var waiting: Triple<Words, String, Boolean>? = null
     private var voices = emptyMap<VoiceOption, Voice>()
@@ -235,7 +238,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
         val next = waiting ?: return
         waiting = null
         val (words, id, online) = next
-        if (!speak(words, id, online)) failed(id)
+        if (!phone(words, id, online)) failed(id)
     }
 
     fun focus(wanted: Boolean) {
@@ -255,7 +258,21 @@ private class SystemVoice(private val context: Context, private val main: Handle
         main.post { done(guess) }
     }
 
-    override fun speak(words: Words, id: String, online: Boolean) = when (ready) {
+    override fun speak(words: Words, id: String, online: Boolean): Boolean {
+        cloud.stop()
+        if (!online || words.language != "en" || !server.enabled || !context.online()) return phone(words, id, online)
+        // The phone could still be reading the text before this one.
+        engine.stop()
+        waiting = null
+        Diary.note("say with the user's server")
+        cloud.speak(words.text, Look(context).rate, { Diary.note("speaking"); main.post { onStarted(id) } },
+            { Diary.note("spoken"); main.post { done(id) } },
+            // LabelSpeech then tries again with the phone.
+            { why -> Diary.note("voice server failed: $why"); main.post { failed(id) } })
+        return true
+    }
+
+    private fun phone(words: Words, id: String, online: Boolean) = when (ready) {
         null -> { waiting = Triple(words, id, online); true }
         // The engine rejects longer text. Skydive is asked for one short sentence.
         true -> prepare(words, online && context.online())?.let {
@@ -301,11 +318,13 @@ private class SystemVoice(private val context: Context, private val main: Handle
     }
 
     override fun stop() {
+        cloud.stop()
         waiting = null
         engine.stop()
     }
 
     override fun shutdown() {
+        cloud.stop()
         waiting = null
         worker.shutdown()
         focus(false)

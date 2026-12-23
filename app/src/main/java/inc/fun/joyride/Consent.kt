@@ -9,11 +9,12 @@ internal object Consent {
         "(?:(?:call|phone|ring|dial) (?:my )?|(?:תתקשר|תתקשרי|התקשר|התקשרי|להתקשר|תחייג|תחייגי|חייג|חייגי|לחייג) (?:ל ?|אל ))" +
         "(.+?)(?: (?:please|now|right now|for me|בבקשה|עכשיו))*$")
 
+    /** "*123#" is not 123. */
+    private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
+
     /** Whether [speech] is nothing but a request to call [who], in the words that were heard. */
     fun plainCall(who: String, speech: String): Boolean {
         val heard = call.find(Names.words(speech).joinToString(" "))?.groupValues?.get(1) ?: return false
-        // "*123#" is not 123.
-        fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
         if (dial(who) != dial(speech)) return false
         val number = PhoneActions.dialable(who)?.filter(Char::isDigit)
         return if (number != null) heard.replace(" ", "") == number else heard == Names.words(who).joinToString(" ")
@@ -34,13 +35,11 @@ internal object Consent {
     private val toCall = agreement("$CALL|call (.+?)|(?:תתקשר|תתקשרי|התקשר|התקשרי) (?:ל ?|אל )(.+?)")
     private val toSend = agreement("$SEND|send (?:it|that|the message) to (.+?)|(?:text|message) (.+?)|(?:תשלח|תשלחי|שלח|שלחי) (?:ל ?|אל )(.+?)")
 
-    /** Whether [speech] is only a yes to contacting [name]. With anything else in it, it is a new request. */
-    fun agrees(speech: String, call: Boolean, name: String): Boolean {
+    /** Whether [speech] is only a yes to contacting one of [names]. With anything else in it, such as another name, it is a new request. */
+    fun agrees(speech: String, call: Boolean, names: List<String>): Boolean {
         val found = (if (call) toCall else toSend).find(Names.words(speech).joinToString(" ")) ?: return false
         val said = found.groupValues.drop(1).firstOrNull(String::isNotEmpty) ?: return true
-        fun hebrew(text: String) = text.any { it in 'א'..'ת' }
-        // A name in the other alphabet can only sound the same. In the same one, "Dina" is not "Dana".
-        return said == Names.words(name).joinToString(" ") || hebrew(said) != hebrew(name) && Names.scorer(said)(name) >= .9f
+        return names.any { said == Names.words(it).joinToString(" ") && dial(it) == dial(speech) }
     }
 
     private val goodbye = Regex("^(?:(?:ok|okay|thanks|thank you|please|אוקיי|אוקי|תודה|טוב) )*(?:(?:close|stop|exit|goodbye|good bye|bye)(?: now)? halo|" +

@@ -1,0 +1,3 @@
+- A more natural English voice: Halo can read English with your own speech server, such as Kokoro, under Settings, Voice server.
+- Cancelling now also stops a second call or text that Halo was still looking up.
+- Halo can't unmute itself.

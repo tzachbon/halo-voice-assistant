@@ -24,15 +24,19 @@ internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 /** A small × at the screen edge that ends the session. */
 internal enum class CloseButton { ON, OFF }
 
+/** What reads English aloud. Every other language uses the phone. */
+internal enum class EnglishVoice(val title: String) { PHONE("Phone"), SERVER("My voice server") }
+
 /** What answers the user. A change counts from the next session. */
 internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("My server") }
 
-internal val Enum<*>.label get() = (this as? Source)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
+internal val Enum<*>.label get() = (this as? Source)?.title ?: (this as? EnglishVoice)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
 /** How Halo looks and sounds. Every change applies at once, also during a session, except [source]. */
 internal class Look(private val context: Context) {
     private val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private val server = ServerSettings(context)
+    private val speech = ServerSettings(context, ServerSettings.SPEECH)
 
     var pointer: Pointer
         get() = pick<Pointer>(store.getString("pointer", null)) ?: Pointer.HALO
@@ -47,6 +51,11 @@ internal class Look(private val context: Context) {
     var closeButton: CloseButton
         get() = pick<CloseButton>(store.getString("close_button", null)) ?: CloseButton.ON
         set(value) = store.edit().putString("close_button", value.name).apply()
+
+    /** Stays on the phone until the voice server has an address, a model and a voice. */
+    var englishVoice: EnglishVoice
+        get() = if (speech.enabled) EnglishVoice.SERVER else EnglishVoice.PHONE
+        set(value) { speech.enabled = value == EnglishVoice.SERVER }
 
     /** Stays on OpenAI until the server has an address and a model. */
     var source: Source
@@ -68,6 +77,10 @@ internal class Look(private val context: Context) {
             "glow" -> pick<Glow>(value)?.also { glow = it }
             "speed" -> pick<Speed>(value)?.also { speed = it }
             "close button" -> pick<CloseButton>(value)?.also { closeButton = it }
+            "english voice" -> return pick<EnglishVoice>(value)?.let {
+                englishVoice = it
+                if (englishVoice == it) Phrases.voiceChanged(it) else Phrases.noVoiceServer
+            } ?: Phrases.noSetting
             "model" -> return pick<Source>(value)?.let {
                 source = it
                 if (source == it) Phrases.modelChanged(it.title) else Phrases.noServer
@@ -79,7 +92,7 @@ internal class Look(private val context: Context) {
 
     /** Runs [changed] when [view] appears and after each change while it is on screen. */
     fun watch(view: View, changed: () -> Unit) {
-        val stores = listOf(store, server.store)
+        val stores = listOf(store, server.store, speech.store)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> changed() }
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {

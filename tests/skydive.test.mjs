@@ -453,7 +453,7 @@ test('an answer from before the user stopped the turn stays unsaid', async () =>
   await stream.stop();
 });
 
-test('a command from before a stop or a safety check is marked or skipped, also without its picture', async () => {
+test('a command from before a stop or a safety check never runs as if its picture were current', async () => {
   const phone = {...inkText,text:'@call Dana'};
   const told = calls => calls.filter(c => c.op === 'skydive_tell').map(c => c.params.text);
   {
@@ -461,12 +461,10 @@ test('a command from before a stop or a safety check is marked or skipped, also 
     const {stream,calls} = await live({skydive_frame:() => pictures.shift() ?? video(3)});
     await stream.next({video:true});
     await stream.receive(commands(1,ready('stop',stopTurn)));
-    // Android can drop a picture that the peer still saw, so a newer stamp alone proves nothing.
-    await stream.receive(commands(2,ready('old',phone),ready('dropped',phone,99)));
-    await stream.next({video:true});
-    stream.redirect({forgetPictures:true});
-    await stream.receive(commands(3,ready('new',phone,2)));
-    assert.deepEqual(calls.filter(c => c.op === 'skydive_tell').map(c => c.params.old),[true,true,undefined]);
+    // Without its picture, Android gets it as a tell, which never starts a call or message.
+    await stream.receive(commands(2,ready('old',phone)));
+    assert.deepEqual(told(calls),[phone.text]);
+    assert.equal(calls.filter(c => c.op === 'skydive_ink').length,0);
     await stream.stop();
   }
   {

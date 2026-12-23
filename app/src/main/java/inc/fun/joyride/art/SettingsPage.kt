@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.method.LinkMovementMethod
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -90,6 +91,13 @@ internal class SettingsPage(context: Context, version: String, groups: List<Pair
     }
 
     private fun row(setting: Setting) = object : LinearLayout(context) {
+        /** Halo can press a row and the session can end before the release, which would no longer look like Halo's. */
+        var pressedLive = false
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) pressedLive = live()
+            return super.dispatchTouchEvent(event)
+        }
+
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(info)
             info.className = Button::class.java.name
@@ -103,7 +111,10 @@ internal class SettingsPage(context: Context, version: String, groups: List<Pair
         val value = words("", 15f, GREY).apply { gravity = Gravity.END }
         addView(words(context.getString(setting.title), 17f), LayoutParams(0, WRAP_CONTENT, 3f))
         addView(value, LayoutParams(0, WRAP_CONTENT, 2f).apply { marginStart = context.dp(12) })
-        setOnClickListener { if (setting.personal && live()) locked() else setting.tap() }
+        setOnClickListener {
+            if (setting.personal && (live() || pressedLive)) locked() else setting.tap()
+            pressedLive = false
+        }
         updates.add {
             visibility = if (setting.shown()) VISIBLE else GONE
             val now = setting.value()

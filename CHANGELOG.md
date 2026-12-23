@@ -2,6 +2,15 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.5.0
+
+- A more natural English voice: Halo can read English with your own speech server, such as Kokoro, under **Settings → Voice server**. The text it reads goes to that server. The phone's voice takes over when it can't be reached.
+- Fixed: cancelling could miss a second call or text that Halo was still looking up.
+- Fixed: a call or text could start from an answer whose picture was gone. Halo now needs a current picture for these.
+- Fixed: with **My server**, “send it to Dina” could count as a yes for דנה.
+- While you mute the microphone, Halo can't use its own app, so it can't unmute itself.
+- A note that Halo remembers while **Memory** is open is no longer lost when you save.
+
 ## 0.4.9
 
 - Close Halo with the small × at the right edge of the screen. Turn it off in Settings if you don't want it.

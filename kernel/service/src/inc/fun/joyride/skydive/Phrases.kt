@@ -47,6 +47,10 @@ internal object Phrases {
         Line("Okay, my $setting is $value now.", "סבבה, ${settings.getValue(setting)} עכשיו $value.")
     fun modelChanged(name: String) = Line("Okay, I'll use $name from the next time you start me.",
         "סבבה, מהפעם הבאה אשתמש ב-$name.")
+    fun voiceChanged(voice: EnglishVoice) = if (voice == EnglishVoice.SERVER) Line("Okay, your voice server reads English now.", "סבבה, שרת הקול שלך מקריא עכשיו אנגלית.")
+        else Line("Okay, I'm back to the phone's voice.", "סבבה, חזרתי לקול של הטלפון.")
+    val noVoiceServer = Line("Your voice server isn't set up yet. Close me, then open Halo, Settings, Voice server.",
+        "שרת הקול שלך עדיין לא מוגדר. אפשר לסגור אותי ולפתוח את Halo, Settings, Voice server.")
     val noServer = Line("Your server isn't set up yet. Open my settings and tap Server details.",
         "השרת שלך עדיין לא מוגדר. אפשר לפתוח את ההגדרות שלי וללחוץ על Server details.")
     val noSetting = Line("I don't have that option. Say open your settings to see them all.",

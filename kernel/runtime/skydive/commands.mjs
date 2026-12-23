@@ -167,7 +167,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
     resetCursor(voiceStop && pending.size === 0);
     // Keep only IDs. Late deltas and final updates can still arrive after
     // steering, a window change, a safety hold or a temporary link loss.
-    for (const [id, {stamp}] of pending) pending.set(id, {gone:true, stamp});
+    for (const id of pending.keys()) pending.set(id, {gone:true});
   }
   // A cancelled or skipped transition must not turn a drag into a stationary
   // long press, or leave Command down for an unrelated letter.
@@ -209,7 +209,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
         if (op !== 'ready') throw Error('Invalid command update');
         pending.delete(id);
         completed.add(id);
-        ready.push({id, stamp, late:unsaid.delete(id) ? undefined : command});
+        ready.push({id, late:unsaid.delete(id) ? undefined : command});
         continue;
       }
       if (op === 'begin' && previous === undefined) {
@@ -353,7 +353,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
         if (!command || (started !== revision && !terminal)) {
           // The screen moved on, but the user still waits for the answer.
           const answer = started >= quiet ? late ?? command : undefined;
-          acknowledge(id, answer && await tell?.(answer, stamp) ? 'succeeded' : 'skipped');
+          acknowledge(id, answer && await tell?.(answer) ? 'succeeded' : 'skipped');
           continue;
         }
         // Mac Live Voice can send several stops on the same channel. End
@@ -371,7 +371,7 @@ export function commandEvents(execute, stop, resetCursor, endVoiceTurn, holding,
         // act twice on a spent observation.
         if (occupied || (command.type === 'computer.scroll' && wheel.has(stamp))) {
           if (breaksSequence(command.type)) interrupt();
-          acknowledge(id, occupied && await tell?.(command, stamp) ? 'succeeded' : 'skipped');
+          acknowledge(id, occupied && await tell?.(command) ? 'succeeded' : 'skipped');
           continue;
         }
         const result = await execute(command, ++serial, stamp, previousTap);

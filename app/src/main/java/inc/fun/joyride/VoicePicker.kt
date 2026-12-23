@@ -44,7 +44,10 @@ internal class VoicePicker private constructor(private val activity: Activity) {
     private val dialog: AlertDialog = builder.setTitle(R.string.voice)
         .setView(ScrollView(context).apply { addView(list) })
         .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(R.string.save) { _, _ -> chosen.forEach { (language, voice) -> settings.save(language, voice) } }
+        .setPositiveButton(R.string.save) { _, _ ->
+            chosen.forEach { (language, voice) -> settings.save(language, voice) }
+            MainActivity.update()
+        }
         .setOnDismissListener {
             closed = true
             engine.shutdown()

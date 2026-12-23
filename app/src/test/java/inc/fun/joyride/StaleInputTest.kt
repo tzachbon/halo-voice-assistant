@@ -6,13 +6,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StaleInputTest {
-    @Test fun noCallOrMessageFromBeforeAStopStarts() {
+    @Test fun noCallOrMessageStartsWithoutACurrentPicture() {
         // Direction marks do not hide a command.
-        for (text in listOf("@call Dana", "@\u200fcall Dana", "@s\u200ems/he Dana | hi", "@whatsapp Dana | hi")) {
-            assertTrue(text, tooLate(PhoneCommand.parse(text), true))
-            assertFalse(text, tooLate(PhoneCommand.parse(text), false))
-        }
-        for (text in listOf("@open Clock", "It is ten.")) assertFalse(text, tooLate(PhoneCommand.parse(text), true))
+        for (text in listOf("@call Dana", "@\u200fcall Dana", "@s\u200ems/he Dana | hi", "@whatsapp Dana | hi")) assertTrue(text, needsPicture(PhoneCommand.parse(text)))
+        for (text in listOf("@open Clock", "It is ten.")) assertFalse(text, needsPicture(PhoneCommand.parse(text)))
     }
 
     @Test fun aTouchAimedAtAnotherPanelStateIsRefused() {

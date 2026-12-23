@@ -60,6 +60,11 @@ class HaloTest {
         assertNull(Memory.match(notes, ""))
     }
 
+    @Test fun aNoteFromHaloSurvivesAnOpenMemoryForm() {
+        assertEquals(listOf("A", "C", "D"), Memory.merge(listOf("A", "B"), listOf("A", "B", "C"), listOf("A", "D")))
+        assertEquals(listOf("C"), Memory.merge(listOf("A"), listOf("C"), listOf("A")))
+    }
+
     @Test fun theGreetingReadsNaturallyWithoutAName() {
         assertEquals(Line("Hey, how can I help?", "היי, איך אפשר לעזור?"), Phrases.greeting(""))
         assertEquals("Hey Alex, how can I help?", Phrases.greeting("Alex").english)

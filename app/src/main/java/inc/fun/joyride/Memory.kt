@@ -42,6 +42,9 @@ internal class Memory(context: Context) {
             return next.takeIf { note.isNotEmpty() && next.sumOf(String::length) <= MAX_CHARS }
         }
 
+        /** The user's [edited] notes, with what Halo remembered or forgot since [before] while the form was open. */
+        fun merge(before: List<String>, edited: List<String>, now: List<String>) = edited - (before - now.toSet()).toSet() + (now - before.toSet())
+
         fun match(notes: List<String>, raw: String): String? {
             val words = clean(raw)
             if (words.isEmpty()) return null

@@ -472,7 +472,8 @@ class MainActivity : ComponentActivity() {
             setText(text)
         }
         val name = field(R.string.memory_name, memory.name, 1)
-        val notes = field(R.string.memory_notes, memory.notes.joinToString("\n"), 5)
+        val before = memory.notes
+        val notes = field(R.string.memory_notes, before.joinToString("\n"), 5)
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
@@ -483,7 +484,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.save) { _, _ ->
                 memory.name = name.text.toString()
-                val lines = notes.text.lines().map(Memory::clean).filter { it.isNotEmpty() }
+                val lines = Memory.merge(before, notes.text.lines().map(Memory::clean).filter { it.isNotEmpty() }, memory.notes)
                 var skipped = false
                 memory.notes = lines.fold(emptyList()) { all, line -> Memory.remember(all, line) ?: all.also { skipped = true } }
                 if (skipped) Toast.makeText(this, R.string.memory_trimmed, Toast.LENGTH_LONG).show()
@@ -492,9 +493,9 @@ class MainActivity : ComponentActivity() {
     }
 
     // ponytail: one plain dialog until this has proved fast enough to keep.
-    /** The form for the user's own server. Saving it also starts using it. */
-    private fun editServer() {
-        val server = ServerSettings(this)
+    /** The form for one of the user's own servers. Saving it also starts using it. [speech] is the one that reads aloud. */
+    private fun editServer(speech: Boolean = false) {
+        val server = ServerSettings(this, if (speech) ServerSettings.SPEECH else ServerSettings.ANSWERS)
         fun field(hint: Int, text: String, type: Int) = EditText(this).apply {
             setHint(hint)
             contentDescription = getString(hint)
@@ -503,22 +504,26 @@ class MainActivity : ComponentActivity() {
         }
         val address = field(R.string.server_address, server.address, InputType.TYPE_TEXT_VARIATION_URI)
         val model = field(R.string.server_model, server.model, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val key = field(if (server.hasKey) R.string.server_key_saved else R.string.server_key, "", InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val voice = field(R.string.server_voice, server.voice, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val key = field(if (server.hasKey) R.string.server_key_saved else if (speech) R.string.server_key_optional else R.string.server_key, "",
+            InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
-            addView(TextView(context).apply { setText(R.string.server_notice) })
-            for (view in listOf(address, model, key)) addView(view)
+            addView(TextView(context).apply { setText(if (speech) R.string.voice_server_notice else R.string.server_notice) })
+            for (view in listOfNotNull(address, model, voice.takeIf { speech }, key)) addView(view)
         }
-        val shown = AlertDialog.Builder(this).setTitle(R.string.model_server).setView(ScrollView(this).apply { addView(form) })
+        val shown = AlertDialog.Builder(this).setTitle(if (speech) R.string.voice_server else R.string.model_server)
+            .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.server_save, null).show()
         dialog = shown
         // Set here so a mistake keeps the dialog and its text open.
         shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val clean = ServerSettings.clean(address.text.toString())
-            if (clean == null || model.text.isBlank()) return@setOnClickListener Toast.makeText(this, R.string.server_invalid, Toast.LENGTH_LONG).show()
+            if (clean == null || model.text.isBlank() || speech && voice.text.isBlank()) return@setOnClickListener Toast.makeText(this,
+                if (speech) R.string.voice_server_invalid else R.string.server_invalid, Toast.LENGTH_LONG).show()
             val had = server.hasKey
-            server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null })
+            server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null }, voice.text.toString())
             if (had && !server.hasKey) Toast.makeText(this, R.string.server_key_removed, Toast.LENGTH_LONG).show()
             server.enabled = true
             shown.dismiss()
@@ -567,6 +572,15 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }) {
                     // Dismissing the dialog also closes its speech engine.
                     dialog = VoicePicker.show(this)
+                },
+                Setting(R.string.english_voice, { look.englishVoice.label }) {
+                    choose(R.string.english_voice, EnglishVoice.entries, look.englishVoice) {
+                        look.englishVoice = it
+                        if (look.englishVoice != it) if (live) stopFirst() else editServer(speech = true)
+                    }
+                },
+                Setting(R.string.voice_server, { getString(if (ServerSettings(this, ServerSettings.SPEECH).model.isEmpty()) R.string.not_set_up else R.string.ready) }, personal = true) {
+                    editServer(speech = true)
                 },
                 Setting(R.string.setting_speed, { look.speed.label }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
             R.string.settings_look to listOf(

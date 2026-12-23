@@ -19,7 +19,7 @@ import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.*
 
 /**
- * Halo's own settings, shown over any app during a session and in a dialog on Home. Each tap applies at once.
+ * Halo's own settings, shown over any app during a session. Each tap applies at once.
  * [details] opens the server form, which needs a keyboard.
  */
 internal class SettingsPanel(context: Context, details: () -> Unit, done: () -> Unit) : LinearLayout(context) {

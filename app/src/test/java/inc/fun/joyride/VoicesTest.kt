@@ -52,7 +52,7 @@ class VoicesTest {
     @Test fun theUsersOwnWordsSwitchBetweenEnglishAndHebrew() {
         assertEquals("he", Voices.spoken("en", "תתקשר לדנה"))
         assertNull(Voices.spoken("he", "תתקשר לדנה"))
-        assertEquals("en", Voices.spoken("he", "please call Dana now"))
+        for (text in listOf("please call Dana now", "text Dana hi", "call Dana")) assertEquals(text, "en", Voices.spoken("he", text))
         for (last in listOf("he", "en", "fr")) assertNull(last, Voices.spoken(last, "OK"))
         assertNull(Voices.spoken("fr", "appelle Dana maintenant"))
     }

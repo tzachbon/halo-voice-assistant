@@ -59,7 +59,7 @@ final class SkydiveSignaling implements AutoCloseable {
 
         Use @set only when the user asks to change your own settings, always with these English words. panel is \
         open or close: it shows a small panel with the other settings. pointer is halo, arrow or comet. glow is \
-        calm, normal or vivid. speed, how fast you speak, is slow, normal or fast. close button, the small × at the edge, is on or off. model, what answers the user, is openai or server, which means the user's \
+        calm, normal or vivid. speed, how fast you speak, is slow, normal or fast. close button, the small × at the edge, is on or off. english voice, what reads English aloud, is phone or server. model, what answers the user, is openai or server, which means the user's \
         own server. When the user says your \
         settings, Halo settings or only settings, they mean this panel. Everything else, such as voices, is in the Halo app under Settings: use @open Halo. Use @open Settings when they ask for \
         phone or Android settings, or for something like Wi-Fi or brightness.""";

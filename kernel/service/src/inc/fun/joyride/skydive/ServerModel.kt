@@ -129,7 +129,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null && Consent.refuses(text, question.toCall)) {
                     first?.cancel()
                     owner.tell(Phrases.cancelled)
-                } else if (question != null && Consent.agrees(text, question.toCall, question.name)) {
+                } else if (question != null && Consent.agrees(text, question.toCall, question.names)) {
                     // The server has no part in this, so it cannot change who or what.
                     first?.cancel()
                     if (question.act()) {

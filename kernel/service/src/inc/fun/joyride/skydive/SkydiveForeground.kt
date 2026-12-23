@@ -24,8 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
-/** A call or message that was decided before the user stopped the last turn must not start. */
-internal fun tooLate(command: PhoneCommand?, old: Boolean) = old && command?.verb in setOf("call", "sms", "whatsapp")
+/** A call or message starts only from a current picture. Without one it can be from before a stop, or from words on another screen. */
+internal fun needsPicture(command: PhoneCommand?) = command?.verb in setOf("call", "sms", "whatsapp")
 
 /** A touch aimed before Halo's panel appeared or went away could hit something else. */
 internal fun missesPanel(method: String, p: JSONObject, panels: Int) =
@@ -146,6 +146,8 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         if (value) confirmation.drop()
         microphone?.mute(value)
+        // Halo's own app is usable only while the microphone is on.
+        observe()
     }
 
     private var voiced = 0L
@@ -164,6 +166,8 @@ class SkydiveForeground : android.app.Service() {
     private val actions by lazy { PhoneActions(ax) }
     // One at a time, so two requests keep their order.
     private val contacts = Executors.newSingleThreadExecutor()
+    // Changes when the user cancels, so a contact that is still being looked up is not called afterwards.
+    private var requests = 0
     private val waiting = Any()
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
@@ -214,6 +218,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun gestureAgain() {
         if (!spoken.cancel()) return end()
         confirmation.drop()
+        requests++
         // This one replaces the announcement that is still being read.
         told = shown(Phrases.cancelled)
         spoken.urgent { speech?.say(Phrases.cancelled) }
@@ -284,9 +289,10 @@ class SkydiveForeground : android.app.Service() {
         }
         if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
         // Comparing everyone in a long contact list takes a moment.
+        val mine = requests
         contacts.execute {
             val found = runCatching { actions.person(target) }.getOrElse { Person.Unclear(Phrases.noContact(target)) }
-            main.post { if (active === this) reach(command, found, request, { tell(it) }, done) }
+            main.post { if (active !== this || mine != requests) done(false) else reach(command, found, request, { tell(it) }, done) }
         }
     }
 
@@ -294,7 +300,7 @@ class SkydiveForeground : android.app.Service() {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
         if (request != null && !(toCall && !person.close && Consent.plainCall(command.target, request))) {
-            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall, person.name) { contact(command, person) })
+            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall, listOf(person.name, command.target)) { contact(command, person) })
             return done(false)
         }
         // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.
@@ -396,8 +402,7 @@ class SkydiveForeground : android.app.Service() {
             // The screen changed or cannot be used, but the user still waits for the answer.
             val text = p.optString("text")
             val command = PhoneCommand.parse(text)
-            if (tooLate(command, p.optBoolean("old"))) {
-                // It was decided before the user stopped the last turn, or no picture can prove otherwise.
+            if (needsPicture(command)) {
                 if (target != null) return done(false)
                 say(Phrases.cannotSee)
                 return done(true)

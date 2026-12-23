@@ -26,6 +26,12 @@
     <string name="setting_model">Model (from the next session)</string>
     <string name="server_details">Server details</string>
     <string name="server_save">Save and use</string>
+    <string name="english_voice">English is read by</string>
+    <string name="voice_server">Voice server</string>
+    <string name="voice_server_notice">Halo sends the English text it reads aloud to this server, including names and messages, and the server answers with speech. It works with servers that have OpenAI’s /audio/speech, such as Kokoro. When it can’t be reached, the phone reads instead.</string>
+    <string name="voice_server_invalid">Enter an https address, a model name and a voice.</string>
+    <string name="server_voice">Voice, such as af_heart</string>
+    <string name="server_key_optional">API key, if the server needs one</string>
     <string name="setting_button">Close button</string>
     <string name="settings_session">This session</string>
     <string name="settings_look">Look</string>
@@ -74,7 +80,7 @@
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="working">Working</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT, or with your own server if you choose one. Tap the Halo notification to end control.</string>
-    <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT. If you choose your own server, it gets your words as text and the rest instead. An online voice sends the text it reads to its provider.</string>
+    <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT. If you choose your own server, it gets your words as text and the rest instead. Halo prefers an online voice when it sounds better, and that voice’s provider gets the text it reads.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>

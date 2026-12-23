@@ -73,7 +73,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   let stopped, reading = false, acting = false, cursor, frame, stream_id, showCursor, foreground, wheel;
   let drag, edit, sleeping, modifierTimer, modifiers = [];
   let liveVoice = false, ink = false;
-  let sequence = -1, refresh, covers = 0, inputEpoch = 0, lastStamp = -1, current, resample = false;
+  let sequence = -1, refresh, covers = 0, inputEpoch = 0, lastStamp = -1, resample = false;
   const pictures = new Map();
   function endDrag() {
     if (!drag) return;
@@ -168,7 +168,6 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       if (fresh) lastStamp = stamp;
       if (epoch === inputEpoch && fresh) {
         pictures.set(image.input_video_capture_ntp_ms, frame);
-        current?.add(image.input_video_capture_ntp_ms);
         // A release can still refer to the button-down picture after
         // many intervening video frames. Pin only that one observation.
         if (pictures.size > 64) {
@@ -283,7 +282,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     const key = keyboard?.key;
     if (!keyboard && body.type !== 'computer.text') edit = undefined;
     if (edit?.finished && body.type !== 'computer.release') edit = undefined;
-    if (!pictures.has(input_video_capture_ntp_ms) && await tell(body, input_video_capture_ntp_ms)) return {};
+    if (!pictures.has(input_video_capture_ntp_ms) && await tell(body)) return {};
     if (!pictures.has(input_video_capture_ntp_ms) && edit?.stamp !== input_video_capture_ntp_ms) {
       events.interrupt();
       return {interrupted:true};
@@ -355,7 +354,7 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
       const picture = pictures.get(input_video_capture_ntp_ms), turn = events.quiet;
       const shown = await rpc('skydive_ink', {stream_id, input_window:picture.input_window,
         ...desktopInk(body, picture)});
-      return {interrupted:shown !== true && !(turn === events.quiet && await tell(body, input_video_capture_ntp_ms))};
+      return {interrupted:shown !== true && !(turn === events.quiet && await tell(body))};
     }
     if (body.type === 'computer.label') {
       // An annotation is output, never keyboard input or an approval.
@@ -389,12 +388,11 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
     return execute({...decoded, ...source}, undefined, drag ? 'move' : undefined);
   }
   // A spoken answer or an @ command does not depend on the screen, so it needs no picture.
-  async function tell({type, tool, text}, stamp) {
+  // Android refuses a call or message here, so the peer has to ask again from a current picture.
+  async function tell({type, tool, text}) {
     if (!liveVoice || !ink || stopped || events.paused || type !== 'computer.ink' || tool !== 'text1' ||
         typeof text !== 'string' || !text.trim() || text.length > 8192) return false;
-    // Android starts no call or message that was decided before the last stop. Only a picture from
-    // after the stop proves otherwise.
-    return await rpc('skydive_tell', {stream_id, text, ...(current && !current.has(stamp) && {old:true})}) === true;
+    return await rpc('skydive_tell', {stream_id, text}) === true;
   }
   const events = commandEvents(async (...args) => {
     try { return await dispatch(...args); }
@@ -442,7 +440,6 @@ export async function openSkydive(app, call, signal, task, onFailure, retainDisp
   }, liveVoice ? () => {
     // The next spoken instruction needs its own post-stop observation.
     pictures.clear();
-    current = new Set();
     inputEpoch++;
     resample = true;
   } : undefined, () => drag ? 'held' : modifiers.length ? 'editing' : undefined, tell);
