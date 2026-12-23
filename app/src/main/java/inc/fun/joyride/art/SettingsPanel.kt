@@ -47,11 +47,11 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
             }, WRAP_CONTENT, WRAP_CONTENT)
         }, MATCH_PARENT, WRAP_CONTENT)
         heading(R.string.setting_pointer)
-        row(Pointer.entries, 3, { look.pointer }) { look.pointer = it }
+        row(Pointer.entries, { look.pointer }) { look.pointer = it }
         heading(R.string.setting_glow)
-        row(Glow.entries, 3, { look.glow }) { look.glow = it }
+        row(Glow.entries, { look.glow }) { look.glow = it }
         heading(R.string.setting_speed)
-        row(Speed.entries, 3, { look.speed }) { look.speed = it }
+        row(Speed.entries, { look.speed }) { look.speed = it }
         addView(words(R.string.settings_hint, 14f, 0xffb4b4ba.toInt()), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(14)
         })
@@ -68,8 +68,8 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
     private fun heading(text: Int) = addView(words(text, 14f, 0xffb4b4ba.toInt()).apply { isAccessibilityHeading = true },
         LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
 
-    private fun <E : Enum<E>> row(options: List<E>, columns: Int, now: () -> E, choose: (E) -> Unit) {
-        val row = LinearLayout(context).apply { weightSum = columns.toFloat() }
+    private fun <E : Enum<E>> row(options: List<E>, now: () -> E, choose: (E) -> Unit) {
+        val row = LinearLayout(context).apply { weightSum = options.size.toFloat() }
         for (option in options) row.addView(choice(option, now, choose), LayoutParams(0, WRAP_CONTENT, 1f).apply {
             setMargins(context.dp(3), context.dp(6), context.dp(3), 0)
         })

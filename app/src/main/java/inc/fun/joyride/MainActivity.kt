@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
     private fun show(next: Page, rebuild: Boolean = false) {
         if (::page.isInitialized && page == next && !rebuild) return
         offerWidget = false
+        if (next != Page.ASSISTANT) awaitingAssistant = false
         page = next
         val intro = (current as? WelcomeView)?.takeIf {
             next == Page.SIGN_IN && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
@@ -416,7 +417,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun finishAssistant() {
-        awaitingAssistant = false
         setup.edit().putBoolean("asked_assistant", true).apply()
         show(Page.HOME)
     }

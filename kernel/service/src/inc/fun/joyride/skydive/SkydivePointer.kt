@@ -36,8 +36,7 @@ internal class SkydivePointer(context: Context) : FrameLayout(context) {
     private var time = 0f
     private var heard = 0f
     private var loud = 0f
-    private val cursor = ImageView(context).apply {
-    }
+    private val cursor = ImageView(context)
     // Animate only rotation, around the tip. Gliding and pressing own translation and scale.
     private val idle = CursorIdle()
     private val rocking = ValueAnimator.ofFloat(0f, 1f).apply {
