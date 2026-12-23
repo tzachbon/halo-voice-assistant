@@ -404,7 +404,7 @@ class SkydiveForeground : android.app.Service() {
         }
         controls?.targetChanged(next != null)
         // Without a usable window, such as on a password field, every action is refused.
-        if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window" else "window ready")
+        if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window: ${ax.hidden}" else "window ready")
         target = next
         interruptInput()
     }

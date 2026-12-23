@@ -70,6 +70,11 @@ class ServerChatTest {
         assertEquals(id, messages.getJSONObject(3).getString("tool_call_id"))
     }
 
+    @Test fun theLogNeverRepeatsAWordFromTheServer() {
+        assertEquals("tap", ServerChat.known("tap"))
+        assertEquals("other", ServerChat.known("Dana Levi"))
+    }
+
     @Test fun madeUpIdsNeverRepeatInALongConversation() {
         val chat = chat()
         lateinit var body: JSONObject

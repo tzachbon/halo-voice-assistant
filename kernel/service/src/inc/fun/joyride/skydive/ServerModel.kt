@@ -20,7 +20,8 @@ import kotlin.coroutines.resume
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
     private val language: () -> String) : AssistantModel, Listener.Events {
     private companion object {
-        const val STEPS = 12
+        // About two minutes. A game or a long form needs many, and the user can always stop it or say "go on".
+        const val STEPS = 40
         // Long enough for most screens to finish changing. Android also refuses screenshots less than 333 ms apart.
         const val SETTLE_MS = 450L
         // A tap can open something else. Give the window time to change before the next action checks it.
@@ -189,10 +190,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             owner.working()
-            mark("asking")
-            val body = chat.ask(if (seen == null) text else "$text\n\n(The picture is ${seen.size} pixels.)", seen?.data)
+            mark(if (seen == null) "asking without a picture" else "asking")
+            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
             val calls = chat.read(send(body))
-            mark("answered with ${calls.size}")
+            mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(Phrases.serverFailed)
             var over = false
             var dropped = false
@@ -216,8 +217,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (over || said) return
             delay(SETTLE_MS)
             next = picture() ?: return owner.tell(Phrases.cannotSee)
-            text = "The screen now."
+            // A long task can outlast the conversation that is kept.
+            text = "The screen now. The request was: $request"
         }
+        mark("step limit")
         owner.tell(Phrases.tooManySteps)
     }
 

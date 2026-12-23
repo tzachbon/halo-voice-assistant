@@ -1,0 +1,3 @@
+- Long tasks no longer stop after 12 rounds. Halo pauses after 40, and "go on" continues.
+- When Halo can't use the open screen, such as some sign-in pages, it says why.
+- GPT-Live passes on every question about the screen.

@@ -310,6 +310,19 @@ class ConversationTest {
         hears("It is ten.")
     }
 
+    /** A game needs far more rounds than the conversation keeps, so the request has to come along. */
+    @Test fun aLongTaskKeepsItsRequestAndCanGoOn() {
+        repeat(40) { next("tap" to """{"x":4,"y":600}""") }
+        say("play the game")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        hears(Phrases.tooManySteps.english)
+        assertEquals(40, asked.size)
+        assertTrue(asked.last(), "play the game" in asked.last())
+        next("reply" to """{"text":"Checkmate."}""")
+        say("go on")
+        hears("Checkmate.")
+    }
+
     private fun user(text: String) {
         waitFor("Halo to listen") { hearing != null }
         driver.runOnMainSync {

@@ -90,29 +90,34 @@ class SkydiveWindows : AccessibilityService() {
 
     data class Target(val id: Int, val app: String, val keyboard: Int?, val editor: AccessibilityNodeInfo?,
                       val input: Binding? = null)
+    /** Why the last [target] was null, for the log. */
+    var hidden = ""
+        private set
+    private fun none(why: String): Target? { hidden = why; return null }
+
     fun target(): Target? {
         if (instance !== this || getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked ||
-            !getSystemService(PowerManager::class.java)!!.isInteractive) return null
+            !getSystemService(PowerManager::class.java)!!.isInteractive) return none("locked")
         val all = windows
-        val focused = all.firstOrNull { it.isFocused } ?: return null
-        if (focused.displayId != 0) return null
+        val focused = all.firstOrNull { it.isFocused } ?: return none("nothing has the focus")
+        if (focused.displayId != 0) return none("another display")
         if (binding?.window != focused.id) binding = null
         val root = focused.root
         // A system window must identify itself through its tree, never a stale editor binding.
-        if (focused.type != AccessibilityWindowInfo.TYPE_APPLICATION && root == null) return null
+        if (focused.type != AccessibilityWindowInfo.TYPE_APPLICATION && root == null) return none("system window without content")
         val input = if (root == null) {
-            val bound = binding ?: return null
-            val ime = inputMethod ?: return null
-            val info = ime.currentInputEditorInfo ?: return null
+            val bound = binding ?: return none("app without content")
+            val ime = inputMethod ?: return none("app without content")
+            val info = ime.currentInputEditorInfo ?: return none("app without content")
             if (!focused.isActive || !ime.currentInputStarted || ime.currentInputConnection == null ||
-                !bound.matches(focused.id, info.packageName, info.inputType)) return null
+                !bound.matches(focused.id, info.packageName, info.inputType)) return none("app without content")
             bound
         } else null
-        val pkg = root?.packageName?.toString() ?: input?.app ?: return null
+        val pkg = root?.packageName?.toString() ?: input?.app ?: return none("no app name")
         // Halo's own app is fine too. Its settings that are only for the user refuse Halo's touches themselves.
-        if (!navigationAllowed(focused.type, pkg, root)) return null
+        if (!navigationAllowed(focused.type, pkg, root)) return none("system screen")
         val field = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (field != null && (field.isPassword || SkydiveEditor.sensitive(field.inputType))) return null
+        if (field != null && (field.isPassword || SkydiveEditor.sensitive(field.inputType))) return none("password field")
         return Target(focused.id, pkg, all.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.id,
             field?.takeIf { it.isEditable }, input)
     }

@@ -2,6 +2,13 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.6.1
+
+- With **My server** and **GPT-Live**, Halo no longer gives up on a long task after 12 rounds. It now pauses after 40, and “go on” continues.
+- When Halo can't use the open screen, such as some sign-in pages, it now says why.
+- GPT-Live is now told to pass on every question about the screen instead of answering that it can't look.
+- The log on your phone now names the kind of each action, and why a screen could not be used.
+
 ## 0.6.0
 
 - New: **GPT-Live** under **Settings → Model**. It hears you while it talks, so you can interrupt Halo. It uses your ChatGPT plan, and your own server does the work on the screen. This is an experiment: OpenAI can block it at any time.
