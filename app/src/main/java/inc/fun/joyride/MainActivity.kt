@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
             field = step
         }
     private var accessDenied = false
+    // Only OpenAI voice needs Skydive access.
+    private val blocked get() = accessDenied && !ServerSettings(this).enabled
     // The user was asked to choose the assistant. Halo starts when they come back with it chosen.
     private var awaitingAssistant = false
     private var widgetStart = false
@@ -245,13 +247,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is HomeView -> {
-                if ((accessDenied || awaitingLogin) && !live) {
-                    if (signing || (accessDenied && (!awaitingLogin || signInError != null))) {
+                if ((blocked || awaitingLogin) && !live) {
+                    if (signing || (blocked && (!awaitingLogin || signInError != null))) {
                         return view.showAccount(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
                     }
                     message = signInError.orEmpty()
                     awaitingLogin = false
-                    accessDenied = false
+                    if (!ServerSettings(this).enabled) accessDenied = false
                 }
                 if (controlsWait.deadline != 0L && visible.value === this) {
                     main.removeCallbacks(reconnectTimeout)
@@ -539,6 +541,7 @@ class MainActivity : ComponentActivity() {
             }
             server.enabled = mine.isChecked
             shown.dismiss()
+            refresh()
         }
     }
 
@@ -628,7 +631,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVoice() {
-        if (page != Page.HOME || accessDenied || signing || live || pendingStart) return
+        if (page != Page.HOME || blocked || signing || live || pendingStart) return
         offerWidget = false
         message = ""
         if (!login.signedIn) return show(Page.SIGN_IN)

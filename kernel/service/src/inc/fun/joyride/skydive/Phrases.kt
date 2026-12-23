@@ -87,8 +87,12 @@ internal object Phrases {
         "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור בתפריט Allow calls, texts and calendar.")
     fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
-    fun confirmPerson(call: Boolean, name: String) = if (call) Line("Do you want me to call $name?", "להתקשר אל $name?")
-        else Line("Do you want me to text $name?", "לשלוח הודעה אל $name?")
+    /** Everything a yes would allow, so the user hears who and what. */
+    fun confirm(verb: String, name: String, message: String) = when (verb) {
+        "call" -> Line("Should I call $name?", "להתקשר אל $name?")
+        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?")
+        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?")
+    }
     fun sameName(name: String) = Line("You have more than one contact named $name. Which number should I use?",
         "יש יותר מאיש קשר אחד בשם $name. באיזה מספר להשתמש?")
     fun whichContact(names: List<String>) = Line("I found ${names.joinToString(" and ")}. Which one?",

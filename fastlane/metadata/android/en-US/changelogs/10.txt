@@ -1,0 +1,3 @@
+- My server reads every text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”.
+- My server works without Skydive access. You still sign in with ChatGPT.
+- Fixed: Halo could call a number you had just deleted or changed.

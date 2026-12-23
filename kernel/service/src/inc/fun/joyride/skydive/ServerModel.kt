@@ -59,7 +59,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun interrupt() {}
     override fun cover() { moved = true }
 
-    private val consent = Consent()
+    private var heard = ""
     private var switching = true
     private var failures = 0
 
@@ -117,11 +117,22 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
-        consent.heard(text)
+        heard = text
+        val question = owner.question()
         val first = early
         early = null
         task = scope.launch {
-            try { work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first) }
+            try {
+                if (question != null && Consent.refuses(text)) owner.tell(Phrases.cancelled)
+                else if (question != null && Consent.agrees(text, question.toCall)) {
+                    // The server has no part in this, so it cannot change who or what.
+                    first?.cancel()
+                    if (question.act()) {
+                        delay(SETTLE_MS)
+                        work("The user said yes, and Halo opened the WhatsApp chat with the message in it. Press Send if the picture shows that chat.", null)
+                    }
+                } else work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first)
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
@@ -140,7 +151,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private suspend fun work(request: String, first: Deferred<Picture?>?) {
         var text = request
-        val cancels = owner.cancels
         var next = first?.await() ?: picture()
         repeat(STEPS) {
             val seen = next
@@ -155,13 +165,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             var said = false
             for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
-                // What follows can depend on a call or message, such as an answer that it was sent.
-                while (i > 0 && owner.pending) delay(BETWEEN_MS)
                 val before = owner.told
-                // The user cancelled what this answer started, so nothing else in it may run.
-                if (owner.cancels != cancels) { dropped = true; over = true }
                 val outcome = if (dropped) "skipped" else act(call, seen)
-                // A call, a text or an answer ends the turn, but not before the rest of the same request ran.
+                // An answer ends the turn, but not before the rest of the same request ran.
                 if (outcome == "finished" || outcome == "stopped") over = true
                 said = outcome == "said"
                 // The screen is not what the model saw, so the rest was aimed at something else.
@@ -185,18 +191,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     } ?: throw IOException()
 
-    /** Contacts someone the user asked for. Otherwise Halo asks first. */
-    private fun contact(verb: String, call: ToolCall, opened: () -> Unit = {}) {
-        val who = call.text("who")
-        val text = if (verb == "call") "" else call.text("message")
-        val person = consent.allows(verb, who)
-        if (person == null) {
-            consent.asking(verb, who)
-            return owner.tell(Phrases.confirmPerson(verb == "call", who))
-        }
-        owner.run(PhoneCommand(verb, person, text), { consent.asking(verb, person, it, message = verb != "call" && text.isEmpty()) }, opened)
-    }
-
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
     private suspend fun act(call: ToolCall, seen: Picture?): String {
         val a = call.arguments
@@ -205,17 +199,18 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
             "done" -> "finished"
-            // One question at a time, or a yes could mean either.
-            "call", "sms" -> contact(call.name, call).let { if (consent.waiting) "stopped" else "finished" }
+            // Halo asks about it or waits before it runs, so nothing that follows can count on it.
+            "call", "sms", "whatsapp" -> "stopped".also {
+                owner.run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
+            }
             "remember" -> "said".also { owner.run(command("remember", "note")) }
             "forget" -> "said".also { owner.run(command("forget", "words")) }
             "change_setting" -> "said".also { owner.run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
-            "whatsapp", "open_app" -> {
+            "open_app" -> {
                 var opened = false
                 moved = true
-                if (call.name == "open_app") owner.run(command("open", "name"), opened = { opened = true })
-                else contact("whatsapp", call) { opened = true }
+                owner.run(command("open", "name")) { opened = true }
                 if (opened) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }

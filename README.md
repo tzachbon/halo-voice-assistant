@@ -10,7 +10,7 @@ Halo is a modified copy of [Joyride](https://github.com/fundotinc/joyride), itse
 
 You need all of these:
 
-- **ChatGPT Pro with Skydive access.** Pro accounts in the EU/EEA, Switzerland and the UK don't have it. See [OpenAI's announcement](https://openai.com/index/meet-skydive/) for the full rules.
+- **ChatGPT Pro with Skydive access.** Pro accounts in the EU/EEA, Switzerland and the UK don't have it. See [OpenAI's announcement](https://openai.com/index/meet-skydive/) for the full rules. Only [your own server](#use-your-own-server) works without Skydive access.
 - **Android 13 or later** on an ARM phone, 32-bit or 64-bit.
 - **To be fine with an experiment.** Halo has been tried on one phone so far. It can misunderstand you or tap the wrong thing. It isn't an official Skydive client, so OpenAI can change or block its access at any time.
 
@@ -75,7 +75,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 
 - **Stop.** Hold the power button again, or tap the tile or the notification. A session also ends when the screen locks, and after 10 minutes.
 - **Calls and texts.** Say “call Dana” or “text Dana I'm late”. Halo reads it aloud, then waits 2.5 seconds. Hold the power button to cancel. If it can't read it aloud, it doesn't run.
-- **Everything else on the screen** has no such pause. That includes WhatsApp: Halo fills in the message, then presses Send on the screen.
+- **Everything else on the screen** has no such pause. That includes WhatsApp: Halo fills in the message, then presses Send on the screen. With your own server, Halo asks before it opens the chat.
 - **Apps.** Say “open Spotify”, then ask for what you want to do there.
 - **Memory.** Say “remember…” or “forget…”, or open **••• → Memory**. You can add your name there.
 - **Settings.** Say “open your settings” or “make your pointer Comet”, or open **••• → Settings**. You can change the pointer, the glow, how fast Halo speaks and what answers you.
@@ -94,7 +94,9 @@ Halo doesn't ask for Android 17's local network permission, so a server on your 
 
 **Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
 
-Halo calls or texts right away only after a direct request, such as “call Dana” or “send a message to Dana”. For anything else the model wants to send, Halo asks you first.
+Halo reads each text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change what you said yes to.
+
+You still sign in with ChatGPT, but your own server doesn't need Skydive access.
 
 You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** in the same place, or say “use OpenAI”. A change counts from the next session.
 

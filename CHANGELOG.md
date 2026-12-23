@@ -2,6 +2,13 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.6
+
+- **My server** reads every text and WhatsApp message back and sends it only after you say yes. It asks before calls too, except after a plain “call Dana”. The server can't change what you said yes to.
+- **My server** works without Skydive access. You still sign in with ChatGPT.
+- Fixed: Halo could call a number you had just deleted or changed.
+- A voice you chose on the phone also keeps online voices off when Halo falls back to English.
+
 ## 0.4.5
 
 - Fixed: “call Dan” could choose Dina when the phone had found Daniel. Halo now asks which one, also with OpenAI voice.

@@ -275,21 +275,24 @@ private class SystemVoice(private val context: Context, private val main: Handle
         engine.setLanguage(Locale.forLanguageTag(language)) >= TextToSpeech.LANG_AVAILABLE
 
     /** Sets the voice and returns the text it can read, or null when no voice can speak now. */
-    private fun prepare(words: Words, online: Boolean): String? {
+    private fun prepare(words: Words, allowed: Boolean): String? {
         if (voices.isEmpty()) voices = Voices.of(engine)
+        // Someone who chose a voice on the phone gets no online one instead, in any language.
+        val local = Voices.localOnly(voices.keys, settings.voice(words.language))
+        val online = allowed && !local
         if (voices.isEmpty()) {
             // Not every engine lists its voices, so let it choose.
-            if (useAny(words.language)) return words.text
-            if (words.english != null && useAny("en")) return words.english
-            if (words.exact) return null
+            fun mayUse(language: String) = useAny(language) && (!local || engine.voice?.isNetworkConnectionRequired == false)
+            if (mayUse(words.language)) return words.text
+            if (words.english != null && mayUse("en")) return words.english
+            if (words.exact || local) return null
             engine.defaultVoice?.let(engine::setVoice)
             return words.english ?: words.text
         }
         if (use(words.language, online)) return words.text
         // The engine's own choice could need the network, so take only a voice that can speak now.
         val found = use("en", online) && (words.english != null || !words.exact) ||
-            !words.exact && voices.keys.filter { it.installed && (!it.online || online && listOf(words.language, it.language).none { language ->
-                Voices.localOnly(voices.keys, settings.voice(language)) }) }.any(::use)
+            !words.exact && voices.keys.filter { it.installed && (!it.online || online && !Voices.localOnly(voices.keys, settings.voice(it.language))) }.any(::use)
         return if (found) words.english ?: words.text else null
     }
 
