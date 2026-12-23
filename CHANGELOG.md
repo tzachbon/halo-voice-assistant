@@ -2,6 +2,10 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.5.4
+
+- Fixed: scrolling threw the page almost three times too far. It now moves about as far as Halo's swipe.
+
 ## 0.5.3
 
 - Fixed: **My server** always said “Your server didn't answer” with servers that stream by default, such as some model routers.

@@ -10,10 +10,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
+import kotlin.math.abs
 
 /** A continued stroke keeps one Android pointer down across separate commands. Main thread only. */
 internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen: Rect,
     private val overlay: SkydiveOverlays, private val holdLimitMs: Long) {
+    private companion object {
+        // About 50 pixels a second. Android throws a page from 50 dp a second.
+        const val CREEP_PX = 8f
+        const val CREEP_MS = 150L
+    }
     private val main = Handler(Looper.getMainLooper())
     private var held: Touch? = null
     private var lastId = 0L
@@ -106,9 +112,21 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
                 "" -> {
                     val endX = p.getInt("to_x") * sx
                     val endY = p.getInt("to_y") * sy
-                    val path = at(x, y).apply { lineTo(endX, endY) }
                     overlay.point(endX, endY, false, 200)
-                    dispatch(StrokeDescription(path, 0, 200), done)
+                    val far = endY - y
+                    // Sideways, the throw is what turns a page or opens a menu.
+                    if (abs(far) <= abs(endX - x))
+                        return dispatch(StrokeDescription(at(x, y).apply { lineTo(endX, endY) }, 0, 200), done)
+                    // A finger that lifts at full speed throws the page almost three times too far, also when it rests first.
+                    // One that creeps over the last pixels leaves the page where it is.
+                    val part = 1 - minOf(CREEP_PX, abs(far) / 2) / abs(far)
+                    val nearX = x + (endX - x) * part
+                    val nearY = y + far * part
+                    val move = StrokeDescription(at(x, y).apply { lineTo(nearX, nearY) }, 0, 200, true)
+                    dispatch(move) { ok ->
+                        if (ok) dispatch(move.continueStroke(at(nearX, nearY).apply { lineTo(endX, endY) }, 0, CREEP_MS, false), done)
+                        else done(false)
+                    }
                 }
                 else -> done(false)
             }

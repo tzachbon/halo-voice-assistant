@@ -146,7 +146,7 @@ Reply in one short sentence, in the language the user speaks. Talk like a friend
 
         val TOOLS: JSONArray = JSONArray(listOf(
             tool("tap", "Tap a point", "x" to "integer", "y" to "integer"),
-            tool("swipe", "Swipe from one point to another. Swipe up to scroll down", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
+            tool("swipe", "Swipe from one point to another. Swipe up to scroll down. The page moves as far as the swipe", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
             tool("type_text", "Type into the focused field", "text" to "string"),
             tool("go_back", "Android Back"),
             tool("open_app", "Open an app by name", "name" to "string"),
