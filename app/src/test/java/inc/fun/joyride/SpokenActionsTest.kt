@@ -84,16 +84,21 @@ class SpokenActionsTest {
     }
 
     @Test fun aGoodbyeWaitsForTheTextAndItsResult() {
-        actions.add("a", line("one")) { log.add("did one"); actions.sending = true }
+        lateinit var known: () -> Unit
+        val before = actions.sending()
+        actions.add("a", line("one")) { log.add("did one"); known = actions.sending() }
         read()
         actions.afterwards { log.add("bye") }
         advance(SpokenActions.CANCEL_MS)
         assertEquals(listOf("say one", "did one"), log)
         actions.result { log.add("sent"); speaking = true }
-        actions.sending = false
-        assertEquals("sent", log.last())
+        // An earlier text says nothing about this one.
+        before()
+        before()
         speaking = false
         actions.idle()
+        assertEquals("sent", log.last())
+        known()
         assertEquals("bye", log.last())
         actions.idle()
         assertEquals(1, log.count { it == "bye" })

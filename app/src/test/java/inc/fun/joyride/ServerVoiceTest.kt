@@ -37,6 +37,11 @@ class ServerVoiceTest {
         assertEquals(0, ServerVoice.pump(stream(ByteArray(0), 1), { true }) { _, _ -> })
     }
 
+    @Test fun onlySoundIsPlayed() {
+        for (type in listOf("audio/pcm", "audio/pcm;rate=24000", "audio/L16", "application/octet-stream")) assertTrue(type, ServerVoice.isSound(type))
+        for (type in listOf(null, "text/html; charset=utf-8", "application/json", "audio/mpeg", "audio/wav")) assertFalse(ServerVoice.isSound(type))
+    }
+
     @Test fun nothingPlaysAfterAStop() {
         var parts = 0
         ServerVoice.pump(stream(ByteArray(100), 10), { parts < 2 }) { _, _ -> parts++ }

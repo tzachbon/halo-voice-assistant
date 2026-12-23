@@ -93,12 +93,13 @@ internal class SpokenActions(
         settle()
     }
 
-    /** A message was handed to Android and its result is not known yet. */
-    var sending = false
-        set(value) {
-            field = value
-            if (!value) settle()
-        }
+    private val results = mutableSetOf<Any>()
+
+    /** A message was handed to Android. Call the returned function once its result is known, or no longer expected. */
+    fun sending(): () -> Unit {
+        val mine = Any().also(results::add)
+        return { if (results.remove(mine)) settle() }
+    }
     private var last: (() -> Unit)? = null
 
     /** Runs [then] once nothing is waiting or being read. Null forgets it. */
@@ -107,7 +108,7 @@ internal class SpokenActions(
         settle()
     }
 
-    private fun settle() { if (!pending && !sending && held.isEmpty() && !speaking()) last.also { last = null }?.invoke() }
+    private fun settle() { if (!pending && results.isEmpty() && held.isEmpty() && !speaking()) last.also { last = null }?.invoke() }
 
     private fun resume() {
         while (!pending && !speaking() && held.isNotEmpty()) {

@@ -1,0 +1,3 @@
+- With your own voice server, Halo listens again right after it speaks. It used to wait three seconds.
+- An error from that server no longer plays as noise.
+- Safer calls and texts with your own server.

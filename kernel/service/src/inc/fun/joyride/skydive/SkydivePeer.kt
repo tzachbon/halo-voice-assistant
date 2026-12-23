@@ -61,17 +61,22 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     @Volatile private var exchange: SkydiveSignaling? = null
     @Volatile private var closed = false
     @Volatile private var live = false
+    // Skydive hung up. The link closes too, which is not an error while Halo finishes speaking.
+    @Volatile private var over = false
     private val calls = SkydiveCalls(owner, ::send, ::activate, { outcome ->
         when (outcome) {
             // A call or text that still waits is cancelled aloud, and an answer is read to its end.
-            SkydiveCalls.Outcome.FINISHED -> main.post { if (!closed) owner.leave(keep = false) }
+            SkydiveCalls.Outcome.FINISHED -> {
+                over = true
+                main.post { if (!closed) owner.leave(keep = false) }
+            }
             SkydiveCalls.Outcome.FAILED -> finish("Session declined or interrupted")
             SkydiveCalls.Outcome.ACCESS_DENIED -> finish("Skydive access denied", denied = true)
             SkydiveCalls.Outcome.LIMITED -> finish(USAGE_LIMIT_MESSAGE)
         }
     }, owner::dispatch)
     private fun finish(reason: String?, denied: Boolean = false) {
-        main.post { if (!closed) owner.end(reason, accessDenied = denied) }
+        main.post { if (!closed && !over) owner.end(reason, accessDenied = denied) }
     }
     // Used only by WebRTC's recording thread, and only to animate the aura.
     private var spectrum: VoiceSpectrum? = null

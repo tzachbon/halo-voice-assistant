@@ -140,7 +140,7 @@ internal class PhoneActions(private val context: Context) {
                 while (all.moveToNext()) add(PhoneRow(all.getLong(0), all.getString(1).orEmpty(),
                     all.getString(2) ?: continue, all.getInt(3) != 0, all.getInt(4) == Phone.TYPE_MOBILE))
             }
-        }.orEmpty()
+        } ?: error("No contacts")
 
     private fun start(intent: Intent) = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

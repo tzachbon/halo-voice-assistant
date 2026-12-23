@@ -35,6 +35,9 @@ internal object Consent {
     private val toCall = agreement("$CALL|call (.+?)|(?:תתקשר|תתקשרי|התקשר|התקשרי) (?:ל ?|אל )(.+?)")
     private val toSend = agreement("$SEND|send (?:it|that|the message) to (.+?)|(?:text|message) (.+?)|(?:תשלח|תשלחי|שלח|שלחי) (?:ל ?|אל )(.+?)")
 
+    /** What a yes can call the person that was read aloud: the whole name or its first word. Never what the server called them. */
+    fun names(read: String) = listOfNotNull(read, Names.words(read).firstOrNull())
+
     /** Whether [speech] is only a yes to contacting one of [names]. With anything else in it, such as another name, it is a new request. */
     fun agrees(speech: String, call: Boolean, names: List<String>): Boolean {
         val found = (if (call) toCall else toSend).find(Names.words(speech).joinToString(" ")) ?: return false

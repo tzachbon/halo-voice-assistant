@@ -21,8 +21,13 @@ internal object Diary {
     private const val STALL_MS = 400L
     private val clock = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS")
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-log").apply { isDaemon = true } }
-    private val main = Handler(Looper.getMainLooper())
-    private val word = Regex("\"(?:type|status|op)\":\"([a-z0-9_.]{1,48})\"|\"code\":\"(stale_context|invalid_command)\"")
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val word = Regex("\"(?:type|status|op|code)\":\"([a-z0-9_.]{1,48})\"")
+    private val known = ("begin delta ready cancelled succeeded skipped failed stale_context invalid_command input input.accepted input.text.append error " +
+        "session.created session.close computer.annotations.clear computer.click computer.command.results computer.commands computer.confirm " +
+        "computer.double_click computer.drag computer.hangup computer.hold computer.hotkey computer.ink computer.inspect computer.label " +
+        "computer.label.updated computer.move computer.press computer.release computer.safety.finished computer.safety.started computer.scroll " +
+        "computer.sleep computer.stop computer.text computer.wait").split(' ').toSet()
     @Volatile private var folder: File? = null
     private var expected = 0L
 
@@ -44,8 +49,8 @@ internal object Diary {
         runCatching { worker.execute { runCatching { write(what, at) } } }
     }
 
-    /** The kinds of messages in protocol JSON. Text inside a message has escaped quotes, so it never matches. */
-    fun kinds(json: String) = word.findAll(json).map { it.groupValues[1] + it.groupValues[2] }.take(12).joinToString(" ")
+    /** The kinds of messages in protocol JSON. Only words from the list are written, so nothing private can pass as one. */
+    fun kinds(json: String) = word.findAll(json).map { it.groupValues[1] }.map { if (it in known) it else "other" }.take(12).joinToString(" ")
 
     @Synchronized private fun write(what: String, at: LocalDateTime = LocalDateTime.now()) {
         val file = File(folder ?: return, "halo-log.txt")

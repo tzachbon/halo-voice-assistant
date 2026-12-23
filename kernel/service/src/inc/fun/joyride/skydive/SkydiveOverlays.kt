@@ -81,11 +81,11 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         }
     }
 
-    /** Whether a touch that starts here would press the close button. Only the user may do that. */
+    /** Whether a touch that starts here would press the close button. Only the user may do that. Android rounds a touch too. */
     fun covers(x: Float, y: Float): Boolean {
         val view = tab ?: return false
         val at = IntArray(2).also(view::getLocationOnScreen)
-        return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height).contains(x.toInt(), y.toInt())
+        return Rect(at[0], at[1], at[0] + view.width, at[1] + view.height).contains(x.roundToInt(), y.roundToInt())
     }
 
     fun connected(greeting: String?, stay: Boolean = false) {

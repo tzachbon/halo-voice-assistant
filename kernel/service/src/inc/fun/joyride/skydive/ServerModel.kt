@@ -211,8 +211,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "done" -> "finished"
             "close" -> "finished".also { owner.leave(keep = false) }
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
-            "call", "sms", "whatsapp" -> "stopped".also {
+            "call", "sms", "whatsapp" -> {
+                owner.observe()
+                if (seen == null) return "stopped".also { owner.tell(Phrases.cannotSee) }
+                // The next picture lets the model ask again.
+                if (outdated(seen.epoch, owner.generation)) return "skipped"
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
+                "stopped"
             }
             "remember" -> "said".also { run(command("remember", "note")) }
             "forget" -> "said".also { run(command("forget", "words")) }

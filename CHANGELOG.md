@@ -2,6 +2,16 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.5.2
+
+- Fixed: after each sentence read by your voice server, Halo waited three extra seconds before it listened again.
+- Fixed: a voice server that answers with an error page no longer plays as noise. The phone's voice reads the text instead.
+- Fixed: with **My server**, a yes counts only with the name Halo read aloud, or its first word.
+- Fixed: with **My server**, a call or text could start without a current picture of the screen.
+- Fixed: a contact that Halo was still looking up could be called or texted after Halo said goodbye.
+- Fixed: a tap at the very edge of the × could close Halo by itself.
+- The log on your phone now keeps only words from a fixed list.
+
 ## 0.5.1
 
 - With **My server**, “thanks, bye” right after you agree to a text no longer drops it. Halo sends it, tells you, and then closes. “Stop Halo” and “close” still cancel it, and Halo says so.

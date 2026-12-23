@@ -27,6 +27,9 @@ import java.util.concurrent.Executors
 /** A call or message starts only from a current picture. Without one it can be from before a stop, or from words on another screen. */
 internal fun needsPicture(command: PhoneCommand?) = command?.verb in setOf("call", "sms", "whatsapp")
 
+/** The same for a server's model. [seen] is the window in its picture, or null without one. */
+internal fun outdated(seen: Long?, now: Long) = seen != now || now < 0
+
 /** A touch aimed before Halo's panel appeared or went away could hit something else. */
 internal fun missesPanel(method: String, p: JSONObject, panels: Int) =
     (method == "click" || method == "drag") && p.optInt("panel", panels) != panels
@@ -168,6 +171,10 @@ class SkydiveForeground : android.app.Service() {
     private val contacts = Executors.newSingleThreadExecutor()
     // Changes when the user cancels, so a contact that is still being looked up is not called afterwards.
     private var requests = 0
+    // Contacts that are being looked up now.
+    private var looking = 0
+    // Halo is about to close, so no call or message can begin.
+    private var leaving = false
     private val waiting = Any()
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
@@ -190,6 +197,7 @@ class SkydiveForeground : android.app.Service() {
     /** What the user was asked, now that they said something. */
     internal fun question(): Question? {
         // They are still here.
+        leaving = false
         spoken.afterwards(null)
         return confirmation.take()
     }
@@ -197,7 +205,8 @@ class SkydiveForeground : android.app.Service() {
     /** Ends the session after what is being read. A call or text that waits runs first with [keep], and is cancelled aloud without. */
     internal fun leave(keep: Boolean) {
         if (active !== this) return
-        if (!keep && spoken.pending) gestureAgain()
+        leaving = true
+        if (!keep && (spoken.pending || looking > 0)) cancel()
         spoken.afterwards { end() }
     }
 
@@ -227,7 +236,11 @@ class SkydiveForeground : android.app.Service() {
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
-        if (!spoken.cancel()) return end()
+        if (spoken.pending) cancel() else end()
+    }
+
+    private fun cancel() {
+        spoken.cancel()
         confirmation.drop()
         requests++
         // This one replaces the announcement that is still being read.
@@ -299,14 +312,19 @@ class SkydiveForeground : android.app.Service() {
             "forget" -> return tell(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
         }
         if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
+        if (leaving) return done(false)
         // Comparing everyone in a long contact list takes a moment.
         val mine = requests
+        looking++
         contacts.execute {
             val found = runCatching { actions.person(target) }.getOrElse {
                 Diary.note("contact lookup failed: ${it.javaClass.simpleName}")
                 Person.Unclear(Phrases.lookupFailed)
             }
-            main.post { if (active !== this || mine != requests) done(false) else reach(command, found, request, { tell(it) }, done) }
+            main.post {
+                looking--
+                if (active !== this || mine != requests) done(false) else reach(command, found, request, { tell(it) }, done)
+            }
         }
     }
 
@@ -314,7 +332,7 @@ class SkydiveForeground : android.app.Service() {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
         if (request != null && !(toCall && !person.close && Consent.plainCall(command.target, request))) {
-            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall, listOf(person.name, command.target)) { contact(command, person) })
+            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall, Consent.names(person.name)) { contact(command, person) })
             return done(false)
         }
         // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.
@@ -332,13 +350,13 @@ class SkydiveForeground : android.app.Service() {
                 if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
             "sms" -> spoken.add(key, Phrases.texting(person.name, command.text)) {
-                spoken.sending = true
+                val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
-                main.postDelayed({ spoken.sending = false }, 10_000)
+                main.postDelayed(known, 10_000)
                 actions.sms(person.number, command.text) { ok ->
                     if (active === this) {
                         say(if (ok) Phrases.sent else Phrases.notSent(person.name))
-                        spoken.sending = false
+                        known()
                     }
                 }
             }

@@ -3,7 +3,6 @@ package inc.`fun`.joyride.skydive
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.os.SystemClock
 import inc.`fun`.joyride.ServerSettings
 import org.json.JSONObject
 import java.io.IOException
@@ -19,6 +18,9 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
         fun body(settings: ServerSettings, text: String, speed: Float) = body(settings.model, settings.voice, text, speed)
         fun body(model: String, voice: String, text: String, speed: Float): String = JSONObject().put("model", model).put("voice", voice)
             .put("input", text).put("speed", speed.coerceIn(.25f, 4f).toDouble()).put("response_format", "pcm").toString()
+
+        /** An error page, or a format that was not asked for, would play as noise and count as read aloud. */
+        fun isSound(type: String?) = type != null && listOf("pcm", "l16", "raw", "octet-stream").any { it in type.lowercase() }
 
         /** Hands over whole 16-bit samples, although the network can split one. Returns how many bytes there were. */
         fun pump(from: InputStream, wanted: () -> Boolean, play: (ByteArray, Int) -> Unit): Int {
@@ -88,11 +90,20 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
             request.setFixedLengthStreamingMode(bytes.size)
             if (!reading.wanted) return
             request.outputStream.use { it.write(bytes) }
-            if (request.responseCode != 200) throw IOException()
+            if (request.responseCode != 200 || !isSound(request.contentType)) throw IOException()
             val sound = AudioTrack.Builder().setAudioAttributes(attributes)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(RATE).build().also { track = it }
+            fun play(data: ByteArray, size: Int) {
+                // Small steps, so a stop is heard at once.
+                var at = 0
+                while (at < size && reading.wanted) {
+                    val wrote = sound.write(data, at, minOf(size - at, 2_400))
+                    if (wrote <= 0) throw IOException()
+                    at += wrote
+                }
+            }
             var begun = false
             val total = request.inputStream.use { from ->
                 pump(from, { reading.wanted }) { data, size ->
@@ -101,21 +112,13 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
                         sound.play()
                         started()
                     }
-                    // Small steps, so a stop is heard at once.
-                    var at = 0
-                    while (at < size && reading.wanted) {
-                        val wrote = sound.write(data, at, minOf(size - at, 2_400))
-                        if (wrote <= 0) throw IOException()
-                        at += wrote
-                    }
+                    play(data, size)
                 }
             }
             if (!reading.wanted) return
             if (total == 0) throw IOException()
-            sound.stop()
-            // The last part still plays after everything was written.
-            val end = SystemClock.uptimeMillis() + 3_000
-            while (reading.wanted && sound.playbackHeadPosition < total / 2 && SystemClock.uptimeMillis() < end) Thread.sleep(20)
+            // Silence that fills the buffer fits only once all of the speech has left it. It also starts a text shorter than the buffer.
+            play(ByteArray(sound.bufferSizeInFrames * 2), sound.bufferSizeInFrames * 2)
         } finally {
             track?.run {
                 runCatching { pause(); flush() }

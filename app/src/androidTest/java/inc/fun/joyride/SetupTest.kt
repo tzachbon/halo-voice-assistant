@@ -215,7 +215,9 @@ class SetupTest {
 
     @Test fun theRowsOnlyForTheUserAreMarked() = withSetup(true, true, true) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { a -> a.controls().single { it.contentDescription == context.getString(R.string.settings) }.performClick() }
+            val settings = context.getString(R.string.settings)
+            scenario.awaitText(settings)
+            scenario.onActivity { a -> a.controls().filterIsInstance<TextView>().single { it.text.toString() == settings }.performClick() }
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()

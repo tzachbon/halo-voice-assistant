@@ -161,6 +161,8 @@ class FirstSessionTest {
                 spot.set(at[0], at[1], at[0] + tab()!!.width, at[1] + tab()!!.height)
                 // Halo's own touches are refused here.
                 assertTrue(overlays.covers(spot.exactCenterX(), spot.exactCenterY()))
+                // Android rounds this one onto the button.
+                assertTrue(overlays.covers(spot.left - .4f, spot.exactCenterY()))
                 assertFalse(overlays.covers(spot.left - 5f, spot.exactCenterY()))
             }
             val session = automation.takeScreenshot()

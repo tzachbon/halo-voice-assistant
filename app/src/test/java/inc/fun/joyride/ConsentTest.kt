@@ -48,8 +48,10 @@ class ConsentTest {
         for (other in listOf("send it to Dina", "yes, text Dana")) assertFalse(other, Consent.agrees(other, false, listOf("דנה")))
         assertFalse(Consent.agrees("call *123#", true, listOf("123")))
         assertTrue(Consent.agrees("yes, call 123", true, listOf("123")))
-        assertTrue(Consent.agrees("yes, call Dana", true, listOf("Dana Levi", "Dana")))
-        assertFalse(Consent.agrees("yes, call Dana Cohen", true, listOf("Dana Levi", "Dana")))
+        for (yes in listOf("yes, call Dana", "yes, call Dana Levi")) assertTrue(yes, Consent.agrees(yes, true, Consent.names("Dana Levi")))
+        for (other in listOf("yes, call Dana Cohen", "yes, call Levi", "yes, call Dina")) assertFalse(other, Consent.agrees(other, true, Consent.names("Dana Levi")))
+        // The server can call דנה "Dina". The user never heard that.
+        assertFalse(Consent.agrees("send it to Dina", false, Consent.names("דנה")))
     }
 
     @Test fun aBareNoRefusesAndMoreIsANewRequest() {
