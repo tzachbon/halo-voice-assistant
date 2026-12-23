@@ -107,7 +107,7 @@ class SpokenActionsTest {
     @Test fun aGoodbyeIsForgottenWhenTheUserGoesOnAndFollowsACancel() {
         actions.add("a", line("one")) { log.add("did one") }
         actions.afterwards { log.add("bye") }
-        actions.afterwards(null)
+        actions.stay()
         read()
         advance(30_000)
         assertEquals(listOf("say one", "did one"), log)
@@ -121,6 +121,12 @@ class SpokenActionsTest {
         assertEquals(listOf("cancelled", "bye"), log.takeLast(2))
         actions.afterwards { log.add("at once") }
         assertEquals("at once", log.last())
+        // "Stop" does not wait for the result of a message that already left.
+        actions.sending()
+        actions.afterwards { log.add("later") }
+        assertEquals("at once", log.last())
+        actions.afterwards(sent = false) { log.add("now") }
+        assertEquals("now", log.last())
     }
 
     @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {

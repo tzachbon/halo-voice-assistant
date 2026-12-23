@@ -67,7 +67,7 @@ internal object Voices {
     /** The language of what the user said, when its letters show a change between Halo's own two. One short word, such as "OK", proves nothing. */
     fun spoken(last: String, text: String) = when {
         script(text) == UnicodeScript.HEBREW -> "he".takeIf { it != last }
-        last == "he" && (text.count(Char::isLetter) >= ENOUGH_LETTERS || text.trim().contains(' ')) -> "en"
+        last == "he" && script(text) == UnicodeScript.LATIN && (text.count(Char::isLetter) >= ENOUGH_LETTERS || text.trim().contains(' ')) -> "en"
         else -> null
     }
 

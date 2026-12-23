@@ -53,7 +53,7 @@ class VoicesTest {
         assertEquals("he", Voices.spoken("en", "תתקשר לדנה"))
         assertNull(Voices.spoken("he", "תתקשר לדנה"))
         for (text in listOf("please call Dana now", "text Dana hi", "call Dana")) assertEquals(text, "en", Voices.spoken("he", text))
-        for (last in listOf("he", "en", "fr")) assertNull(last, Voices.spoken(last, "OK"))
+        for (last in listOf("he", "en", "fr")) for (text in listOf("OK", "050 123 4567", "10:30 - 11:00")) assertNull("$last $text", Voices.spoken(last, text))
         assertNull(Voices.spoken("fr", "appelle Dana maintenant"))
     }
 

@@ -108,7 +108,10 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         ) else null
-        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) }?.also { it.idle = { spoken.idle() } }
+        speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) {
+            // Not say(), because a question that is being read stays open.
+            if (active === this) spoken.result { speech?.say(Phrases.voiceServerRefused) }
+        } }?.also { it.idle = { spoken.idle() } }
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -198,7 +201,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun question(): Question? {
         // They are still here.
         leaving = false
-        spoken.afterwards(null)
+        spoken.stay()
         return confirmation.take()
     }
 
@@ -207,7 +210,7 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         leaving = true
         if (!keep && (spoken.pending || looking > 0)) cancel()
-        spoken.afterwards { end() }
+        spoken.afterwards(sent = keep) { end() }
     }
 
     /** Halo could not hear an answer. A later yes could be about something else, so the question ends here. */

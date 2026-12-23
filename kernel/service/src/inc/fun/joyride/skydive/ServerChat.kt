@@ -31,7 +31,8 @@ internal class ServerChat(private val address: String, private val key: String, 
         if (picture != null) parts.put(JSONObject().put("type", "image_url")
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         messages.put(JSONObject().put("role", "user").put("content", parts))
-        return JSONObject().put("model", model).put("messages", messages).put("tools", TOOLS).put("tool_choice", "auto").apply {
+        // Some servers stream unless they are told not to, and Halo reads one whole answer.
+        return JSONObject().put("model", model).put("stream", false).put("messages", messages).put("tools", TOOLS).put("tool_choice", "auto").apply {
             if (!plain) for ((name, value) in EXTRAS) put(name, value)
         }
     }

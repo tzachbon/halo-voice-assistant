@@ -183,10 +183,10 @@ internal class LabelSpeech(
     }
 }
 
-internal fun labelSpeech(context: Context, main: Handler, microphone: SessionMicrophone, settings: VoiceSettings): LabelSpeech {
+internal fun labelSpeech(context: Context, main: Handler, microphone: SessionMicrophone, settings: VoiceSettings, refused: () -> Unit): LabelSpeech {
     lateinit var speech: LabelSpeech
     val voice = SystemVoice(context.applicationContext, main, settings,
-        { speech.started(it) }, { speech.finished(it) }, { speech.failed(it) })
+        { speech.started(it) }, { speech.finished(it) }, { speech.failed(it) }, refused)
     speech = LabelSpeech(voice, { ms, run -> main.postDelayed(run, ms) }, object : LabelSpeech.Microphone {
         override fun hold(ready: () -> Unit) {
             voice.focus(true)
@@ -201,7 +201,9 @@ internal fun labelSpeech(context: Context, main: Handler, microphone: SessionMic
 }
 
 private class SystemVoice(private val context: Context, private val main: Handler, private val settings: VoiceSettings,
-    private val onStarted: (String) -> Unit, private val done: (String) -> Unit, private val failed: (String) -> Unit) : LabelSpeech.Speaker {
+    private val onStarted: (String) -> Unit, private val done: (String) -> Unit, private val failed: (String) -> Unit,
+    /** The voice server will not work as it is set up. Runs once. */
+    private val refused: () -> Unit) : LabelSpeech.Speaker {
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -210,6 +212,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
     private val worker = Executors.newSingleThreadExecutor()
     private val server = ServerSettings(context, ServerSettings.SPEECH)
     private val cloud = ServerVoice(server, attributes)
+    private var useless = false
     private var ready: Boolean? = null
     private var waiting: Triple<Words, String, Boolean>? = null
     private var voices = emptyMap<VoiceOption, Voice>()
@@ -260,7 +263,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
 
     override fun speak(words: Words, id: String, online: Boolean): Boolean {
         cloud.stop()
-        if (!online || words.language != "en" || !server.enabled || !context.online()) return phone(words, id, online)
+        if (!online || useless || words.language != "en" || !server.enabled || !context.online()) return phone(words, id, online)
         // The phone could still be reading the text before this one.
         engine.stop()
         waiting = null
@@ -268,7 +271,17 @@ private class SystemVoice(private val context: Context, private val main: Handle
         cloud.speak(words.text, Look(context).rate, { Diary.note("speaking"); main.post { onStarted(id) } },
             { Diary.note("spoken"); main.post { done(id) } },
             // LabelSpeech then tries again with the phone.
-            { why -> Diary.note("voice server failed: $why"); main.post { failed(id) } })
+            { why ->
+                val status = (why as? ServerVoice.Refused)?.status
+                Diary.note("voice server failed: ${why.javaClass.simpleName}" + (status?.let { " $it" } ?: ""))
+                main.post {
+                    if (status != null && !useless) {
+                        useless = true
+                        refused()
+                    }
+                    failed(id)
+                }
+            })
         return true
     }
 

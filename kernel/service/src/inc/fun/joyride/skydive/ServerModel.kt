@@ -139,6 +139,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 } else if (Consent.closes(text)) {
                     // Works also when the server does not.
                     first?.cancel()
+                    // It was not a yes, so the user hears that nothing was sent.
+                    if (question != null) owner.tell(Phrases.cancelled)
                     // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                     owner.leave(keep = Consent.parts(text))
                 } else work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first)

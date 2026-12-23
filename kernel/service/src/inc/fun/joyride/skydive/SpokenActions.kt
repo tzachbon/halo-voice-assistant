@@ -102,11 +102,15 @@ internal class SpokenActions(
     }
     private var last: (() -> Unit)? = null
 
-    /** Runs [then] once nothing is waiting or being read. Null forgets it. */
-    fun afterwards(then: (() -> Unit)?) {
+    /** Runs [then] once nothing is waiting or being read. With [sent], also not before the results of messages are known. */
+    fun afterwards(sent: Boolean = true, then: () -> Unit) {
+        if (!sent) results.clear()
         last = then
         settle()
     }
+
+    /** Forgets what [afterwards] was going to run. */
+    fun stay() { last = null }
 
     private fun settle() { if (!pending && results.isEmpty() && held.isEmpty() && !speaking()) last.also { last = null }?.invoke() }
 

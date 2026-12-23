@@ -12,6 +12,9 @@ import javax.net.ssl.HttpsURLConnection
 
 /** Reads text aloud with the user's own server, through the same request that OpenAI's /audio/speech uses. */
 internal class ServerVoice(private val settings: ServerSettings, private val attributes: AudioAttributes) {
+    /** The key, the model, the voice or the format is wrong, so asking again does not help. */
+    class Refused(val status: Int) : IOException()
+
     companion object {
         const val RATE = 24_000
 
@@ -55,7 +58,7 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
     private var current: Reading? = null
 
     /** The callbacks run on another thread. None of them runs after [stop]. */
-    fun speak(text: String, speed: Float, started: () -> Unit, done: () -> Unit, failed: (String) -> Unit) {
+    fun speak(text: String, speed: Float, started: () -> Unit, done: () -> Unit, failed: (Exception) -> Unit) {
         stop()
         val reading = Reading().also { current = it }
         Thread({
@@ -63,7 +66,7 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
                 read(reading, text, speed) { if (reading.wanted) started() }
                 if (reading.wanted) done()
             } catch (e: Exception) {
-                if (reading.wanted) failed(e.javaClass.simpleName)
+                if (reading.wanted) failed(e)
             }
         }, "Halo-server-voice").start()
     }
@@ -90,7 +93,9 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
             request.setFixedLengthStreamingMode(bytes.size)
             if (!reading.wanted) return
             request.outputStream.use { it.write(bytes) }
-            if (request.responseCode != 200 || !isSound(request.contentType)) throw IOException()
+            val status = request.responseCode
+            if (status in 400..499 || status == 200 && !isSound(request.contentType)) throw Refused(status)
+            if (status != 200) throw IOException()
             val sound = AudioTrack.Builder().setAudioAttributes(attributes)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())

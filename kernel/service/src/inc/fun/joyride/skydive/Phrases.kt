@@ -75,6 +75,8 @@ internal object Phrases {
     val notAnnounced = Line("I couldn't read that aloud, so I didn't do it.", "לא הצלחתי להקריא את זה, אז זה לא בוצע.")
     val noAnswer = Line("I didn't catch that, so I didn't do it. Ask me again if you still want it.",
         "לא שמעתי תשובה, אז זה לא בוצע. אפשר לבקש שוב.")
+    val voiceServerRefused = Line("Your voice server didn't accept that, so I'm using the phone's voice. You can check it in Halo's settings.",
+        "שרת הקול שלך לא קיבל את הבקשה, אז אני עם הקול של הטלפון. אפשר לבדוק את זה בהגדרות של Halo.")
     val lookupFailed = Line("I couldn't look that up in your contacts. Please try again.", "לא הצלחתי לחפש באנשי הקשר. אפשר לנסות שוב.")
     val cancelled = Line("Cancelled.", "בוטל.")
 

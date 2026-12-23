@@ -1,0 +1,4 @@
+- My server now works with servers that stream by default.
+- Halo tells you when your voice server refuses the key, the model or the voice.
+- A phone number no longer switches a Hebrew conversation to English.
+- "Stop Halo" closes at once after a text was sent.

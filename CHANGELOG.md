@@ -2,6 +2,14 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.5.3
+
+- Fixed: **My server** always said “Your server didn't answer” with servers that stream by default, such as some model routers.
+- When your voice server refuses the key, the model or the voice, Halo tells you once and uses the phone's voice for the rest of the session.
+- Fixed: with **My server**, saying a phone number switched a Hebrew conversation to English.
+- “Stop Halo” no longer waits for the result of a text that was just sent.
+- “Bye” in answer to “Should I send it?” still doesn't send it, and now Halo says so.
+
 ## 0.5.2
 
 - Fixed: after each sentence read by your voice server, Halo waited three extra seconds before it listened again.
@@ -15,7 +23,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 ## 0.5.1
 
 - With **My server**, “thanks, bye” right after you agree to a text no longer drops it. Halo sends it, tells you, and then closes. “Stop Halo” and “close” still cancel it, and Halo says so.
-- When Halo closes itself, it finishes what it is saying first. If a call or text was still waiting, it says that it cancelled it.
+- When Halo closes after a goodbye, it finishes what it is saying first. If a call or text was still waiting, it says that it cancelled it.
 - Halo can't mute or unmute the microphone itself. It can use its own app again while the microphone is muted.
 - Choosing a voice during a session no longer plays a sample that Halo hears as your words.
 - When your contacts can't be read, Halo says that instead of “I couldn't find Dana”.
