@@ -18,6 +18,7 @@
     <string name="server_model">Model name</string>
     <string name="server_key">API key</string>
     <string name="server_key_saved">API key (saved, leave empty to keep it)</string>
+    <string name="server_key_removed">The saved key was for another server, so Halo removed it.</string>
     <string name="server_invalid">Enter an https address and a model name.</string>
     <string name="done">Done</string>
     <string name="setting_pointer">Pointer</string>
@@ -50,8 +51,8 @@
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="working">Working</string>
-    <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT. Tap the Halo notification to end control.</string>
-    <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT.</string>
+    <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT, or with your own server if you choose one. Tap the Halo notification to end control.</string>
+    <string name="sharing_notice">While in use, Halo shares your microphone, your screen, what you asked it to remember, and your time, battery, alarm and upcoming calendar events with ChatGPT. If you choose your own server, it gets your words as text and the rest instead.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>

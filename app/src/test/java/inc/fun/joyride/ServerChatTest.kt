@@ -32,6 +32,20 @@ class ServerChatTest {
         assertTrue(chat().read(answer("""{"content":""}""")).isEmpty())
     }
 
+    @Test fun aBadAnswerDoesNotBreakTheNextRequest() {
+        val chat = chat()
+        chat.ask("Open the clock", null)
+        chat.read(answer("""{"content":null,"reasoning_content":"thinking","tool_calls":[${call("a", "tap", "{\"x\":1")}]}""")).forEach { chat.result(it, "failed") }
+        chat.read(answer("""{"content":""}"""))
+        val messages = chat.ask("Again", null).getJSONArray("messages")
+        val kept = List(messages.length()) { messages.getJSONObject(it) }.filter { it.getString("role") == "assistant" }.single()
+        assertEquals("thinking", kept.getString("reasoning_content"))
+        assertEquals("{}", kept.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function").getString("arguments"))
+    }
+
+    @Test fun anAnswerNextToDoneIsSpoken() = assertEquals(listOf("reply", "done"),
+        chat().read(answer("""{"content":"It is ten.","tool_calls":[${call("a", "done", "{}")}]}""")).map { it.name })
+
     @Test fun aLongConversationStillStartsWithTheUser() {
         val chat = chat()
         lateinit var body: JSONObject

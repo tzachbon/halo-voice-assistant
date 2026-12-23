@@ -29,7 +29,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         const val ACTION_MS = 5_000L
     }
 
-    private class Picture(val epoch: Long, val data: String)
+    private class Picture(val epoch: Long, val data: String, val size: String)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val ears = Listener(owner, this)
@@ -65,6 +65,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var asked: String? = null
     private var answered: String? = null
 
+    // The last of Halo's own lines the server knows about.
+    private var known = ""
+    private var failures = 0
+
     private fun mark(what: String) = Diary.note(what)
 
     private fun forgetEarly() {
@@ -86,16 +90,32 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
     override fun nothing() {
         mark("nothing heard")
+        failures = 0
         forgetEarly()
         if (wanted) ears.listen(language())
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
-        owner.end("Speech recognition failed ($code)")
+        failures++
+        when {
+            // A missing language or a short network problem. Try again without switching languages.
+            failures <= 3 -> scope.launch {
+                delay(500L * failures)
+                if (wanted && task?.isActive != true) ears.listen(language(), switch = false)
+            }
+            failures == 4 -> {
+                owner.tell(Phrases.cannotHear)
+                scope.launch {
+                    delay(6_000)
+                    owner.end("Speech recognition failed ($code)")
+                }
+            }
+        }
     }
 
     override fun heard(text: String) {
         mark("text ready")
+        failures = 0
         said.add(text)
         answered = asked
         asked = null
@@ -106,7 +126,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
-                owner.tell(if ((e as? ServerChat.Refused)?.status in listOf(401, 403)) Phrases.serverRefused else Phrases.serverFailed)
+                val status = (e as? ServerChat.Refused)?.status
+                owner.tell(when (status) {
+                    null -> Phrases.serverFailed
+                    401, 403 -> Phrases.serverRefused
+                    else -> Phrases.serverError(status)
+                })
             }
             task = null
             // A spoken answer pauses the microphone and opens it again itself.
@@ -115,32 +140,37 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     private suspend fun work(request: String, first: Deferred<Picture?>?) {
-        var text = request
+        // Such as a question about which contact, or that a message was sent or cancelled.
+        var text = if (owner.told == known) request else "Halo told the user: ${owner.told}\n\nThe user: $request"
+        known = owner.told
         var next = first?.await() ?: picture()
         repeat(STEPS) {
             val seen = next
             moved = false
             owner.working()
             mark("asking")
-            val body = chat.ask(text, seen?.data)
+            val body = chat.ask(if (seen == null) text else "$text\n\n(The picture is ${seen.size} pixels.)", seen?.data)
             val calls = chat.read(send(body))
             mark("answered with ${calls.size}")
-            var over = calls.isEmpty()
+            if (calls.isEmpty()) return owner.tell(Phrases.serverFailed)
+            var over = false
             var dropped = false
             var said = false
             for ((i, call) in calls.withIndex()) {
-                if (i > 0 && !over && !dropped) delay(BETWEEN_MS)
+                if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val before = owner.told
-                val outcome = if (over || dropped) "skipped" else act(call, seen)
-                if (outcome == "finished") over = true
+                val outcome = if (dropped) "skipped" else act(call, seen)
+                // A call, a text or an answer ends the turn, but not before the rest of the same request ran.
+                if (outcome == "finished" || outcome == "stopped") over = true
                 said = outcome == "said"
                 // The screen is not what the model saw, so the rest was aimed at something else.
-                if (outcome == "failed") dropped = true
+                if (outcome in listOf("failed", "stopped", "skipped")) dropped = true
                 chat.result(call, if (owner.told == before) outcome else "$outcome. Halo told the user: ${owner.told}")
+                known = owner.told
             }
             if (over || said) return
             delay(SETTLE_MS)
-            next = picture()
+            next = picture() ?: return owner.tell(Phrases.cannotSee)
             text = "The screen now."
         }
         owner.tell(Phrases.tooManySteps)
@@ -165,7 +195,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (ok) act() else owner.tell(Phrases.confirmPerson(who))
     }
 
-    /** "finished" ends the turn, "said" ends it unless more follows, and "failed" drops the rest of this reply. */
+    /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
     private suspend fun act(call: ToolCall, seen: Picture?): String {
         val a = call.arguments
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, a.optString(target).trim(), text.trim())
@@ -183,7 +213,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 moved = true
                 if (call.name == "open_app") owner.run(command("open", "name")) { opened = true }
                 else named(a.optString("who").trim()) { owner.run(command("whatsapp", "who", a.optString("message"))) { opened = true } }
-                if (opened) "done" else "finished"
+                if (opened) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }
             "swipe" -> input("drag", seen, true) {
@@ -197,12 +227,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, fill: JSONObject.() -> Unit): String {
-        if (seen == null || (aimed && moved)) return "failed"
+        if (seen == null) return "failed"
+        if (aimed && moved) return "skipped"
         val params = try { JSONObject().put("input_window", seen.epoch).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
         val ok = withTimeoutOrNull(ACTION_MS) {
             suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
         } == true
-        if (method == "drag" || method == "press_key") moved = true
+        // The next point needs a new picture. Typing goes to the focused field, so it can follow.
+        if (method != "type_text") moved = true
         return if (ok) "done" else "failed"
     }
 
@@ -218,7 +250,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, data)
+                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, data, "${width}x$height")
             }
             delay(350)
         }

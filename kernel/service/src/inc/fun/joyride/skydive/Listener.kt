@@ -7,6 +7,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
@@ -37,12 +39,14 @@ internal class Listener(private val context: Context, private val events: Events
                 if (it.packageName == "com.google.android.tts") 0 else if (it.packageName.startsWith("com.google.")) 1 else 2
             }
 
-        fun intent(language: String): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        private const val START_MS = 5_000L
+
+        fun intent(language: String, switch: Boolean = true): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (language == "he") "he-IL" else if (language == "en") "en-US" else language)
             .apply {
                 // One recognizer listens for one language, so let it change between the two Halo speaks itself.
-                if (Build.VERSION.SDK_INT >= 34) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                if (switch && Build.VERSION.SDK_INT >= 34) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
                     .putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("en-US", "he-IL"))
             }
 
@@ -58,7 +62,10 @@ internal class Listener(private val context: Context, private val events: Events
     // Results of a cancelled turn can still arrive.
     private var turn = 0
 
-    fun listen(language: String) {
+    private val main = Handler(Looper.getMainLooper())
+
+    /** [switch] lets Android 14 and later move between English and Hebrew. It fails when one of them is not installed. */
+    fun listen(language: String, switch: Boolean = true) {
         cancel()
         val engine = engine ?: create(context)?.also { engine = it } ?: return events.failed(SpeechRecognizer.ERROR_CLIENT)
         val mine = ++turn
@@ -75,18 +82,26 @@ internal class Listener(private val context: Context, private val events: Events
             override fun onError(code: Int) {
                 if (mine != turn) return
                 turn++
+                main.removeCallbacksAndMessages(null)
                 busy = false
                 if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) events.nothing()
                 else events.failed(code)
             }
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) { if (mine == turn) main.removeCallbacksAndMessages(null) }
             override fun onBeginningOfSpeech() {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onPartialResults(results: Bundle?) {}
             override fun onEvent(type: Int, params: Bundle?) {}
         })
         busy = true
-        engine.startListening(intent(language))
+        engine.startListening(intent(language, switch))
+        // Android 13 and 14 say nothing when the speech app cannot be reached.
+        main.postDelayed({
+            if (mine == turn) {
+                close()
+                events.failed(SpeechRecognizer.ERROR_CLIENT)
+            }
+        }, START_MS)
     }
 
     /** Android 13 can hand a cancelled result to the next listener, so an unfinished turn takes its engine along. */
@@ -97,6 +112,7 @@ internal class Listener(private val context: Context, private val events: Events
 
     override fun close() {
         turn++
+        main.removeCallbacksAndMessages(null)
         busy = false
         engine?.destroy()
         engine = null

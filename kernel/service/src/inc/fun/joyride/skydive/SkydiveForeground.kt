@@ -154,6 +154,7 @@ class SkydiveForeground : android.app.Service() {
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
         { line, told ->
+            this.told = shown(line)
             controls?.announce(shown(line))
             speech?.say(line, told) ?: told(false)
         },
@@ -176,6 +177,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun gestureAgain() {
         if (!spoken.cancel()) return end()
         // This one replaces the announcement that is still being read.
+        told = shown(Phrases.cancelled)
         spoken.urgent { speech?.say(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
     }

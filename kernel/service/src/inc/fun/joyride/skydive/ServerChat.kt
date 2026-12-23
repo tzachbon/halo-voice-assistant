@@ -26,8 +26,9 @@ internal class ServerChat(private val address: String, private val key: String, 
         if (picture != null) parts.put(JSONObject().put("type", "image_url")
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         messages.put(JSONObject().put("role", "user").put("content", parts))
-        return JSONObject().put("model", model).put("max_tokens", 1000).put("reasoning_effort", "low")
-            .put("messages", messages).put("tools", TOOLS).put("tool_choice", "auto")
+        return JSONObject().put("model", model).put("messages", messages).put("tools", TOOLS).put("tool_choice", "auto").apply {
+            if (!plain) for ((name, value) in EXTRAS) put(name, value)
+        }
     }
 
     /** Remembers the answer and returns its actions. A plain text answer counts as a reply. */
@@ -39,14 +40,23 @@ internal class ServerChat(private val address: String, private val key: String, 
             val call = raw.getJSONObject(i)
             val function = call.getJSONObject("function")
             ToolCall(call.getString("id"), function.getString("name"),
-                runCatching { JSONObject(function.optString("arguments").ifEmpty { "{}" }) }.getOrDefault(JSONObject()))
+                runCatching { JSONObject(function.optString("arguments").ifEmpty { "{}" }) }.getOrElse {
+                    // Some servers refuse every later request that repeats broken arguments.
+                    function.put("arguments", "{}")
+                    JSONObject()
+                })
         }
         val kept = JSONObject().put("role", "assistant").put("content", text)
         if (calls.isNotEmpty()) kept.put("tool_calls", raw)
-        messages.put(kept)
+        // Some thinking models refuse the next request without it.
+        if (!message.isNull("reasoning_content")) kept.put("reasoning_content", message.get("reasoning_content"))
+        // Some servers refuse an empty answer in the conversation.
+        if (text.isNotEmpty() || calls.isNotEmpty()) messages.put(kept)
         if (text.isEmpty() || calls.any { it.name == "reply" }) return calls
-        // Words next to actions are only notes. On their own they are the answer.
-        return calls.ifEmpty { listOf(ToolCall("", "reply", JSONObject().put("text", text))) }
+        val answer = ToolCall("", "reply", JSONObject().put("text", text))
+        if (calls.all { it.name == "done" }) return listOf(answer) + calls
+        // Words next to actions are only notes.
+        return calls
     }
 
     /** Every call needs a result before the next request. */
@@ -58,8 +68,18 @@ internal class ServerChat(private val address: String, private val key: String, 
     /** Ends a running [send] from another thread. */
     fun abort() { active?.disconnect() }
 
+    // Some models refuse a request that has these.
+    @Volatile private var plain = false
+
     /** Blocks. Android keeps the connection open between requests. */
-    fun send(body: JSONObject): JSONObject {
+    fun send(body: JSONObject): JSONObject = try { post(body) } catch (e: Refused) {
+        if (e.status !in listOf(400, 422) || plain) throw e
+        plain = true
+        EXTRAS.keys.forEach(body::remove)
+        post(body)
+    }
+
+    private fun post(body: JSONObject): JSONObject {
         val request = URL("$address/chat/completions").openConnection() as HttpsURLConnection
         active = request
         // A redirect could carry the key and the screen to another host.
@@ -85,6 +105,7 @@ internal class ServerChat(private val address: String, private val key: String, 
     companion object {
         private const val LIMIT = 262_144
         private const val MOST = 60
+        private val EXTRAS = mapOf("max_tokens" to 1000, "reasoning_effort" to "low")
 
         const val PROMPT = """You are Halo, a voice assistant that controls the user's Android phone. The user is not looking at the screen, and hears only what you say with reply. Each turn has their request and a picture of the screen. Points are pixels in that picture.
 

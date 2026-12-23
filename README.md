@@ -90,6 +90,8 @@ This is an early test. Halo can send requests to a server you choose instead of 
 1. Open **••• → Model** and choose **My server**.
 2. Enter the `https` address, such as `https://example.com/v1`, the model name and your own API key.
 
+Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
+
 **Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
 
 You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** in the same place, or say “use OpenAI”. A change counts from the next session.

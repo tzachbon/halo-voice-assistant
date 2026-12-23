@@ -2,6 +2,11 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.2
+
+- **My server** works with more servers and models, does everything you ask for in one request, and says what went wrong when it can't continue.
+- **My server** keeps going after a short speech recognition problem instead of ending the session.
+
 ## 0.4.1
 
 - Halo finds the contact that sounds closest to what you said, also between Hebrew and English spelling. It asks when two are equally close.

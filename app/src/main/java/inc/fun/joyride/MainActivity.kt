@@ -533,7 +533,9 @@ class MainActivity : ComponentActivity() {
             if (mine.isChecked) {
                 val clean = ServerSettings.clean(address.text.toString())
                 if (clean == null || model.text.isBlank()) return@setOnClickListener Toast.makeText(this, R.string.server_invalid, Toast.LENGTH_LONG).show()
+                val had = server.hasKey
                 server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null })
+                if (had && !server.hasKey) Toast.makeText(this, R.string.server_key_removed, Toast.LENGTH_LONG).show()
             }
             server.enabled = mine.isChecked
             shown.dismiss()

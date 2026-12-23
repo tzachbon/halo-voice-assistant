@@ -74,6 +74,11 @@ internal object Phrases {
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
     val serverRefused = Line("Your server refused the key. Open Halo and check Model in the menu.",
         "השרת שלך דחה את המפתח. צריך לפתוח את Halo ולבדוק את Model בתפריט.")
+    fun serverError(status: Int) = Line("Your server answered with error $status. Open Halo and check Model in the menu.",
+        "השרת שלך החזיר שגיאה $status. צריך לפתוח את Halo ולבדוק את Model בתפריט.")
+    val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
+        "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
+    val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")
     val tooManySteps = Line("This is taking too many steps, so I stopped.", "זה דורש יותר מדי צעדים, אז עצרתי.")
 
     // The menu itself is in English.
