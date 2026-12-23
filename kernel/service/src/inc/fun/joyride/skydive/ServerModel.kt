@@ -32,7 +32,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val ears = Listener(owner, this)
+    private val live = Look(owner).source == Source.LIVE
+    private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
     private lateinit var chat: ServerChat
     private var wanted = false
     private var task: Job? = null
@@ -45,11 +46,18 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         scope.launch {
             try {
                 check(ax.canCapture)
-                chat = withContext(Dispatchers.IO) { ServerChat(settings.address, settings.key(), settings.model, Briefing.collect(owner)) }
+                chat = withContext(Dispatchers.IO) { Outside.now.chat(settings.address, settings.key(), settings.model, Briefing.collect(owner)) }
+                ears.open()
                 owner.connected(true)
             } catch (e: Exception) {
                 Log.w("Joyride", "Server setup failed: " + e.javaClass.simpleName)
-                owner.end("Could not start your server. Check Settings → My server.")
+                val status = (e as? LiveCall.Refused)?.status
+                if (status != null) Diary.note("live voice refused: $status")
+                owner.end(when {
+                    !live -> "Could not start your server. Check Settings → My server."
+                    status == 429 -> "Your ChatGPT plan has no voice time left right now."
+                    else -> "GPT-Live didn't start" + (status?.let { " (error $it)" } ?: "") + ". Try again, or choose another model in Settings."
+                })
             }
         }
     }
@@ -73,7 +81,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
         if (!enabled) forgetEarly()
-        if (!enabled) ears.cancel() else if (task?.isActive != true) ears.listen(language(), switching)
+        if (!enabled) ears.cancel() else if (ears.steady || task?.isActive != true) ears.listen(language(), switching)
         applied()
     }
 
@@ -113,36 +121,49 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    override fun heard(text: String) {
+    override fun speak(text: String): Boolean {
+        if (live) ears.speak(text)
+        return live
+    }
+    override fun note(text: String) = ears.note(text)
+    override val linger get() = if (live) 2_500L else 0L
+
+    override fun heard(text: String, said: String) {
         mark("text ready")
         failures = 0
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
-        heard = text
-        Voices.spoken(language(), text)?.let(owner::follow)
+        heard = said
+        // Someone who can interrupt can also ask for something else before the last request is done.
+        val last = task
+        Voices.spoken(language(), said)?.let(owner::follow)
         val question = owner.question()
         val first = early
         early = null
         task = scope.launch {
+            last?.cancelAndJoin()
             try {
-                if (question != null && Consent.refuses(text, question.toCall)) {
+                if (question == null && owner.pending && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+                    first?.cancel()
+                    owner.cancelPending()
+                } else if (question != null && Consent.refuses(said, question.toCall)) {
                     first?.cancel()
                     owner.tell(Phrases.cancelled)
-                } else if (question != null && Consent.agrees(text, question.toCall, question.names)) {
+                } else if (question != null && Consent.agrees(said, question.toCall, question.names)) {
                     // The server has no part in this, so it cannot change who or what.
                     first?.cancel()
                     if (question.act()) {
                         delay(SETTLE_MS)
                         work("The user said yes, and Halo opened the WhatsApp chat with the message in it. Press Send if the picture shows that chat.", null)
                     }
-                } else if (Consent.closes(text)) {
+                } else if (Consent.closes(said)) {
                     // Works also when the server does not.
                     first?.cancel()
                     // It was not a yes, so the user hears that nothing was sent.
                     if (question != null) owner.tell(Phrases.cancelled)
                     // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
-                    owner.leave(keep = Consent.parts(text))
+                    owner.leave(keep = Consent.parts(said))
                 } else work(if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text", first)
             }
             catch (e: CancellationException) { throw e }
@@ -156,6 +177,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 })
             }
             task = null
+            ears.done()
             // A spoken answer pauses the microphone and opens it again itself.
             if (wanted) ears.listen(language(), switching)
         }
@@ -175,7 +197,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             var over = false
             var dropped = false
             var said = false
-            for ((i, call) in calls.withIndex()) {
+            var told = 0
+            try { for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val before = owner.told
                 val outcome = if (dropped) "skipped" else act(call, seen)
@@ -185,6 +208,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome in listOf("failed", "stopped", "skipped")) dropped = true
                 chat.result(call, if (owner.told == before) outcome else "$outcome. Halo told the user: ${owner.told}")
+                told++
+            } } finally {
+                // An interrupted answer would otherwise make the server refuse the next request.
+                for (call in calls.drop(told)) chat.result(call, "stopped, because the user said something else")
             }
             if (over || said) return
             delay(SETTLE_MS)

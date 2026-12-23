@@ -15,7 +15,7 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
 }
 
 /** The conversation with an OpenAI-compatible server. Only the newest picture is kept. */
-internal class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
+internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
     class Refused(val status: Int) : IOException()
 
     private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PROMPT + briefing))
@@ -80,7 +80,7 @@ internal class ServerChat(private val address: String, private val key: String, 
     @Volatile private var plain = false
 
     /** Blocks. Sends nothing once [wanted] is false. Android keeps the connection open between requests. */
-    fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+    open fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
         try {
             val answer = post(body, wanted)
             // A thinking model can use up the limit before it answers.
@@ -156,7 +156,7 @@ Reply in one short sentence, in the language the user speaks. Talk like a friend
             tool("remember", "Remember something, or how to behave, when the user asks", "note" to "string"),
             tool("forget", "Forget something the user takes back", "words" to "string"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
-                "glow: calm, normal or vivid. speed: slow, normal or fast. english voice, what reads English aloud: phone or server. close button, a small × at the edge: on or off. model, what answers: openai or server", "setting" to "string", "value" to "string"),
+                "glow: calm, normal or vivid. speed: slow, normal or fast. english voice, what reads English aloud: phone or server. close button, a small × at the edge: on or off. model, what answers: openai, server or live, which is GPT-Live", "setting" to "string", "value" to "string"),
             tool("reply", "Say one short sentence to the user: an answer, a question or the result", "text" to "string"),
             tool("close", "End the session, only when the user says goodbye or asks to close or stop Halo"),
             tool("done", "The task is finished and there is nothing to say")))

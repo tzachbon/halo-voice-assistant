@@ -29,6 +29,8 @@ internal class LabelSpeech(
         /** [online] allows a voice that needs the network. */
         fun speak(words: Words, id: String, online: Boolean): Boolean
         fun stop()
+        /** Asks other apps to be quiet. */
+        fun focus(wanted: Boolean) {}
         fun shutdown()
     }
 
@@ -185,7 +187,7 @@ internal class LabelSpeech(
 
 internal fun labelSpeech(context: Context, main: Handler, microphone: SessionMicrophone, settings: VoiceSettings, refused: () -> Unit): LabelSpeech {
     lateinit var speech: LabelSpeech
-    val voice = SystemVoice(context.applicationContext, main, settings,
+    val voice = Outside.now.voice(context.applicationContext, main, settings,
         { speech.started(it) }, { speech.finished(it) }, { speech.failed(it) }, refused)
     speech = LabelSpeech(voice, { ms, run -> main.postDelayed(run, ms) }, object : LabelSpeech.Microphone {
         override fun hold(ready: () -> Unit) {
@@ -200,7 +202,7 @@ internal fun labelSpeech(context: Context, main: Handler, microphone: SessionMic
     return speech
 }
 
-private class SystemVoice(private val context: Context, private val main: Handler, private val settings: VoiceSettings,
+internal class SystemVoice(private val context: Context, private val main: Handler, private val settings: VoiceSettings,
     private val onStarted: (String) -> Unit, private val done: (String) -> Unit, private val failed: (String) -> Unit,
     /** The voice server will not work as it is set up. Runs once. */
     private val refused: () -> Unit) : LabelSpeech.Speaker {
@@ -244,7 +246,7 @@ private class SystemVoice(private val context: Context, private val main: Handle
         if (!phone(words, id, online)) failed(id)
     }
 
-    fun focus(wanted: Boolean) {
+    override fun focus(wanted: Boolean) {
         if (wanted) audio?.requestAudioFocus(request) else audio?.abandonAudioFocusRequest(request)
     }
 

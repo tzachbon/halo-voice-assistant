@@ -11,8 +11,8 @@ android {
         applicationId = "dev.tzach.joyride"
         minSdk = 33
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.5.4"
+        versionCode = 19
+        versionName = "0.6.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

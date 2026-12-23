@@ -28,7 +28,7 @@ internal enum class CloseButton { ON, OFF }
 internal enum class EnglishVoice(val title: String) { PHONE("Phone"), SERVER("My voice server") }
 
 /** What answers the user. A change counts from the next session. */
-internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("My server") }
+internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("My server"), LIVE("GPT-Live") }
 
 internal val Enum<*>.label get() = (this as? Source)?.title ?: (this as? EnglishVoice)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
@@ -57,10 +57,13 @@ internal class Look(private val context: Context) {
         get() = if (speech.enabled) EnglishVoice.SERVER else EnglishVoice.PHONE
         set(value) { speech.enabled = value == EnglishVoice.SERVER }
 
-    /** Stays on OpenAI until the server has an address and a model. */
+    /** Stays on OpenAI until the server has an address and a model. GPT-Live only talks, so it needs the server for the screen. */
     var source: Source
-        get() = if (server.enabled) Source.SERVER else Source.OPENAI
-        set(value) { server.enabled = value == Source.SERVER }
+        get() = if (!server.enabled) Source.OPENAI else if (store.getBoolean("live", false)) Source.LIVE else Source.SERVER
+        set(value) {
+            store.edit().putBoolean("live", value == Source.LIVE).apply()
+            server.enabled = value != Source.OPENAI
+        }
 
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f

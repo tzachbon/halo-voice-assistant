@@ -45,7 +45,7 @@ internal sealed interface Person {
     data class Unclear(val question: Line) : Person
 }
 
-internal class PhoneActions(private val context: Context) {
+internal open class PhoneActions(private val context: Context) {
     companion object {
         val PERMISSIONS = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
             Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR)
@@ -132,7 +132,7 @@ internal class PhoneActions(private val context: Context) {
         return match(words, phones(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(words)))) { phones(Phone.CONTENT_URI) }
     }
 
-    private fun phones(from: Uri): List<PhoneRow> =
+    protected open fun phones(from: Uri): List<PhoneRow> =
         context.contentResolver.query(from,
             arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.IS_SUPER_PRIMARY, Phone.TYPE),
             null, null, null)?.use { all ->
@@ -165,17 +165,17 @@ internal class PhoneActions(private val context: Context) {
         return names[index].takeIf { start(intent) }
     }
 
-    fun call(number: String) = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+    open fun call(number: String) = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
 
     /** Only fills in the message. Skydive presses Send, because WhatsApp offers no way to send for the user. */
-    fun whatsapp(number: String, text: String): Boolean {
+    open fun whatsapp(number: String, text: String): Boolean {
         val country = context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase()
         val full = PhoneNumberUtils.formatNumberToE164(number, country) ?: return false
         return start(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${full.drop(1)}").buildUpon()
             .appendQueryParameter("text", text).build()).setPackage("com.whatsapp"))
     }
 
-    fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
+    open fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
         val app = context.applicationContext
         val manager = app.getSystemService(SmsManager::class.java)
         var waiting = 0

@@ -1,0 +1,2 @@
+- New, experimental: GPT-Live under Settings, Model. You can interrupt Halo while it talks. It uses your ChatGPT plan and needs your own server.
+- With My server, "no" right after your yes cancels a call or text.

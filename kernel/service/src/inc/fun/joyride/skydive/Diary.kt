@@ -27,7 +27,8 @@ internal object Diary {
         "session.created session.close computer.annotations.clear computer.click computer.command.results computer.commands computer.confirm " +
         "computer.double_click computer.drag computer.hangup computer.hold computer.hotkey computer.ink computer.inspect computer.label " +
         "computer.label.updated computer.move computer.press computer.release computer.safety.finished computer.safety.started computer.scroll " +
-        "computer.sleep computer.stop computer.text computer.wait").split(' ').toSet()
+        "computer.sleep computer.stop computer.text computer.wait session.started session.updated session.context.appended turn.created turn.delta " +
+        "turn.done delegation.created input_transcript.added output_transcript.added").split(' ').toSet()
     @Volatile private var folder: File? = null
     private var expected = 0L
 

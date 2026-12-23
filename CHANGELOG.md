@@ -2,6 +2,11 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.6.0
+
+- New: **GPT-Live** under **Settings → Model**. It hears you while it talks, so you can interrupt Halo. It uses your ChatGPT plan, and your own server does the work on the screen. This is an experiment: OpenAI can block it at any time.
+- With **My server**, “no” or “stop” right after your yes now cancels a call or text that Halo is still announcing.
+
 ## 0.5.4
 
 - Fixed: scrolling threw the page almost three times too far. It now moves about as far as Halo's swipe.

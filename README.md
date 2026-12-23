@@ -27,6 +27,8 @@ Halo uses Android's **Accessibility service** to see the screen, tap, swipe and 
 
 If you turn on [your own server](#use-your-own-server), it gets this instead of OpenAI: your words as text, a picture of your screen for each step, Halo's memory, the facts about your day, and what Halo says itself. That can include the names of contacts that match who you asked for. Android's speech recognition app turns your voice into text, and may send the sound to its provider.
 
+If you choose [GPT-Live](#talk-over-halo-with-gpt-live), your microphone streams to OpenAI all through the session, also while Halo speaks, unless you mute it. OpenAI also gets what Halo says, including names and messages. Your server gets the rest, as above.
+
 The phone's text-to-speech app reads answers aloud. Halo prefers an online voice when there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **Settings → Voice** for each language you use, and for English, which Halo falls back to.
 
 Memory, your ChatGPT sign-in and your server's API key are stored only in the app. The sign-in and the key are encrypted. Halo has no server, ads or analytics. It keeps a small log on the phone with times, states and error names, never what you say or see, and doesn't send it anywhere.
@@ -99,6 +101,15 @@ Halo reads each text and WhatsApp message back and sends it only after you say y
 You still sign in with ChatGPT, but your own server doesn't need Skydive access.
 
 You still need the ChatGPT sign-in. To go back, choose **OpenAI voice** under **Settings → Model**, or say “use OpenAI”. A change counts from the next session.
+
+## Talk over Halo with GPT-Live
+
+GPT-Live listens and talks at the same time, so you can interrupt Halo. Your own server still looks at the screen and taps, and Halo itself still asks before a text and waits for your own yes.
+
+1. Set up [your own server](#use-your-own-server).
+2. Choose **GPT-Live** under **Settings → Model**, or say “use live”. It counts from the next session.
+
+It uses the voice allowance of your ChatGPT plan, not an API key. OpenAI has no documented way for other apps to do this, so it can stop working at any time. OpenAI doesn't list Hebrew for it.
 
 ## A better English voice
 

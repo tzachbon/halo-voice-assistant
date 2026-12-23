@@ -144,7 +144,7 @@ class SkydiveForeground : android.app.Service() {
         val greeting = Memory(this).name.let { if (first) Phrases.firstCall(it) else Phrases.greeting(it) }
         controls?.connected(shown(greeting).takeIf { voice }, stay = first)
         // Speak first, so the microphone opens only once the greeting has ended.
-        if (voice) speech?.say(greeting)
+        if (voice) utter(greeting)
         if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
         Diary.note("connected in ${SystemClock.elapsedRealtime()-start} ms")
@@ -169,7 +169,7 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
-    private val actions by lazy { PhoneActions(ax) }
+    private val actions by lazy { Outside.now.phone(ax) }
     // One at a time, so two requests keep their order.
     private val contacts = Executors.newSingleThreadExecutor()
     // Changes when the user cancels, so a contact that is still being looked up is not called afterwards.
@@ -185,6 +185,7 @@ class SkydiveForeground : android.app.Service() {
         { line, told ->
             this.told = shown(line)
             controls?.announce(shown(line))
+            peer?.note("Halo said in its other voice: ${shown(line)}")
             speech?.say(line, told) ?: told(false)
         },
         { speech?.speaking == true },
@@ -196,6 +197,11 @@ class SkydiveForeground : android.app.Service() {
     internal var told = ""
 
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
+
+    internal val asking get() = confirmation.waiting
+    /** Whether a call or message was announced and can still be cancelled. */
+    internal val pending get() = spoken.pending
+    internal fun cancelPending() { if (active === this && spoken.pending) cancel() }
 
     /** What the user was asked, now that they said something. */
     internal fun question(): Question? {
@@ -210,7 +216,7 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         leaving = true
         if (!keep && (spoken.pending || looking > 0)) cancel()
-        spoken.afterwards(sent = keep) { end() }
+        spoken.afterwards(sent = keep) { main.postDelayed({ if (leaving) end() }, peer?.linger ?: 0L) }
     }
 
     /** Halo could not hear an answer. A later yes could be about something else, so the question ends here. */
@@ -221,6 +227,7 @@ class SkydiveForeground : android.app.Service() {
         told = shown(line)
         spoken.result {
             // The user went on while this waited for its turn.
+            if (asked.current) peer?.note("Halo asked in its other voice: ${shown(line)} Stay silent until the user has answered.")
             if (asked.current) speech?.say(line) { read ->
                 if (read) asked.read() else if (active === this && asked.current) say(Phrases.notAnnounced)
             }
@@ -228,11 +235,14 @@ class SkydiveForeground : android.app.Service() {
         controls?.announce(shown(line))
     }
 
+    /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
+    private fun utter(line: Line) { if (peer?.speak(shown(line)) != true) speech?.say(line) }
+
     private fun say(line: Line) {
         told = shown(line)
         spoken.result {
             confirmation.close()
-            speech?.say(line)
+            utter(line)
         }
         controls?.announce(shown(line))
     }
@@ -248,7 +258,7 @@ class SkydiveForeground : android.app.Service() {
         requests++
         // This one replaces the announcement that is still being read.
         told = shown(Phrases.cancelled)
-        spoken.urgent { speech?.say(Phrases.cancelled) }
+        spoken.urgent { utter(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
     }
 
@@ -279,7 +289,7 @@ class SkydiveForeground : android.app.Service() {
     /** An answer in the model's own words. */
     internal fun answer(text: String) {
         if (active !== this || text.isBlank()) return
-        spoken.reply(text) { speech?.reply(text) }
+        spoken.reply(text) { if (peer?.speak(text) != true) speech?.reply(text) }
         controls?.announce(text)
     }
 

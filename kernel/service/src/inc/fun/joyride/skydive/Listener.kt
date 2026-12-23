@@ -15,12 +15,13 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 
 /** Turns the user's speech into text with the phone's own recognizer. Main thread only. */
-internal class Listener(private val context: Context, private val events: Events) : AutoCloseable {
+internal class Listener(private val context: Context, private val events: Events) : Ears {
     interface Events {
         /** From 0 to 1. */
         fun loud(level: Float)
         fun ended()
-        fun heard(text: String)
+        /** [said] is what the user really said, when [text] is someone else's summary of it. */
+        fun heard(text: String, said: String = text)
         /** Nothing was said, or it could not be understood. */
         fun nothing()
         fun failed(code: Int)
@@ -65,7 +66,7 @@ internal class Listener(private val context: Context, private val events: Events
     private val main = Handler(Looper.getMainLooper())
 
     /** [switch] lets Android 14 and later move between English and Hebrew. It fails when one of them is not installed. */
-    fun listen(language: String, switch: Boolean = true) {
+    override fun listen(language: String, switch: Boolean) {
         cancel()
         val engine = engine ?: create(context)?.also { engine = it } ?: return events.failed(SpeechRecognizer.ERROR_CLIENT)
         val mine = ++turn
@@ -105,7 +106,7 @@ internal class Listener(private val context: Context, private val events: Events
     }
 
     /** Android 13 can hand a cancelled result to the next listener, so an unfinished turn takes its engine along. */
-    fun cancel() {
+    override fun cancel() {
         turn++
         if (busy) close()
     }
