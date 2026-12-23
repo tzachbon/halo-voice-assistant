@@ -75,7 +75,8 @@ class FirstSessionTest {
                 shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
                 waitFor(title) { scenario.sees(title) }
                 assertFalse(setup.contains("first_call"))
-                scenario.press(context.getString(R.string.open_assistant_settings))
+                // The user can also get there without Halo's button.
+                shell("am start -a android.settings.SETTINGS")
                 SystemClock.sleep(1500)
                 shell("cmd role add-role-holder $role ${context.packageName}")
                 shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
@@ -112,6 +113,7 @@ class FirstSessionTest {
         val enabled = shell("settings get secure enabled_accessibility_services")
         lateinit var overlays: SkydiveOverlays
         var open = false
+        var closed = 0
         try {
             look.pointer = Pointer.HALO
             shell("settings put secure enabled_accessibility_services $service")
@@ -122,7 +124,7 @@ class FirstSessionTest {
             waitFor("the home screen") { ax.target() != null }
             val home = ax.target()!!.app
             driver.runOnMainSync {
-                overlays = SkydiveOverlays(ax, 4_000)
+                overlays = SkydiveOverlays(ax, 4_000) { closed++ }
                 open = true
                 overlays.settings(true)
             }
@@ -143,7 +145,12 @@ class FirstSessionTest {
             java.io.File(context.getExternalFilesDir("pictures"), "session-panel.png").outputStream().use {
                 image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
             }
-            driver.runOnMainSync { overlays.settings(false) }
+            assertEquals(0, closed)
+            driver.runOnMainSync {
+                // Closing it by touch must retire the pictures that still show it.
+                panel()!!.all().filterIsInstance<Button>().single { it.text == context.getString(R.string.done) }.performClick()
+            }
+            assertEquals(1, closed)
             waitFor("the panel to close") { panel() == null }
         } finally {
             if (open) driver.runOnMainSync { overlays.close() }

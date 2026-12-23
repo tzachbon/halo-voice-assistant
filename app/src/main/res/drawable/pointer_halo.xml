@@ -1,4 +1,4 @@
-<!-- A still picture of HaloRing, for lists and messages. -->
+<!-- A still picture of Grains, for lists and messages. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
     android:width="44dp" android:height="44dp" android:viewportWidth="44" android:viewportHeight="44" tools:ignore="VectorPath">
     <path android:strokeColor="#594D6BFF" android:strokeWidth="5" android:pathData="M6,22a16,16 0,1 0,32 0a16,16 0,1 0,-32 0Z"/>
