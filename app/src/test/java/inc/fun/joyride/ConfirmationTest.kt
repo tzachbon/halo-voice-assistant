@@ -1,0 +1,52 @@
+package inc.`fun`.joyride.skydive
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConfirmationTest {
+    private var now = 1_000L
+    private val confirmation = Confirmation { now }
+    private val first = Question(true) { false }
+    private val second = Question(false) { false }
+
+    @Test fun aQuestionCountsOnceAndOnlyAfterItWasRead() {
+        val asked = confirmation.ask(first)
+        assertFalse(confirmation.drop())
+        asked.read()
+        assertNull(confirmation.take())
+        confirmation.ask(first).read()
+        assertSame(first, confirmation.take())
+        assertNull(confirmation.take())
+    }
+
+    /** Such as a no that was not understood, a mute or a cancel. A later yes is about something else. */
+    @Test fun aMissedAnswerEndsTheQuestion() {
+        confirmation.ask(first).read()
+        assertTrue(confirmation.drop())
+        assertFalse(confirmation.drop())
+        assertNull(confirmation.take())
+    }
+
+    @Test fun aQuestionThatWaitedTooLongIsNotAskedAnymore() {
+        val waiting = confirmation.ask(first)
+        // The user said something else before Halo could read it.
+        assertNull(confirmation.take())
+        assertFalse(waiting.current)
+        waiting.read()
+        assertNull(confirmation.take())
+    }
+
+    @Test fun onlyTheNewestQuestionCounts() {
+        val old = confirmation.ask(first)
+        val new = confirmation.ask(second)
+        new.read()
+        old.read()
+        assertSame(second, confirmation.take())
+    }
+
+    @Test fun anOldQuestionExpires() {
+        confirmation.ask(first).read()
+        now += 30_000
+        assertNull(confirmation.take())
+    }
+}

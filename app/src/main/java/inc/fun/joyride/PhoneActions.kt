@@ -97,7 +97,8 @@ internal class PhoneActions(private val context: Context) {
             if (sure) return pick(words, found)
             val score = Names.scorer(words)
             // Halo names only three, so the best come first.
-            val near = (found + all().filter { score(it.name) >= Names.CLOSE }).distinct().sortedByDescending { score(it.name) }
+            val near = (found + all()).distinct().map { it to score(it.name) }
+                .filter { (row, fit) -> fit >= Names.CLOSE || row in found }.sortedByDescending { it.second }.map { it.first }
             return pick(words, near).let { if (it is Person.Found) it.copy(close = true) else it }
         }
 
@@ -121,6 +122,7 @@ internal class PhoneActions(private val context: Context) {
         if (allowed(Manifest.permission.READ_CONTACTS)) runCatching { phones(Phone.CONTENT_URI).forEach { Names.learn(it.name) } }
     }
 
+    /** Not for the main thread. */
     fun person(spoken: String): Person {
         // Longer than any name, and comparing it would take long too.
         val words = spoken.take(80)

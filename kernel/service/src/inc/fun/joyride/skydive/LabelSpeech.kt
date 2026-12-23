@@ -278,21 +278,25 @@ private class SystemVoice(private val context: Context, private val main: Handle
     private fun prepare(words: Words, allowed: Boolean): String? {
         if (voices.isEmpty()) voices = Voices.of(engine)
         // Someone who chose a voice on the phone gets no online one instead, in any language.
-        val local = Voices.localOnly(voices.keys, settings.voice(words.language))
-        val online = allowed && !local
+        fun localOnly(language: String) = Voices.localOnly(voices.keys, settings.voice(language))
+        val online = allowed && !localOnly(words.language)
         if (voices.isEmpty()) {
             // Not every engine lists its voices, so let it choose.
-            fun mayUse(language: String) = useAny(language) && (!local || engine.voice?.isNetworkConnectionRequired == false)
-            if (mayUse(words.language)) return words.text
-            if (words.english != null && mayUse("en")) return words.english
-            if (words.exact || local) return null
-            engine.defaultVoice?.let(engine::setVoice)
+            fun mayUse(voice: Voice?, language: String) = when {
+                localOnly(words.language) || localOnly(language) -> voice?.isNetworkConnectionRequired == false
+                else -> allowed || voice?.isNetworkConnectionRequired != true
+            }
+            if (useAny(words.language) && mayUse(engine.voice, words.language)) return words.text
+            if (words.english != null && useAny("en") && mayUse(engine.voice, "en")) return words.english
+            val other = engine.defaultVoice
+            if (words.exact || !mayUse(other, Voices.language(other?.locale?.language.orEmpty()))) return null
+            other?.let(engine::setVoice)
             return words.english ?: words.text
         }
         if (use(words.language, online)) return words.text
         // The engine's own choice could need the network, so take only a voice that can speak now.
         val found = use("en", online) && (words.english != null || !words.exact) ||
-            !words.exact && voices.keys.filter { it.installed && (!it.online || online && !Voices.localOnly(voices.keys, settings.voice(it.language))) }.any(::use)
+            !words.exact && voices.keys.filter { it.installed && (!it.online || online && !localOnly(it.language)) }.any(::use)
         return if (found) words.english ?: words.text else null
     }
 

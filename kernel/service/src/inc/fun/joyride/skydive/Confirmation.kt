@@ -1,0 +1,38 @@
+package inc.`fun`.joyride.skydive
+
+/** What Halo read back to the user. [act] runs after a yes, and is true when a chat came to the front. */
+internal class Question(val toCall: Boolean, val act: () -> Boolean)
+
+/** Holds one question. It counts only for the very next thing the user says, and only when all of it was read aloud. */
+internal class Confirmation(private val now: () -> Long) {
+    private companion object { const val ANSWER_MS = 30_000L }
+
+    private var latest = 0
+    private var open: Question? = null
+    private var since = 0L
+
+    /** A question waiting to be read. It is [current] until the user says something else or Halo asks something new. */
+    inner class Asked(private val question: Question) {
+        private val mine = ++latest
+        val current get() = mine == latest
+        fun read() {
+            if (!current) return
+            open = question
+            since = now()
+        }
+    }
+
+    fun ask(question: Question): Asked {
+        open = null
+        return Asked(question)
+    }
+
+    /** The user said something, so this question is over either way. */
+    fun take(): Question? = open?.takeIf { now() - since < ANSWER_MS }.also { drop() }
+
+    /** True when the user still had to answer. */
+    fun drop(): Boolean {
+        latest++
+        return (open != null).also { open = null }
+    }
+}

@@ -29,7 +29,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         const val ACTION_MS = 5_000L
     }
 
-    private class Picture(val epoch: Long, val data: String, val size: String)
+    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val ears = Listener(owner, this)
@@ -38,8 +38,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var task: Job? = null
     // Taken while speech is still being turned into text, to save time.
     private var early: Deferred<Picture?>? = null
-    // What the model saw has moved, so points in that picture are no longer safe.
-    private var moved = false
+    // Changes when something moved, so points in an older picture are no longer safe.
+    private var moves = 0
 
     override fun start() {
         scope.launch {
@@ -57,7 +57,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // Each picture reads the size of the screen, and a tap checks its window again.
     override fun resize(next: Pair<Int, Int>) {}
     override fun interrupt() {}
-    override fun cover() { moved = true }
+    override fun cover() { moves++ }
 
     private var heard = ""
     private var switching = true
@@ -87,11 +87,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("nothing heard")
         failures = 0
         forgetEarly()
+        owner.missed()
         if (wanted) ears.listen(language(), switching)
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
         forgetEarly()
+        owner.missed()
         failures++
         // Android can only switch between languages that are both installed.
         if (code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) switching = false
@@ -123,8 +125,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
         task = scope.launch {
             try {
-                if (question != null && Consent.refuses(text)) owner.tell(Phrases.cancelled)
-                else if (question != null && Consent.agrees(text, question.toCall)) {
+                if (question != null && Consent.refuses(text)) {
+                    first?.cancel()
+                    owner.tell(Phrases.cancelled)
+                } else if (question != null && Consent.agrees(text, question.toCall)) {
                     // The server has no part in this, so it cannot change who or what.
                     first?.cancel()
                     if (question.act()) {
@@ -201,17 +205,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "done" -> "finished"
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> "stopped".also {
-                owner.run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
+                run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
             }
-            "remember" -> "said".also { owner.run(command("remember", "note")) }
-            "forget" -> "said".also { owner.run(command("forget", "words")) }
-            "change_setting" -> "said".also { owner.run(command("set", "setting", "value")) }
+            "remember" -> "said".also { run(command("remember", "note")) }
+            "forget" -> "said".also { run(command("forget", "words")) }
+            "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
             "open_app" -> {
-                var opened = false
-                moved = true
-                owner.run(command("open", "name")) { opened = true }
-                if (opened) "done" else "stopped"
+                moves++
+                if (run(command("open", "name"))) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")) }
             "swipe" -> input("drag", seen, true) {
@@ -223,16 +225,21 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
+    /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
+    private suspend fun run(command: PhoneCommand, request: String? = null): Boolean = suspendCancellableCoroutine { done ->
+        owner.run(command, request) { if (done.isActive) done.resume(it) }
+    }
+
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed"
-        if (aimed && moved) return "skipped"
+        if (aimed && seen.moves != moves) return "skipped"
         val params = try { JSONObject().put("input_window", seen.epoch).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
         val ok = withTimeoutOrNull(ACTION_MS) {
             suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
         } == true
         // The next point needs a new picture. Typing goes to the focused field, so it can follow.
-        if (method != "type_text") moved = true
+        if (method != "type_text") moves++
         return if (ok) "done" else "failed"
     }
 
@@ -240,8 +247,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(3) {
             owner.observe()
             val epoch = owner.generation
-            // From here on, a change also makes this picture old.
-            moved = false
+            val before = moves
             val shot = shoot()
             if (shot != null) {
                 val (width, height) = SkydiveVideo.captureSize(shot.width, shot.height)
@@ -250,7 +256,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, data, "${width}x$height")
+                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height")
             }
             delay(350)
         }

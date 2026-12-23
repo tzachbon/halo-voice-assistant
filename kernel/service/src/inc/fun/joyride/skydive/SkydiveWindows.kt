@@ -109,7 +109,8 @@ class SkydiveWindows : AccessibilityService() {
             bound
         } else null
         val pkg = root?.packageName?.toString() ?: input?.app ?: return null
-        if (pkg == packageName || !navigationAllowed(focused.type, pkg, root)) return null
+        // Halo's own app is fine too. During a session it offers only Stop and the microphone, never its settings.
+        if (!navigationAllowed(focused.type, pkg, root)) return null
         val field = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (field != null && (field.isPassword || SkydiveEditor.sensitive(field.inputType))) return null
         return Target(focused.id, pkg, all.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.id,

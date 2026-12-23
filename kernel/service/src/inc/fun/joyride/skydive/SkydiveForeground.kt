@@ -22,6 +22,7 @@ import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 /** A call or message that was decided before the user stopped the last turn must not start. */
 internal fun tooLate(command: PhoneCommand?, old: Boolean) = old && command?.verb in setOf("call", "sms", "whatsapp")
@@ -142,7 +143,9 @@ class SkydiveForeground : android.app.Service() {
     }
 
     internal fun setMicrophoneMuted(value: Boolean) {
-        if (active === this) microphone?.mute(value)
+        if (active !== this) return
+        if (value) confirmation.drop()
+        microphone?.mute(value)
     }
 
     private var voiced = 0L
@@ -159,6 +162,8 @@ class SkydiveForeground : android.app.Service() {
     }
 
     private val actions by lazy { PhoneActions(ax) }
+    // One at a time, so two requests keep their order.
+    private val contacts = Executors.newSingleThreadExecutor()
     private val waiting = Any()
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
@@ -176,17 +181,22 @@ class SkydiveForeground : android.app.Service() {
     /** The last of Halo's own lines, so a server knows what the user is answering. */
     internal var told = ""
 
-    /** What Halo read back to the user. [act] runs after a yes, and is true when a chat came to the front. */
-    internal class Question(val toCall: Boolean, val act: () -> Boolean)
-    private var question: Question? = null
+    private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
-    /** The question counts for the next thing the user says, and only when all of it was read aloud. */
-    internal fun question() = question.also { question = null }
+    /** What the user was asked, now that they said something. */
+    internal fun question() = confirmation.take()
 
-    private fun ask(line: Line, next: Question) {
+    /** Halo could not hear an answer. A later yes could be about something else, so the question ends here. */
+    internal fun missed() { if (confirmation.drop() && active === this) say(Phrases.noAnswer) }
+
+    private fun ask(line: Line, question: Question) {
+        val asked = confirmation.ask(question)
         told = shown(line)
         spoken.result {
-            speech?.say(line) { read -> if (read) question = next else if (active === this) say(Phrases.notAnnounced) }
+            // The user went on while this waited for its turn.
+            if (asked.current) speech?.say(line) { read ->
+                if (read) asked.read() else if (active === this && asked.current) say(Phrases.notAnnounced)
+            }
         }
         controls?.announce(shown(line))
     }
@@ -200,6 +210,7 @@ class SkydiveForeground : android.app.Service() {
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
         if (!spoken.cancel()) return end()
+        confirmation.drop()
         // This one replaces the announcement that is still being read.
         told = shown(Phrases.cancelled)
         spoken.urgent { speech?.say(Phrases.cancelled) }
@@ -241,38 +252,49 @@ class SkydiveForeground : android.app.Service() {
     internal fun working() { controls?.work() }
 
     /**
-     * [opened] runs when an app or a chat came to the front. Otherwise Halo has said why not.
+     * [done] learns whether an app or a chat came to the front. Otherwise Halo has said why not, or asked something.
      * A server's model also sends the user's [request]. Unless that is a plain call, Halo reads the call or message
      * back and waits for a yes.
      */
-    internal fun run(command: PhoneCommand, request: String? = null, opened: () -> Unit = {}) {
+    internal fun run(command: PhoneCommand, request: String? = null, done: (Boolean) -> Unit = {}) {
         if (active !== this) return
         Diary.note("command ${command.verb}")
         val target = command.target
         command.language?.let { speech?.follow(it) }
-        actions.missing(command.verb)?.let { return say(it) }
+        fun tell(line: Line, opened: Boolean = false) {
+            say(line)
+            done(opened)
+        }
+        actions.missing(command.verb)?.let { return tell(it) }
         when (command.verb) {
-            "set" -> return say(Look(this).change(target.lowercase(), command.text, ::panel))
-            "open" -> return say(actions.open(target)?.let {
+            "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
+            "open" -> {
+                val app = actions.open(target) ?: return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
-                opened()
-                Phrases.opening(it)
-            } ?: Phrases.noApp(target))
-            "remember" -> return say(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
-            "forget" -> return say(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
+                return tell(Phrases.opening(app), opened = true)
+            }
+            "remember" -> return tell(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
+            "forget" -> return tell(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
         }
-        if (command.verb != "call" && command.text.isEmpty()) return say(Phrases.whatMessage)
-        val person = when (val found = actions.person(target)) {
-            is Person.Unclear -> return say(found.question)
-            is Person.Found -> found
+        if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
+        // Comparing everyone in a long contact list takes a moment.
+        contacts.execute {
+            val found = runCatching { actions.person(target) }.getOrElse { Person.Unclear(Phrases.noContact(target)) }
+            main.post { if (active === this) reach(command, found, request, { tell(it) }, done) }
         }
+    }
+
+    private fun reach(command: PhoneCommand, person: Person, request: String?, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
+        if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (request != null && !(toCall && !person.close && Consent.plainCall(target, request)))
-            return ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall) { contact(command, person) })
+        if (request != null && !(toCall && !person.close && Consent.plainCall(command.target, request))) {
+            ask(Phrases.confirm(command.verb, person.name, command.text), Question(toCall) { contact(command, person) })
+            return done(false)
+        }
         // WhatsApp has no pause to cancel, so a name that only sounds right is a question first.
-        if (command.verb == "whatsapp" && person.close) return say(Phrases.didYouMean(person.name))
-        if (contact(command, person)) opened()
+        if (command.verb == "whatsapp" && person.close) return tell(Phrases.didYouMean(person.name))
+        done(contact(command, person))
     }
 
     /** True when a chat came to the front. */
@@ -429,6 +451,7 @@ class SkydiveForeground : android.app.Service() {
         generation = -1
         main.removeCallbacksAndMessages(null)
         speech?.shutdown()
+        contacts.shutdown()
         gesture?.cancel()
         unregisterReceiver(locked)
         peer?.close()

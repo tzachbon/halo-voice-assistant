@@ -1,0 +1,4 @@
+- Fixed: Halo got stuck when its own app was open.
+- My server: when Halo can't hear your answer to “Should I send it?”, it says so and doesn't send anything.
+- Fixed: “correct it” counted as a yes.
+- Looking for a contact no longer holds up the rest of Halo.

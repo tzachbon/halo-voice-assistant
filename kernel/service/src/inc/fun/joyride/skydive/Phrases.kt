@@ -69,6 +69,8 @@ internal object Phrases {
     fun notSent(name: String) = Line("The message to $name wasn't sent.", "ההודעה אל $name לא נשלחה.")
     val noWhatsapp = Line("I couldn't open that WhatsApp chat.", "לא הצלחתי לפתוח את הצ'אט הזה בוואטסאפ.")
     val notAnnounced = Line("I couldn't read that aloud, so I didn't do it.", "לא הצלחתי להקריא את זה, אז זה לא בוצע.")
+    val noAnswer = Line("I didn't catch that, so I didn't do it. Ask me again if you still want it.",
+        "לא שמעתי תשובה, אז זה לא בוצע. אפשר לבקש שוב.")
     val cancelled = Line("Cancelled.", "בוטל.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")

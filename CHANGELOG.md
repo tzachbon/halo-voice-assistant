@@ -2,6 +2,13 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.4.8
+
+- Fixed: Halo got stuck when its own app was open, because it could not see or use that screen.
+- **My server**: when Halo can't hear your answer to “Should I send it?”, it says so and doesn't send anything. A later “yes” can't send it either.
+- Fixed: with **My server**, “correct it” counted as a yes, and “call *123#” could call 123 without asking.
+- Looking for a contact no longer holds up the rest of Halo.
+
 ## 0.4.7
 
 - When a name could mean several contacts, Halo names the closest ones first.

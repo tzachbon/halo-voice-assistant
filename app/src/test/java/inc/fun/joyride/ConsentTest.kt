@@ -17,16 +17,17 @@ class ConsentTest {
             "call Dana Cohen" to listOf("Dana", "Cohen"), "call Dana's boss" to listOf("Dana"), "call Dana a liar" to listOf("Dana"),
             "don't call Dana" to listOf("Dana"), "אל תתקשר לדנה" to listOf("דנה"), "don't text or call Dana" to listOf("Dana"),
             "did I call Dana today" to listOf("Dana"), "text Dana hi" to listOf("Dana"), "call Dina" to listOf("Dana"),
-            "remind me at 10:05" to listOf("100", "1005"), "call 100" to listOf("1001"), "call 1001" to listOf("100"), "" to listOf("Dana", ""), "call" to listOf("")))
+            "remind me at 10:05" to listOf("100", "1005"), "call 100" to listOf("1001"), "call 1001" to listOf("100"), "" to listOf("Dana", ""), "call" to listOf(""),
+            "call *123#" to listOf("123", "#123"), "call +123 456" to listOf("123456"), "call 123 456" to listOf("+123456")))
             for (name in names) assertFalse("$name: $text", Consent.plainCall(name, text))
     }
 
     @Test fun onlyABareYesAgrees() {
-        for (yes in listOf("Yes", "yeah, do it", "go ahead", "that's right", "yes please", "yes please, now", "go for it", "of course", "כן", "בטח", "כן תודה")) for (toCall in listOf(true, false)) assertTrue(yes, Consent.agrees(yes, toCall))
-        for (yes in listOf("send it", "yes, send it", "yes, text her", "כן, תשלח", "כן, תשלח לה")) assertTrue(yes, Consent.agrees(yes, false) && !Consent.agrees(yes, true))
+        for (yes in listOf("Yes", "yeah, do it", "go ahead", "that's right", "yes please", "yes please, now", "go for it", "of course", "yes, that's correct", "correct", "נכון", "yes, right now", "כן", "בטח", "כן תודה")) for (toCall in listOf(true, false)) assertTrue(yes, Consent.agrees(yes, toCall))
+        for (yes in listOf("send it", "yes, send it", "go ahead and send it", "please send it now", "yes, text her", "כן, תשלח את זה", "כן, תשלח", "כן, תשלח לה")) assertTrue(yes, Consent.agrees(yes, false) && !Consent.agrees(yes, true))
         for (yes in listOf("call", "yes, call her", "כן, תתקשר אליה")) assertTrue(yes, Consent.agrees(yes, true) && !Consent.agrees(yes, false))
         for (other in listOf("no", "yes, no wait", "please don't send it", "don't do it", "I'm not sure", "לא", "אל תשלח", "text Dana", "תשלח לדנה", "why Dana?", "Dana", "yes what time is it",
-            "yes but say I'm late", "ask me later", "מה", "please", "forget it", "not now", "actually never mind", "I changed my mind", "תעזוב", "never mind", "")) for (toCall in listOf(true, false)) assertFalse(other, Consent.agrees(other, toCall))
+            "yes but say I'm late", "ask me later", "correct it", "please correct that", "yes, correct it", "go right", "go", "do", "it", "right it", "text", "send Dana", "send now to Robert", "מה", "please", "forget it", "not now", "actually never mind", "I changed my mind", "תעזוב", "never mind", "")) for (toCall in listOf(true, false)) assertFalse(other, Consent.agrees(other, toCall))
     }
 
     @Test fun aBareNoRefusesAndMoreIsANewRequest() {

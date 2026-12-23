@@ -191,6 +191,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh() {
+        // Halo can use this app during a session, so nothing private stays open in it.
+        if (live) dialog?.dismiss()
         if (page == Page.ASSISTANT && live) return finishAssistant()
         if (page == Page.ASSISTANT && isAssistant && awaitingAssistant) return meetHalo()
         if (page == Page.HOME && denialPending && !live) {
