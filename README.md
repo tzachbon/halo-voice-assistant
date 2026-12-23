@@ -25,9 +25,11 @@ Read this before you install. During a session, Halo sends OpenAI:
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
 
+If you turn on [your own server](#use-your-own-server), it gets this instead of OpenAI: your words as text, a picture of your screen for each step, Halo's memory and the facts about your day. Android's speech recognition app turns your voice into text, and may send the sound to its provider.
+
 The phone's text-to-speech app reads answers aloud. If it uses an online voice, it sends the text to that voice's provider.
 
-Memory and your ChatGPT sign-in are stored only in the app. The sign-in is encrypted. Halo has no server, ads or analytics.
+Memory, your ChatGPT sign-in and your server's API key are stored only in the app. The sign-in and the key are encrypted. Halo has no server, ads or analytics.
 
 ## Install
 
@@ -80,6 +82,17 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Start over.** **••• → Reset Halo** runs setup again or erases everything.
 - **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose voices under **••• → Voice**.
 - **Screen capture.** If Halo Controls can't take screenshots, Android's screen sharing prompt appears instead.
+
+## Use your own server
+
+This is an early test. Halo can send requests to a server you choose instead of OpenAI voice, if the server has an OpenAI-compatible `/chat/completions` API and the model accepts pictures and tools.
+
+1. Open **••• → Model** and choose **My server**.
+2. Enter the `https` address, such as `https://example.com/v1`, the model name and your own API key.
+
+**Pictures of your screen go to that server**, so use one you trust. Requests may cost money there.
+
+You still need the ChatGPT sign-in. Changing Halo's settings by voice, “remember”, “forget” and the WhatsApp shortcut work only with OpenAI voice. To go back, choose **OpenAI voice** in the same place.
 
 ## Build
 
