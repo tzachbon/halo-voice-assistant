@@ -232,6 +232,9 @@ class SkydiveForeground : android.app.Service() {
     private val late = Runnable { answer(Card.Answer.LATE) }
     private val changed = Runnable { if (card != null && under != null && target != under) answer(Card.Answer.CHANGED) }
     internal val carding get() = card != null
+    /** Whether Halo reads this card aloud itself, so only it may talk. */
+    internal var asks = false
+        private set
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {
@@ -241,12 +244,13 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Shows [next] until it is answered by touch or by voice. */
-    internal fun show(next: Card, window: SkydiveWindows.Target? = null) {
+    internal fun show(next: Card, window: SkydiveWindows.Target? = null, aloud: Boolean = false) {
         if (active !== this) return
         closeCard()
         panel(false)
         card = next
         under = window
+        asks = aloud
         Diary.note("card shown")
         controls?.ask(next, voiceSettings.language, if (hearing) Phrases.tapOrTalk else Phrases.tapToAnswer, { touching }) {
             answer(if (it) Card.Answer.YES else Card.Answer.NO)
@@ -262,6 +266,7 @@ class SkydiveForeground : android.app.Service() {
         val old = card ?: return null
         card = null
         under = null
+        asks = false
         main.removeCallbacks(late)
         main.removeCallbacks(changed)
         controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
@@ -287,7 +292,7 @@ class SkydiveForeground : android.app.Service() {
                 Card.Answer.LATE -> say(Phrases.noAnswer)
                 Card.Answer.CHANGED -> say(Phrases.screenChanged)
             }
-        }, window)
+        }, window, aloud = true)
         val asked = confirmation.ask(question)
         told = shown(line)
         spoken.result {
@@ -438,7 +443,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun tell(line: Line) { if (active === this) say(line) }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
-    internal fun working() { controls?.work() }
+    internal fun working(on: Boolean) { controls?.working(on) }
 
     /**
      * [done] learns whether an app or a chat came to the front. Otherwise Halo has said why not, or asked something.

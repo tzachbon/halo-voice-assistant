@@ -18,6 +18,8 @@ class SkydiveWindows : AccessibilityService() {
     companion object {
         var instance: SkydiveWindows? = null
             private set
+        private const val NO_FOCUS = "nothing has the focus"
+        private const val NO_CONTENT = "app without content"
     }
     override fun onServiceConnected() {
         instance = this
@@ -95,6 +97,8 @@ class SkydiveWindows : AccessibilityService() {
     var hidden = ""
         private set
     private fun none(why: String): Target? { hidden = why; return null }
+    /** Whether the last [target] was null in a way that passes by itself, such as while an app is still opening. */
+    internal val opening get() = hidden == NO_FOCUS || hidden == NO_CONTENT
 
     /** Whether the Enter key would send what is typed. */
     internal val sends get() = inputMethod?.currentInputEditorInfo?.imeOptions?.let {
@@ -167,18 +171,18 @@ class SkydiveWindows : AccessibilityService() {
         if (instance !== this || getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked ||
             !getSystemService(PowerManager::class.java)!!.isInteractive) return none("locked")
         val all = windows
-        val focused = all.firstOrNull { it.isFocused } ?: return none("nothing has the focus")
+        val focused = all.firstOrNull { it.isFocused } ?: return none(NO_FOCUS)
         if (focused.displayId != 0) return none("another display")
         if (binding?.window != focused.id) binding = null
         val root = focused.root
         // A system window must identify itself through its tree, never a stale editor binding.
         if (focused.type != AccessibilityWindowInfo.TYPE_APPLICATION && root == null) return none("system window without content")
         val input = if (root == null) {
-            val bound = binding ?: return none("app without content")
-            val ime = inputMethod ?: return none("app without content")
-            val info = ime.currentInputEditorInfo ?: return none("app without content")
+            val bound = binding ?: return none(NO_CONTENT)
+            val ime = inputMethod ?: return none(NO_CONTENT)
+            val info = ime.currentInputEditorInfo ?: return none(NO_CONTENT)
             if (!focused.isActive || !ime.currentInputStarted || ime.currentInputConnection == null ||
-                !bound.matches(focused.id, info.packageName, info.inputType)) return none("app without content")
+                !bound.matches(focused.id, info.packageName, info.inputType)) return none(NO_CONTENT)
             bound
         } else null
         val pkg = root?.packageName?.toString() ?: input?.app ?: return none("no app name")

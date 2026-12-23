@@ -105,11 +105,12 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, events::heard) {} }
+                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, events::heard, {}) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
-                override fun speak(text: String) { said.add(text) }
+                override fun speak(text: String) = !turns!!.quiet && said.add(text)
+                override fun hush(on: Boolean) = turns!!.hush(on)
                 override fun close() { hearing = null }
             } },
             ears = { _, events -> object : Ears {
@@ -533,6 +534,54 @@ class ConversationTest {
         settled()
         assertTrue("$pressed", pressed.isEmpty())
         assertEquals(2, asked.size)
+    }
+
+    /** A big app has no window for seconds after it was opened, and that is not a hidden screen. */
+    @Test fun anAppThatOpensSlowlyIsWaitedFor() {
+        page()
+        driver.runOnMainSync {
+            page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.setOnClickListener {
+                val window = page.context.let { context -> (context as MainActivity).window }
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                main.postDelayed({ window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) }, 3_500)
+                pressed.add("Open")
+            }
+        }
+        next(tap("Open"))
+        var working = false
+        answers.add {
+            working = working()
+            for (i in 1..3) picture("working-$i")
+            answer("reply" to """{"text":"There it is."}""")
+        }
+        say("open it")
+        hears("There it is.")
+        assertFalse("$said", Phrases.cannotSee.english in said)
+        assertEquals(listOf("Open"), pressed.toList())
+        // The border shows it, and stops when Halo is done.
+        assertTrue(working)
+        waitFor("the end of the work") { !working() }
+    }
+    private fun working(): Boolean {
+        var busy = false
+        driver.runOnMainSync { busy = WindowInspector.getGlobalWindowViews().flatMap { it.all() }.filterIsInstance<AuraView>().any { it.busy } }
+        return busy
+    }
+
+    @Test fun liveOnlyHaloTalksWhileTheCardIsOpen() {
+        liveTextDana()
+        shows()
+        assertTrue(turns!!.quiet)
+        // The voice model talks anyway, and is still in that sentence when the card closes.
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"so"}}""")) }
+        touch("Cancel")
+        hears("Cancelled.")
+        gone()
+        assertTrue(turns!!.quiet)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant","transcript":"so"}}""")) }
+        assertFalse(turns!!.quiet)
+        settled()
+        assertTrue(acts.isEmpty())
     }
 
     @Test fun ordinaryButtonsNeedNoCard() {

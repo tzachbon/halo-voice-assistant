@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,9 +10,16 @@ import org.json.JSONObject
  */
 internal class LiveTurns(private val asking: () -> Boolean, private val closes: (String) -> Boolean,
     /** Work to do, with what the user really said, or an empty text when that is not known. */
-    private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit) {
+    private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit,
+    private val now: () -> Long = SystemClock::uptimeMillis) {
     companion object {
         private const val LONGEST = 500
+        // The service reads anything without a channel aloud, so what must stay silent needs this one.
+        private const val SILENT = "commentary"
+        // The end of a sentence can still be playing this long after its last words arrived as text.
+        private const val TAIL_MS = 3_000L
+        // Never silent for longer, in case the end of the sentence was not reported.
+        private const val STALE_MS = 10_000L
 
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
 
@@ -35,13 +43,37 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     private var begun = false
     private var current: String? = null
 
+    private var hushed = false
+    // When the voice model last said something in a turn that is still open.
+    private var talked: Long? = null
+    private var stale: Long? = null
+
+    /** Whether the voice model must not be heard: Halo asks something itself, or the model is still in a sentence from then. */
+    val quiet get() = hushed || stale?.let { now() - it < STALE_MS } == true
+
+    fun hush(on: Boolean) {
+        if (on == hushed) return
+        hushed = on
+        stale = now().takeIf { !on && talked?.let { last -> it - last < TAIL_MS } == true }
+    }
+
     fun event(event: JSONObject) {
         when (event.optString("type")) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 handled = false
                 begun = asking()
+            } else {
+                // A new sentence, so the one from before is over.
+                talked = null
+                stale = null
             }
-            "turn.done" -> event.optJSONObject("turn")?.let { if (it.optString("role") == "user") heard(it.optString("transcript").trim()) }
+            "turn.done" -> event.optJSONObject("turn")?.let {
+                if (it.optString("role") == "user") heard(it.optString("transcript").trim()) else {
+                    talked = null
+                    stale = null
+                }
+            }
+            "output_transcript.added" -> talked = now()
             "delegation.created" -> event.optJSONObject("item")?.let { item ->
                 val parts = item.optJSONArray("content") ?: JSONArray()
                 val text = (0 until parts.length()).joinToString(" ") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim()
@@ -80,12 +112,12 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         said = ""
     }
 
-    private fun drop(id: String) = append(id, null, "Halo already took care of this. Say nothing about it.")
+    private fun drop(id: String) = append(id, SILENT, "Halo already took care of this. Say nothing about it.")
 
-    private fun append(id: String?, channel: String?, text: String) {
+    private fun append(id: String?, channel: String, text: String) {
         for (part in chunks(text)) send(JSONObject().put("type", if (id == null) "session.context.append" else "delegation.context.append").apply {
             if (id != null) put("delegation_item_id", id)
-            if (channel != null) put("channel", channel)
+            put("channel", channel)
             put("content", content(part))
         })
     }
@@ -94,11 +126,11 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     fun speak(text: String) = append(current, "speakable", text)
 
     /** Something the model should know but not say. */
-    fun note(text: String) = append(null, null, text)
+    fun note(text: String) = append(null, SILENT, text)
 
     /** The work is over, also when there was nothing to say. */
     fun done() {
-        current?.let { append(it, null, "This is finished. Say nothing more about it.") }
+        current?.let { append(it, SILENT, "This is finished. Say nothing more about it.") }
         current = null
     }
 }

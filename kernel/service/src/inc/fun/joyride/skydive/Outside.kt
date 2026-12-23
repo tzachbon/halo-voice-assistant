@@ -13,8 +13,10 @@ internal interface Ears : AutoCloseable {
     val steady get() = false
     /** Runs before the session starts. */
     suspend fun open() {}
-    /** Only for one that also talks. */
-    fun speak(text: String) {}
+    /** Only for one that also talks. False when it can't talk now, so the phone's voice says it. */
+    fun speak(text: String) = false
+    /** Halo itself asks the user something now, or no longer does. Nothing else may talk meanwhile. */
+    fun hush(on: Boolean) {}
     /** Something it should know but not say. */
     fun note(text: String) {}
     /** The user's request is dealt with. */

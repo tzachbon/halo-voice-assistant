@@ -130,6 +130,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
         pointer.hear(bands.average().toFloat())
     }
     fun work() = aura.work()
+    fun working(on: Boolean) { aura.busy = on }
 
     fun dismissGreeting() = pointer.dismissGreeting()
 

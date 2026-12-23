@@ -1,0 +1,3 @@
+- Fixed: Halo gave up when an app was slow to open. It now waits for it.
+- Fixed: with GPT-Live, a second voice could talk over a question card.
+- New: the colors race around the edge of the screen for as long as Halo works.

@@ -7,9 +7,10 @@ import org.junit.Test
 
 class LiveTurnsTest {
     private var asking = false
+    private var now = 50_000L
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
-    private val turns = LiveTurns({ asking }, Consent::closes, { request, said -> work.add(request to said); asking = false }, sent::add)
+    private val turns = LiveTurns({ asking }, Consent::closes, { request, said -> work.add(request to said); asking = false }, sent::add) { now }
 
     private fun user(text: String) {
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
@@ -38,7 +39,7 @@ class LiveTurnsTest {
         model("d2", "yes, send it")
         assertEquals(1, work.size)
         assertEquals("d2", sent.last().getString("delegation_item_id"))
-        assertFalse(sent.last().has("channel"))
+        assertEquals("commentary", sent.last().getString("channel"))
         // The next turn counts again.
         user("open the clock")
         model("d3", "Open the Clock app")
@@ -74,9 +75,52 @@ class LiveTurnsTest {
         assertEquals("d1", sent.last().getString("delegation_item_id"))
         assertEquals("speakable", sent.last().getString("channel"))
         turns.done()
-        assertFalse(sent.last().has("channel"))
+        assertEquals("commentary", sent.last().getString("channel"))
         turns.speak("Sent.")
         assertEquals("session.context.append", sent.last().getString("type"))
+    }
+
+    /** Without a channel the service would read it aloud, over Halo's own voice. */
+    @Test fun notesAreNotForSaying() {
+        turns.note("Halo asked something.")
+        assertEquals("commentary", sent.last().getString("channel"))
+    }
+
+    private fun talk() = turns.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"so"}}"""))
+    private fun model(event: String) = turns.event(JSONObject("""{"type":"$event","turn":{"role":"assistant","transcript":"so"}}"""))
+
+    @Test fun onlyHaloTalksWhileItAsks() {
+        assertFalse(turns.quiet)
+        turns.hush(true)
+        assertTrue(turns.quiet)
+        turns.hush(false)
+        // The model said nothing meanwhile.
+        assertFalse(turns.quiet)
+    }
+
+    @Test fun aSentenceFromDuringTheQuestionIsNeverHeardHalfway() {
+        turns.hush(true)
+        model("turn.created")
+        talk()
+        turns.hush(false)
+        assertTrue(turns.quiet)
+        talk()
+        assertTrue(turns.quiet)
+        model("turn.done")
+        assertFalse(turns.quiet)
+        // The next sentence is heard also when the end of the last one never came.
+        talk()
+        turns.hush(true)
+        turns.hush(false)
+        assertTrue(turns.quiet)
+        model("turn.created")
+        assertFalse(turns.quiet)
+        // And it is never silent for good.
+        talk()
+        turns.hush(true)
+        turns.hush(false)
+        now += 10_000
+        assertFalse(turns.quiet)
     }
 
     @Test fun longTextIsSentInParts() {

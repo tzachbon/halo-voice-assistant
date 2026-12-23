@@ -2,6 +2,12 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.7.1
+
+- Fixed: with **My server** and **GPT-Live**, Halo stopped with “I can't use this screen” when an app took more than a second or two to open. It now waits up to 8 seconds for it.
+- Fixed: with **GPT-Live**, a second voice could talk over Halo's question. While a question card is open, only Halo's own voice is heard.
+- New: while Halo works on a request, the colors race around the edge of the screen until it's done, also while it thinks.
+
 ## 0.7.0
 
 - New: **Halo asks on a card before critical buttons**, such as Send, Submit, Post, Pay, Book or Delete. Tap the card or, with **My server** or **GPT-Live**, answer aloud. Without an answer, or if the screen changes, Halo doesn't press it.

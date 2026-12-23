@@ -9,12 +9,13 @@ import android.os.SystemClock
 import android.view.RoundedCorner
 import android.view.View
 
-internal enum class Aura(val energy: Float, val speed: Float, val grey: Float) {
+/** [spin] is how often a second the colors go around the screen. */
+internal enum class Aura(val energy: Float, val speed: Float, val grey: Float, val spin: Float = speed * .05f) {
     IDLE(.40f, .5f, 0f),
     CONNECTING(.55f, 1f, 0f),
     LISTENING(.45f, .8f, 0f),
     SPEAKING(.80f, 1.4f, 0f),
-    WORKING(.90f, 2.6f, 0f),
+    WORKING(.90f, 3f, 0f, .55f),
     MUTED(.30f, .3f, 1f),
 }
 
@@ -34,6 +35,9 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
             uniform float energy;
             uniform float grey;
             uniform float strength;
+            // How far the colors went around, and how much two lights run with them while Halo works.
+            uniform float spun;
+            uniform float busy;
             // The user's voice, from low to high pitch.
             uniform float bands[5];
         """ + HALO_TINT + """
@@ -54,10 +58,11 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
 
                 // Piles of different widths drift along the border. The voice at this height makes them grow.
                 float pile = .5 + .27 * sin(t * 4.0 + phase * 1.1) + .16 * sin(t * 9.0 - phase * 2.9) + .07 * sin(t * 21.0 + phase * 6.2);
-                float high = 1.0 + (5.0 + 14.0 * energy * energy * (.4 + 1.2 * pile) + 37.0 * voice * (.35 + .85 * pile)) * strength;
+                float run = pow(.5 + .5 * cos(t * 2.0 + spun * 12.5663706), 5.0) * busy;
+                float high = 1.0 + (5.0 + 9.0 * run + 14.0 * energy * energy * (.4 + 1.2 * pile) + 37.0 * voice * (.35 + .85 * pile)) * strength;
                 float deep = high - d;
                 float seed = hash(cell), flicker = .5 + .5 * sin(phase * (2.0 + seed * 5.0) + seed * 40.0);
-                float a = .55 + .45 * clamp(deep / 9.0, 0.0, 1.0) + .25 * voice;
+                float a = .55 + .45 * clamp(deep / 9.0, 0.0, 1.0) + .25 * voice + .3 * run;
                 // Ragged at the surface, with a few loose dots beyond it.
                 if (deep < 5.0 && seed > .7) a -= .4;
                 if (deep <= 0.0) a = seed > .95 && deep > -8.0 ? min(voice * 5.0, .5) * flicker : 0.0;
@@ -68,7 +73,8 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
                 // Talking also lights the edge behind the dots.
                 a = max(a, clamp(voice * strength, 0.0, 1.0) * .42 * exp(-d / 9.0));
                 a *= 1.0 - smoothstep(reach * .85, reach, d);
-                half3 color = mix(tint(t / 6.2831853 + phase * .05), half3(.62), half(grey));
+                half3 color = mix(tint(t / 6.2831853 + spun), half3(1.0), half(.6 * run));
+                color = mix(color, half3(.62 + .3 * run), half(grey));
                 return half4(color * half(a), half(a));
             }
         """
@@ -82,6 +88,9 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
     private var energy = 0f
     private var speed = 0f
     private var grey = 0f
+    private var spin = 0f
+    private var turn = 0f
+    private var running = 0f
     private val bars = VoiceBars()
     private var strength = 1f
     private var busyUntil = 0L
@@ -108,6 +117,14 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
         if (state == Aura.LISTENING && ValueAnimator.areAnimatorsEnabled() && bars.level(bands, SystemClock.uptimeMillis())) invalidate()
     }
 
+    /** Whether Halo works on a request, also while it only waits for an answer. */
+    var busy = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     /** Shows work for a moment after each action on the screen. */
     fun work() {
         busyUntil = SystemClock.uptimeMillis() + 1_500L
@@ -119,15 +136,19 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
         if (width == 0 || height == 0 || !canvas.isHardwareAccelerated) return
         val now = SystemClock.uptimeMillis()
         val moving = ValueAnimator.areAnimatorsEnabled()
-        val shown = if (now < busyUntil && state != Aura.MUTED) Aura.WORKING else state
+        val shown = if (busy || now < busyUntil) Aura.WORKING else state
         val dt = if (last == 0L) 0f else ((now - last) / 1000f).coerceAtMost(.1f)
         last = now
         val ease = if (moving) (dt * 6f).coerceAtMost(1f) else 1f
         energy += (shown.energy - energy) * ease
         speed += (shown.speed - speed) * ease
-        grey += (shown.grey - grey) * ease
+        // Grey says that Halo can't hear the user, also while it works.
+        grey += (state.grey - grey) * ease
+        spin += (shown.spin - spin) * ease
+        running += ((if (shown == Aura.WORKING) 1f else 0f) - running) * ease
         val talking = bars.advance(now)
         phase += dt * speed
+        turn = (turn + dt * spin) % 1f
 
         val w = width.toFloat()
         val h = height.toFloat()
@@ -143,6 +164,8 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
             shader.setFloatUniform("energy", energy)
             shader.setFloatUniform("grey", grey)
             shader.setFloatUniform("strength", strength)
+            shader.setFloatUniform("spun", turn)
+            shader.setFloatUniform("busy", running)
             shader.setFloatUniform("bands", bars.heights)
             // Shade only the edges. The middle of the screen stays free.
             val band = minOf(REACH * unit, w / 2, h / 2)
@@ -151,7 +174,7 @@ internal class AuraView(context: Context, private val circle: Boolean = false) :
             canvas.drawRect(0f, band, band, h - band, paint)
             canvas.drawRect(w - band, band, w, h - band, paint)
         }
-        // Follow speech at the full frame rate. The slow drift needs less.
-        if (talking) postInvalidateOnAnimation() else if (moving) postInvalidateDelayed(FRAME_MS)
+        // Follow speech and the race at the full frame rate. The slow drift needs less.
+        if (talking || moving && running > .05f) postInvalidateOnAnimation() else if (moving) postInvalidateDelayed(FRAME_MS)
     }
 }

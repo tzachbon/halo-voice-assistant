@@ -223,7 +223,7 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
 const SHADER = `
 precision highp float;
 uniform vec2 size;
-uniform float radius, unit, reach, phase, energy, grey;
+uniform float radius, unit, reach, phase, energy, grey, spun, busy;
 uniform float bands[5];
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 tint(float turn) {
@@ -244,9 +244,10 @@ void main() {
   float up = (1.0 - m.y / size.y) * 4.0, voice = 0.0;
   for (int i = 0; i < 5; i++) voice += bands[i] * max(0.0, 1.0 - abs(up - float(i)));
   float pile = .5 + .27 * sin(t * 4.0 + phase * 1.1) + .16 * sin(t * 9.0 - phase * 2.9) + .07 * sin(t * 21.0 + phase * 6.2);
-  float deep = 6.0 + 14.0 * energy * energy * (.4 + 1.2 * pile) + 37.0 * voice * (.35 + .85 * pile) - d;
+  float run = pow(.5 + .5 * cos(t * 2.0 + spun * 12.5663706), 5.0) * busy;
+  float deep = 6.0 + 9.0 * run + 14.0 * energy * energy * (.4 + 1.2 * pile) + 37.0 * voice * (.35 + .85 * pile) - d;
   float seed = hash(cell), flicker = .5 + .5 * sin(phase * (2.0 + seed * 5.0) + seed * 40.0);
-  float a = .55 + .45 * clamp(deep / 9.0, 0.0, 1.0) + .25 * voice;
+  float a = .55 + .45 * clamp(deep / 9.0, 0.0, 1.0) + .25 * voice + .3 * run;
   if (deep < 5.0 && seed > .7) a -= .4;
   if (deep <= 0.0) a = seed > .95 && deep > -8.0 ? min(voice * 5.0, .5) * flicker : 0.0;
   a = clamp(a * (.7 + .3 * flicker), 0.0, 1.0);
@@ -254,15 +255,16 @@ void main() {
   a *= 1.0 - smoothstep(r - .5, r + .5, length(p - m));
   a = max(a, clamp(voice, 0.0, 1.0) * .42 * exp(-d / 9.0));
   a *= 1.0 - smoothstep(reach * .85, reach, d);
-  vec3 color = mix(tint(t / 6.2831853 + phase * .05), vec3(.62), grey);
+  vec3 color = mix(tint(t / 6.2831853 + spun), vec3(1.0), .6 * run);
+  color = mix(color, vec3(.62 + .3 * run), grey);
   gl_FragColor = vec4(color * a, a);
 }`;
-// Energy, speed and grey come from the Aura enum in AuraView.kt.
+// Energy, speed, grey and spin come from the Aura enum in AuraView.kt. Without a spin it is .05 of the speed.
 const STATES = [
   ['Connecting', 'You held the power button.', .55, 1, 0],
   ['Listening', 'You: “Text Dana I\'m late.”', .45, .8, 0],
   ['Speaking', 'Halo: “Texting Dana: I\'m late”', .8, 1.4, 0],
-  ['Working', 'Tapping, scrolling or typing for you.', .9, 2.6, 0],
+  ['Working', 'Looking, tapping, scrolling or typing for you.', .9, 3, 0, .55],
   ['Muted', 'It can\'t hear you. It still sees the screen.', .3, .3, 1],
 ];
 const get = id => document.getElementById(id);
@@ -270,7 +272,7 @@ const canvas = get('glow'), button = get('motion');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const radios = [...document.querySelectorAll('[name=state]')];
 const gl = canvas.getContext('webgl');
-let now = {energy: .45, speed: .8, grey: 0, phase: 2, talk: .75};
+let now = {energy: .45, speed: .8, grey: 0, spin: .04, turn: .1, busy: 0, phase: 2, talk: .75};
 let moving = !calm.matches, seen = true, last = 0, queued = 0;
 const chosen = () => STATES[radios.findIndex(r => r.checked)] ?? STATES[1];
 
@@ -300,14 +302,17 @@ function draw(time) {
   queued = 0;
   // The app draws a frame every 33 ms.
   if (moving && last && time - last < 32) return next();
-  const [, , energy, speed, grey] = chosen();
+  const [name, , energy, speed, grey, spin = speed * .05] = chosen();
   const dt = moving && last ? Math.min(.1, (time - last) / 1000) : 0;
   const ease = moving ? Math.min(1, dt * 6) : 1;
   last = time;
   now.energy += (energy - now.energy) * ease;
   now.speed += (speed - now.speed) * ease;
   now.grey += (grey - now.grey) * ease;
+  now.spin += (spin - now.spin) * ease;
+  now.busy += ((name === 'Working' ? 1 : 0) - now.busy) * ease;
   now.phase += dt * now.speed;
+  now.turn = (now.turn + dt * now.spin) % 1;
   const scale = Math.min(2, devicePixelRatio), w = Math.round(canvas.clientWidth * scale), h = Math.round(canvas.clientHeight * scale);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
@@ -316,12 +321,14 @@ function draw(time) {
   set('unit', w * 1.58 / 411); // 1.58 dp on a phone 411 dp wide
   set('reach', 48);
   // A made-up voice, only while listening.
-  const talk = chosen()[0] === 'Listening' ? .75 : 0;
+  const talk = name === 'Listening' ? .75 : 0;
   now.talk += (talk - now.talk) * ease;
   gl.uniform1fv(bands, [0, 1, 2, 3, 4].map(i => now.talk * Math.max(0, .55 + .45 * Math.sin(now.phase * (5 + i * 1.9) + i * 2))));
   set('phase', now.phase);
   set('energy', now.energy);
   set('grey', now.grey);
+  set('spun', now.turn);
+  set('busy', now.busy);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (moving) next();
 }

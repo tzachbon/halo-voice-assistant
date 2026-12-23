@@ -51,7 +51,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private var pc: PeerConnection? = null
     private var source: AudioSource? = null
     private var mic: AudioTrack? = null
-    @Volatile private var voice: AudioTrack? = null
+    private var device: JavaAudioDeviceModule? = null
     private var channel: DataChannel? = null
     @Volatile private var pending: HttpsURLConnection? = null
     @Volatile private var closed = false
@@ -75,16 +75,14 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             Diary.note("live link " + state.name.lowercase())
             if (state == PeerConnectionState.FAILED || state == PeerConnectionState.CLOSED) lost()
         }
-        override fun onAddTrack(receiver: RtpReceiver, streams: Array<MediaStream>) {
-            voice = receiver.track() as? AudioTrack
-            main.post(::update)
-        }
     }
 
     override suspend fun open() {
         withContext(worker) {
             SkydivePeer.initialize(owner)
             val device = JavaAudioDeviceModule.builder(owner.applicationContext).setSamplesReadyCallback(::loud).createAudioDeviceModule()
+            this@LiveCall.device = device
+            device.setSpeakerMute(true)
             val f = try { PeerConnectionFactory.builder().setAudioDeviceModule(device).createPeerConnectionFactory() } finally { device.release() }
             factory = f
             val peer = checkNotNull(f.createPeerConnection(RTCConfiguration(emptyList()).apply {
@@ -180,11 +178,12 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         main.post { if (!closed && wanted) owner.heard(bands) }
     }
 
-    /** While Halo waits for a yes, the voice model is silent, so its words cannot be taken for the user's. */
+    /** While Halo itself talks or waits for a yes, the voice model is silent, so there is one voice and its words cannot be taken for the user's. */
     private fun update() {
         if (closed) return
         mic?.setEnabled(wanted)
-        voice?.setEnabled(!owner.asking && (wanted || owner.muted == true))
+        // The last step before the speaker, so nothing that was already on its way is heard either.
+        device?.setSpeakerMute(turns.quiet || owner.asking || !(wanted || owner.muted == true))
     }
 
     override fun listen(language: String, switch: Boolean) {
@@ -195,10 +194,19 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         wanted = false
         update()
     }
-    override fun speak(text: String) {
-        // A question that was answered by touch silenced it.
+    override fun speak(text: String): Boolean {
+        if (turns.quiet) {
+            turns.note("Halo said in its other voice: $text")
+            return false
+        }
         update()
         turns.speak(text)
+        return true
+    }
+    override fun hush(on: Boolean) {
+        turns.hush(on)
+        if (turns.quiet) Diary.note("live voice quiet")
+        update()
     }
     override fun note(text: String) = turns.note(text)
     override fun done() = turns.done()
@@ -208,7 +216,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         send(JSONObject().put("type", "session.close"))
         closed = true
         mic?.setEnabled(false)
-        voice?.setEnabled(false)
+        device?.setSpeakerMute(true)
         sound.clearCommunicationDevice()
         sound.mode = before
         val request = pending
