@@ -318,7 +318,7 @@ class SetupTest {
                     "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.
-                assertFalse(a.row("Microphone").isShown)
+                assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == "Microphone" })
                 a.controls().single { it.contentDescription == "Back" }.performClick()
                 assertTrue(a.button("Start").isShown)
                 a.controls().filterIsInstance<TextView>().single { it.text.toString() == "Settings" }.performClick()

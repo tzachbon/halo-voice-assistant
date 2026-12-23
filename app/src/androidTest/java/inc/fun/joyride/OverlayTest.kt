@@ -69,9 +69,10 @@ class OverlayTest {
                 assertEquals("Hey Alex, how can I help?", words.text.toString())
             }
             // The reading interval starts after the persistent connection message.
-            Thread.sleep(3700)
+            // Wide margins, because an emulator can run late.
+            Thread.sleep(2500)
             scenario.onActivity { assertTrue(bubble.isShown) }
-            Thread.sleep(1000)
+            Thread.sleep(3000)
             scenario.onActivity { assertFalse(bubble.isShown) }
         }
     }

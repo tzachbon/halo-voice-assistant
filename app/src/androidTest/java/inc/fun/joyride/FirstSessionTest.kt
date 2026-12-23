@@ -122,9 +122,9 @@ class FirstSessionTest {
             waitFor("Halo Controls") { SkydiveWindows.instance != null }
             val ax = SkydiveWindows.instance!!
             shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
-            // The launcher can lose focus for a moment while it opens, so keep the answer that was found.
-            lateinit var home: String
-            waitFor("the home screen") { ax.target()?.app?.also { home = it } != null }
+            val home = context.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME), 0)!!.activityInfo.packageName
+            waitFor("the home screen") { ax.target()?.app == home }
             driver.runOnMainSync {
                 overlays = SkydiveOverlays(ax, 4_000, closed = { closed++ }, stop = { stopped++ })
                 open = true
@@ -142,7 +142,7 @@ class FirstSessionTest {
             }
             shell("input tap ${spot.centerX()} ${spot.centerY()}")
             waitFor("Comet") { look.pointer == Pointer.COMET }
-            assertEquals(home, ax.target()?.app)
+            waitFor("the focus to stay on the home screen") { ax.target()?.app == home }
             val image = automation.takeScreenshot()
             java.io.File(context.getExternalFilesDir("pictures"), "session-panel.png").outputStream().use {
                 image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
