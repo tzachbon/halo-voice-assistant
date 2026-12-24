@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A label must not stop the checks of a push, nor the other way around.
+  group: ci-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
 jobs:
@@ -62,8 +63,14 @@ jobs:
           cores: 4
           # The tests check that Halo's dots move.
           disable-animations: false
+          # The screen of a small phone, and a keyboard on it. The first line removes what avdmanager chose.
+          pre-emulator-launch-script: |
+            sed -i -E '/^hw\.(lcd\.(width|height|density)|keyboard|cpu\.ncore) *=/d' ~/.android/avd/test.avd/config.ini
+            printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nhw.keyboard=no\nhw.cpu.ncore=4\n' >> ~/.android/avd/test.avd/config.ini
           emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
-          script: ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest
+          script: |
+            adb shell wm size
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

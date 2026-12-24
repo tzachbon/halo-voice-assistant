@@ -32,10 +32,10 @@ If you changed a session, a screen, the overlay or the glow, also run the device
 # Set ANDROID_SERIAL first
 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
 # All of them
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
 ```
 
-`FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
+The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServerTest` needs a real voice server. `FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
 
 [docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it.
 
