@@ -349,6 +349,7 @@ class SkydiveForeground : android.app.Service() {
         val old = card ?: return null
         card = null
         main.removeCallbacks(late)
+        unmark.run()
         controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
         moved()
         return old
@@ -503,6 +504,9 @@ class SkydiveForeground : android.app.Service() {
         val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) }
         if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
         if (method == "pinch") return kind
+        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
+        // "Reply" opens a field or sends what is in it.
+        val sends = Critical.writes(label) && now.chat?.typed?.isBlank() != true
         val texts = now.texts
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
@@ -513,7 +517,7 @@ class SkydiveForeground : android.app.Service() {
             return true
         }
         // A short stroke presses what is under it, and a drawing has no business on such a button.
-        if (method == "draw") return kind
+        if (method == "draw") return kind || sends
         if (method == "drag") {
             // A swipe can start on such a button. One that ends on it presses it, however long it is, and so does one that ends just beside it.
             val beside = ViewConfiguration.get(this).scaledTouchSlop * 3
@@ -521,13 +525,10 @@ class SkydiveForeground : android.app.Service() {
             val toY = onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1)
             // When nobody knows how big the button is, only a long swipe surely leaves it.
             if (button?.known == false) return kotlin.math.hypot((toX - x).toFloat(), (toY - y).toFloat()) < screen.height() / 4
-            return kind && Rect(button!!.spot).apply { inset(-beside, -beside) }
+            return (kind || sends) && Rect(button!!.spot).apply { inset(-beside, -beside) }
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
         }
-        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
-        // "Reply" opens a field or sends what is in it.
-        val sends = Critical.writes(label) && now.chat?.typed?.isBlank() != true
         // The model says so for a button that Android doesn't name.
         if (!kind && !sends && !p.optBoolean("critical")) return false
         val was = p.optString("row", row)
@@ -546,7 +547,7 @@ class SkydiveForeground : android.app.Service() {
         if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
         // Paying, deleting and everything else that Halo knows by name stays the user's, also after a yes.
         // So does a named one that only the model knows, such as "Kaufen". Without a name it can be the arrow that sends.
-        if (button != null && button.known && (Critical.writes(label) || !kind && label.isEmpty()) && askToPress(p, window, button, now, row)) return true
+        if (button != null && button.known && (Critical.writes(label) || (label.isEmpty() || !button.shown) && Critical.hidden(label)) && askToPress(p, window, button, now, row)) return true
         if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
         handOver(button?.spot ?: Rect(), x, y, label, row)
         return true
@@ -563,7 +564,8 @@ class SkydiveForeground : android.app.Service() {
      */
     private fun askToPress(p: JSONObject, window: SkydiveWindows.Target, button: Button, now: SkydiveWindows.Glance, row: String): Boolean {
         val chat = now.chat ?: return false
-        val label = button.label.replace(Regex("\\s+"), " ").trim()
+        // Nobody knows a button by the name that it only has inside the app.
+        val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false
         // A button without a clear name could belong to a form, such as one with a card number.
         if (!Critical.writes(label) && chat.fields != 1) return false
@@ -605,6 +607,8 @@ class SkydiveForeground : android.app.Service() {
         ask(Phrases.press(app, to, chat.typed, label), question,
             Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
         circled(button.spot, point[0].first, point[0].second)
+        // The question is about this circle, so it stays as long as the card.
+        main.removeCallbacks(unmark)
         return true
     }
 

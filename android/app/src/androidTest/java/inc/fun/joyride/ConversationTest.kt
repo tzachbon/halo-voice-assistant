@@ -1056,6 +1056,63 @@ class ConversationTest {
         waitFor("the press") { pressed.toList() == listOf("") }
     }
 
+    /** Most such buttons have a name inside their app, which nobody sees. */
+    @Test fun aNameInsideTheAppIsNotReadToTheUser() {
+        page()
+        driver.runOnMainSync {
+            page.all().filterIsInstance<Button>().single { it.text.isEmpty() }.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.viewIdResourceName = "com.example:id/compose_send"
+                }
+            }
+        }
+        SystemClock.sleep(500)
+        val (x, y) = at("")
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        say("send that")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Ten minutes late" in it && "the circled button" in it })
+        // Longer than a circle stays without a question.
+        SystemClock.sleep(ServerModel.MARK_MS + 1_000)
+        assertTrue(inked())
+        say("no")
+        hears("Cancelled.")
+        assertFalse(inked())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Between the question and the yes, another button can take the place. */
+    @Test fun aButtonThatBecameAnotherIsNotPressed() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        name("Send", "Send all")
+        SystemClock.sleep(500)
+        say("yes")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Android doesn't say which of two buttons in one place gets the touch. */
+    @Test fun aPayButtonBehindAnotherIsTheUsers() {
+        page()
+        driver.runOnMainSync {
+            page.removeAllViews()
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                for (name in listOf("Pay now", "Open")) addView(Button(context).apply { text = name; setOnClickListener { pressed.add(name) } }, 400, 160)
+            })
+        }
+        SystemClock.sleep(800)
+        next(tap("Open"))
+        say("open it")
+        waitFor("the handover") { handed("Pay now") }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** Without a text there is nothing that the user could say yes to. */
     @Test fun aButtonWithoutANameOrATextIsTheUsers() {
         page()

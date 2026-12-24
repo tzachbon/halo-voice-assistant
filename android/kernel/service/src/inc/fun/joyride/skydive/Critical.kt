@@ -11,6 +11,8 @@ internal data class Button(val label: String, val spot: Rect,
     val known: Boolean = true,
     /** The texts that [label] was put together from. */
     val texts: List<String> = listOf(label),
+    /** Whether the user can see or hear that name. Otherwise it is only what the app calls it inside, such as "compose send". */
+    val shown: Boolean = true,
     /** The app that the window belongs to. On a split screen it is not always the focused one. */
     val app: String? = null)
 
@@ -115,7 +117,7 @@ internal object Critical {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
         texts.singleOrNull()?.takeIf { '?' in it && ", " in it }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
         // A price or a number beside the name doesn't make it a row.
-        fun amount(text: String) = Names.words(text).filter { it.any(Char::isLetter) }.all(amounts::contains)
+        fun amount(text: String) = Names.words(text).filter { it.any(Char::isLetter) }.let { if (it.take(2) == listOf("order", "total")) it.drop(1) else it }.all(amounts::contains)
         val named = texts.filterNot(::amount)
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) } ||
@@ -123,9 +125,10 @@ internal object Critical {
             texts.any { amount(it) && money(it) } && named.any(::of) || named.any(::pays)
     }
 
-    /** "Agree and pay" is a button wherever it stands. */
-    private fun pays(text: String) = Names.words(text).let { all ->
-        all.size <= LONGEST && all.first() !in asking && (1 until all.size).any { i -> all[i] in joined && all[i - 1] == "and" || and(all[i]).let { it != all[i] && it in plain } }
+    private val opening = words("agree confirm accept continue review proceed finish אישור אשר המשך סיים סיום")
+    /** "Agree and pay" is a button wherever it stands. "Go and buy milk" is what someone wrote. */
+    private fun pays(text: String) = Names.words(text.replace("&", " and ")).let { all ->
+        all.size <= LONGEST && all.firstOrNull() in opening && (1 until all.size).any { i -> all[i] in joined && all[i - 1] == "and" || and(all[i]).let { it != all[i] && it in plain } }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
@@ -145,7 +148,7 @@ internal object Critical {
 
     private fun of(label: String, anywhere: Boolean): Boolean {
         // An amount says nothing about what the button does.
-        val all = Names.words(label).filter { it.any(Char::isLetter) }.map(::and)
+        val all = Names.words(label.replace("&", " and ")).filter { it.any(Char::isLetter) }.map(::and)
         // "Slide to pay" pays.
         val slider = all.firstOrNull() in sliding
         // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.
@@ -173,17 +176,32 @@ internal object Critical {
     /** Whether this button sends what was written, and not "Send money". Halo asks before it presses one. */
     fun writes(label: String) = Names.words(label).let { it.firstOrNull() in sending && it.all(message::contains) } && label.none { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
 
-    private val coins = words("nis ils usd eur gbp chf aed jpy cny inr aud cad nzd sgd hkd sek nok dkk kr pln zł czk huf ron brl mxn zar thb rub uah krw rs " +
-        "dollar dollars euro euros pound pounds shekel shekels rupee rupees yen yuan peso pesos lira zloty שח שקל שקלים דולר דולרים יורו אירו")
+    private val coins = words("dollar dollars euro euros pound pounds shekel shekels rupee rupees pesos rubles zloty שח שקל שקלים דולר דולרים יורו אירו לירות")
+    private val sums = words("total subtotal amount סכום סהכ")
+    // Android knows every code. These are the other ways to write one, in the letters that people use.
+    private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + words("NIS zł ZŁ Kč TL Ft Rp RM kr Kr Rs руб") }
+    // Alone these are more often a word or a name than a currency: a tab called "ALL", or Bob.
+    private val names = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG kr Kr Rs TL Ft Rp RM")
+    private val coded = Regex("(?<!\\p{L})(\\p{L}+)[\\s.]{0,2}\\d|\\d\\s?(\\p{L}+)")
+    private val cents = Regex("\\d[\\d,.\\s]*[.,]\\d{2}")
+
     /**
      * Whether [text] names an amount of money, also inside a sentence such as "You send $50". A page that shows one may send that, and not only a message.
-     * The sign can also stand beside the number in a text of its own.
+     * The currency can also stand beside the number in a text of its own.
      */
-    fun money(text: String) = text.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() } ||
-        Names.words(text.replace(Regex("[\"”״]"), "").replace(Regex("\\d+"), " $0 ")).let { all -> all.any(coins::contains) && (all.size == 1 || text.any(Char::isDigit)) }
+    fun money(text: String): Boolean {
+        val plain = text.replace(Regex("[\"”״\\p{Cf}]"), "").trim()
+        if (plain.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() } || plain in codes - names || plain in coins) return true
+        return plain.any(Char::isDigit) && (Names.words(plain.replace(Regex("\\d+"), " $0 ")).any { it in coins || it in sums } || cents.matches(plain) ||
+            coded.findAll(plain).any { found -> found.groupValues.drop(1).any(codes::contains) })
+    }
 
     /** Whether one of the fields in [typed] holds only a number, which can be an amount. */
     fun numbered(typed: String) = typed.lines().any { line -> line.any(Char::isDigit) && line.none(Char::isLetter) }
+
+    private val paying = words("money cash payment payments funds tip gift")
+    /** Whether what an app calls a button inside, such as "compose send", says no more than that it sends. */
+    fun hidden(name: String) = Names.words(name).filterNot { it in sending }.let { rest -> rest.none { it in paying } && !of(rest.joinToString(" ")) }
 
     /** Whether this is the whole name of the button that sends a message in WhatsApp. "Send money" and "Send $" are not. */
     fun sends(label: String) = label.trim().lowercase() in setOf("send", "שלח", "שליחה", "לשלוח")

@@ -3,7 +3,6 @@ package inc.`fun`.joyride
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.art.SettingsPanel
 import inc.`fun`.joyride.skydive.*
@@ -66,7 +65,7 @@ class LookTest {
     /** A voice change shows in the open panel, and a tap in the panel changes the pointer in place. */
     @Test fun thePanelAndThePointerFollowEveryChange() {
         look.pointer = Pointer.ARROW
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             lateinit var panel: SettingsPanel
             lateinit var pointer: SkydivePointer
             val match = ViewGroup.LayoutParams.MATCH_PARENT

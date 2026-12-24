@@ -5,9 +5,9 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 ## 0.13.3
 
 - Safer: a button with a name that only the model sees as critical, such as “Kaufen”, is yours again. In 0.13.2, Halo could ask and then press it.
-- Safer: Halo leaves Send to you when the page shows any amount of money, also inside a sentence such as “You send $50.00” or in another currency, and when only a number was typed.
+- Safer: Halo leaves Send to you when the page shows any amount of money, also inside a sentence such as “You send $50.00” or in any currency that Android knows, and when only a number was typed.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
-- Safer: when you tap Send on the card and go on talking, Halo waits for the end of your sentence. “No wait” takes the yes back.
+- Safer: when you tap Send on the card and go on talking, Halo waits for the end of your sentence with ChatGPT's voice. “No wait” takes the yes back.
 - Safer: Halo asks before it presses “Reply” when something is written.
 - Fixed: “press it” is a yes when Halo asks whether to press a button.
 - Fixed: a card could leave out a field, such as a website that you typed in.

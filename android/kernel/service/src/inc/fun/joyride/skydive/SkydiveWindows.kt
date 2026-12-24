@@ -180,7 +180,7 @@ class SkydiveWindows : AccessibilityService() {
         if (later && texts.any { it.cut }) return Glance(texts, listOf(unread), null)
         // The buttons come last, because they decide, and reading a long page takes seconds.
         val buttons = points.map { (x, y) -> button(x, y) }
-        val window = buttons.firstOrNull { it != null && it.known && (flagged || Critical.writes(it.label)) }?.window ?: return Glance(texts, buttons, null)
+        val window = buttons.firstOrNull { it != null && it.known && (flagged || Critical.writes(it.label) || !it.shown && Critical.of(it.label)) }?.window ?: return Glance(texts, buttons, null)
         val chat = chat(window, height, SystemClock.uptimeMillis() + READ_MS)
         return Glance(texts, points.map { (x, y) -> button(x, y) }, chat)
     }
@@ -319,22 +319,22 @@ class SkydiveWindows : AccessibilityService() {
         // A bar with Pay can lie over a list. Android doesn't say which of the two gets the touch, so the critical one counts.
         val around = generateSequence(found) { it.inside }.toSet()
         for (other in pressable) if (other !in around) {
-            val texts = label(other.node, end) ?: return unknown
+            val (texts, shown) = label(other.node, end) ?: return unknown
             if (!Critical.users(texts, app)) continue
             other.node.getBoundsInScreen(at)
-            return Button(texts.joinToString(" "), at, window.id, texts = texts, app = app)
+            return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app)
         }
         val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
-        val texts = label(button, end) ?: return unknown
-        return Button(texts.joinToString(" "), at, window.id, texts = texts, app = app)
+        val (texts, shown) = label(button, end) ?: return unknown
+        return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app)
     }
 
-    /** Null when the app did not say it in time. */
-    private fun label(node: AccessibilityNodeInfo, end: Long): List<String>? {
+    /** The texts of a button, and whether the user can see or hear them. Null when the app did not say it in time. */
+    private fun label(node: AccessibilityNodeInfo, end: Long): Pair<List<String>, Boolean>? {
         fun own(it: AccessibilityNodeInfo) = it.contentDescription?.toString()?.trim().orEmpty().ifEmpty { it.text?.toString()?.trim().orEmpty() }
-        own(node).let { if (it.isNotEmpty()) return listOf(it) }
+        own(node).let { if (it.isNotEmpty()) return listOf(it) to true }
         val words = mutableListOf<String>()
         val open = ArrayDeque(listOf(node))
         var left = 16
@@ -347,9 +347,9 @@ class SkydiveWindows : AccessibilityService() {
             }
         }
         // A picture without words often still has a name in the app, such as "send" or "btnSend".
-        return words.ifEmpty { listOf(node.viewIdResourceName?.substringAfterLast('/').orEmpty()
+        return if (words.isNotEmpty()) words to true else listOf(node.viewIdResourceName?.substringAfterLast('/').orEmpty()
             .replace(Regex("([a-z])([A-Z])"), "$1 $2").split('_', ' ').filterNot { it.lowercase() in setOf("btn", "button", "ib", "iv", "icon", "image", "fab", "action") }
-            .joinToString(" ")) }
+            .joinToString(" ")) to false
     }
 
     fun target(): Target? {
