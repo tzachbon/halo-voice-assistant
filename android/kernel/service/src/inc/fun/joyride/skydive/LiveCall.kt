@@ -100,6 +100,9 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
         update()
         owner.silent()
+    }.also {
+        it.simple = { text -> owner.instant(text) != null }
+        it.asked = { owner.asks = true }
     }
 
     private fun send(event: JSONObject) {

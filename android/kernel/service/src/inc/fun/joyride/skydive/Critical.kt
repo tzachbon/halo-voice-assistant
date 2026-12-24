@@ -20,6 +20,7 @@ internal class Texts(val id: Int, private val window: Rect, private val all: Lis
     val cut: Boolean = false) {
     /** Whether there is an amount of money on the page. */
     val priced get() = all.any { Critical.money(it.second) }
+    fun any(fits: (String) -> Boolean) = all.any { fits(it.second) }
 
     companion object {
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")

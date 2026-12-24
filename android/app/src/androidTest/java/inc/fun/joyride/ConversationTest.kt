@@ -138,7 +138,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asks = true } } }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -363,10 +363,10 @@ class ConversationTest {
 
     @Test fun serverProblemsAreSaidAloud() {
         answers.add { throw ServerChat.Refused(401) }
-        say("open the clock")
+        say("what is on the screen")
         hears(Phrases.serverRefused.english)
         answers.add { throw IOException() }
-        say("open the clock")
+        say("what is on the screen")
         hears(Phrases.serverFailed.english)
         // It still works afterwards.
         next("reply" to """{"text":"It is ten."}""")
@@ -392,6 +392,140 @@ class ConversationTest {
         say("what time is it")
         hears("It is ten.")
         assertFalse(asked.last(), "play the game" in asked.last())
+    }
+
+    private val front get() = SkydiveWindows.instance?.target()?.app
+    private val clock get() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+        android.content.pm.PackageManager.ResolveInfoFlags.of(0)).single { it.loadLabel(context.packageManager).toString() == "Clock" }.activityInfo.packageName
+    /** Halo reads the names of all apps after it starts, and until then the model opens them. */
+    private fun named() = waitFor("the names of the apps") { SkydiveForeground.active?.instant("open the clock") != null }
+
+    /** No model is asked, and it can still follow what happened. */
+    @Test fun aSimpleRequestRunsAtOnce() {
+        named()
+        val home = front
+        say("Open the clock, please")
+        hears("Opening Clock")
+        waitFor("the clock") { front == clock }
+        say("תחזור למסך הבית")
+        waitFor("the home screen") { front == home }
+        assertTrue("$asked", asked.isEmpty())
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        assertTrue(asked.single(), "Open the clock, please" in asked.single())
+    }
+
+    /** "Open the clock" can mean what the page itself shows. */
+    @Test fun aPageThatShowsTheSameNameIsForTheModel() {
+        named()
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().first().text = "Clock" }
+        SystemClock.sleep(500)
+        next("reply" to """{"text":"Which one?"}""")
+        say("open the clock")
+        hears("Which one?")
+        assertEquals(context.packageName, front)
+    }
+
+    /** With a question open, nothing runs without the model. */
+    @Test fun aSimpleRequestAfterAQuestionIsForTheModel() {
+        named()
+        textDana()
+        next("reply" to """{"text":"Okay."}""")
+        say("go home")
+        hears("Okay.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun moreThanASimpleRequestIsForTheModel() {
+        named()
+        val home = front
+        for ((i, text) in listOf("open the clock and tell me the time", "don't open the clock").withIndex()) {
+            next("reply" to """{"text":"Answer $i."}""")
+            say(text)
+            hears("Answer $i.")
+            assertTrue(asked.last(), text in asked.last())
+        }
+        assertEquals(2, asked.size)
+        assertEquals(home, front)
+    }
+
+    /** On an ordinary page as well, where Halo reads the page first. */
+    @Test fun aSimpleRequestRunsAtOnceFromAnotherApp() {
+        named()
+        page()
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    @Test fun whatTheUserTaughtIsForTheModel() {
+        named()
+        val home = front
+        val before = Memory(context).notes
+        try {
+            Memory(context).notes = listOf("When I say clock, I mean the kitchen timer")
+            next("reply" to """{"text":"The kitchen timer."}""")
+            say("open the clock, please")
+            hears("The kitchen timer.")
+            assertEquals(home, front)
+        } finally { Memory(context).notes = before }
+    }
+
+    /** What sounds like a request can be the text of the message. */
+    @Test fun anAnswerToHalosQuestionIsForTheModel() {
+        named()
+        val home = front
+        next("reply" to """{"text":"What should the message say?"}""")
+        say("text Dana")
+        hears("What should the message say?")
+        next("reply" to """{"text":"Okay."}""")
+        say("open the clock")
+        hears("Okay.")
+        assertEquals(home, front)
+        assertEquals(2, asked.size)
+    }
+
+    /** The voice model can ask something in its own words, and what sounds like a request can be the answer. */
+    @Test fun liveAnAnswerToTheVoicesOwnQuestionIsForTheModel() {
+        named()
+        val home = front
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d1", "Write to Dana: open the clock")
+        hears("Okay.")
+        assertEquals(home, front)
+        assertEquals(1, asked.size)
+    }
+
+    /** The voice model hands a request over before the sentence is finished, and the user can still go on. */
+    @Test fun liveAnUnfinishedSentenceRunsNothing() {
+        named()
+        val home = front
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("d1", "Open the Clock app")
+        SystemClock.sleep(1_500)
+        assertEquals(home, front)
+        assertTrue("$said $asked", said.isEmpty() && asked.isEmpty())
+        driver.runOnMainSync { turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "open the clock"))) }
+        waitFor("the clock") { front == clock }
+        settled()
+        assertEquals("$said", 1, said.count { it == "Opening Clock" })
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** The voice model hands the same request over a moment later. */
+    @Test fun liveASimpleRequestRunsOnce() {
+        named()
+        user("open the clock")
+        model("d1", "Open the Clock app")
+        waitFor("the clock") { front == clock }
+        settled()
+        assertEquals("$said", 1, said.count { it == "Opening Clock" })
+        assertTrue("$asked", asked.isEmpty())
     }
 
     private fun user(text: String) {
