@@ -424,7 +424,7 @@ class SkydiveForeground : android.app.Service() {
         ask(Phrases.deleteWorkflow(old.title), Question(false, null, yes = { Consent.approves(it, Critical.DELETE) }) { done ->
             say(if (Skills(this).delete(old)) Phrases.workflowDeleted(old.title) else Phrases.workflowNotDeleted)
             done(false)
-        }, Phrases.deleteTitle, old.title, old.steps, Phrases.yes(Critical.DELETE, ""))
+        }, Phrases.deleteTitle, old.title, old.steps, Phrases.yes(Critical.DELETE))
     }
 
     internal fun offerMemory(note: String): Boolean {
@@ -480,11 +480,11 @@ class SkydiveForeground : android.app.Service() {
             else -> null
         }
         val kind = button?.let { Critical.of(it.label) }
-        val wanted = p.optString("question").trim()
         val texts = glance ?: ax.texts()
         val row = if (touch) Texts.row(texts, x, y) else ""
         // Its thumb often has no name of its own.
         if ((method == "draw" || method == "drag") && row.lines().any(Critical::slides)) {
+            handed = true
             say(Phrases.yourSlider)
             return true
         }
@@ -497,53 +497,75 @@ class SkydiveForeground : android.app.Service() {
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(onScreen(p.optInt("to_x"), w, screen.width()).coerceIn(0, screen.width() - 1), onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1))
         }
-        if (kind == null && wanted.isEmpty()) return false
-        // The list changed while the model was thinking, so this is not what it saw. The next picture lets it ask again.
-        if (p.has("row") && !Texts.alike(p.getString("row"), row, SystemClock.uptimeMillis() - p.optLong("row_at"))) return true
+        // The model says so for a button that Android doesn't name.
+        if (kind == null && !p.optBoolean("critical")) return false
         val fields = ax.fields()
         val typed = ax.typed(fields)
         // The same words can wait in another chat, so the name at the top has to be right too.
-        if (kind == Critical.SEND && window.app == Outside.now.whatsapp && agreed.isNotEmpty() && typed == agreed && window.id == agreedIn && ax.headed(agreedTo, screen.height() / 5) &&
+        if (kind == Critical.SEND && Texts.alike(p.optString("row", row), row, SystemClock.uptimeMillis() - p.optLong("row_at")) && window.app == Outside.now.whatsapp && agreed.isNotEmpty() && typed == agreed && window.id == agreedIn && ax.headed(agreedTo, screen.height() / 5) &&
             SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             agreed = ""
             return false
         }
-        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(window.app, 0)).toString() }.getOrDefault(window.app)
-        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
-        // A model's words are only shown when the screen backs them. A number has to stand on the page, and a price has to be the one
-        // on the button, or the only one on the page when the button has none.
-        // ponytail: with several prices on the page and none on the button, no price of a model is shown, also not the right one.
         val page = Texts.page(texts)
-        val named = Critical.amounts(label)
-        val price = named.ifEmpty { page.flatMap { Critical.prices(it) }.toSet().takeIf { Critical.plain(it).size == 1 }.orEmpty() }
-        val numbers = page.flatMap { Critical.amounts(it) }.toSet() + named
-        val coins = LiveTurns.currencies(label).ifEmpty { page.flatMap { LiveTurns.currencies(it) }.toSet() }
-        fun coin(text: String) = coins.isEmpty() || coins.containsAll(LiveTurns.currencies(text))
-        val details = p.optString("details").trim()
-            .takeIf { Critical.within(numbers, Critical.amounts(it)) && Critical.within(price, Critical.prices(it)) && coin(it) }.orEmpty()
-        // When Android knows what this button does, Halo asks in its own words. A model's question is then only a detail. Any number in it could be the price.
-        val honest = Critical.within(price, Critical.amounts(wanted)) && coin(wanted)
-        val deed = kind ?: Critical.asks(wanted)
-        val question = wanted.trimEnd('.', '!', '?', ' ') + "?"
-        // Without the model's words, the user still hears that it pays, sends or deletes.
-        val shown = if (kind == null && honest) Line(question, question) else Phrases.press(deed, label)
-        // Such as a game or a picture of a bill. Nothing can prove the model's price there, so the user learns that instead.
-        val unproven = !honest && deed == Critical.PAY && price.isEmpty()
-        val extra = wanted.takeIf { kind != null && honest }.orEmpty()
-        fun text(all: Boolean) = listOf(extra, details, typed.takeIf { all && it != details }.orEmpty()).filter(String::isNotEmpty).joinToString("\n")
-        val message = deed == Critical.SEND || deed == Critical.POST
-        // The card shows everything typed, except for a payment or a deletion. There it can be a whole form with a card number, and it is only compared.
-        val text = listOf(text(message || deed != Critical.PAY && deed != Critical.DELETE), if (unproven) shown(Phrases.noPrice) else "").filter(String::isNotEmpty).joinToString("\n")
-        val yes = Phrases.yes(kind, label)
-        val tap = Tap(method, JSONObject(p.toString()), window, button, fields, page, row, SystemClock.uptimeMillis())
+        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
         if (touch) controls?.point(x.toFloat(), y.toFloat(), false)
         Diary.note("critical ${kind?.name?.lowercase() ?: "flagged"}")
-        ask(Phrases.aloud(shown, app, listOf(text(message), if (unproven) shown(Phrases.noPrice) else "").filter(String::isNotEmpty).joinToString(". "), if (kind == null || !Critical.says(shown.english, label)) label else ""),
-            Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.",
-                { Consent.approves(it, deed, if (kind == null) wanted else label) }) { done -> press(tap, yes, done) },
-            // The app and the button come from Android, so the user can check what the model wrote.
-            shown, listOf(app, label).filter(String::isNotEmpty).joinToString(" · "), text, yes, button?.spot?.takeIf { !it.isEmpty }, window)
+        val mine = (kind == Critical.SEND || kind == Critical.POST) && Critical.writes(label, fields.map { it.text }, page)
+        // The list changed while the model was thinking, so this is not what it saw. The next picture lets it ask again.
+        // A number can count down beside a button that Halo only circles.
+        val was = p.optString("row", row)
+        if (!Texts.alike(was, row, SystemClock.uptimeMillis() - p.optLong("row_at")) && (mine || was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit))) return true
+        if (!mine) {
+            handOver(if (touch) button?.spot ?: Rect() else null, x, y, label)
+            return true
+        }
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(window.app, 0)).toString() }.getOrDefault(window.app)
+        val title = Phrases.press(kind!!)
+        val yes = Phrases.yes(kind)
+        val tap = Tap(method, JSONObject(p.toString()), window, button, fields, page, row, SystemClock.uptimeMillis())
+        // All of it comes from Android, so nothing that a model wrote can change what the user agrees to.
+        ask(Phrases.aloud(title, app, typed, if (Names.words(label).size > 1) label else ""),
+            Question(false, null, "The user said yes, and Halo pressed the button \"$label\".", { Consent.approves(it, kind) }) { done -> press(tap, yes, done) },
+            title, listOf(app, label).filter(String::isNotEmpty).joinToString(" · "), typed, yes, button!!.spot.takeIf { !it.isEmpty }, window)
         return true
+    }
+
+    /** Whether the last [dispatch] left the rest to the user, so the request ends there. */
+    internal var handed = false
+        private set
+
+    // Changes with every circle, so an old one never removes the next.
+    private var circle = 0
+
+    /**
+     * Paying, deleting, booking and what only the model warned about is never pressed by Halo. It circles the button
+     * around ([x], [y]) instead. [spot] is null for a key, which has no place on the screen.
+     */
+    private fun handOver(spot: Rect?, x: Int, y: Int, label: String) {
+        handed = true
+        say(Phrases.yours(label))
+        // Only one button can be next.
+        unmark.run()
+        if (spot == null) return
+        val near = ViewConfiguration.get(this).scaledTouchSlop * 3
+        // Some apps are one big button to Android.
+        val at = spot.takeIf { !it.isEmpty && it.height() < screen.height() / 4 } ?: Rect(x - near, y - near, x + near, y + near)
+        fun across(value: Int) = value * w / screen.width()
+        fun down(value: Int) = value * h / screen.height()
+        mark(ring(across(at.left), down(at.top), across(at.right), down(at.bottom), w, h))
+        val mine = ++circle
+        val until = SystemClock.uptimeMillis() + ServerModel.MARK_MS
+        // The page can change without a new window, and then something else would stand in the circle.
+        fun watch() {
+            main.postDelayed({
+                if (active === this && mine == circle && SystemClock.uptimeMillis() < until) contacts.execute {
+                    val there = runCatching { ax.button(x, y)?.label.orEmpty().replace(Regex("\\s+"), " ").trim() }.getOrNull() == label
+                    main.post { if (active === this && mine == circle) if (there) watch() else unmark.run() }
+                }
+            }, 500)
+        }
+        watch()
     }
 
     /** Presses what the user agreed to, if it is still there. */
@@ -679,7 +701,7 @@ class SkydiveForeground : android.app.Service() {
             }
             ask(Phrases.confirm(command.verb, person.name, command.text), question, Phrases.contactTitle(command.verb, person.name),
                 if (command.verb == "whatsapp") "WhatsApp · ${person.number}" else person.number, command.text,
-                if (toCall) Line("Call", "להתקשר") else Phrases.yes(Critical.SEND, ""))
+                if (toCall) Line("Call", "להתקשר") else Phrases.yes(Critical.SEND))
             return done(false)
         }
         done(contact(command, person))
@@ -769,6 +791,7 @@ class SkydiveForeground : android.app.Service() {
 
     fun dispatch(method: String, p: JSONObject, done: (Boolean) -> Unit) {
         val began = SystemClock.uptimeMillis()
+        handed = false
         perform(method, p) { ok ->
             Diary.note("$method ${if (ok) "done" else "refused"} in ${SystemClock.uptimeMillis() - began} ms")
             done(ok)
@@ -777,6 +800,13 @@ class SkydiveForeground : android.app.Service() {
     }
 
     private val unmark = Runnable { controls?.unmark() }
+    /** The user can scroll away from it, and Halo would not know, so it does not stay for long. */
+    private fun mark(p: JSONObject): Boolean {
+        circle++
+        main.removeCallbacks(unmark)
+        main.postDelayed(unmark, ServerModel.MARK_MS)
+        return controls?.draw(p, w, h) == true
+    }
 
     private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
         if (active !== this) return done(false)
@@ -795,10 +825,7 @@ class SkydiveForeground : android.app.Service() {
         try {
             when (method) {
                 "skydive_ink" -> {
-                    // The user can scroll away from it, and Halo would not know.
-                    main.removeCallbacks(unmark)
-                    if (p.has("ms")) main.postDelayed(unmark, p.getLong("ms"))
-                    done(controls?.draw(p, w, h) == true)
+                    done(mark(p))
                 }
                 "type_text" -> done(SkydiveEditor.apply(ax, window, p, p.getString("text")))
                 "press_key" -> done(when (p.getString("key").lowercase()) {

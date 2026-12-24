@@ -133,29 +133,21 @@ internal object Phrases {
     val tapToAnswer = Line("Tap to answer", "צריך ללחוץ כדי לענות")
     val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
     val screenChanged = Line("The screen changed, so I didn't do it. Want me to try again?", "המסך השתנה, אז זה לא בוצע. לנסות שוב?")
-    fun yes(kind: Critical?, label: String) = when (kind) {
-        Critical.SEND -> Line("Send", "לשלוח")
+    fun yes(kind: Critical) = when (kind) {
         Critical.POST -> Line("Post", "לפרסם")
-        Critical.PAY -> Line("Pay", "לשלם")
         Critical.DELETE -> Line("Delete", "למחוק")
-        // "Cancel" beside "Cancel" says nothing.
-        else -> if (label.length in 1..14 && Names.words(label).none { it in setOf("cancel", "no", "stop", "ביטול", "לבטל", "בטל", "לא") }) Line(label, label) else Line("Yes", "כן")
+        else -> Line("Send", "לשלוח")
     }
-    fun press(kind: Critical?, label: String) = when {
-        kind == Critical.SEND -> Line("Send this message?", "לשלוח את ההודעה?")
-        kind == Critical.POST -> Line("Post this?", "לפרסם את זה?")
-        kind == Critical.PAY -> Line("Pay now?", "לשלם עכשיו?")
-        kind == Critical.DELETE -> Line("Delete this?", "למחוק את זה?")
-        label.isEmpty() -> Line("Should I press this?", "ללחוץ על זה?")
-        else -> Line("Should I press $label?", "ללחוץ על $label?")
-    }
+    fun press(kind: Critical) = if (kind == Critical.POST) Line("Post this?", "לפרסם את זה?") else Line("Send this message?", "לשלוח את ההודעה?")
+    /** For a button that Halo never presses. [label] comes from the app, never from a model. */
+    fun yours(label: String) = if (label.isEmpty()) Line("The last tap is yours. I circled the button.", "הלחיצה האחרונה שלך. הכפתור מסומן בעיגול.")
+        else Line("The last tap is yours: $label.", "הלחיצה האחרונה שלך: $label.")
     /** The whole card as one sentence. [label] is the button, when the title does not say all of what it does. */
     fun aloud(title: Line, app: String, text: String, label: String = "") = (if (text.isEmpty()) "" else ": $text").let {
         Line("In $app${if (label.isEmpty()) "" else ", the button $label"}$it. ${title.english}",
             "ב-$app${if (label.isEmpty()) "" else ", הכפתור $label"}$it. ${title.hebrew}")
     }
     val yourSlider = Line("Only you should move that slider. Please slide it yourself.", "את המחוון הזה רק לך כדאי להזיז. אפשר להחליק אותו עכשיו.")
-    val noPrice = Line("I can't check the price, so look at it yourself", "אין לי דרך לבדוק את המחיר, אז כדאי להסתכל עליו")
     val notPressed = Line("I couldn't press it. Want me to try again?", "לא הצלחתי ללחוץ על זה. לנסות שוב?")
     val workflowNotDeleted = Line("I couldn't delete that workflow.", "לא הצלחתי למחוק את התהליך.")
     fun pressed(label: Line) = Line("${label.english} tapped", "נלחץ: ${label.hebrew}")

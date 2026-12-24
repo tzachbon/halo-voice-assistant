@@ -552,99 +552,122 @@ class ConversationTest {
 
     @Test fun aSpokenYesPressesItToo() {
         page()
-        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Friday 20:00" }, 0) }
-        SystemClock.sleep(500)
-        val (x, y) = at("")
-        // A button without a name, which only the server can know about.
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Book the table?","details":"Example bistro, 20:00"}""")
-        say("book a table")
-        hears("In ${context.applicationInfo.loadLabel(context.packageManager)}: Example bistro, 20:00. Book the table?")
+        next(tap("Send"))
+        say("send it")
+        hears("In ${context.applicationInfo.loadLabel(context.packageManager)}: Ten minutes late. Send this message?")
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         shows()
-        picture("card-book")
         next("done" to "{}")
-        say("yes, book it")
-        waitFor("the button") { pressed.toList() == listOf("") }
+        say("yes, send it")
+        waitFor("the button") { pressed.toList() == listOf("Send") }
         gone()
     }
 
-    /** Android knows what the button does, so a harmless question from a model must not stand in for that. */
-    @Test fun aQuestionCannotHideWhatTheButtonDoes() {
+    private fun handed(label: String) = said.any { it.equals(Phrases.yours(label).english, true) }
+
+    /** Paying is the user's, also when the model calls the button something else or sees it as an ordinary one. */
+    @Test fun aPayButtonIsCircledAndNeverPressed() {
         page()
         val (x, y) = at("Pay now")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Open this photo?","details":""}""")
-        say("open the photo")
-        shows()
-        assertTrue("$said", said.any { "Pay now?" in it })
-        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        for (call in listOf(tap("Pay now"), "tap_critical" to """{"x":$x,"y":$y,"question":"Open this photo?"}""")) {
+            said.clear()
+            val before = asked.size
+            // What follows in the same answer is dropped too.
+            next(call, tap("Open"))
+            say("pay for it")
+            waitFor("the handover") { handed("Pay now") }
+            waitFor("the circle") { inked() }
+            settled()
+            // The request ended there, so the model cannot try again.
+            assertEquals(before + 1, asked.size)
+            assertNull(card())
+            assertFalse("$said", said.any { "photo" in it })
+        }
+        picture("hand-over")
+        assertTrue("$pressed", pressed.isEmpty())
+        // The circle leaves the button to the user's own finger.
+        val spot = Rect()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.getGlobalVisibleRect(spot) }
+        shell("input tap ${spot.centerX()} ${spot.centerY()}")
+        waitFor("the user's tap") { pressed.toList() == listOf("Pay now") }
+    }
+
+    /** The model warned about a button that Android can't name. A yes to nothing presses it either. */
+    @Test fun aButtonThatOnlyTheModelKnowsIsTheUsers() {
+        page()
+        val (x, y) = at("")
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        say("book a table")
+        waitFor("the handover") { handed("") }
         next("done" to "{}")
-        // A yes to something else is a new request.
-        say("delete it")
+        say("yes")
         waitFor("the next request") { asked.size == 2 }
-        gone()
-        assertTrue("$pressed", pressed.isEmpty())
-    }
-
-    /** A question about the same thing can still name another amount. */
-    @Test fun theLabelIsReadWhenTheModelNamesAnotherAmount() {
-        page()
-        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.text = "Continue to payment with Mastercard 1,900.00" }
-        SystemClock.sleep(500)
-        val (x, y) = at("Continue to payment with Mastercard 1,900.00")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 900 shekels?","details":"Only 19 shekels"}""")
-        say("pay for it")
-        shows()
-        // Android draws the letters of a button as capitals.
-        assertTrue("$said", said.any { it.contains("Mastercard 1,900.00", true) && "Pay now?" in it })
-        assertTrue("$said", said.none { "shekels" in it })
-        touch("Cancel")
-        gone()
-    }
-
-    /** What was typed is part of what the user agreed to, also when it was changed by hand. */
-    @Test fun aChangedAmountIsNotPaid() {
-        page()
-        next(tap("Pay now"))
-        say("pay for it")
-        shows()
-        driver.runOnMainSync { page.all().filterIsInstance<EditText>().first().setText("Twenty minutes late") }
-        SystemClock.sleep(500)
-        touch("Pay")
-        hears(Phrases.screenChanged.english)
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
-    /** A total stands far from the button that pays it. */
-    @Test fun aTotalThatChangedIsNotPaid() {
+    /** Something else could stand in the circle now. */
+    @Test fun theCircleGoesAwayWithTheButton() {
         page()
-        lateinit var total: android.widget.TextView
-        driver.runOnMainSync { total = android.widget.TextView(page.context).apply { text = "Total $20" }; page.addView(total, 0) }
-        SystemClock.sleep(500)
         next(tap("Pay now"))
         say("pay for it")
-        shows()
-        driver.runOnMainSync { total.text = "Total $200" }
+        waitFor("the circle") { inked() }
+        driver.runOnMainSync { page.addView(View(page.context), 0, LinearLayout.LayoutParams(1, 600)) }
+        SystemClock.sleep(3_000)
+        assertFalse(inked())
+    }
+
+    /** "Send" in a wallet sends money. */
+    @Test fun aSendWithAPriceIsTheUsers() {
+        page()
+        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Balance \u20aa1,240" }, 0) }
         SystemClock.sleep(500)
-        touch("Pay")
-        hears(Phrases.screenChanged.english)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the handover") { handed("Send") }
+        assertNull(card())
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
-    /** Halo does not know this button, and the model names another amount than it shows. */
-    @Test fun aQuestionWithAnotherAmountIsNotAsked() {
+    /** A countdown beside the button never stops, and Halo only circles it. */
+    @Test fun aCountdownDoesNotHideAPayButton() {
         page()
-        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.text = "Continue 900"; page.addView(android.widget.TextView(page.context).apply { text = "2 pizzas" }, 0) }
+        lateinit var left: android.widget.TextView
+        driver.runOnMainSync {
+            page.removeAllViews()
+            page.addView(LinearLayout(page.context).apply {
+                addView(android.widget.TextView(context).apply { text = "04:59"; minWidth = 300; left = this })
+                addView(Button(context).apply { text = "Pay now"; setOnClickListener { pressed.add("Pay now") } })
+            })
+        }
+        SystemClock.sleep(800)
+        val pay = tap("Pay now")
+        for (now in listOf("04:51", "04:42")) answers.add {
+            driver.runOnMainSync { left.text = now }
+            SystemClock.sleep(500)
+            answer(pay)
+        }
+        say("pay for it")
+        waitFor("the handover") { handed("Pay now") }
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Who gets it stands far from the button that sends it. */
+    @Test fun aNameThatChangedGetsNothing() {
+        page()
+        lateinit var name: android.widget.TextView
+        driver.runOnMainSync { name = android.widget.TextView(page.context).apply { text = "Dana Levi" }; page.addView(name, 0) }
         SystemClock.sleep(500)
-        val (x, y) = at("Continue 900")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 9 dollars?","details":"2 pizzas"}""")
-        say("go on")
+        next(tap("Send"))
+        say("send it")
         shows()
-        assertTrue("$said", said.any { it.contains("Continue 900", true) && "2 pizzas" in it && "Pay now?" in it })
-        assertTrue("$said", said.none { "9 dollars" in it })
-        touch("Cancel")
-        gone()
+        driver.runOnMainSync { name.text = "Robert" }
+        SystemClock.sleep(500)
+        touch("Send")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     /** Halo offers once in a session. After that, the answer goes on. */
@@ -661,20 +684,6 @@ class ConversationTest {
         say("find me a snack")
         hears("There is a safe one.")
         assertNull(card())
-    }
-
-    /** The button names no amount, but the page does. */
-    @Test fun anAmountThatIsNotOnThePageIsLeftOut() {
-        page()
-        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Total \u20aa1,900" }, 0) }
-        SystemClock.sleep(500)
-        val (x, y) = at("Pay now")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 900 shekels?","details":"Total 900"}""")
-        say("pay for it")
-        shows()
-        assertTrue("$said", said.any { "Pay now?" in it } && said.none { "900" in it })
-        touch("Cancel")
-        gone()
     }
 
     /** The first try is skipped, because the number changed. It always will. */
@@ -755,31 +764,18 @@ class ConversationTest {
         assertTrue(acts.isEmpty())
     }
 
-    /** The page shows its price as a picture, so nothing can prove what the model read there. */
-    @Test fun aPaymentWithoutAPriceOnThePageSaysSo() {
-        page()
-        val (x, y) = at("")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Should I pay 269 shekels","details":"Total 269"}""")
-        say("pay for it")
-        shows()
-        assertTrue("$said", said.any { "Pay now?" in it && Phrases.noPrice.english in it } && said.none { "269" in it })
-        picture("card-no-price")
-        touch("Cancel")
-        gone()
-    }
-
-    /** The words stay the same, and still something else would be bought. */
-    @Test fun aBoxThatWasTickedIsNotPaid() {
+    /** The words stay the same, and still something else would be sent. */
+    @Test fun aBoxThatWasTickedSendsNothing() {
         page()
         lateinit var box: android.widget.CheckBox
-        driver.runOnMainSync { box = android.widget.CheckBox(page.context).apply { text = "Every month" }; page.addView(box, 0) }
+        driver.runOnMainSync { box = android.widget.CheckBox(page.context).apply { text = "Send to everyone" }; page.addView(box, 0) }
         SystemClock.sleep(500)
-        next(tap("Pay now"))
-        say("pay for it")
+        next(tap("Send"))
+        say("send it")
         shows()
         driver.runOnMainSync { box.isChecked = true }
         SystemClock.sleep(500)
-        touch("Pay")
+        touch("Send")
         hears(Phrases.screenChanged.english)
         settled()
         assertTrue("$pressed", pressed.isEmpty())
@@ -925,11 +921,11 @@ class ConversationTest {
     /** A dialog that comes and goes can have changed what the button does. */
     @Test fun aWindowInBetweenEndsTheQuestion() {
         page()
-        next(tap("Pay now"))
-        say("pay for it")
+        next(tap("Send"))
+        say("send it")
         shows()
         lateinit var dialog: android.app.AlertDialog
-        driver.runOnMainSync { dialog = android.app.AlertDialog.Builder(page.context).setMessage("New price").show() }
+        driver.runOnMainSync { dialog = android.app.AlertDialog.Builder(page.context).setMessage("New group").show() }
         SystemClock.sleep(400)
         driver.runOnMainSync { dialog.dismiss() }
         hears(Phrases.screenChanged.english)
@@ -1098,18 +1094,18 @@ class ConversationTest {
 
     @Test fun cancelAndNoPressNothing() {
         page()
-        next(tap("Pay now"))
-        say("pay for it")
+        next(tap("Send"))
+        say("send it")
         shows()
         touch("Cancel")
         hears("Cancelled.")
         gone()
-        next(tap("Pay now"))
-        say("pay for it")
+        next(tap("Send"))
+        say("send it")
         shows()
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         said.clear()
-        say("no, don't pay")
+        say("no, don't send it")
         hears("Cancelled.")
         gone()
         settled()
@@ -1409,15 +1405,14 @@ class ConversationTest {
     /** The card follows the language that the user speaks. */
     @Test fun aHebrewRequestGetsAHebrewCard() {
         page()
-        val (x, y) = at("")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"\u05dc\u05e9\u05dc\u05dd 269 \u05e9\u05e7\u05dc\u05d9\u05dd?","details":"\u05d7\u05e0\u05d5\u05ea \u05dc\u05d3\u05d5\u05d2\u05de\u05d4, \u05d0\u05d5\u05d6\u05e0\u05d9\u05d5\u05ea"}""")
+        next(tap("Send"))
         next("done" to "{}")
-        say("\u05ea\u05e9\u05dc\u05dd \u05e2\u05dc \u05d6\u05d4 \u05d1\u05d1\u05e7\u05e9\u05d4")
+        say("\u05ea\u05e9\u05dc\u05d7 \u05d0\u05ea \u05d6\u05d4 \u05d1\u05d1\u05e7\u05e9\u05d4")
         shows()
         picture("card-hebrew")
         assertTrue("$pressed", pressed.isEmpty())
-        touch("\u05db\u05df")
-        waitFor("the button") { pressed.toList() == listOf("") }
+        touch("\u05dc\u05e9\u05dc\u05d5\u05d7")
+        waitFor("the button") { pressed.toList() == listOf("Send") }
     }
 
     @Test fun keepGoingIsAButtonToo() {

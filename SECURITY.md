@@ -12,6 +12,7 @@ Examples of what to report:
 
 - Another app, a web page or something on the screen starts a session, or makes Halo call, text or share data.
 - A call or text runs without your yes or your own words, or without Halo saying who it contacts.
+- Halo sends or posts something without your yes, or presses a button that is named Pay, Delete, Order or Book.
 - Halo keeps recording or sharing after a session ends.
 - The ChatGPT sign-in, a server's API key or Halo's memory leaks out of the app.
 

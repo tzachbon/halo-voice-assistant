@@ -1,0 +1,3 @@
+- Changed: Halo no longer presses buttons such as Pay, Delete, Order, Book, Submit, Confirm or Call. It gets everything ready, circles the button and leaves the last tap to you.
+- The same goes for Send next to an amount of money.
+- Halo still asks before it sends or posts, and the card shows only what your phone says is there.

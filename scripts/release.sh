@@ -18,7 +18,6 @@ test -r "$keydir/password" && test -r "$SKYDROID_STORE" || {
 }
 SKYDROID_PASSWORD=$(cat "$keydir/password")
 export SKYDROID_PASSWORD
-node --test tests/*.test.mjs
 ./gradlew testDebugUnitTest lintRelease assembleRelease
 out=app/build/outputs/apk/release
 name="halo-$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts).apk"

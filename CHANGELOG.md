@@ -2,6 +2,14 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.12.0
+
+- Changed: Halo no longer presses buttons that pay, delete, order or book, nor similar ones such as Submit, Confirm or Call, also not after a yes. It gets everything ready, circles the button and leaves the last tap to you.
+- Changed: the same goes for a Send button next to an amount of money, and for a button that only the model warned about.
+- Halo still asks before Send and Post. The card now shows only what your phone says is there, never the model's words.
+- Safer: Halo finds more long button names, such as “Book now for tonight”.
+- Removed: Joyride's old voice connection, which Halo no longer used. That is about 5,000 lines less.
+
 ## 0.11.6
 
 - Safer: Halo asks again when anything on the page changed while its card was open: a new line, a ticked box or another card to pay with.

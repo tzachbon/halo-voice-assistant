@@ -39,7 +39,7 @@ If you changed a screen, the overlay or the glow, also run the device tests on a
 | `kernel/service/` | The live session: capture, microphone, speech, overlay and gestures |
 | `docs/` | The website (`index.html`) and developer notes |
 
-The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them. The app ID `dev.tzach.joyride` can never change, because updates would stop installing.
+The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them.
 
 ## Pull requests
 
@@ -52,9 +52,8 @@ Contributions are under the [MIT License](LICENSE).
 
 ## Release (maintainer)
 
-1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Add the changes to `CHANGELOG.md` and to `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
-3. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./scripts/release.sh`. It tests, signs and verifies.
-4. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `app/build/outputs/apk/release/`.
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
+2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./scripts/release.sh`. It tests, signs and verifies.
+3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `app/build/outputs/apk/release/`.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.

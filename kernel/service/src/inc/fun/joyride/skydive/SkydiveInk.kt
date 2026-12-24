@@ -8,9 +8,12 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.View
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // Desktop Skydive's light palette in sRGB. Ink is opaque, so translucent
 // label and fill colors use their appearance over white, independent of theme.
@@ -39,6 +42,14 @@ private fun inkColor(name: String): Int = when (name.lowercase()) {
     "link" -> 0xff0068da.toInt()
     else -> runCatching { Color.parseColor(name) or Color.BLACK }.getOrDefault(inkBlue)
 }
+
+/** A circle around a box in a picture of this size. */
+internal fun ring(x1: Int, y1: Int, x2: Int, y2: Int, width: Int, height: Int) = JSONObject().put("size", 5).put("color", "red").put("xy", JSONArray().apply {
+    for (i in 0..36) (i * Math.PI / 18).let {
+        put(((x1 + x2) / 2 + (x2 - x1) * .6 * cos(it)).toInt().coerceIn(0, width - 1))
+        put(((y1 + y2) / 2 + (y2 - y1) * .6 * sin(it)).toInt().coerceIn(0, height - 1))
+    }
+})
 
 /** Committed artwork is local to one focused window. No bitmap of the underlying app is kept. */
 internal class SkydiveInk @JvmOverloads constructor(

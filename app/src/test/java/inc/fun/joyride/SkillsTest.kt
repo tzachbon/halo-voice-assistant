@@ -59,7 +59,7 @@ class SkillsTest {
     @Test fun aYesToSavingIsNoYesToPaying() {
         for (yes in listOf("yes", "yes, save it", "sure, remember that", "כן, תשמור את זה")) assertTrue(yes, Consent.keeps(yes))
         for (other in listOf("no", "yes but call it lunch", "pay it")) assertFalse(other, Consent.keeps(other))
-        assertFalse(Consent.approves("save it"))
+        assertFalse(Consent.approves("save it", inc.`fun`.joyride.skydive.Critical.DELETE))
         assertTrue(Consent.declines("no, don't save it"))
         for (yes in listOf("yes, change it", "update it", "save it", "\u05db\u05df, \u05dc\u05e9\u05e0\u05d5\u05ea")) assertTrue(yes, Consent.keeps(yes, change = true))
         assertFalse(Consent.keeps("yes, change it"))

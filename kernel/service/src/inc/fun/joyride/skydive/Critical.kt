@@ -12,35 +12,25 @@ internal class Texts(private val window: Rect, private val app: Boolean, private
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
         // What a chat shows about the other person comes and goes by itself. "Online Pharmacy" is a name.
         private val status = Regex("(?i)(?:(?:.+ is )?typing|online|recording audio|מחובר|מחוברת|מקליד|מקלידה)[.… ]*|(?:last seen|נראה לאחרונה|נראתה לאחרונה) .*")
-        private val runsOut = Regex("(?i)\\b(?:left|remaining|countdown|(?:ends?|expires?|expiring|closes|starts) in)\\b|נותר|נשאר|(?:מסתיים|ייגמר|יפוג) (?:בעוד|תוך)")
-
-        /**
-         * Whether two texts say the same after [ms]. A clock may have run on by a minute, and a countdown down.
-         * ponytail: a countdown is known by words beside it, such as "left" or "ends in". Any other time could be a booking.
-         * [beside] is the text just before and after it, because many pages write "Time left" on its own.
-         */
-        fun alike(a: String, b: String, ms: Long, beside: String = ""): Boolean {
+        /** Whether two texts say the same after [ms]. Only a clock may have run on, by a minute or by the seconds it shows. */
+        fun alike(a: String, b: String, ms: Long): Boolean {
             if (a == b) return true
             if (a.replace(time, "#") != b.replace(time, "#")) return false
             return time.findAll(a).zip(time.findAll(b)).all { (x, y) ->
                 fun value(text: String) = text.split(':').fold(0L) { all, part -> all * 60 + part.toLong() }
-                val on = value(y.value) - value(x.value)
-                val counts = time.replace(a, "").isBlank() && runsOut.containsMatchIn(beside) || runsOut.containsMatchIn(a)
-                on == 0L || on in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1) || counts && -on in 0..ms / 1_000 + 2
+                value(y.value) - value(x.value) in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1)
             }
         }
 
         /**
          * Whether a page is still the one the user agreed to. Nothing may be gone, new, moved, ticked or chosen since then,
-         * because any of it can be a total, a name or another card to pay with. Only clocks and a chat's status run on.
+         * because any of it can be who gets the message. Only clocks and a chat's status run on.
          * ponytail: a page that moves by itself, such as one with a carousel, always counts as changed. Then Halo asks again.
          */
         fun still(before: List<String>, now: List<String>, ms: Long): Boolean {
             val old = before.filterNot(status::matches)
             val new = now.filterNot(status::matches)
-            return old.size == new.size && old.indices.all { i ->
-                alike(old[i], new[i], ms, listOfNotNull(old.getOrNull(i - 1), old.getOrNull(i + 1)).joinToString("\n"))
-            }
+            return old.size == new.size && old.indices.all { alike(old[it], new[it], ms) }
         }
 
         /** The texts of the apps on the screen from top to bottom, without the keyboard and the status bar. */
@@ -63,7 +53,7 @@ internal class Card(val title: Line, val place: String, val text: String, val ye
     enum class Answer { YES, NO, LATE, CHANGED }
 }
 
-/** Buttons that send, submit, post, pay, order, book, call or delete. */
+/** Buttons that send, submit, post, pay, order, book, call or delete. Halo presses only [SEND] and [POST], after a yes. The rest is the user's. */
 internal enum class Critical {
     SEND, POST, PAY, DELETE, OTHER;
 
@@ -89,7 +79,13 @@ internal enum class Critical {
         ).flatMap { (kind, labels) -> labels.split('|').map { it to kind } }.toMap()
 
         // More can follow these, such as "Order now with Visa". "Check out our menu" is something else.
-        private val starts = whole.filter { (label, kind) -> kind == PAY && ' ' in label && label != "check out" }
+        private val starts = whole.filterKeys { ' ' in it && it != "check out" }
+        private const val COIN = "dollars?|usd|euros?|eur|pounds?|gbp|shekels?|nis|ils|שקלים|שקל|ש[\"״]ח|דולרים|דולר|אירו|יורו"
+        // "24.12.2026" is a date.
+        private val price = Regex("\\p{Sc}\\s*[.,]?\\d|\\d\\s*\\p{Sc}|(?<!\\p{L})(?:$COIN)\\s*\\d|\\d\\s*(?:$COIN)(?!\\p{L})|(?<![\\d.,/])\\d+(?:,\\d{3})*[.,]\\d{2}(?!\\d|[./]\\d)", RegexOption.IGNORE_CASE)
+        private val sum = Regex("\\P{L}*\\d\\P{L}*(?:$COIN)?\\P{L}*", RegexOption.IGNORE_CASE)
+        private val goods = "money cash payment payments gift tip order donation funds crypto bitcoin כסף תשלום מתנה הזמנה תרומה".split(' ').toSet()
+
         private val calls = setOf("call", "התקשר", "התקשרי", "חייג", "חייגי")
         private val aboutCalls = "log logs history settings forwarding waiting recording recordings details list of".split(' ').toSet()
 
@@ -97,21 +93,15 @@ internal enum class Critical {
         /** A slider that does something critical. Halo never moves one, because the slide itself is the user's yes. */
         fun slides(label: String) = Names.words(label).firstOrNull() in sliding && (of(label) != null || Names.words(label).any { it in setOf("confirm", "accept", "approve", "לאישור", "לאשר") })
 
-        /** The numbers in a text, each as a whole. "250" is not "1,250". */
-        fun amounts(text: String) = Regex("(?<![\\p{L}\\d])[.,]\\d+|\\d+(?:[.,:/]\\d+)*").findAll(text)
-            .map { if (it.value[0].isDigit()) it.value.replace(Regex(",(?=\\d{3}(?!\\d))"), "") else "0." + it.value.drop(1) }.toSet()
-
-        /** Whether [all] has each of [some]. "1900.00" is "1900". */
-        fun within(all: Set<String>, some: Set<String>): Boolean {
-            return plain(all).containsAll(plain(some))
-        }
-        fun plain(numbers: Set<String>) = numbers.map { it.removeSuffix(".00").removeSuffix(",00") }.toSet()
-
-        private const val NUMBER = "[.,]?\\d+(?:[.,]\\d+)*"
-        private const val COIN = "[$€£₪]|dollars?|usd|euros?|eur|pounds?|gbp|shekels?|nis|ils|שקל|ש[\"״]ח|דולר|אירו|יורו"
-        private val prices = Regex("(?:$COIN)\\s*($NUMBER)|($NUMBER)\\s*(?:$COIN)|(\\d[\\d,]*[.,]\\d{2})(?!\\d)|(?:total|amount|price|sum|סה[\"״]כ|סך הכל|מחיר|סכום)\\D{0,4}($NUMBER)", RegexOption.IGNORE_CASE)
-        /** Only the numbers that are money. "2 pizzas" is none. */
-        fun prices(text: String) = prices.findAll(text).flatMap { amounts(it.value) }.toSet()
+        /**
+         * Whether a button that sends or posts surely does that with a message, and not with money. Something has to be typed,
+         * and neither the [label] nor the [page] may name a price. A field that holds only a short number is an amount.
+         * ponytail: a chat that mentions a price counts as money too. Then the user taps Send.
+         */
+        fun writes(label: String, fields: List<String>, page: List<String>) = fields.any(String::isNotBlank) &&
+            label.none(Char::isDigit) && Names.words(label).none(goods::contains) && (page + fields).none(price::containsMatchIn) &&
+            // A longer number is a phone number.
+            fields.none { it.count(Char::isDigit) < 7 && sum.matches(it.trim()) }
 
         fun of(label: String): Critical? {
             // An amount says nothing about what the button does.
@@ -122,18 +112,10 @@ internal enum class Critical {
             val begin = words.take(LONGEST + 1).joinToString(" ")
             starts.entries.firstOrNull { (label, _) -> begin == label || begin.startsWith("$label ") }?.let { return it.value }
             val kind = first[words[0]] ?: whole[begin].takeIf { words.size <= LONGEST } ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }
-            // A message or a headline can begin with these: "Send me the photos" or "Buy 3 and get one for free". A slider, an amount or another verb can't.
-            val chatty = kind == SEND || kind == POST || kind == PAY && prices(label).isEmpty()
-            return kind.takeIf { !chatty || words.size <= LONGEST || words.size < all.size }
-        }
-
-        private val plain = "send post publish pay delete erase שלח שלחי שליחה לשלוח פרסם פרסמי פרסום לפרסם שלם שלמי לשלם לתשלום מחק מחקי מחיקה למחוק".split(' ').toSet()
-        /** Whether [question] already says all that [label] does. "Pay now?" does not for "Subscribe". */
-        fun says(question: String, label: String) = Names.words(label).let { it.size == 1 && (it[0] in plain || it[0] in Names.words(question)) }
-
-        /** What a model's own [question] is about, by the first verb in it: "Pay 90?" as well as "Should I pay 90?". */
-        fun asks(question: String): Critical? = Names.words(question).let { words ->
-            whole[words.joinToString(" ")] ?: words.firstNotNullOfOrNull { first[it] ?: whole[it] }
+                // "Order history" is no order, and "Order for $20" is one.
+                ?: whole[words[0]].takeIf { price.containsMatchIn(label) }
+            // A message can begin with these: "Send me the photos when you are home". A slider can't.
+            return kind.takeIf { kind != SEND && kind != POST || words.size <= LONGEST || words.size < all.size }
         }
     }
 }

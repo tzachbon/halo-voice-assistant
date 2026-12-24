@@ -45,8 +45,6 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private val coins = listOf("dollars" to "\\$|dollars?|usd|דולרים|דולר", "shekels" to "₪|shekels?|nis|ils|שקלים|שקל|ש[\"״]ח", "euros" to "€|euros?|eur|אירו|יורו", "pounds" to "£|pounds?|gbp")
             .map { (word, all) -> Regex("(?<!\\p{L})(?:$all)(?!\\p{L})", RegexOption.IGNORE_CASE) to " $word " }
 
-        fun currencies(text: String) = coins.filter { (coin, _) -> coin.containsMatchIn(text) }.map { it.second }.toSet()
-
         /** Writes amounts in one way. The point stays, because "1.00" is not "100". */
         private fun even(text: String): String {
             var next = text.replace(Regex("([\\$€£₪])\\s*([.,]?\\d(?:[\\d.,]*\\d)?)")) { "${it.groupValues[2]} ${it.groupValues[1]}" }

@@ -239,7 +239,7 @@ class LiveTurnsTest {
         assertFalse(heard("Calling 0501234567", "Okay, one moment."))
         assertTrue(heard("Calling 0501234567", "Okay, calling zero five zero one two three four five six seven."))
         assertFalse(heard("Should I call 0501234567?", "Okay. Should I call?"))
-        for ((line, other) in listOf(Phrases.aloud(Phrases.press(Critical.PAY, "Pay"), "Wolt", "") to "Should I open Wolt?",
+        for ((line, other) in listOf(Phrases.aloud(Phrases.press(Critical.SEND), "Wolt", "") to "Should I open Wolt?",
             Phrases.deleteWorkflow("Lunch") to "Should I keep Lunch?", Phrases.confirm("sms", "Dana", "I'm late") to "Dana, I'm late.")) {
             assertFalse(other, heard(line.english, other))
             assertTrue(line.english, heard(line.english, "Got it. ${line.english}"))

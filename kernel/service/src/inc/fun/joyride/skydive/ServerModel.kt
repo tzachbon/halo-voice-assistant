@@ -26,26 +26,26 @@ import kotlin.math.sin
 /** Answers with a ChatGPT model or the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
     private val language: () -> String) : AutoCloseable, Listener.Events {
-    private companion object {
+    companion object {
         // About two minutes. A game or a long form needs many, and the user can always stop it or say "go on".
-        const val STEPS = 40
+        private const val STEPS = 40
         // Long enough for most screens to finish changing. Android also refuses screenshots less than 333 ms apart.
-        const val SETTLE_MS = 450L
+        private const val SETTLE_MS = 450L
         // A tap can open something else. Give the window time to change before the next action checks it.
-        const val BETWEEN_MS = 250L
+        private const val BETWEEN_MS = 250L
         // How far around a point the screen must look the same for a later action to be safe.
-        const val NEAR = 16
+        private const val NEAR = 16
         // A drawing takes as long as it takes, but not forever.
-        const val STROKES = 80
+        private const val STROKES = 80
         // For one stroke. The longest one takes 10 seconds.
-        const val DRAW_MS = 15_000L
+        private const val DRAW_MS = 15_000L
         // How long a mark stays, unless Halo touches something first.
         const val MARK_MS = 12_000L
-        const val ANSWER_MS = 45_000L
-        const val NOT_OFFERED = "done, but Halo did not offer that again, so go on"
-        const val ACTION_MS = 5_000L
+        private const val ANSWER_MS = 45_000L
+        private const val NOT_OFFERED = "done, but Halo did not offer that again, so go on"
+        private const val ACTION_MS = 5_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
-        const val OPENING_MS = 8_000L
+        private const val OPENING_MS = 8_000L
     }
 
     private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>, val at: Long)
@@ -403,7 +403,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "tap" -> input("click", seen, true) { at(seen!!, a) }
             "tap_critical" -> input("click", seen, true) {
-                at(seen!!, a).put("question", call.text("question")).put("details", call.text("details"))
+                at(seen!!, a).put("critical", true)
             }
             "swipe" -> input("drag", seen, true) {
                 put("from_x", a.getInt("x1")).put("from_y", a.getInt("y1")).put("to_x", a.getInt("x2")).put("to_y", a.getInt("y2"))
@@ -412,13 +412,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "draw" -> try { draw(a.getJSONArray("strokes"), seen) } catch (_: org.json.JSONException) { "failed, each stroke is a list of [x, y] points" }
             // It changes nothing in the app, so what follows is still aimed right.
             "highlight" -> input("skydive_ink", seen, false, moving = false) {
-                val (x1, y1, x2, y2) = listOf("x1", "y1", "x2", "y2").map(a::getInt)
-                val round = JSONArray()
-                for (i in 0..36) (i * Math.PI / 18).let {
-                    round.put(((x1 + x2) / 2 + (x2 - x1) * .6 * cos(it)).toInt().coerceIn(0, seen!!.image.width - 1))
-                        .put(((y1 + y2) / 2 + (y2 - y1) * .6 * sin(it)).toInt().coerceIn(0, seen.image.height - 1))
-                }
-                put("xy", round).put("size", 5).put("color", "red").put("ms", MARK_MS)
+                val ring = ring(a.getInt("x1"), a.getInt("y1"), a.getInt("x2"), a.getInt("y2"), seen!!.image.width, seen.image.height)
+                for (key in ring.keys()) put(key, ring.get(key))
             }
             "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
@@ -520,8 +515,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         } == true
         // The next point needs a new picture. Typing can move things too, such as search results.
         if (moving) moves++
-        // The rest waits for the answer. After a yes, Halo presses it itself.
-        return if (ok) "done" else if (owner.carding) "stopped" else "failed"
+        // The rest waits for the answer. After a yes, Halo presses it itself, and what it handed over is the user's.
+        return if (ok) "done" else if (owner.carding || owner.handed) "stopped" else "failed"
     }
 
     /** After Halo [acted], an app can still be opening, which is worth waiting for. */
