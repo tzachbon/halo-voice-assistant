@@ -228,8 +228,12 @@ class LiveTurnsTest {
         val began = System.nanoTime()
         assertFalse(heard(many, "Codes " + "six seven ".repeat(60) + "no."))
         assertTrue(System.nanoTime() - began < 1_000_000_000)
-        val thumb = "A text to Dana: \ud83d\udc4d. Should I send it?"
-        for (other in listOf(thumb.replace("\ud83d\udc4d", "\ud83d\udc4e"), thumb.replace("\ud83d\udc4d", ""))) assertFalse(other, heard(thumb, other))
+        assertEquals(1, LiveTurns.signs("A text to Dana: \ud83d\udc4d. Should I send it?").size)
+        // "And" is no number.
+        val two = "A text to Dana: Buy 2 and call me. Should I send it?"
+        assertFalse(heard(two, two.replace("2 ", "")))
+        assertTrue(heard(two, two.replace("2", "two")))
+        assertTrue(heard("Pay 120.50 shekels?", "Pay one hundred and twenty point five shekels?"))
         assertTrue(heard("Calling Mom \u2764", "Calling Mom."))
         // A name that is only a number still has to be said.
         assertFalse(heard("Calling 0501234567", "Okay, one moment."))

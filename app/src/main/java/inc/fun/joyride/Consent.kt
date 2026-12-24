@@ -108,6 +108,9 @@ internal object Consent {
         return (if (call) callOn else sendOn).matches(said.joinToString(" ")) || said.all(glad::contains) || said.size > 1 && Names.words(line).take(said.size) == said
     }
 
+    /** Whether there is a no in it at all. */
+    fun objects(speech: String) = Names.words(speech).any(no::contains)
+
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = Names.words(speech).let { said ->
         said.any(no::contains) && said.all { it in no || it in extra || it in (if (call) calling else sending) }

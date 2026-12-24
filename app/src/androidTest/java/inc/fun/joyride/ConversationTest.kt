@@ -133,7 +133,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, Consent::closes, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -552,6 +552,8 @@ class ConversationTest {
 
     @Test fun aSpokenYesPressesItToo() {
         page()
+        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Friday 20:00" }, 0) }
+        SystemClock.sleep(500)
         val (x, y) = at("")
         // A button without a name, which only the server can know about.
         next("tap_critical" to """{"x":$x,"y":$y,"question":"Book the table?","details":"Example bistro, 20:00"}""")
@@ -633,13 +635,13 @@ class ConversationTest {
     /** Halo does not know this button, and the model names another amount than it shows. */
     @Test fun aQuestionWithAnotherAmountIsNotAsked() {
         page()
-        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.text = "Continue 900" }
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.text = "Continue 900"; page.addView(android.widget.TextView(page.context).apply { text = "2 pizzas" }, 0) }
         SystemClock.sleep(500)
         val (x, y) = at("Continue 900")
         next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 9 dollars?","details":"2 pizzas"}""")
         say("go on")
         shows()
-        assertTrue("$said", said.any { it.contains("Should I press Continue 900?", true) && "2 pizzas" in it })
+        assertTrue("$said", said.any { it.contains("Continue 900", true) && "2 pizzas" in it && "Pay now?" in it })
         assertTrue("$said", said.none { "9 dollars" in it })
         touch("Cancel")
         gone()
@@ -751,6 +753,48 @@ class ConversationTest {
         gone()
         assertTrue(SystemClock.uptimeMillis() - from < 34_000)
         assertTrue(acts.isEmpty())
+    }
+
+    /** The page shows its price as a picture, so nothing can prove what the model read there. */
+    @Test fun aPaymentWithoutAPriceOnThePageSaysSo() {
+        page()
+        val (x, y) = at("")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Should I pay 269 shekels","details":"Total 269"}""")
+        say("pay for it")
+        shows()
+        assertTrue("$said", said.any { "Pay now?" in it && Phrases.noPrice.english in it } && said.none { "269" in it })
+        picture("card-no-price")
+        touch("Cancel")
+        gone()
+    }
+
+    /** The words stay the same, and still something else would be bought. */
+    @Test fun aBoxThatWasTickedIsNotPaid() {
+        page()
+        lateinit var box: android.widget.CheckBox
+        driver.runOnMainSync { box = android.widget.CheckBox(page.context).apply { text = "Every month" }; page.addView(box, 0) }
+        SystemClock.sleep(500)
+        next(tap("Pay now"))
+        say("pay for it")
+        shows()
+        driver.runOnMainSync { box.isChecked = true }
+        SystemClock.sleep(500)
+        touch("Pay")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun anEmojiNeedsATap() {
+        next("sms" to """{"who":"Dana","message":"\ud83d\udc4d"}""")
+        say("text Dana a thumbs up")
+        hears(Phrases.needsTap.english)
+        assertFalse(SkydiveForeground.active!!.asking)
+        shows()
+        assertTrue(card!!.all().filterIsInstance<android.widget.TextView>().any { it.text.toString() == Phrases.tapToAnswer.english })
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 \ud83d\udc4d"), acts.toList())
     }
 
     /** Off the screen, Android refuses the last part of a swipe. */
@@ -988,6 +1032,19 @@ class ConversationTest {
         assertTrue("$acts", acts.isEmpty())
     }
 
+    /** Nothing was announced yet, and the voice model hands nothing over for it. */
+    @Test fun liveACancelBeforeTheAnnouncementCounts() {
+        answers.add { SystemClock.sleep(3_000); answer("call" to """{"who":"Dana"}""") }
+        user("call Dana")
+        model("d1", "Call Dana")
+        SystemClock.sleep(800)
+        user("cancel")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertFalse("$said", "Calling Dana Levi" in said)
+    }
+
     /** A server's request can still be running when the user says no to a call. */
     @Test fun liveANoDoesNotWaitForAnotherRequest() {
         next("call" to """{"who":"Dana"}""")
@@ -995,8 +1052,10 @@ class ConversationTest {
         model("d1", "Call Dana")
         hears("Calling Dana Levi")
         answers.add { SystemClock.sleep(6_000); answer("done" to "{}") }
-        user("what is on the screen")
+        user("thanks")
+        model("d2", "The user says thanks")
         SystemClock.sleep(300)
+        assertTrue(SkydiveForeground.active!!.pending)
         next("done" to "{}")
         user("no, don't call Dana")
         SystemClock.sleep(3_500)

@@ -141,6 +141,10 @@ class SkydiveWindows : AccessibilityService() {
             val node = open.removeFirst()
             if (!node.isVisibleToUser) continue
             if (!node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { Rect().also(node::getBoundsInScreen) to it.toString() }
+            // What is ticked or chosen belongs to the page as well, such as the card to pay with.
+            @Suppress("DEPRECATION")
+            val state = if (node.isCheckable) if (node.isChecked) "\u2611" else "\u2610" else if (node.isSelected) "\u25c9" else null
+            state?.let { found.add(Rect().also(node::getBoundsInScreen) to it) }
             for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
         }
         Texts(Rect().also(window::getBoundsInScreen), window.type == AccessibilityWindowInfo.TYPE_APPLICATION, found)

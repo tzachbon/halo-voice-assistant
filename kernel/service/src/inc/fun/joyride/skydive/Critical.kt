@@ -12,36 +12,35 @@ internal class Texts(private val window: Rect, private val app: Boolean, private
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
         // What a chat shows about the other person comes and goes by itself. "Online Pharmacy" is a name.
         private val status = Regex("(?i)(?:(?:.+ is )?typing|online|recording audio|מחובר|מחוברת|מקליד|מקלידה)[.… ]*|(?:last seen|נראה לאחרונה|נראתה לאחרונה) .*")
-        private val runsOut = Regex("(?i)\\b(?:left|remaining|ends?|expires?|expiring|closes)\\b|נותר|נשאר|מסתיים|יפוג")
-        private fun money(text: String) = text.any(Char::isDigit) && (LiveTurns.currencies(text).isNotEmpty() || Regex("\\d[.,]\\d{2}(?!\\d)").containsMatchIn(text))
+        private val runsOut = Regex("(?i)\\b(?:left|remaining|countdown|(?:ends?|expires?|expiring|closes|starts) in)\\b|נותר|נשאר|(?:מסתיים|ייגמר|יפוג) (?:בעוד|תוך)")
 
         /**
          * Whether two texts say the same after [ms]. A clock may have run on by a minute, and a countdown down.
-         * ponytail: a countdown is known by a word beside it, such as "left". Any other time could be a booking.
+         * ponytail: a countdown is known by words beside it, such as "left" or "ends in". Any other time could be a booking.
+         * [beside] is the text just before and after it, because many pages write "Time left" on its own.
          */
-        fun alike(a: String, b: String, ms: Long): Boolean {
+        fun alike(a: String, b: String, ms: Long, beside: String = ""): Boolean {
             if (a == b) return true
             if (a.replace(time, "#") != b.replace(time, "#")) return false
             return time.findAll(a).zip(time.findAll(b)).all { (x, y) ->
                 fun value(text: String) = text.split(':').fold(0L) { all, part -> all * 60 + part.toLong() }
                 val on = value(y.value) - value(x.value)
-                on == 0L || on in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1) || runsOut.containsMatchIn(a) && -on in 0..ms / 1_000 + 2
+                val counts = time.replace(a, "").isBlank() && runsOut.containsMatchIn(beside) || runsOut.containsMatchIn(a)
+                on == 0L || on in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1) || counts && -on in 0..ms / 1_000 + 2
             }
         }
 
         /**
-         * Whether everything that stood on a page still does, in the same order, and no other amount. A total or a name can stand far from
-         * its button, and two amounts can change places.
+         * Whether a page is still the one the user agreed to. Nothing may be gone, new, moved, ticked or chosen since then,
+         * because any of it can be a total, a name or another card to pay with. Only clocks and a chat's status run on.
          * ponytail: a page that moves by itself, such as one with a carousel, always counts as changed. Then Halo asks again.
          */
         fun still(before: List<String>, now: List<String>, ms: Long): Boolean {
-            var at = 0
-            for (text in before) {
-                if (status.matches(text)) continue
-                while (at < now.size && !alike(text, now[at], ms)) if (money(now[at++])) return false
-                if (at++ >= now.size) return false
+            val old = before.filterNot(status::matches)
+            val new = now.filterNot(status::matches)
+            return old.size == new.size && old.indices.all { i ->
+                alike(old[i], new[i], ms, listOfNotNull(old.getOrNull(i - 1), old.getOrNull(i + 1)).joinToString("\n"))
             }
-            return now.drop(at).none(::money)
         }
 
         /** The texts of the apps on the screen from top to bottom, without the keyboard and the status bar. */
@@ -57,6 +56,8 @@ internal class Texts(private val window: Rect, private val app: Boolean, private
 /** What Halo asks before it touches something critical. [spot] is the button, when there is one. */
 internal class Card(val title: Line, val place: String, val text: String, val yes: Line, val no: Line = Phrases.cancel,
     val spot: Rect? = null,
+    /** Whether a spoken yes can not count, such as for an emoji. */
+    val tapOnly: Boolean = false,
     /** Learns the answer that was given by touch, or why there was none. A spoken answer closes the card without this. */
     val answered: (Answer) -> Unit) {
     enum class Answer { YES, NO, LATE, CHANGED }
@@ -102,9 +103,9 @@ internal enum class Critical {
 
         /** Whether [all] has each of [some]. "1900.00" is "1900". */
         fun within(all: Set<String>, some: Set<String>): Boolean {
-            fun plain(numbers: Set<String>) = numbers.map { it.removeSuffix(".00").removeSuffix(",00") }
             return plain(all).containsAll(plain(some))
         }
+        fun plain(numbers: Set<String>) = numbers.map { it.removeSuffix(".00").removeSuffix(",00") }.toSet()
 
         private const val NUMBER = "[.,]?\\d+(?:[.,]\\d+)*"
         private const val COIN = "[$€£₪]|dollars?|usd|euros?|eur|pounds?|gbp|shekels?|nis|ils|שקל|ש[\"״]ח|דולר|אירו|יורו"
@@ -118,17 +119,21 @@ internal enum class Critical {
             // "Slide to pay" pays.
             val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile { it in setOf("to", "the", "right", "left", "up", "down", "כדי", "ימינה", "שמאלה", "למעלה", "למטה") } else all
             if (words.isEmpty()) return null
-            (2..words.size).firstNotNullOfOrNull { starts[words.take(it).joinToString(" ")] }?.let { return it }
-            val kind = first[words[0]] ?: whole[words.joinToString(" ")] ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }
-            // "Pay $89 to" and a long name is still a button.
-            return kind.takeIf { words.size <= LONGEST || it == PAY && (words.size < all.size || prices(label).isNotEmpty()) }
+            val begin = words.take(LONGEST + 1).joinToString(" ")
+            starts.entries.firstOrNull { (label, _) -> begin == label || begin.startsWith("$label ") }?.let { return it.value }
+            val kind = first[words[0]] ?: whole[begin].takeIf { words.size <= LONGEST } ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }
+            // A message or a headline can begin with these: "Send me the photos" or "Buy 3 and get one for free". A slider, an amount or another verb can't.
+            val chatty = kind == SEND || kind == POST || kind == PAY && prices(label).isEmpty()
+            return kind.takeIf { !chatty || words.size <= LONGEST || words.size < all.size }
         }
 
         private val plain = "send post publish pay delete erase שלח שלחי שליחה לשלוח פרסם פרסמי פרסום לפרסם שלם שלמי לשלם לתשלום מחק מחקי מחיקה למחוק".split(' ').toSet()
         /** Whether [question] already says all that [label] does. "Pay now?" does not for "Subscribe". */
         fun says(question: String, label: String) = Names.words(label).let { it.size == 1 && (it[0] in plain || it[0] in Names.words(question)) }
 
-        /** What a model's own [question] is about, by the verb it begins with. */
-        fun asks(question: String): Critical? = Names.words(question).let { if (it.isEmpty()) null else first[it[0]] ?: whole[it.joinToString(" ")] ?: whole[it[0]] }
+        /** What a model's own [question] is about, by the first verb in it: "Pay 90?" as well as "Should I pay 90?". */
+        fun asks(question: String): Critical? = Names.words(question).let { words ->
+            whole[words.joinToString(" ")] ?: words.firstNotNullOfOrNull { first[it] ?: whole[it] }
+        }
     }
 }

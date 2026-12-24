@@ -1,0 +1,4 @@
+- Safer: Halo asks again when anything on the page changed while its card was open.
+- Safer: a price from the model is only shown when the screen backs it.
+- Safer: "cancel" also stops a call that Halo is still looking up.
+- Safer: a question with an emoji always needs a tap.

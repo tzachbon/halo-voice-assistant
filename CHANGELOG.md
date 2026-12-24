@@ -2,6 +2,20 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.6
+
+- Safer: Halo asks again when anything on the page changed while its card was open: a new line, a ticked box or another card to pay with.
+- Safer: what the model says about a button is only shown when the screen backs it. A price has to be the one on the button, or the only one on the page.
+- Safer: “no” or “cancel” now also stops a call that Halo is still looking up.
+- Safer: Halo asks before long buttons such as “Delete all photos from this device”, and never moves a long slider that sends or pays.
+- Safer: a question with an emoji needs a tap with every voice, and with ChatGPT's voice a number can no longer be left out.
+- Safer: a card always says that it pays, sends or deletes, also when the button has no name. If Halo can't check the price, it says so.
+- Safer: “ends 19:00” is a time that must not change, and only “ends in 19:00” counts down.
+- Fixed: a timer on the page, such as “Time left 04:59”, kept Halo from ever pressing a button you agreed to.
+- Fixed: a card no longer says “answer out loud” when only a tap counts.
+- Fixed: going back from a ChatGPT sign-in could keep Halo from starting for almost three minutes.
+- Fixed: a card could stay open longer than 30 seconds after it was read.
+
 ## 0.11.5
 
 - Safer: a swipe that ends beyond the edge of the screen can no longer press a button like Pay there.
@@ -10,7 +24,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: Halo now reads the button's name for “Subscribe” and “Buy” too, and leaves out a model's “$.50” for a button that says “$50”.
 - Safer: a question also closes when ChatGPT's voice says something else after words of yours that were no answer.
 - Safer: Halo leaves out an amount from the model that isn't on the page, and also asks before long buttons such as “Confirm and pay with Google Pay”.
-- Safer: an announced call or text also waits when you talk for more than 10 seconds.
+- Safer: an announced call or text is cancelled when you talk for more than 10 seconds.
 - Fixed: Halo couldn't tap beside a number that keeps changing, such as the progress of a download.
 - Fixed: muting while a question was read could close its card too early.
 - Fixed: a ChatGPT sign-in that was left open in the browser could keep Halo from starting for almost three minutes, also with your own server for both.

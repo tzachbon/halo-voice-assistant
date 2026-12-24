@@ -32,11 +32,15 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private const val BEFORE = "ok|okay|sure|alright|all right|right|great|perfect|got it|of course|no problem|so|well|and|im|i am|just|בסדר|אוקיי|אוקי|סבבה|טוב|בטח|הנה|אז|אני"
         private const val AFTER = "now|right now|for you|please|עכשיו|בבקשה"
         private const val NUMBER = "zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|" +
-            "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|point|and|double|" +
+            "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|" +
             "[ובלהמכש]{0,2}(?:אפס|אחד|אחת|שתיים|שניים|שתי|שני|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|" +
-            "שישים|שבעים|שמונים|תשעים|מאה|מאתיים|מאות|אלף|אלפיים|אלפים|נקודה|חצי|רבע)"
+            "שישים|שבעים|שמונים|תשעים|מאה|מאתיים|מאות|אלף|אלפיים|אלפים|חצי|רבע)"
+        // These only belong to a number between two others, so none of them stands for one.
+        private const val JOIN = "and|point|double|נקודה"
+        private const val SAID = "(?:(?:point|double|נקודה) )?(?:$NUMBER)(?= |$)(?: (?:(?:$JOIN) )?(?:$NUMBER)(?= |$))*+"
 
         private val number = Regex(NUMBER)
+        private val join = Regex(JOIN)
         private val prefix = Regex("[ובלהמכש]{1,2}")
         private val coins = listOf("dollars" to "\\$|dollars?|usd|דולרים|דולר", "shekels" to "₪|shekels?|nis|ils|שקלים|שקל|ש[\"״]ח", "euros" to "€|euros?|eur|אירו|יורו", "pounds" to "£|pounds?|gbp")
             .map { (word, all) -> Regex("(?<!\\p{L})(?:$all)(?!\\p{L})", RegexOption.IGNORE_CASE) to " $word " }
@@ -52,7 +56,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 .replace(Regex("(?<=\\d)(?=\\p{L})|(?<=\\p{L})(?=\\d)"), " ")
         }
 
-        private fun signs(text: String) = text.codePoints().toArray().filter { Character.getType(it) == Character.OTHER_SYMBOL.toInt() }
+        /** Emoji and such. */
+        fun signs(text: String) = text.codePoints().toArray().filter { Character.getType(it) == Character.OTHER_SYMBOL.toInt() }
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
@@ -79,14 +84,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
             while (at < parts.size) {
                 if (parts[at].none(Char::isDigit)) { words.add(Regex.escape(parts[at++])); continue }
                 // Numbers in a row are one group. Said as words they never end inside it, so nothing has to be tried twice.
-                val run = parts.drop(at).takeWhile { it.any(Char::isDigit) || number.matches(it) }
+                val run = parts.drop(at).takeWhile { it.any(Char::isDigit) || number.matches(it) || join.matches(it) }.dropLastWhile(join::matches)
                 at += run.size
                 words.add("(?:" + run.joinToString(" ") { if (it.any(Char::isDigit)) digits(it) else if (it == "point") "(?:point|נקודה)" else Regex.escape(it) } +
-                    "|(?:$NUMBER)(?= |$)(?: (?:$NUMBER)(?= |$))*+)")
+                    "|$SAID)")
             }
             if (words.isEmpty()) return false
-            // A voice skips a \uD83D\uDC4D or a \uD83D\uDC4E, so a message with one needs a tap. In an announcement it is only part of a name.
-            if (line.endsWith("?") && signs(line) != signs(said)) return false
             val whole = Regex("(?:(?:$BEFORE) )*" + words.joinToString(" ") + "(?: (?:$AFTER))?")
             val heard = even(said)
             // It can still be finishing another sentence when it begins with this one.

@@ -50,8 +50,11 @@ class CriticalTest {
     @Test fun aPageThatChangedIsNotTheSame() {
         val before = listOf("Dana Levi", "Total", "$20.00", "Pay now", "Offer ends in 04:59", "online")
         assertTrue(Texts.still(before, before, 0))
-        // A countdown runs, a status comes and goes, and other text may be added.
-        assertTrue(Texts.still(before, listOf("Dana Levi", "Total", "$20.00", "Pay now", "Offer ends in 04:40", "typing\u2026", "New"), 20_000))
+        // A countdown runs, and a status comes and goes.
+        assertTrue(Texts.still(before, listOf("Dana Levi", "Total", "$20.00", "Pay now", "Offer ends in 04:40", "typing\u2026"), 20_000))
+        // Nothing new either, and nothing that is ticked now.
+        for (new in listOf("New", "Total 900", "Cc: Robert")) assertFalse(new, Texts.still(before, before + new, 5_000))
+        assertFalse(Texts.still(listOf("Weekly", "\u2610", "Pay"), listOf("Weekly", "\u2611", "Pay"), 5_000))
         assertFalse(Texts.still(before, before.map { it.replace("20.00", "200.00") }, 5_000))
         assertFalse(Texts.still(before, before.map { it.replace("Dana", "Robert") }, 5_000))
         assertFalse(Texts.still(before, before + "Fee $5.00", 5_000))
@@ -62,6 +65,11 @@ class CriticalTest {
         assertFalse(Texts.still(listOf("Subtotal", "$100", "Total", "$20", "Pay"), listOf("Subtotal", "$20", "Total", "$100", "Pay"), 5_000))
         assertFalse(Texts.alike("Dinner at 19:00", "Dinner at 19:15", 13_000))
         assertFalse(Texts.alike("19:00", "18:45", 20_000))
+        assertFalse(Texts.alike("Starts 18:00, ends 19:00", "Starts 17:45, ends 18:45", 15_000))
+        // The word for the countdown can be a text of its own. It says nothing about other times.
+        assertTrue(Texts.still(listOf("Time left", "04:59", "Pay"), listOf("Time left", "04:46", "Pay"), 13_000))
+        assertFalse(Texts.still(listOf("Table at", "19:00", "Pay"), listOf("Table at", "18:45", "Pay"), 15_000))
+        assertFalse(Texts.still(listOf("Time left", "Dinner at 19:00", "Pay"), listOf("Time left", "Dinner at 18:45", "Pay"), 15_000))
         assertTrue(Texts.alike("Time left\n04:59\nPay", "Time left\n04:46\nPay", 13_000))
         assertFalse(Texts.still(listOf("Online Pharmacy", "Pay"), listOf("Another Pharmacy", "Pay"), 5_000))
         assertTrue(Texts.still(listOf("Dana", "last seen today at 10:30", "Send"), listOf("Dana", "Dana is typing\u2026", "Send"), 5_000))
@@ -81,6 +89,12 @@ class CriticalTest {
     @Test fun longButtonsAreFoundToo() {
         for (label in listOf("Confirm and pay with Google Pay", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd")) assertEquals(label, Critical.PAY, Critical.of(label))
         assertTrue(Critical.slides("Slide to pay \u20aa89 to Wolt Enterprises Israel Ltd"))
+        assertTrue(Critical.slides("Slide to send money to Dana Levi now"))
+        assertEquals(Critical.DELETE, Critical.of("Delete all photos from this device"))
+        // A very long text must not keep the phone busy.
+        val began = System.nanoTime()
+        Critical.of("confirm " + "word ".repeat(20_000))
+        assertTrue(System.nanoTime() - began < 1_000_000_000)
         for (label in listOf("Send me the photos when you are home", "Buy 3 pizzas and get one for free")) assertNull(label, Critical.of(label))
     }
 
@@ -100,7 +114,7 @@ class CriticalTest {
     /** A model's question counts only when it is about what the button does. */
     @Test fun aQuestionTellsWhatItIsAbout() {
         for ((question, kind) in listOf("Pay 269 shekels?" to Critical.PAY, "Order the pizza?" to Critical.PAY, "Delete this photo?" to Critical.DELETE,
-            "Send it to Dana?" to Critical.SEND, "Book the table?" to Critical.OTHER, "Open this photo?" to null, "" to null)) assertEquals(question, kind, Critical.asks(question))
+            "Send it to Dana?" to Critical.SEND, "Should I pay 900?" to Critical.PAY, "Do you want me to delete it" to Critical.DELETE, "Book the table?" to Critical.OTHER, "Open this photo?" to null, "" to null)) assertEquals(question, kind, Critical.asks(question))
     }
 
     @Test fun whatIsCheckedIsWhatIsTouched() {

@@ -345,6 +345,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         signing = true
+        dropped = false
         signInError = null
         refresh()
         val auth = login
@@ -383,7 +384,8 @@ class MainActivity : ComponentActivity() {
                 signInError = when (failure) {
                     null -> null
                     is ActivityNotFoundException -> "A web browser is required."
-                    is ChatLogin.Denied -> "Sign-in didn’t complete. Try again."
+                    // Halo ended it itself, so there is nothing to try again.
+                    is ChatLogin.Denied -> if (dropped) null else "Sign-in didn’t complete. Try again."
                     is UnknownHostException -> "Couldn’t reach OpenAI. Check your connection and try again."
                     is TimeoutCancellationException, is java.net.SocketTimeoutException -> "Sign-in timed out. Try again."
                     is ChatLogin.ExchangeFailed -> "OpenAI couldn’t complete sign-in (HTTP ${failure.status}). Try again."
@@ -581,11 +583,21 @@ class MainActivity : ComponentActivity() {
         if (!firstSetup) {
             brain = look.brain
             voice = look.voice
+            dropSignIn()
         }
         choosing = !firstSetup
         // Changing the other choice must not ask again who reads aloud.
         voiceSettled = !firstSetup && look.voice == Provider.SELF
         show(Page.PROVIDERS)
+    }
+
+    /** A sign-in that is still open in the browser would keep Halo from starting, also when nothing needs it any more. */
+    private fun dropSignIn() {
+        if (look.chatGpt) return
+        awaitingLogin = false
+        signInError = null
+        dropped = cancelCallback != null
+        cancelCallback?.invoke()
     }
 
     /** Goes to the next thing that the two choices need. Once nothing is missing, they count. */
@@ -599,11 +611,7 @@ class MainActivity : ComponentActivity() {
                 look.brain = brain
                 look.voice = voice
                 setup.edit().putBoolean("providers", true).apply()
-                // A sign-in that is still open in the browser is not needed any more, and would keep Halo from starting.
-                if (!look.chatGpt) {
-                    awaitingLogin = false
-                    cancelCallback?.invoke()
-                }
+                dropSignIn()
                 if (choosing && !firstSetup) Page.PROVIDERS else Page.ACCESS
             }
         })
@@ -874,6 +882,7 @@ class MainActivity : ComponentActivity() {
         private var browserUrl: Uri? = null
         private var cancelCallback: (() -> Unit)? = null
         private var signInError: String? = null
+        private var dropped = false
         private var message = ""
         private var denialPending = false
 

@@ -235,9 +235,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
+        val dropped = question == null && owner.dropped(said)
         owner.rested()
         turn {
-            if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+            if (dropped) {
+                first?.cancel()
+                owner.tell(Phrases.cancelled)
+            } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
             } else if (question != null && question.refused(said)) {
                 first?.cancel()
@@ -262,6 +266,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun turn(body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
+        // Before anything else runs, so a contact that is still being looked up is not called any more.
+        last?.cancel()
         task = scope.launch {
             last?.cancelAndJoin()
             owner.working(true)
@@ -289,7 +295,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request) {
         doing = root
         workflow = ""
-        counting = ""
+        counting = null
         var text = request
         var next = first?.await() ?: picture()
         repeat(STEPS) {
@@ -475,7 +481,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("row_at", seen.at) } }
 
     // The row where only a number had changed when the last tap was skipped.
-    private var counting = ""
+    private var counting: String? = null
 
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
@@ -486,16 +492,18 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Walking through a long page takes a while, so it is not done on the main thread.
         val now = if (method in setOf("click", "drag", "draw")) withContext(Dispatchers.Default) { ax.texts() } else null
         // Also before the first tap. Only a clock beside it may run on.
-        if (method == "click") {
+        if (method != "click") counting = null else {
             val was = params.getString("row")
             val row = owner.row(now!!, params.getInt("x"), params.getInt("y"))
             if (!Texts.alike(was, row, SystemClock.uptimeMillis() - seen.at)) {
                 val words = was.filterNot(Char::isDigit)
                 val counts = words == row.filterNot(Char::isDigit)
                 // A download can count on forever, so the second try goes through. A critical button still needs the exact row.
-                if (!counts || words != counting) return "skipped".also { counting = if (counts) words else ""; mark("changed there") }
+                // It has to be the same place. A model hits it within a few pixels.
+                val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32} $words"
+                if (!counts || place != counting) return "skipped".also { counting = place.takeIf { counts }; mark("changed there") }
             }
-            counting = ""
+            counting = null
         }
         val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->

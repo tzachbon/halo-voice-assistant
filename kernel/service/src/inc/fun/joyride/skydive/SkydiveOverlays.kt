@@ -94,7 +94,9 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     /** Whether a touch here goes to Halo's settings panel. */
     fun panel(x: Float, y: Float) = settings?.holds(x, y) == true
 
-    private var asked: View? = null
+    private var asked: ApprovalCard? = null
+    /** Says how the open card can be answered now. */
+    fun hint(text: String) { asked?.hint(text) }
 
     /** Shows [card] in place of the last one, or none. */
     fun ask(card: Card?, language: String, hint: Line, mine: () -> Boolean, answer: (Boolean) -> Unit) {

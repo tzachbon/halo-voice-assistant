@@ -27,6 +27,8 @@ internal class ApprovalCard(context: Context, card: Card, language: String, hint
     private val hebrew = language == "he"
 
     private val since = SystemClock.uptimeMillis()
+    private val below: TextView
+    fun hint(text: String) { below.text = text }
 
     init {
         fun Line.shown() = words(language).text
@@ -74,7 +76,8 @@ internal class ApprovalCard(context: Context, card: Card, language: String, hint
                 setOnClickListener { if (!mine()) answer(yes) }
             }, LayoutParams(0, WRAP_CONTENT, 1f).apply { if (yes != hebrew) leftMargin = context.dp(10) })
         }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(16) })
-        addView(words(hint.shown(), 14f, 0xffb4b4ba.toInt()).apply { gravity = Gravity.CENTER },
+        below = words(hint.shown(), 14f, 0xffb4b4ba.toInt()).apply { gravity = Gravity.CENTER }
+        addView(below,
             LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
     }
 
