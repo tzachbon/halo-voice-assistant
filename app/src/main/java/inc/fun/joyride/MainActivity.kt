@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
     private var voice = Provider.CHATGPT
     // The user came from the Providers page and goes back there.
     private var choosing = false
+    // Setup can run again after it was finished. It ends on Home.
+    private var replaying = false
+    private val firstSetup get() = !finished || replaying
     // They have a voice of their own, or said that the phone should read.
     private var voiceSettled = false
     // The user was asked to choose the assistant. Halo starts when they come back with it chosen.
@@ -115,6 +118,7 @@ class MainActivity : ComponentActivity() {
         brain = state?.getString("brain")?.let(Provider::valueOf) ?: look.brain
         voice = state?.getString("voice")?.let(Provider::valueOf) ?: look.voice
         choosing = state?.getBoolean("choosing") == true
+        replaying = state?.getBoolean("replaying") == true
         voiceSettled = state?.getBoolean("voiceSettled") == true
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
@@ -136,6 +140,7 @@ class MainActivity : ComponentActivity() {
         out.putString("brain", brain.name)
         out.putString("voice", voice.name)
         out.putBoolean("choosing", choosing)
+        out.putBoolean("replaying", replaying)
         out.putBoolean("voiceSettled", voiceSettled)
         out.putString("accessStep", accessStep.name)
         out.putBoolean("accessDenied", accessDenied)
@@ -150,6 +155,7 @@ class MainActivity : ComponentActivity() {
         offerWidget = false
         if (next != Page.ASSISTANT) awaitingAssistant = false
         page = next
+        if (next == Page.WELCOME) replaying = true else if (next == Page.HOME) replaying = false
         val intro = (current as? WelcomeView)?.takeIf {
             next == Page.PROVIDERS && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
         }
@@ -159,10 +165,10 @@ class MainActivity : ComponentActivity() {
                 setup.edit().putBoolean("welcomed", true).apply()
                 show(Page.PROVIDERS)
             }
-            Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = !finished, pick = { nextBrain, nextVoice ->
+            Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = firstSetup, pick = { nextBrain, nextVoice ->
                 brain = nextBrain
                 voice = nextVoice
-                if (finished) advance() else refresh()
+                if (firstSetup) refresh() else advance()
             }, next = ::advance, back = ::goBack)
             Page.SERVER -> serverPage(speech = false)
             Page.VOICE_SERVER -> serverPage(speech = true)
@@ -193,7 +199,7 @@ class MainActivity : ComponentActivity() {
 
     private fun goBack() {
         when (page) {
-            Page.PROVIDERS -> show(if (finished) Page.SETTINGS else Page.WELCOME)
+            Page.PROVIDERS -> show(if (firstSetup) Page.WELCOME else Page.SETTINGS)
             Page.SIGN_IN, Page.SERVER, Page.VOICE_SERVER -> openProviders()
             Page.ACCESS -> {
                 if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
@@ -565,13 +571,13 @@ class MainActivity : ComponentActivity() {
 
     private fun openProviders() {
         // During the first setup nothing counts yet, so what was picked stays.
-        if (finished) {
+        if (!firstSetup) {
             brain = look.brain
             voice = look.voice
         }
-        choosing = true
+        choosing = !firstSetup
         // Changing the other choice must not ask again who reads aloud.
-        voiceSettled = finished && look.voice == Provider.SELF
+        voiceSettled = !firstSetup && look.voice == Provider.SELF
         show(Page.PROVIDERS)
     }
 
@@ -584,7 +590,7 @@ class MainActivity : ComponentActivity() {
             else -> {
                 look.brain = brain
                 look.voice = voice
-                if (choosing && finished) Page.PROVIDERS else Page.ACCESS
+                if (choosing && !firstSetup) Page.PROVIDERS else Page.ACCESS
             }
         })
         refresh()
@@ -602,8 +608,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun providersNote(): String {
-        if (voice == Provider.SELF && finished) return getString(R.string.self_voice_note)
-        if (finished) return ""
+        if (voice == Provider.SELF && !firstSetup) return getString(R.string.self_voice_note)
+        if (!firstSetup) return ""
         val steps = listOfNotNull(
             getString(R.string.step_sign_in).takeIf { (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn },
             getString(R.string.step_server).takeIf { brain == Provider.SELF && ServerSettings(this).model.isEmpty() },

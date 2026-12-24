@@ -427,7 +427,7 @@ class SetupTest {
                 android.os.SystemClock.sleep(100)
             }
             scenario.onActivity { a ->
-                for (title in listOf("Voice", "Speaking speed", "Pointer", "Glow", "Close button", "Model", "My server", "Memory", "Calls, texts and calendar",
+                for (title in listOf(context.getString(R.string.phone_voice), "Speaking speed", "Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
                     "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.
@@ -447,6 +447,11 @@ class SetupTest {
             }
             scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
             assertFalse(setup.contains("asked_assistant"))
+            // It asks for the providers as the first time, and goes on from there.
+            scenario.onActivity { it.button("Next").performClick() }
+            scenario.awaitText(context.getString(R.string.providers_first))
+            scenario.onActivity { it.button(context.getString(R.string.next_step)).performClick() }
+            scenario.awaitText("I can use any app you ask me to")
             assertTrue(setup.getBoolean("finished", false))
             assertEquals("test-only", account.getString("session", null))
             setup.edit().putBoolean("asked_assistant", true).commit()
