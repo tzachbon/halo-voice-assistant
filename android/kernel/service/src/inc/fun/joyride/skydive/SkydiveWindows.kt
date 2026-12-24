@@ -119,7 +119,7 @@ class SkydiveWindows : AccessibilityService() {
      * Goes through a window from the top of its tree. [visit] says whether to look inside. False when there was more than fits in the
      * limits, and with [strict] also when an app did not hand over a part of it.
      */
-    private fun walk(root: AccessibilityNodeInfo?, end: Long, strict: Boolean = false, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
+    internal fun walk(root: AccessibilityNodeInfo?, end: Long, strict: Boolean = false, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
         val open = ArrayDeque(listOfNotNull(root))
         if (strict && root == null) return false
         var left = NODES
@@ -247,7 +247,7 @@ class SkydiveWindows : AccessibilityService() {
     }
 
     /** Null when the app did not say it in time. */
-    private fun label(node: AccessibilityNodeInfo, end: Long): List<String>? {
+    internal fun label(node: AccessibilityNodeInfo, end: Long): List<String>? {
         fun own(it: AccessibilityNodeInfo) = it.contentDescription?.toString()?.trim().orEmpty().ifEmpty { it.text?.toString()?.trim().orEmpty() }
         own(node).let { if (it.isNotEmpty()) return listOf(it) }
         val words = mutableListOf<String>()
