@@ -540,7 +540,7 @@ class SkydiveForeground : android.app.Service() {
         // So does a named one that only the model knows, such as "Kaufen". Without a name it can be the arrow that sends.
         if (button != null && button.known && (Critical.writes(label) || (label.isEmpty() || !button.shown) && Critical.hidden(label)) && askToPress(p, window, button, now, row)) return true
         if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
-        handOver(button?.spot ?: Rect(), x, y, label, row)
+        handOver(button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
         return true
     }
 
@@ -614,9 +614,10 @@ class SkydiveForeground : android.app.Service() {
      * Paying, deleting and booking is never pressed by Halo, and neither is anything it can't ask about clearly. It circles the
      * button around ([x], [y]) instead.
      */
-    private fun handOver(spot: Rect, x: Int, y: Int, label: String, row: String) {
+    private fun handOver(spot: Rect, x: Int, y: Int, label: String, row: String, shown: Boolean) {
         handed = true
-        say(Phrases.yours(label))
+        // A name that the button only has inside its app says nothing to the user.
+        say(Phrases.yours(if (shown) label else ""))
         circled(spot, x, y)
         val mine = ++circle
         val since = SystemClock.uptimeMillis()

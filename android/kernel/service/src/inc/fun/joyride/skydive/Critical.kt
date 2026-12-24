@@ -114,7 +114,7 @@ internal object Critical {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
         texts.singleOrNull()?.takeIf { '?' in it && ", " in it }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
         // A price or a number beside the name doesn't make it a row.
-        fun amount(text: String) = Names.words(text).filter { it.any(Char::isLetter) }.let { if (it.take(2) == listOf("order", "total")) it.drop(1) else it }.all(amounts::contains)
+        fun amount(text: String) = Names.words(text).filter { it.any(Char::isLetter) }.let { if (it.take(2) == listOf("order", "total")) it.drop(1) else it }.all { it in amounts || code(it) }
         val named = texts.filterNot(::amount)
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) } ||
@@ -123,9 +123,11 @@ internal object Critical {
     }
 
     private val opening = words("agree confirm accept continue review proceed finish אישור אשר המשך סיים סיום")
-    /** "Agree and pay" is a button wherever it stands. "Go and buy milk" is what someone wrote. */
+    private val paid = words("pay שלם שלמי שלמו לשלם")
+    /** "Save and pay" is a button wherever it stands. "Go and buy milk" is what someone wrote, and "Continue and buy" is not. */
     private fun pays(text: String) = Names.words(text.replace("&", " and ")).let { all ->
-        all.size <= LONGEST && all.firstOrNull() in opening && (1 until all.size).any { i -> all[i] in joined && all[i - 1] == "and" || and(all[i]).let { it != all[i] && it in plain } }
+        fun counts(word: String) = word in paid || all[0] in opening && (word in joined || word in plain)
+        all.size <= LONGEST && all.firstOrNull() !in asking && (1 until all.size).any { i -> all[i - 1] == "and" && counts(all[i]) || and(all[i]).let { it != all[i] && counts(it) } }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
@@ -175,12 +177,18 @@ internal object Critical {
 
     private val coins = words("dollar dollars euro euros pound pounds shekel shekels rupee rupees pesos rubles zloty שח שקל שקלים דולר דולרים יורו אירו לירות")
     private val sums = words("total subtotal amount סכום סהכ")
-    // Android knows every code. These are the other ways to write one, in the letters that people use.
-    private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + words("NIS zł ZŁ Kč TL Ft Rp RM kr Kr Rs руб") }
-    // Alone these are more often a word or a name than a currency: a tab called "ALL", or Bob.
-    private val names = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG kr Kr Rs TL Ft Rp RM")
-    private val coded = Regex("(?<!\\p{L})(\\p{L}+)[\\s.]{0,2}\\d|\\d\\s?(\\p{L}+)")
+    // Android knows every code.
+    private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + "NIS" }
+    // Words and names too, so these only count in capitals and beside a number: "TRY 50", and not "try 5 times" or "See you at 5, Ron".
+    private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM")
+    // Other ways to write one. They only count beside a number, and the short ones only in these letters.
+    private val local = words("Kč TL Ft Rp RM kr Kr KR Rs руб Ksh KSh lei 元 円 원")
+    private val spoken = words("yen lira peso zł kč")
+    private val pieces = Regex("\\p{L}+|\\d+")
     private val cents = Regex("\\d[\\d,.\\s]*[.,]\\d{2}")
+    private val date = Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{2}")
+    /** Whether [word] is a currency, also in small letters. */
+    private fun code(word: String) = word.uppercase().let { it in codes && it !in doubled }
 
     /**
      * Whether [text] names an amount of money, also inside a sentence such as "You send $50". A page that shows one may send that, and not only a message.
@@ -188,9 +196,13 @@ internal object Critical {
      */
     fun money(text: String): Boolean {
         val plain = text.replace(Regex("[\"”״\\p{Cf}]"), "").trim()
-        if (plain.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() } || plain in codes - names || plain in coins) return true
-        return plain.any(Char::isDigit) && (Names.words(plain.replace(Regex("\\d+"), " $0 ")).any { it in coins || it in sums } || cents.matches(plain) ||
-            coded.findAll(plain).any { found -> found.groupValues.drop(1).any(codes::contains) })
+        if (plain.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() } || code(plain) || plain.lowercase() in coins) return true
+        if (plain.none(Char::isDigit)) return false
+        val all = pieces.findAll(plain).map { it.value }.toList()
+        // What stands right before or after a number.
+        val beside = all.filterIndexed { i, _ -> all.getOrNull(i - 1)?.first()?.isDigit() == true || all.getOrNull(i + 1)?.first()?.isDigit() == true }
+        return all.any { it.lowercase() in coins || it.lowercase() in sums } || beside.any { code(it) || it in doubled || it in local || it.lowercase() in spoken } ||
+            cents.matches(plain) && !date.matches(plain)
     }
 
     /** Whether one of the fields in [typed] holds only a number, which can be an amount. */

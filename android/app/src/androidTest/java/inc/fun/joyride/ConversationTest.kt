@@ -751,12 +751,7 @@ class ConversationTest {
     @Test fun aNameInsideTheAppIsNotReadToTheUser() {
         page()
         driver.runOnMainSync {
-            page.all().filterIsInstance<Button>().single { it.text.isEmpty() }.accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.viewIdResourceName = "com.example:id/compose_send"
-                }
-            }
+            page.all().filterIsInstance<Button>().single { it.text.isEmpty() }.called("compose_send")
         }
         SystemClock.sleep(500)
         val (x, y) = at("")
@@ -770,7 +765,56 @@ class ConversationTest {
         say("no")
         hears("Cancelled.")
         assertFalse(inked())
+        // Without a text it is the user's, and Halo doesn't say that name either.
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("") }
+        SystemClock.sleep(500)
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        say("send that")
+        waitFor("the handover") { handed("") }
+        assertFalse("$said", said.any { "compose" in it })
         assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** What a view is called inside the app, as Android tells it to Halo. */
+    private fun View.called(id: String) {
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.viewIdResourceName = "com.example:id/$id"
+            }
+        }
+    }
+
+    /** The user agrees to everything that is typed, so only the address of the browser itself is left out. */
+    @Test fun theCardShowsATypedWebsiteButNotTheAddressBar() {
+        page()
+        driver.runOnMainSync {
+            for ((id, text) in listOf("url_bar" to "shop.example", "website_url" to "my.example")) page.addView(EditText(page.context).apply { setText(text); called(id) })
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Ten minutes late" in it && "my.example" in it && "shop.example" !in it })
+        say("no")
+        hears("Cancelled.")
+    }
+
+    /** A short stroke or swipe presses what is under it. */
+    @Test fun aStrokeOnReplySendsNothing() {
+        page()
+        name("Open", "Reply")
+        SystemClock.sleep(500)
+        val (x, y) = at("Reply")
+        for (call in listOf("draw" to """{"strokes":[[[$x,$y],[${x + 2},$y]]]}""", "swipe" to """{"x1":$x,"y1":$y,"x2":${x + 3},"y2":$y}""")) {
+            val before = asked.size
+            next(call)
+            next("done" to "{}")
+            say("answer that")
+            waitFor("the refusal") { asked.size == before + 2 }
+            assertTrue(results, "failed" in results || "stopped" in results)
+            assertTrue("$pressed", pressed.isEmpty())
+        }
     }
 
     /** Between the question and the yes, another button can take the place. */
