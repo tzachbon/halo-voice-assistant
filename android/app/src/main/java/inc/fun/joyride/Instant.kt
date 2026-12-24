@@ -48,11 +48,13 @@ internal data class Instant(val verb: String, val app: String = "") {
         private val anything = Regex("anything|everything|something|כלום|משהו|הכול|הכל|דבר")
         private val opening = Regex("open(?:s|ed|ing)?|launch(?:es|ed|ing)?|ש?פות[חל]\\S*|ל?פתוח|[תי]?פתחי?|פתיחה")
         private val asking = Regex("ask|asks|asking|confirm|check|permission|ת?שאלי?|לשאול|אישור|רשות|לאשר")
-        private val limits = Regex("before|never|dont|do|not|no|without|until|unless|only|always|first|לפני|אל|לא|בלי|עד|רק|תמיד|קודם")
+        private val limits = Regex("before|never|dont|do|not|no|without|unless|always|first|לפני|אל|לא|בלי|תמיד|קודם")
+        // "The gym is open until nine" is no limit.
+        private val ends = Regex("until|only|עד|רק")
         private val homes = Regex("home|[הבל]?בית|הביתה")
         private val backs = Regex("back|אחורה|חזור|חזרה|תחזור|תחזרי")
-        // Many people save this one, and it changes nothing about "go home".
-        private val address = Regex("\\bhome address\\b")
+        // Many people save these, and they change nothing about "go home".
+        private val address = Regex("(?<!\\p{L})(?:home address|from home|כתובת ה?בית|מהבית)(?!\\p{L})")
         // "בשעון" is "in the clock".
         private val prefix = Regex("^[הבלמשכו]")
 
@@ -70,7 +72,8 @@ internal data class Instant(val verb: String, val app: String = "") {
             // "Never open anything without my okay", or "always ask first".
             fun limited(note: String) = Names.words(note).let { words ->
                 val asks = words.any(asking::matches)
-                (asks || words.any(limits::matches)) && words.any { anything.matches(it) || verb == "open" && opening.matches(it) } ||
+                val general = words.any(anything::matches)
+                (asks || words.any(limits::matches) || general && words.any(ends::matches)) && (general || verb == "open" && words.any(opening::matches)) ||
                     asks && words.any { it == "first" || it == "קודם" }
             }
             return notes.any { about(it) || limited(it) } || workflows.any(::about)

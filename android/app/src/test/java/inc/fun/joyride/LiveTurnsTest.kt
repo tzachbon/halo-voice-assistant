@@ -181,6 +181,72 @@ class LiveTurnsTest {
         assertEquals(listOf(1, 1), listOf(closed("d1"), closed("d2")))
     }
 
+    /** "Open the clock" began after five seconds, and what is left of the sentence is no name. */
+    @Test fun theRestAfterAnAppStillCounts() {
+        turns.simple = { Instant.read(it) == Instant("open", "the clock") }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open the clock")
+        fire(5_000)
+        turn("turn.done", "t1", "open the clock and tell me the time")
+        handover("d2", "t1", "Tell the time")
+        assertEquals(listOf("Open the clock" to "", "Tell the time" to "open the clock and tell me the time"), work)
+        // Without more, it is a repeat.
+        turn("turn.created", "t2")
+        handover("d3", "t2", "Open the clock")
+        fire(5_000)
+        turn("turn.done", "t2", "open the clock, please")
+        handover("d4", "t2", "Show the clock")
+        assertEquals(3, work.size)
+        assertEquals(1, closed("d4"))
+    }
+
+    /** Halo works or has just asked something, so nothing is simple. The voice splits the sentence into two requests. */
+    @Test fun theSecondHalfOfAnOpenSentenceStillCounts() {
+        turns.simple = { false }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open the WhatsApp chat with Dana")
+        turn("turn.done", "t1", "open WhatsApp and text Dana I'm late")
+        handover("d2", "t1", "Text Dana that the user is late")
+        assertEquals("Text Dana that the user is late" to "open WhatsApp and text Dana I'm late", work.last())
+        assertEquals(2, work.size)
+    }
+
+    @Test fun aRequestBeforeItsSentenceIsNotDoneTwice() {
+        turns.simple = { Instant.read(it) != null }
+        handover("d1", "t1", "Go back")
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "go back")
+        assertEquals(listOf("Go back" to ""), work)
+    }
+
+    @Test fun aSimpleRequestClosesTheOneBefore() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "that one again")
+        // The sentence is over, so there is nothing to wait for.
+        handover("d1", "t1", "Go back")
+        assertEquals(listOf("Go back" to "that one again"), work)
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "go home")
+        assertEquals(2, work.size)
+        assertEquals(1, closed("d1"))
+    }
+
+    @Test fun aRepeatedPartCountsOnce() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        handover("d2", "t1", "Tell the time")
+        handover("d3", "t1", "Go back")
+        fire(5_000)
+        assertEquals(listOf("Go back\nTell the time" to ""), work)
+        handover("d4", "t1", "Go back")
+        handover("d5", "t1", "Tell the time")
+        assertEquals(1, work.size)
+        handover("d6", "t1", "Go back and tell the time")
+        assertEquals("Go back and tell the time" to "", work.last())
+    }
+
     /** The simple one still waits for its own sentence. */
     @Test fun aSimpleRequestSurvivesALateOne() {
         turns.simple = { Instant.read(it) != null }
@@ -268,6 +334,11 @@ class LiveTurnsTest {
         assertEquals(0, asked)
         user("text Dana")
         says("What should I write to Dana?")
+        assertEquals(1, asked)
+        // The user tapped No, so nobody hears the rest.
+        turns.read("Should I send it?") {}
+        turns.cut()
+        says("Should I send it?")
         assertEquals(1, asked)
     }
 

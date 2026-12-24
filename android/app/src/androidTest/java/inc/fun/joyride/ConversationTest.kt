@@ -439,6 +439,18 @@ class ConversationTest {
         assertTrue("$acts", acts.isEmpty())
     }
 
+    @Test fun goingBackRunsAtOnce() {
+        named()
+        val home = front
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        // A window that is still opening changes once more.
+        SystemClock.sleep(1_500)
+        say("go back")
+        waitFor("the home screen") { front == home }
+        assertTrue("$asked", asked.isEmpty())
+    }
+
     @Test fun moreThanASimpleRequestIsForTheModel() {
         named()
         val home = front

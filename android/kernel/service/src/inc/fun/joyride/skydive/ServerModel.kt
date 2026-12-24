@@ -283,10 +283,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val said = heard
         val app = if (wish.verb == "open") owner.named(wish) else ""
         val page = wish.verb == "open" && owner.paged
+        val seen = owner.front
         if (withContext(Dispatchers.Default) { owner.unclear(wish, app, page) }) return false
         mark("instant ${wish.verb}")
         // Halo has already said why when no app opened.
-        val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb)
+        val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb, seen)
         if (ran) meanwhile += "\n- $said"
         return ran || wish.verb == "open"
     }

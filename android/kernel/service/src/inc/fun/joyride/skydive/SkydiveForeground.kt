@@ -716,11 +716,15 @@ class SkydiveForeground : android.app.Service() {
             wish.verb == "open" && !actions.still(wish.app, app) ||
             page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
 
-    /** The user asked for this key in their own words, so it needs no picture first. False on a screen that Halo leaves to the user, such as a password. */
-    internal fun press(key: String): Boolean {
+    /** The window in front, or null on a screen that Halo leaves to the user, such as a password. */
+    internal val front get() = observe().let { target?.run { id to app } }
+
+    /** The user asked for this key in their own words, so it needs no picture first. False when Halo may not, or when [seen] is not in front any more. */
+    internal fun press(key: String, seen: Pair<Int, String>?): Boolean {
         if (active !== this) return false
-        observe()
-        if (target == null) return false
+        val now = front ?: return false
+        // Another app would go back instead.
+        if (key == "back" && now != seen) return false
         controls?.work()
         unmark.run()
         controls?.dismissGreeting()
