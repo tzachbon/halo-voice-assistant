@@ -26,14 +26,18 @@ class InstantTest {
         fun taught(speech: String, label: String, note: String) = Instant.read(speech)!!.taught(label, listOf("Vegan", note))
         for ((speech, label, note) in listOf(Triple("open photos", "Photos", "When I say photos, I mean Immich"), Triple("open my photos", "Google Photos", "photos are in Immich"),
             Triple("תפתח את השעון", "Clock", "שעון זה הטיימר במטבח"), Triple("open the clock", "Clock", "בשעון צריך תמיד טיימר"), Triple("open you tube", "YouTube", "Use YouTube Music for songs"),
-            Triple("open waze", "Waze", "Ask me before you open apps"), Triple("open waze", "Waze", "Ask me before you open any app"), Triple("תפתח את ווייז", "Waze", "תשאל אותי לפני שפותחים אפליקציה"), Triple("go home, please", "", "When I say go home, open Waze"), Triple("go back", "", "Go back means the last chat")))
+            Triple("open waze", "Waze", "Ask me before you open apps"), Triple("open waze", "Waze", "Ask me before you open any app"), Triple("תפתח את ווייז", "Waze", "תשאל אותי לפני שפותחים אפליקציה"), Triple("go home, please", "", "When I say go home, open Waze"), Triple("go back", "", "Go back means the last chat"),
+            Triple("go home", "", "When I say home, navigate home with Waze"), Triple("go back", "", "back means the previous song"), Triple("open the clock", "Clock", "Ask me before you open anything"),
+            Triple("go home", "", "Always ask before you do anything"), Triple("go back", "", "Always ask me before going back"), Triple("go home", "", "Always ask me before going home"),
+            Triple("open the clock", "Clock", "Always ask me before launching anything"), Triple("תחזור אחורה", "", "כשאני אומר אחורה הכוונה לשיר הקודם"), Triple("תפתח את השעון", "Clock", "תשאל אותי לפני שאתה פותח משהו")))
             assertTrue("$speech, $note", taught(speech, label, note))
-        for ((speech, label, note) in listOf(Triple("open photos", "Photos", "I like photography"), Triple("go home", "", "My home address is 1 Main Street"), Triple("go back", "", "I have back pain")))
+        for ((speech, label, note) in listOf(Triple("open photos", "Photos", "I like photography"), Triple("go home", "", "My home address is 1 Main Street"), Triple("go back", "", "I have back pain"),
+            Triple("open the clock", "Clock", "Ask me before you send a text")))
             assertFalse("$speech, $note", taught(speech, label, note))
     }
 
     @Test fun aButtonWithTheSameNameCounts() {
-        for (text in listOf("Messages", "Messages, 3 unread", "Messages: 3", "messages (3)", "Selected, Messages", "הודעות")) assertTrue(text, Instant.shows(text, "Messages"))
+        for (text in listOf("Messages", "Messages, 3 unread", "Messages: 3", "messages (3)", "Selected, Messages", "Messages 3 unread", "Messages button", "הודעות")) assertTrue(text, Instant.shows(text, "Messages"))
         for (text in listOf("", "Phone three bars.", "You have new messages")) assertFalse(text, Instant.shows(text, "Messages"))
     }
 }

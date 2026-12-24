@@ -86,14 +86,83 @@ class LiveTurnsTest {
         assertEquals(listOf("Go back" to "", "Describe the screen" to "what is this"), work)
     }
 
+    /** "What does the mail say" can arrive only after "go home" was done, and is still a request. */
+    @Test fun aLateRequestSurvivesASimpleOne() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "go home")
+        assertEquals(listOf("go home" to "go home"), work)
+        handover("d1", "t1", "Read the mail")
+        assertEquals("Read the mail" to "", work.last())
+        assertEquals(0, closed("d1"))
+        handover("d2", "t2", "Go home")
+        assertEquals(2, work.size)
+        assertEquals(1, closed("d2"))
+    }
+
+    /** After five seconds the first part began, and then the user still said more. */
+    @Test fun theRestOfALongSentenceStillCounts() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        fire(5_000)
+        handover("d2", "t1", "Go back and tell me the time")
+        assertEquals(listOf("Go back" to "", "Go back and tell me the time" to ""), work)
+    }
+
+    /** The simple one still waits for its own sentence. */
+    @Test fun aSimpleRequestSurvivesALateOne() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        handover("d1", "t2", "Go back")
+        handover("d2", "t1", "Read the mail")
+        assertEquals(listOf("Read the mail" to ""), work)
+        turn("turn.done", "t2", "go back")
+        assertEquals(listOf("Read the mail" to "", "go back" to "go back"), work)
+        assertEquals(0, closed("d1"))
+    }
+
+    /** The words of the older sentence are not those of the new one. */
+    @Test fun twoOpenSentencesLoseNothing() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "go home")
+        assertTrue(work.isEmpty())
+        handover("d1", "t1", "Go home")
+        assertEquals(listOf("Go home" to "go home"), work)
+        turn("turn.done", "t2", "what is this")
+        handover("d2", "t2", "Describe the screen")
+        assertEquals("Describe the screen" to "what is this", work.last())
+        turn("turn.created", "t3")
+        turn("turn.created", "t4")
+        handover("d4", "t4", "Go back")
+        turn("turn.done", "t3", "what time is it")
+        assertEquals(2, work.size)
+        turn("turn.done", "t4", "go back")
+        assertEquals("go back" to "go back", work.last())
+        assertEquals(3, work.size)
+    }
+
     @Test fun aSimpleRequestIsNeverLost() {
         turns.simple = { Instant.read(it) != null }
         // Without an end of the sentence.
         turn("turn.created", "t1")
         handover("d1", "t1", "Go home")
         assertTrue(work.isEmpty())
+        // Another one in its place waits no longer than the first would have.
+        handover("d1b", "t1", "Go home")
+        assertEquals(1, timers.count { it.first == 5_000L })
         fire(5_000)
         assertEquals(listOf("Go home" to ""), work)
+        // The same again is a repeat, and more than that is not.
+        handover("d1c", "t1", "Go home, please")
+        assertEquals(1, work.size)
+        assertEquals(1, closed("d1c"))
         // The model already did it.
         turn("turn.done", "t1", "Go home")
         assertEquals(1, work.size)
@@ -125,7 +194,10 @@ class LiveTurnsTest {
         turns.read("Hey, how can I help?")
         says("Hey, how can I help?")
         says("One moment.")
+        // Before the user has said anything, it is the greeting in other words.
+        says("Hello, what can I do for you?")
         assertEquals(0, asked)
+        user("text Dana")
         says("What should I write to Dana?")
         assertEquals(1, asked)
     }
@@ -149,6 +221,18 @@ class LiveTurnsTest {
         busy = work.isNotEmpty()
         ends("but do not take the soup")
         assertEquals(listOf("Copy the oven times from the recipes and write them in my notes" to "but do not take the soup"), work)
+    }
+
+    /** The voice model names an earlier sentence, or puts more into its words. Only the sentence itself is the user's. */
+    @Test fun onlyTheSameSentenceIsTheUsersOwn() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "copy the oven times")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "call Dana")
+        handover("d1", "t1", "Copy the oven times and call Dana")
+        assertEquals("Copy the oven times and call Dana" to "", work.last())
+        handover("d2", "t2", "Call Dana, and remember the oven times")
+        assertEquals("Call Dana, and remember the oven times" to "call Dana", work.last())
     }
 
     /** Someone explains for half a minute, and the voice model hands the first part over long before the end. */

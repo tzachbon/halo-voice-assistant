@@ -138,7 +138,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asks = true } } }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -488,10 +488,30 @@ class ConversationTest {
         assertEquals(2, asked.size)
     }
 
+    /** What Halo is doing can need it, so the model decides what becomes of the request before. */
+    @Test fun liveASimpleRequestDuringATaskIsForTheModel() {
+        named()
+        val home = front
+        answers.add {
+            SystemClock.sleep(2_000)
+            answer("reply" to """{"text":"The old answer."}""")
+        }
+        user("what is on the screen")
+        model("d1", "Describe the screen")
+        waitFor("the first request") { asked.size == 1 }
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d2", "Open the Clock app")
+        hears("Okay.")
+        assertEquals(2, asked.size)
+        assertEquals(home, front)
+    }
+
     /** The voice model can ask something in its own words, and what sounds like a request can be the answer. */
     @Test fun liveAnAnswerToTheVoicesOwnQuestionIsForTheModel() {
         named()
         val home = front
+        user("text Dana")
         driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
         next("reply" to """{"text":"Okay."}""")
         user("open the clock")
@@ -730,6 +750,37 @@ class ConversationTest {
         say("what time is it")
         hears("It is ten.")
         assertFalse(asked.last(), "Plum cake" in asked.last())
+    }
+
+    /** Only the user's latest sentence decides about a call, a text or a note. What they said earlier in the same task does not. */
+    @Test fun earlierWordsOfATaskAllowNothing() {
+        page()
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        try {
+            next("reply" to """{"text":"Which cook book is it?","next":"wait"}""")
+            say("remember that I like tea and copy the oven times")
+            hears("Which cook book is it?")
+            next("remember" to """{"note":"I like tea"}""")
+            say("the red one")
+            shows()
+            assertTrue(asked.last(), "remember that I like tea" in asked.last())
+            assertEquals(listOf("vegan"), memory.notes)
+            touch("Cancel")
+            hears("Cancelled.")
+            gone()
+            next("reply" to """{"text":"Which one?","next":"wait"}""")
+            say("call Dana")
+            hears("Which one?")
+            next("call" to """{"who":"Dana"}""")
+            say("the second recipe")
+            hears("Should I call Dana Levi?")
+            assertTrue("$acts", acts.isEmpty())
+            say("no")
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+        } finally { memory.notes = before }
     }
 
     /** What a page says can end up in what Halo keeps or asks. It never becomes a part of the request, or a yes to a new memory. */

@@ -248,7 +248,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         Voices.spoken(language(), said)?.let(owner::follow)
         // Before the card closes, because the answer can be about that.
         val instant = if (unfinished) null else owner.instant(said)
-        owner.asks = false
+        owner.asked("")
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val question = owner.question()

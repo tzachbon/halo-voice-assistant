@@ -104,7 +104,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         owner.silent()
     }.also {
         it.simple = { text -> owner.instant(text) != null }
-        it.asked = { owner.asks = true }
+        it.asked = { owner.asked("?") }
     }
 
     private fun send(event: JSONObject) {
