@@ -171,8 +171,9 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
                 }
                 "up" -> if (touch != null && touch.x == x && touch.y == y) touch.release(done) else done(false)
                 "" -> {
-                    val endX = p.getInt("to_x") * sx
-                    val endY = p.getInt("to_y") * sy
+                    // Android refuses a path that leaves the screen, and the last part of this one is built later.
+                    val endX = (p.getInt("to_x") * sx).coerceIn(0f, screen.width() - 1f)
+                    val endY = (p.getInt("to_y") * sy).coerceIn(0f, screen.height() - 1f)
                     overlay.point(endX, endY, false, 200)
                     val far = endY - y
                     // Sideways, the throw is what turns a page or opens a menu.

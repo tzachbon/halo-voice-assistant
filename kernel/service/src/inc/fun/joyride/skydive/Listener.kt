@@ -21,6 +21,8 @@ internal class Listener(private val context: Context, private val events: Events
         fun loud(level: Float)
         /** The user begins to talk. */
         fun began()
+        /** They are done, and what they said was dealt with. Not needed after [heard] or [nothing]. */
+        fun rested() {}
         fun ended()
         /** [said] is what the user really said, when [text] is someone else's summary of it. */
         fun heard(text: String, said: String = text)

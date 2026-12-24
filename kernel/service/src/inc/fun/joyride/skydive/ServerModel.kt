@@ -42,12 +42,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // How long a mark stays, unless Halo touches something first.
         const val MARK_MS = 12_000L
         const val ANSWER_MS = 45_000L
+        const val NOT_OFFERED = "done, but Halo did not offer that again, so go on"
         const val ACTION_MS = 5_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         const val OPENING_MS = 8_000L
     }
 
-    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>)
+    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>, val at: Long)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val live = Look(owner).voice == Provider.CHATGPT
@@ -115,7 +116,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     override fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
-        if (!enabled) forgetEarly()
+        if (!enabled) { forgetEarly(); interrupted() }
         if (!enabled) ears.cancel() else if (ears.steady || task?.isActive != true) ears.listen(language(), switching)
         applied()
     }
@@ -126,6 +127,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun began() {
         spoke = true
         owner.spoke()
+    }
+    override fun rested() = owner.rested()
+    /** The microphone closed while the user talked, so nobody will know what it was. It could have been a no. */
+    private fun interrupted() {
+        if (ears.steady || !spoke) return
+        spoke = false
+        if (owner.pending) owner.cancelPending()
+        owner.rested()
     }
     override fun ended() {
         mark("speech ended")
@@ -139,6 +148,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         forgetEarly()
         // Whatever it was, it was something new.
         if (answered && owner.pending) owner.cancelPending() else owner.missed(answered)
+        owner.rested()
     }
     override fun nothing() {
         mark("nothing heard")
@@ -179,7 +189,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override val hears get() = true
     override fun approved(question: Question) {
         mark("approved by touch")
-        if (!ears.steady) ears.cancel()
+        // What the user was saying is over with the tap.
+        spoke = false
+        if (!ears.steady) { ears.cancel(); owner.rested() }
         turn { go(question) }
     }
 
@@ -218,6 +230,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
+        owner.rested()
         turn {
             if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
@@ -357,8 +370,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "remember" -> "said".also { run(command("remember", "note")) }
             "forget" -> "said".also { run(command("forget", "words")) }
             // Halo asks the user, so nothing follows until they answer.
-            "offer_to_remember" -> "stopped".also { owner.offerMemory(call.text("note")) }
-            "save_workflow" -> "stopped".also { owner.saveWorkflow(call.text("title"), call.text("description"), call.text("steps"), a.optBoolean("asked")) }
+            "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
+            "save_workflow" -> if (owner.saveWorkflow(call.text("title"), call.text("description"), call.text("steps"), a.optBoolean("asked"))) "stopped" else NOT_OFFERED
             "delete_workflow" -> "stopped".also { owner.deleteWorkflow(call.text("name")) }
             "use_workflow" -> Skills(owner).find(call.text("name"))?.let {
                 workflow = it.title
@@ -440,7 +453,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one. */
     private suspend fun same(seen: Picture, x: Int, y: Int): Boolean {
         owner.observe()
-        if (owner.generation != seen.epoch || owner.panels != seen.panels || owner.row(seen.texts, x, y) != owner.row(withContext(Dispatchers.Default) { ax.texts() }, x, y)) return false
+        if (owner.generation != seen.epoch || owner.panels != seen.panels || !Texts.alike(owner.row(seen.texts, x, y), owner.row(withContext(Dispatchers.Default) { ax.texts() }, x, y), SystemClock.uptimeMillis() - seen.at)) return false
         // Android refuses pictures that come too close together.
         val shot = shoot() ?: run { delay(350); shoot() } ?: return false
         return withContext(Dispatchers.Default) {
@@ -452,7 +465,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
-    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)) } }
+    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("row_at", seen.at) } }
 
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
@@ -460,16 +473,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped"
-        // Also before the first tap. A clock or a counter beside it may run on.
-        if (method == "click") {
-            val now = withContext(Dispatchers.Default) { ax.texts() }
-            fun row(texts: List<Texts>) = owner.row(texts, params.getInt("x"), params.getInt("y")).filterNot(Char::isDigit)
-            if (row(seen.texts) != row(now)) return "skipped".also { mark("changed there") }
-        }
+        // Walking through a long page takes a while, so it is not done on the main thread.
+        val now = if (method in setOf("click", "drag", "draw")) withContext(Dispatchers.Default) { ax.texts() } else null
+        // Also before the first tap. Only a clock beside it may run on.
+        if (method == "click" && !Texts.alike(params.getString("row"), owner.row(now!!, params.getInt("x"), params.getInt("y")), SystemClock.uptimeMillis() - seen.at))
+            return "skipped".also { mark("changed there") }
         val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.
                 if (method == "draw") done.invokeOnCancellation { owner.lift() }
+                owner.glance = now
                 owner.dispatch(method, params) { if (done.isActive) done.resume(it) }
             }
         } == true
@@ -497,6 +510,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val panels = owner.panels
             // Before the picture, so a change in between makes Halo look again instead of tapping something else.
             // A long page takes a while to walk through, and nothing else on the main thread may wait for it.
+            val at = SystemClock.uptimeMillis()
             val texts = if (epoch < 0) emptyList() else withContext(Dispatchers.Default) { ax.texts() }
             val shot = if (epoch < 0) null else shoot()
             if (shot != null) {
@@ -506,7 +520,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts)
+                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at)
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)

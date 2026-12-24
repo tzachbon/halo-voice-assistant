@@ -1,0 +1,4 @@
+- Safer: while you talk, an announced call or text waits for what you say.
+- Safer: Halo asks again when a total or a name changed anywhere on the page.
+- Safer: ".50" no longer counts for "50" when ChatGPT's voice reads a question.
+- Fixed: a swipe to a point outside the screen could end the session.

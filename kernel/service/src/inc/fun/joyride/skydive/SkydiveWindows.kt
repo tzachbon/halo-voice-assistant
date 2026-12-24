@@ -39,12 +39,14 @@ class SkydiveWindows : AccessibilityService() {
         return super.onUnbind(intent)
     }
     override fun onInterrupt() { Diary.note("controls interrupted"); SkydiveForeground.active?.end() }
+    // Also the ones that are closed by now.
+    private val own = mutableSetOf<Int>()
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
         // It comes also when that window is already gone again. Halo's own card and banner are windows too.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.windowId >= 0 &&
-            windows.none { it.id == event.windowId && it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY })
+        windows.filter { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.mapTo(own) { it.id }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.windowId >= 0 && event.windowId !in own)
             active.appeared(event.windowId, event.packageName?.toString(), event.eventTime)
         active.observe()
     }
@@ -141,7 +143,7 @@ class SkydiveWindows : AccessibilityService() {
             if (!node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { Rect().also(node::getBoundsInScreen) to it.toString() }
             for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
         }
-        Texts(Rect().also(window::getBoundsInScreen), found)
+        Texts(Rect().also(window::getBoundsInScreen), window.type == AccessibilityWindowInfo.TYPE_APPLICATION, found)
     }
 
     /** Whether [name] is the highest text in the focused window, as in a chat. A pinned message or someone in a group stands below that. */

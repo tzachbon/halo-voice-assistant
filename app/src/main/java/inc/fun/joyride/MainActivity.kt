@@ -746,7 +746,7 @@ class MainActivity : ComponentActivity() {
                     login.signOut()
                     message = ""
                     if (!needsLogin) return@Setting refresh()
-                    setup.edit().remove("finished").apply()
+                    setup.edit().remove("finished").remove("providers").apply()
                     openProviders()
                 },
                 Setting(R.string.reset, personal = true) { askReset() })

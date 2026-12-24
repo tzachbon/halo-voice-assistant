@@ -25,7 +25,6 @@ import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 
@@ -67,6 +66,9 @@ class SkydiveForeground : android.app.Service() {
     /** Whether a touch that arrives now can be Halo's own. */
     internal val touching get() = gesture?.touching == true
     private var target: SkydiveWindows.Target? = null
+    private var targetAt = 0L
+    /** The texts on the screen just before the next [dispatch], when they were collected already. */
+    internal var glance: List<Texts>? = null
     private var serial = 0L
     private var w = 0
     private var h = 0
@@ -181,7 +183,11 @@ class SkydiveForeground : android.app.Service() {
     internal fun setMicrophoneMuted(value: Boolean) {
         if (active !== this) return
         // The card stays, and can still be tapped.
-        if (value) confirmation.drop()
+        if (value) {
+            confirmation.drop()
+            // The question may never be read now.
+            if (card != null) again(late, Confirmation.ANSWER_MS)
+        }
         microphone?.mute(value)
         getSystemService(NotificationManager::class.java)!!.notify(1, notification(true))
     }
@@ -239,8 +245,19 @@ class SkydiveForeground : android.app.Service() {
     internal val pending get() = spoken.pending
     /** Whether that is a call. */
     internal val calling get() = (spoken.next as? PhoneCommand)?.verb == "call"
-    /** What the user says now can take back the yes to a WhatsApp message. */
-    internal fun spoke() { agreed = "" }
+    // Nothing came of what the user began to say, such as after a mute. It could have been a no.
+    private val unheard = Runnable { if (spoken.pending) cancel(); spoken.talking(false) }
+    /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
+    internal fun spoke() {
+        agreed = ""
+        spoken.talking(true)
+        main.removeCallbacks(unheard)
+        main.postDelayed(unheard, 10_000)
+    }
+    internal fun rested() {
+        main.removeCallbacks(unheard)
+        spoken.talking(false)
+    }
     internal fun cancelPending() { if (active === this && spoken.pending) cancel() }
 
     /** What the user was asked, now that they said something. */
@@ -268,6 +285,11 @@ class SkydiveForeground : android.app.Service() {
         if ((card == null || spoke) && confirmation.drop() && active === this) say(if (card == null) Phrases.noAnswer else Phrases.needsTap)
     }
 
+    private fun again(run: Runnable, ms: Long) {
+        main.removeCallbacks(run)
+        main.postDelayed(run, ms)
+    }
+
     private var card: Card? = null
     // The window that the card is about, if it is about one.
     private var under: SkydiveWindows.Target? = null
@@ -275,6 +297,9 @@ class SkydiveForeground : android.app.Service() {
 
     /** The app that Halo asks about opened another window, such as a dialog with a new price. It can have changed what the button does. */
     internal fun appeared(id: Int, app: String?, at: Long) {
+        val now = target
+        // It can be gone again, so the picture that the model still thinks about shows an older page.
+        if (now != null && at > targetAt && app == now.app && id != now.id) interruptInput()
         val asked = under ?: return
         if (card != null && at > shownAt && app == asked.app && id != asked.id) answer(Card.Answer.CHANGED)
     }
@@ -347,6 +372,7 @@ class SkydiveForeground : android.app.Service() {
                 Card.Answer.CHANGED -> say(Phrases.screenChanged)
             }
         }, window)
+        val mine = card
         val asked = confirmation.ask(question)
         told = shown(line)
         spoken.result {
@@ -354,24 +380,24 @@ class SkydiveForeground : android.app.Service() {
             if (asked.current) reading = line
             if (asked.current) read(line) { read ->
                 if (reading === line) reading = null
+                // Also when only a tap counts, such as after a mute.
+                if (active === this && card === mine) again(late, Confirmation.ANSWER_MS)
                 if (active === this && asked.current) {
                     if (read) asked.read() else asked.unread()
-                    main.removeCallbacks(late)
-                    main.postDelayed(late, Confirmation.ANSWER_MS)
                     if (!read) say(Phrases.needsTap)
                 }
             }
         }
     }
 
-    // Halo offers to save something at most once in a session, so it never nags.
+    // Halo offers to save something at most once in a session, so it never nags. The offers below say whether it asked.
     private var offered = false
     private fun offer(asked: Boolean) = active === this && (asked || !offered).also { if (!asked) offered = true }
 
     /** What a model saves can come back in every session, so the user agrees to it first, with all of it on the card. */
-    internal fun saveWorkflow(title: String, description: String, steps: String, asked: Boolean) {
+    internal fun saveWorkflow(title: String, description: String, steps: String, asked: Boolean): Boolean {
         val all = Skills(this)
-        if (!asked && all.all().any { it.workflow } || !offer(asked)) return
+        if (!asked && all.all().any { it.workflow } || !offer(asked)) return false
         val called = Memory.clean(title).take(60)
         val old = all.all().firstOrNull { it.title.equals(called, true) }
         val about = Memory.clean(description)
@@ -381,6 +407,7 @@ class SkydiveForeground : android.app.Service() {
                 done(false)
                 // Every session reads the description too, so the user sees it.
             }, if (old != null) Phrases.updateTitle else Phrases.saveTitle, called, listOf(about, steps).filter(String::isNotBlank).joinToString("\n\n"), Phrases.save)
+        return true
     }
 
     internal fun deleteWorkflow(name: String) {
@@ -392,16 +419,17 @@ class SkydiveForeground : android.app.Service() {
         }, Phrases.deleteTitle, old.title, old.steps, Phrases.yes(Critical.DELETE, ""))
     }
 
-    internal fun offerMemory(note: String) {
-        if (!offer(asked = false)) return
+    internal fun offerMemory(note: String): Boolean {
+        if (!offer(asked = false)) return false
         val clean = Memory.clean(note)
         ask(Phrases.offerMemory(clean), Question(false, null, yes = { Consent.keeps(it) }) { done ->
             say(if (Memory(this).remember(clean)) Phrases.remembered(clean) else Phrases.memoryFull)
             done(false)
         }, Phrases.rememberTitle, "", clean, Phrases.save)
+        return true
     }
 
-    private class Tap(val method: String, val p: JSONObject, val window: SkydiveWindows.Target, val button: Button?, val fields: List<SkydiveWindows.Field>, val row: String)
+    private class Tap(val method: String, val p: JSONObject, val window: SkydiveWindows.Target, val button: Button?, val fields: List<SkydiveWindows.Field>, val page: List<String>, val row: String, val at: Long)
     // What a model without tools said about its next tap.
     private var flagged: PhoneCommand? = null
     private var flaggedAt = 0L
@@ -450,14 +478,16 @@ class SkydiveForeground : android.app.Service() {
         val kind = button?.let { Critical.of(it.label) }
         val flag = flagged?.takeIf { SystemClock.uptimeMillis() - flaggedAt < 15_000L }
         val wanted = p.optString("question").ifBlank { flag?.target.orEmpty() }.trim()
+        val texts = glance ?: ax.texts()
+        val row = if (touch) Texts.row(texts, x, y) else ""
+        // Its thumb often has no name of its own.
+        if ((method == "draw" || method == "drag") && row.lines().any(Critical::slides)) {
+            say(Phrases.yourSlider)
+            return true
+        }
         // A short stroke presses what is under it, and a drawing has no business on such a button.
         if (method == "draw") return kind != null
         if (method == "drag") {
-            if (abs(p.optInt("to_x") - p.optInt("from_x")) > abs(p.optInt("to_y") - p.optInt("from_y")) &&
-                Texts.row(ax.texts(), x, y).lines().any(Critical::slides)) {
-                say(Phrases.yourSlider)
-                return true
-            }
             // A swipe can start on such a button. One that ends on it presses it, however long it is, and so does one that ends just beside it.
             val beside = ViewConfiguration.get(this).scaledTouchSlop * 3
             return kind != null && (phase == "down" ||
@@ -465,9 +495,8 @@ class SkydiveForeground : android.app.Service() {
         }
         if (kind == null && wanted.isEmpty()) return false
         flagged = null
-        val row = if (touch) Texts.row(ax.texts(), x, y) else ""
         // The list changed while the model was thinking, so this is not what it saw. The next picture lets it ask again.
-        if (p.has("row") && p.getString("row") != row) return true
+        if (p.has("row") && !Texts.alike(p.getString("row"), row, SystemClock.uptimeMillis() - p.optLong("row_at"))) return true
         val fields = ax.fields()
         val typed = ax.typed(fields)
         // The same words can wait in another chat, so the name at the top has to be right too.
@@ -479,18 +508,20 @@ class SkydiveForeground : android.app.Service() {
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(window.app, 0)).toString() }.getOrDefault(window.app)
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
         // What a model writes never names another amount than the button does.
-        fun fits(text: String) = Critical.amounts(label).let { it.isEmpty() || it.containsAll(Critical.amounts(text)) }
-        val details = p.optString("details").ifBlank { flag?.text.orEmpty() }.trim().takeIf(::fits).orEmpty()
+        fun fits(text: String, numbers: Set<String>) = Critical.amounts(label).let { it.isEmpty() || it.containsAll(numbers) } &&
+            LiveTurns.currencies(label).let { it.isEmpty() || it.containsAll(LiveTurns.currencies(text)) }
+        val details = p.optString("details").ifBlank { flag?.text.orEmpty() }.trim().takeIf { fits(it, Critical.prices(it)) }.orEmpty()
         // When Android knows what this button does, Halo asks in its own words. A model's question is then only a detail.
-        val shown = if (kind == null) Line(wanted, wanted) else Phrases.press(kind, label)
+        val honest = fits(wanted, Critical.amounts(wanted))
+        val shown = if (kind == null && honest) Line(wanted, wanted) else Phrases.press(kind, label)
         val deed = kind ?: Critical.asks(wanted)
-        val extra = wanted.takeIf { kind != null && fits(it) }.orEmpty()
+        val extra = wanted.takeIf { kind != null && honest }.orEmpty()
         fun text(all: Boolean) = listOf(extra, details, typed.takeIf { all && it != details }.orEmpty()).filter(String::isNotEmpty).joinToString("\n")
         val message = deed == Critical.SEND || deed == Critical.POST
         // The card shows everything typed, except for a payment or a deletion. There it can be a whole form with a card number, and it is only compared.
         val text = text(message || deed != Critical.PAY && deed != Critical.DELETE)
         val yes = Phrases.yes(kind, label)
-        val tap = Tap(method, JSONObject(p.toString()), window, button, fields, row)
+        val tap = Tap(method, JSONObject(p.toString()), window, button, fields, Texts.page(texts), row, SystemClock.uptimeMillis())
         if (touch) controls?.point(x.toFloat(), y.toFloat(), false)
         Diary.note("critical ${kind?.name?.lowercase() ?: "flagged"}")
         ask(Phrases.aloud(shown, app, text(message), if (kind == null || Names.words(label).size > 1) label else ""),
@@ -504,8 +535,11 @@ class SkydiveForeground : android.app.Service() {
     /** Presses what the user agreed to, if it is still there. */
     private fun press(tap: Tap, label: Line, done: (Boolean) -> Unit) {
         observe()
-        val same = active === this && w > 0 && target == tap.window && ax.fields() == tap.fields && if (tap.method == "press_key") ax.sends
-            else row(ax.texts(), tap.p.optInt("x"), tap.p.optInt("y")) == tap.row &&
+        val texts = ax.texts()
+        val since = SystemClock.uptimeMillis() - tap.at
+        val same = active === this && w > 0 && target == tap.window && ax.fields() == tap.fields && Texts.still(tap.page, Texts.page(texts), since) &&
+            if (tap.method == "press_key") ax.sends
+            else Texts.alike(tap.row, row(texts, tap.p.optInt("x"), tap.p.optInt("y")), since) &&
                 ax.button(onScreen(tap.p.optInt("x"), w, screen.width()), onScreen(tap.p.optInt("y"), h, screen.height()))?.label == tap.button?.label
         if (!same) {
             say(Phrases.screenChanged)
@@ -703,6 +737,7 @@ class SkydiveForeground : android.app.Service() {
         // Without a usable window, such as on a password field, every action is refused.
         if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window: ${ax.hidden}" else "window ready")
         target = next
+        targetAt = SystemClock.uptimeMillis()
         // Another window came up, so this is not the screen that Halo asked about, also when it goes away again.
         val other = card != null && under != null && next != null && next.id != under!!.id
         // The focus can be gone for a moment, so look again before the question ends.
@@ -746,6 +781,7 @@ class SkydiveForeground : android.app.Service() {
             Diary.note("$method ${if (ok) "done" else "refused"} in ${SystemClock.uptimeMillis() - began} ms")
             done(ok)
         }
+        glance = null
     }
 
     private val unmark = Runnable { controls?.unmark() }

@@ -14,7 +14,7 @@ class LiveTurnsTest {
     private var began = 0
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
-    private val turns = LiveTurns({ asking }, { pending }, Consent::closes, { request, said -> work.add(request to said); asking = false; pending = false }, sent::add, { ms, run -> timers.add(ms to run) }, { began++ }) { idle++ }
+    private val turns = LiveTurns({ asking }, { pending }, Consent::closes, { request, said -> work.add(request to said); asking = false; pending = false }, sent::add, { ms, run -> timers.add(ms to run) }, { if (it) began++ }) { idle++ }
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     private fun user(text: String) {
@@ -211,9 +211,11 @@ class LiveTurnsTest {
         assertTrue(heard(pay, "In Wolt: two pizzas, 148.50 shekels. Pay now?"))
         assertTrue(heard(pay, "In Wolt: two pizzas, one hundred forty eight point five shekels. Pay now?"))
         for (other in listOf("In Wolt: two pizzas, 184.50 shekels. Pay now?", "In Wolt: two pizzas, 48.50 shekels. Pay now?", "In Wolt: two pizzas, some shekels. Pay now?")) assertFalse(other, heard(pay, other))
-        for ((line, other) in listOf("Pay 100?" to "Pay 10?", "Pay $100?" to "Pay $1.00?", "Pay $1.00?" to "Pay $100?", "Pay $100?" to "Pay \u20ac100?", "Pay 100?" to "Pay 10 0?", "Pay $1,234.50?" to "Pay $12,345.0?"))
+        for ((line, other) in listOf("Pay 100?" to "Pay 10?", "Pay $100?" to "Pay $1.00?", "Pay $1.00?" to "Pay $100?", "Pay $100?" to "Pay \u20ac100?", "Pay 100?" to "Pay 10 0?", "Pay $1,234.50?" to "Pay $12,345.0?",
+            "Pay .50 dollars?" to "Pay 50 dollars?", "Pay $.50?" to "Pay $50?", "Take 10mg?" to "Take ten?", "A 10-year plan?" to "A ten plan?", "At 2:30pm?" to "At two thirty am?"))
             assertFalse("$line $other", heard(line, other))
-        for ((line, same) in listOf("Pay $100?" to "Pay one hundred dollars?", "Pay \u20aa1,234.50?" to "Pay 1234.50 shekels?", "At 10:30?" to "At ten thirty?", "At 2:30pm?" to "At 2:30 PM?", "Pay 10%?" to "Pay 10 percent?"))
+        for ((line, same) in listOf("Pay $100?" to "Pay one hundred dollars?", "Pay \u20aa1,234.50?" to "Pay 1234.50 shekels?", "At 10:30?" to "At ten thirty?", "At 2:30pm?" to "At 2:30 PM?", "Pay 10%?" to "Pay 10 percent?",
+            "Pay $.50?" to "Pay .50 dollars?", "Take 10mg?" to "Take ten mg?", "A 10-year plan?" to "A 10 year plan?"))
             assertTrue("$line $same", heard(line, same))
         assertTrue(heard("Should I call 050-123-4567?", "Should I call 050 1234567?"))
         val hebrew = "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05d0\u05dc \u05d3\u05e0\u05d4 \u05dc\u05d5\u05d9: \u05d0\u05e0\u05d9 \u05de\u05d0\u05d7\u05e8 \u05d1-10 \u05d3\u05e7\u05d5\u05ea. \u05dc\u05e9\u05dc\u05d5\u05d7?"
@@ -263,6 +265,15 @@ class LiveTurnsTest {
         turns.read("I need your okay on the screen.")
         talk("I need your okay on the screen.")
         assertEquals(listOf(true, false, true), told)
+    }
+
+    /** The last words of the voice model can arrive after the user began to answer. */
+    @Test fun lateWordsOfAQuestionStillCloseIt() {
+        ask()
+        talk(question)
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        talk("Or should I cancel instead?")
+        assertEquals(listOf(true, false), told)
     }
 
     @Test fun workFromAnAnswerThatNobodyUnderstoodIsForgotten() {

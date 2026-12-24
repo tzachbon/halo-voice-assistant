@@ -14,8 +14,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     /** Work to do, with what the user really said, or an empty text when that is not known. Both are empty when an answer was not understood. */
     private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit,
     private val later: (Long, () -> Unit) -> Unit,
-    /** Runs as soon as the user begins to talk. */
-    private val began: () -> Unit,
+    /** Whether the user talks now. */
+    private val talks: (Boolean) -> Unit,
     /** Runs when a line from [read] is over. */
     private val idle: () -> Unit) {
     companion object {
@@ -32,19 +32,24 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private const val BEFORE = "ok|okay|sure|alright|all right|right|great|perfect|got it|of course|no problem|so|well|and|im|i am|just|בסדר|אוקיי|אוקי|סבבה|טוב|בטח|הנה|אז|אני"
         private const val AFTER = "now|right now|for you|please|עכשיו|בבקשה"
         private const val NUMBER = "zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|" +
-            "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|point|and|double|am|pm|oclock|" +
+            "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|point|and|double|" +
             "[ובלהמכש]{0,2}(?:אפס|אחד|אחת|שתיים|שניים|שתי|שני|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|" +
             "שישים|שבעים|שמונים|תשעים|מאה|מאתיים|מאות|אלף|אלפיים|אלפים|נקודה|חצי|רבע)"
 
         private val number = Regex(NUMBER)
+        private val prefix = Regex("[ובלהמכש]{1,2}")
         private val coins = listOf("dollars" to "\\$|dollars?|usd|דולרים|דולר", "shekels" to "₪|shekels?|nis|ils|שקלים|שקל|ש[\"״]ח", "euros" to "€|euros?|eur|אירו|יורו", "pounds" to "£|pounds?|gbp")
             .map { (word, all) -> Regex("(?<!\\p{L})(?:$all)(?!\\p{L})", RegexOption.IGNORE_CASE) to " $word " }
 
+        fun currencies(text: String) = coins.filter { (coin, _) -> coin.containsMatchIn(text) }.map { it.second }.toSet()
+
         /** Writes amounts in one way. The point stays, because "1.00" is not "100". */
         private fun even(text: String): String {
-            var next = text.replace(Regex("([\\$€£₪])\\s*(\\d(?:[\\d.,]*\\d)?)")) { "${it.groupValues[2]} ${it.groupValues[1]}" }
+            var next = text.replace(Regex("([\\$€£₪])\\s*([.,]?\\d(?:[\\d.,]*\\d)?)")) { "${it.groupValues[2]} ${it.groupValues[1]}" }
             for ((coin, word) in coins) next = next.replace(coin, word)
-            return next.replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "").replace(Regex("(?<=\\d)[.,](?=\\d)"), " point ").replace("%", " percent ")
+            return next.replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "").replace(Regex("(?<!\\p{L})[.,](?=\\d)"), " point ").replace("%", " percent ")
+                // "10mg" is a number and a unit.
+                .replace(Regex("(?<=\\d)(?=\\p{L})|(?<=\\p{L})(?=\\d)"), " ")
         }
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
@@ -62,7 +67,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
          * ponytail: a number that is said in words only has to be a number. The card shows the right one.
          */
         fun covers(line: String, said: String): Boolean {
-            val parts = even(line).split(Regex("\\s+")).flatMap { if (it.any(Char::isDigit)) listOf(it) else Names.words(it) }
+            val parts = even(line).split(Regex("\\s+")).flatMap { part ->
+                val all = Names.words(part)
+                // Words beside a number, such as in "10-year", have to be said. A Hebrew "ב-10" is one word when it is spoken.
+                if (all.any { it.any(Char::isDigit) } && (all.all { it.all(Char::isDigit) } || all.size == 2 && prefix.matches(all[0]))) listOf(part) else all
+            }
             val words = mutableListOf<String>()
             var at = 0
             while (at < parts.size) {
@@ -183,8 +192,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         when (event.optString("type")) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 handled = false
-                last = null
-                began()
+                talks(true)
                 // Work that waited for words from an earlier turn has nothing to do with this one.
                 waiting?.let { drop(it.first) }
                 waiting = null
@@ -198,6 +206,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 if (it.optString("role") == "user") {
                     reading?.let(::expire)
                     heard(it.optString("transcript").trim())
+                    // Until here, late words of the question could still turn it around.
+                    last = null
+                    talks(false)
                 } else heardModel("turn.done", "")
             }
             "output_transcript.added" -> heardModel("text", event.optJSONObject("item")?.optString("text").orEmpty())

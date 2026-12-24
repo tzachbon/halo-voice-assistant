@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Names
 import java.lang.Character.UnicodeScript
 
 /**
@@ -137,7 +138,8 @@ internal object Phrases {
         Critical.POST -> Line("Post", "לפרסם")
         Critical.PAY -> Line("Pay", "לשלם")
         Critical.DELETE -> Line("Delete", "למחוק")
-        else -> if (label.length in 1..14) Line(label, label) else Line("Yes", "כן")
+        // "Cancel" beside "Cancel" says nothing.
+        else -> if (label.length in 1..14 && Names.words(label).none { it in setOf("cancel", "no", "stop", "ביטול", "לבטל", "בטל", "לא") }) Line(label, label) else Line("Yes", "כן")
     }
     fun press(kind: Critical?, label: String) = when {
         kind == Critical.SEND -> Line("Send this message?", "לשלוח את ההודעה?")

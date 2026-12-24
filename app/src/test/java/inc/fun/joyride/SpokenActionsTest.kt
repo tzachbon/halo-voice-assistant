@@ -39,6 +39,26 @@ class SpokenActionsTest {
         assertFalse(actions.pending)
     }
 
+    /** The words can come after the time is over, and could be a no. */
+    @Test fun nothingRunsWhileTheUserTalks() {
+        actions.add("a", line("one")) { log.add("did one") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        actions.talking(true)
+        advance(5_000)
+        assertEquals(listOf("say one"), log)
+        actions.talking(false)
+        assertEquals("did one", log.last())
+        actions.add("b", line("two")) { log.add("did two") }
+        read()
+        actions.talking(true)
+        advance(5_000)
+        actions.cancel()
+        actions.talking(false)
+        advance(60_000)
+        assertFalse("did two" in log)
+    }
+
     @Test fun anActionThatCouldNotBeReadNeverRuns() {
         actions.add("a", line("one")) { log.add("did one") }
         actions.add("b", line("two")) { log.add("did two") }

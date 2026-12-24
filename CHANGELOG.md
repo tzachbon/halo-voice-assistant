@@ -2,6 +2,19 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.4
+
+- Safer: while you talk, an announced call or text waits. “Stop” counts even when you finish saying it after the 2.5 seconds are over.
+- Safer: before Halo presses what you agreed to, it checks the whole page. If a total or a name changed anywhere on it, it asks again.
+- Safer: with ChatGPT's voice, “.50” no longer counts for “50”, and a unit such as in “10mg” has to be said.
+- Safer: Halo also doesn't draw over a slider such as “Slide to pay”, or move one that goes up or down. It leaves out what the model says in another currency than the button.
+- Safer: a tap is skipped when a number beside it changed since Halo looked, or when a dialog came and went in between.
+- Fixed: a swipe to a point outside the screen could end the session.
+- Fixed: a card about a button named “Cancel” had two buttons with that name.
+- Fixed: after a mute, a card could stay open for minutes.
+- Fixed: after signing out, a setup that was closed halfway could go on with ChatGPT, although you had picked your own server.
+- Fixed: a card could leave out what you buy when the button shows an amount.
+
 ## 0.11.3
 
 - Safer: Halo shows and reads the whole label of a button. Long ones were cut off, so an amount at the end could look smaller than it was.

@@ -33,6 +33,15 @@ internal class SpokenActions(
     /** What is announced now. */
     val next get() = queue.firstOrNull()?.key
 
+    private var talking = false
+    private var due: Waiting? = null
+
+    /** While the user talks, nothing runs. What was due then runs after it, unless they cancelled it. */
+    fun talking(on: Boolean) {
+        talking = on
+        if (!on) due?.let { due = null; run(it) }
+    }
+
     /** A repeat of the same request is ignored, so one instruction never sends twice. */
     fun add(key: Any, line: Line, action: () -> Unit) {
         ran.values.removeAll { now() >= it + REPEAT_MS }
@@ -126,6 +135,7 @@ internal class SpokenActions(
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
+        if (talking) { due = next; return }
         ran[next.key] = now()
         queue.removeFirst()
         next.action()
@@ -138,6 +148,7 @@ internal class SpokenActions(
         if (!pending) return false
         drop()
         queue.clear()
+        due = null
         deferred = false
         return true
     }

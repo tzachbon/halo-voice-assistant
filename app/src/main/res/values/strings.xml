@@ -27,8 +27,8 @@
     <string name="off">Off</string>
     <string name="phone_reads">Your phone reads aloud</string>
     <string name="phone_voice">Phone’s voice</string>
-    <string name="phone_voice_note">Your phone listens and reads aloud. It prefers an online voice when that sounds better, and the voice’s provider then gets the text. You can choose another one under Phone’s voice.</string>
-    <string name="self_voice_note">Your phone listens, and your server reads English. Your phone reads other languages, such as Hebrew, and everything when the server can’t be reached. It prefers an online voice, whose provider then gets that text.</string>
+    <string name="phone_voice_note">Your phone listens, and can send the sound to its speech provider. It also reads aloud. It prefers an online voice when that sounds better, and the voice’s provider then gets the text. You can choose another one under Phone’s voice.</string>
+    <string name="self_voice_note">Your phone listens, and can send the sound to its speech provider. Your server reads English. Your phone reads other languages, such as Hebrew, and everything when the server can’t be reached. It prefers an online voice, whose provider then gets that text.</string>
     <string name="next_step">Continue</string>
     <string name="next_steps">Next: %1$s.</string>
     <string name="step_sign_in">sign in to ChatGPT</string>

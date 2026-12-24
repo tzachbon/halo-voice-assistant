@@ -133,7 +133,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, Consent::closes, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, events::began, owner::silent) }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, Consent::closes, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -613,6 +613,77 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** A total stands far from the button that pays it. */
+    @Test fun aTotalThatChangedIsNotPaid() {
+        page()
+        lateinit var total: android.widget.TextView
+        driver.runOnMainSync { total = android.widget.TextView(page.context).apply { text = "Total $20" }; page.addView(total, 0) }
+        SystemClock.sleep(500)
+        next(tap("Pay now"))
+        say("pay for it")
+        shows()
+        driver.runOnMainSync { total.text = "Total $200" }
+        SystemClock.sleep(500)
+        touch("Pay")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Halo does not know this button, and the model names another amount than it shows. */
+    @Test fun aQuestionWithAnotherAmountIsNotAsked() {
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.text = "Continue 900" }
+        SystemClock.sleep(500)
+        val (x, y) = at("Continue 900")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 9 dollars?","details":"2 pizzas"}""")
+        say("go on")
+        shows()
+        assertTrue("$said", said.any { it.contains("Should I press Continue 900?", true) && "2 pizzas" in it })
+        assertTrue("$said", said.none { "9 dollars" in it })
+        touch("Cancel")
+        gone()
+    }
+
+    /** Halo offers once in a session. After that, the answer goes on. */
+    @Test fun aSecondOfferDoesNotEndTheAnswer() {
+        page()
+        val offer = "offer_to_remember" to """{"note":"allergic to peanuts"}"""
+        next(offer)
+        say("I am allergic to peanuts")
+        shows()
+        touch("Cancel")
+        hears("Cancelled.")
+        gone()
+        next(offer, "reply" to """{"text":"There is a safe one."}""")
+        say("find me a snack")
+        hears("There is a safe one.")
+        assertNull(card())
+    }
+
+    /** Off the screen, Android refuses the last part of a swipe. */
+    @Test fun aSwipeOffTheScreenEndsNothing() {
+        page()
+        next("swipe" to """{"x1":270,"y1":600,"x2":270,"y2":-1}""")
+        next("reply" to """{"text":"Still here."}""")
+        say("scroll down")
+        hears("Still here.")
+    }
+
+    @Test fun aSliderIsLeftToTheUser() {
+        page()
+        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Slide to pay" }, 0) }
+        SystemClock.sleep(500)
+        val at = IntArray(2)
+        driver.runOnMainSync { page.getChildAt(0).getLocationOnScreen(at); at[1] += page.getChildAt(0).height / 2 }
+        val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val y = at[1] * SkydiveVideo.captureSize(screen.width(), screen.height()).second / screen.height()
+        next("draw" to """{"strokes":[[[60,$y],[400,$y]]]}""")
+        next("done" to "{}")
+        say("pay")
+        hears(Phrases.yourSlider.english)
+    }
+
     /** The first tap makes the list move up, and every row looks the same around its box. */
     @Test fun aSecondTapDoesNotHitAnotherRow() {
         page()
@@ -642,7 +713,10 @@ class ConversationTest {
     }
 
     /** The list changed while the model was still thinking, so its picture is about other rows. */
-    @Test fun aRowThatChangedBeforeTheFirstTapIsNoticed() {
+    @Test fun aRowThatChangedBeforeTheFirstTapIsNoticed() = changed("Milk", emptyList())
+    @Test fun aRowThatChangedBeforeTheSecondTapIsNoticed() = changed("Eggs", listOf("Milk"))
+
+    private fun changed(row: String, taps: List<String>) {
         page()
         driver.runOnMainSync {
             page.removeAllViews()
@@ -662,7 +736,7 @@ class ConversationTest {
             }
         }
         answers.add {
-            driver.runOnMainSync { page.all().filterIsInstance<android.widget.TextView>().first { it.text.toString() == "Eggs" }.text = "Beer" }
+            driver.runOnMainSync { page.all().filterIsInstance<android.widget.TextView>().first { it.text.toString() == row }.text = "Beer" }
             SystemClock.sleep(500)
             answer(*points.take(2).map { (x, y) -> "tap" to """{"x":$x,"y":$y}""" }.toTypedArray())
         }
@@ -670,7 +744,7 @@ class ConversationTest {
         say("milk and eggs are done")
         waitFor("a new picture") { asked.size == 2 }
         settled()
-        assertEquals(listOf("Milk"), pressed.toList())
+        assertEquals(taps, pressed.toList())
     }
 
     /** The model saw Milk beside the button, and Beer stands there now. */
@@ -774,6 +848,22 @@ class ConversationTest {
         whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
         shows()
         assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The user begins in time and finishes after it. */
+    @Test fun liveACallWaitsWhileTheUserTalks() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        hears("Calling Dana Levi")
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        SystemClock.sleep(4_500)
+        assertTrue("$acts", acts.isEmpty())
+        next("done" to "{}")
+        driver.runOnMainSync { turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no, stop"))) }
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** The first request after the announcement leaves the call alone, and a server can take long to end it. */

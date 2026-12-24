@@ -2,13 +2,40 @@ package inc.`fun`.joyride.skydive
 
 import android.graphics.Rect
 import inc.`fun`.joyride.Names
+import kotlin.math.abs
 
 /** What the app says about the thing under a touch. [label] is empty when it says nothing. */
 internal data class Button(val label: String, val spot: Rect)
 
 /** The text of one window. */
-internal class Texts(private val window: Rect, private val all: List<Pair<Rect, String>>) {
+internal class Texts(private val window: Rect, private val app: Boolean, private val all: List<Pair<Rect, String>>) {
     companion object {
+        private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
+        // What a chat shows about the other person comes and goes by itself.
+        private val status = Regex("(?i).*(?:typing|online|last seen|recording audio|מקליד|מחובר|נראה לאחרונה).*")
+        private fun money(text: String) = text.any(Char::isDigit) && (LiveTurns.currencies(text).isNotEmpty() || Regex("\\d[.,]\\d{2}(?!\\d)").containsMatchIn(text))
+
+        /** Whether two texts say the same. A clock or a countdown may have run on in the [ms] between them. */
+        fun alike(a: String, b: String, ms: Long): Boolean {
+            if (a == b) return true
+            if (a.replace(time, "#") != b.replace(time, "#")) return false
+            fun value(text: String) = text.split(':').fold(0L) { all, part -> all * 60 + part.toLong() }
+            return time.findAll(a).zip(time.findAll(b)).all { (x, y) -> abs(value(x.value) - value(y.value)) <= ms / 1_000 + 2 }
+        }
+
+        /**
+         * Whether everything that stood on a page still does, and no other amount. A total or a name can stand far from its button.
+         * ponytail: a page that moves by itself, such as one with a carousel, always counts as changed. Then Halo asks again.
+         */
+        fun still(before: List<String>, now: List<String>, ms: Long): Boolean {
+            val left = now.toMutableList()
+            val gone = before.filter { !left.remove(it) }
+            return gone.all { text -> status.matches(text) || left.indexOfFirst { alike(text, it, ms) }.let { if (it >= 0) left.removeAt(it); it >= 0 } } && left.none(::money)
+        }
+
+        /** The texts of the apps on the screen, without the keyboard and the status bar. */
+        fun page(windows: List<Texts>) = windows.filter { it.app }.flatMap { window -> window.all.map { it.second } }
+
         /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. */
         fun row(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.all.orEmpty()
             .filter { (spot, _) -> y in spot.top until spot.bottom }.joinToString("\n") { it.second }
@@ -60,11 +87,17 @@ internal enum class Critical {
         /** The numbers in a text, each as a whole. "250" is not "1,250". */
         fun amounts(text: String) = Regex("\\d+(?:[.,:/]\\d+)*").findAll(text).map { it.value.replace(Regex(",(?=\\d{3}(?!\\d))"), "") }.toSet()
 
+        private const val NUMBER = "\\d+(?:[.,]\\d+)*"
+        private const val COIN = "[$€£₪]|dollars?|usd|euros?|eur|pounds?|gbp|shekels?|nis|ils|שקל|ש[\"״]ח|דולר|אירו|יורו"
+        private val prices = Regex("(?:$COIN)\\s*($NUMBER)|($NUMBER)\\s*(?:$COIN)|(\\d[\\d,]*[.,]\\d{2})(?!\\d)", RegexOption.IGNORE_CASE)
+        /** Only the numbers that are money. "2 pizzas" is none. */
+        fun prices(text: String) = prices.findAll(text).flatMap { amounts(it.value) }.toSet()
+
         fun of(label: String): Critical? {
             // An amount says nothing about what the button does.
             val all = Names.words(label).filter { it.any(Char::isLetter) }
             // "Slide to pay" pays.
-            val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile { it in setOf("to", "right", "left", "כדי", "ימינה", "שמאלה") } else all
+            val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile { it in setOf("to", "the", "right", "left", "up", "down", "כדי", "ימינה", "שמאלה", "למעלה", "למטה") } else all
             if (words.isEmpty() || words.size > LONGEST) return null
             return first[words[0]] ?: whole[words.joinToString(" ")] ?: (2..words.size).firstNotNullOfOrNull { starts[words.take(it).joinToString(" ")] }
                 ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }

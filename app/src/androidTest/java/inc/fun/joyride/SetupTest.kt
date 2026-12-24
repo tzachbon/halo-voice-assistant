@@ -318,6 +318,21 @@ class SetupTest {
         }
     } }
 
+    /** Signing out starts the choice again, so half of a new one never counts. */
+    @Test fun signingOutForgetsThatTheChoiceWasMade() = withSetup(true, true, true) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun row(text: String) = scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+            }
+            scenario.awaitText("Settings")
+            row("Settings")
+            scenario.awaitText("Sign out")
+            row("Sign out")
+            scenario.awaitText(context.getString(R.string.providers_first))
+            assertFalse(setup.getBoolean("providers", false))
+        }
+    } }
+
     /** What people chose before there were two settings. */
     @Test fun olderChoicesCarryOver() = withoutProviders {
         val look = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)

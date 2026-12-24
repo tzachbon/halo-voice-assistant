@@ -42,15 +42,36 @@ class CriticalTest {
     }
 
     @Test fun aSliderThatPaysIsTheUsers() {
-        for (label in listOf("Slide to pay", "Swipe to confirm order", "Swipe right to pay \u20aa89", "Slide to confirm", "\u05d4\u05d7\u05dc\u05e7 \u05dc\u05ea\u05e9\u05dc\u05d5\u05dd")) assertTrue(label, Critical.slides(label))
-        for (label in listOf("Slide to unlock", "Swipe for more", "Pay", "Drag to reorder", "")) assertFalse(label, Critical.slides(label))
+        for (label in listOf("Slide to pay", "Swipe to confirm order", "Swipe right to pay \u20aa89", "Slide to confirm", "Swipe up to confirm", "Swipe up to submit", "Slide down to pay", "\u05d4\u05d7\u05dc\u05e7 \u05dc\u05ea\u05e9\u05dc\u05d5\u05dd")) assertTrue(label, Critical.slides(label))
+        for (label in listOf("Slide to unlock", "Swipe for more", "Swipe up for more", "Pay", "Drag to reorder", "")) assertFalse(label, Critical.slides(label))
         assertEquals(Critical.PAY, Critical.of("Slide to pay"))
+    }
+
+    @Test fun aPageThatChangedIsNotTheSame() {
+        val before = listOf("Dana Levi", "Total", "$20.00", "Pay now", "Offer ends in 04:59", "online")
+        assertTrue(Texts.still(before, before, 0))
+        // A countdown runs, a status comes and goes, and other text may be added.
+        assertTrue(Texts.still(before, listOf("Dana Levi", "Total", "$20.00", "Pay now", "Offer ends in 04:40", "typing\u2026", "New"), 20_000))
+        assertFalse(Texts.still(before, before.map { it.replace("20.00", "200.00") }, 5_000))
+        assertFalse(Texts.still(before, before.map { it.replace("Dana", "Robert") }, 5_000))
+        assertFalse(Texts.still(before, before + "Fee $5.00", 5_000))
+        assertFalse(Texts.alike("Order 123", "Order 456", 60_000))
+        assertFalse(Texts.alike("Alarm 07:00", "Alarm 08:00", 10_000))
+        assertTrue(Texts.alike("Now 10:29", "Now 10:30", 1_000))
+    }
+
+    @Test fun twoButtonsNeverSayTheSame() {
+        assertEquals("Yes", Phrases.yes(null, "Cancel").english)
+        assertEquals("Book", Phrases.yes(Critical.OTHER, "Book").english)
+        assertEquals(setOf(" euros "), LiveTurns.currencies("Pay \u20ac100"))
     }
 
     @Test fun anAmountIsAWhole() {
         assertEquals(setOf("1250", "2"), Critical.amounts("2 pizzas, 1,250 shekels."))
         assertEquals(setOf("1250.00"), Critical.amounts("Pay \u20ac1,250.00"))
         assertFalse("250" in Critical.amounts("Pay 1,250"))
+        assertEquals(setOf("90", "12.50", "7"), Critical.prices("2 pizzas, 90 shekels, 12.50 and $7 for 3"))
+        assertTrue(Critical.prices("2 pizzas at 20:00").isEmpty())
     }
 
     /** A model's question counts only when it is about what the button does. */
