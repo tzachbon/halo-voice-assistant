@@ -1551,13 +1551,15 @@ class ConversationTest {
                 }
             })
         }
-        // A slow phone still draws the new page, and Halo drops what it planned with the old one.
-        SystemClock.sleep(3_000)
-        next("zoom" to """{"x":530,"y":600,"in":true}""")
-        next("done" to "{}")
-        say("zoom in")
-        waitFor("the end of the turn") { asked.size == 4 }
-        assertEquals(2, fingers)
+        SystemClock.sleep(800)
+        // On a slow phone Halo can refuse it, and tells the model why. A model then tries again, and so does this.
+        for (turn in 1..3) if (fingers == 0) {
+            next("zoom" to """{"x":530,"y":600,"in":true}""")
+            next("done" to "{}")
+            say("zoom in")
+            waitFor("the end of turn $turn") { asked.size == 2 + 2 * turn }
+        }
+        assertEquals(results, 2, fingers)
         assertTrue("$gaps", gaps.last() > gaps.first() * 2)
     }
 

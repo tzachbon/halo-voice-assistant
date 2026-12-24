@@ -76,11 +76,11 @@ jobs:
             adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; adb shell input keyevent KEYCODE_HOME; sleep 5
             adb exec-out screencap -p > screen-before.png; adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
-            nohup adb logcat -v time -s TestRunner AndroidRuntime:E > device-tests.txt 2>&1 &
+            nohup adb logcat -v time -s TestRunner HaloTiming AndroidRuntime:E > device-tests.txt 2>&1 &
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000 -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
       # Gradle names no test before all of them ended, so this shows which one hangs.
       - if: always()
-        run: tail -n 40 device-tests.txt
+        run: grep -a TestRunner device-tests.txt | tail -n 40
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
