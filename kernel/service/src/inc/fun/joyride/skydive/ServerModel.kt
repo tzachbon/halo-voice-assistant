@@ -475,13 +475,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         changed(before.image, image, image.width / 10 until image.width * 9 / 10 step 4, image.height / 5 until image.height * 19 / 20 step 4) < .008f
     }
 
-    /** Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one. */
-    private suspend fun same(seen: Picture, x: Int, y: Int): Boolean {
+    /**
+     * Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one.
+     * With [cut], the page is too long to read, so only the picture can tell, and reading it again would take seconds.
+     */
+    private suspend fun same(seen: Picture, x: Int, y: Int, cut: Boolean = false): Boolean {
         owner.observe()
         if (owner.generation != seen.epoch || owner.panels != seen.panels) return false
-        val texts = withContext(Dispatchers.Default) { ax.texts() }
+        val texts = if (cut) null else withContext(Dispatchers.Default) { ax.texts() }
         // Two readings that both stopped early can differ on the same page. Then only the picture can tell.
-        if (!partly(seen, texts) && !Texts.alike(owner.row(seen.texts, x, y), owner.row(texts, x, y), SystemClock.uptimeMillis() - seen.at)) return false
+        if (texts != null && !partly(seen, texts) && !Texts.alike(owner.row(seen.texts, x, y), owner.row(texts, x, y), SystemClock.uptimeMillis() - seen.at)) return false
         // Android refuses pictures that come too close together.
         val shot = shoot() ?: run { delay(350); shoot() } ?: return false
         return withContext(Dispatchers.Default) {
@@ -510,7 +513,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         val height = owner.titleHeight
-        var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical")) } }
+        var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical"), later = method == "click") } }
         val now = glance?.texts
         // On a split screen, another app can take the place of the one in the picture while the focus stays where it is.
         if (now != null) {
@@ -523,7 +526,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         else if (partly(seen, now!!)) {
             // A long page with a video in it never looks the same, so there the second try goes through as well.
             val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
-            if (!same(seen, params.getInt("x"), params.getInt("y")) && place != counting) return "skipped".since(MOVED).also { counting = place }
+            if (!same(seen, params.getInt("x"), params.getInt("y"), cut = true) && place != counting) return "skipped".since(MOVED).also { counting = place }
             counting = null
             // Comparing took a while, and another button can stand there by now.
             glance = withContext(Dispatchers.Default) { ax.again(glance!!, points!!) }

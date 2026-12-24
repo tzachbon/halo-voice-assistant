@@ -76,9 +76,9 @@ class LookTest {
                 it.addContentView(pointer, ViewGroup.LayoutParams(match, match))
                 it.addContentView(panel, ViewGroup.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            // The pointer finds its place only after the first layout.
+            // The pointer finds its place only after the first layout. Its dots never stop, so waiting for a quiet screen could take forever.
             repeat(50) {
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {}
                 if (!pointer.isLaidOut || !panel.isLaidOut) Thread.sleep(100)
             }
             fun option(name: String) = panel.all().single { it.contentDescription == name }
@@ -92,7 +92,7 @@ class LookTest {
                 assertTrue(option("Arrow").isSelected)
                 ask("pointer | comet")
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {}
             scenario.onActivity {
                 assertTrue(option("Comet").isSelected)
                 assertFalse(option("Arrow").isSelected)
@@ -101,6 +101,8 @@ class LookTest {
                 assertTrue(option("Halo").performClick())
             }
             assertEquals(Pointer.HALO, look.pointer)
+            // Closing the page waits for a quiet screen too.
+            scenario.onActivity { (pointer.parent as ViewGroup).removeView(pointer) }
         }
     }
 }

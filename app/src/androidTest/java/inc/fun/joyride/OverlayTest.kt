@@ -75,7 +75,11 @@ class OverlayTest {
             Thread.sleep(2500)
             driver.runOnMainSync { assertTrue(bubble.isShown) }
             Thread.sleep(3000)
-            driver.runOnMainSync { assertFalse(bubble.isShown) }
+            driver.runOnMainSync {
+                assertFalse(bubble.isShown)
+                // Closing the page waits for a quiet screen too.
+                (pointer.parent as android.view.ViewGroup).removeView(pointer)
+            }
         }
     }
 

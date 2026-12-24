@@ -482,14 +482,15 @@ class ConversationTest {
 
     /** The real connection code, up to the point where it needs an account. */
     @Test fun liveVoiceWithoutASignInEndsTheSession() {
-        SystemClock.sleep(1_000)
+        waitFor("the session") { SkydiveForeground.active != null }
         over()
     }
 
     /** The next voice connection begins while the last one is still being taken apart. */
     @Test fun liveVoiceWithoutASignInCanStartAgainAtOnce() {
         fun latest() = File(context.getExternalFilesDir(null), "halo-log.txt").readLines().lastOrNull { " session " in it }
-        waitFor("the first session") { latest() != null }
+        // The log still has the sessions of earlier tests.
+        waitFor("the first session") { SkydiveForeground.active != null }
         repeat(3) {
             over()
             val before = latest()
@@ -1550,7 +1551,8 @@ class ConversationTest {
                 }
             })
         }
-        SystemClock.sleep(800)
+        // A slow phone still draws the new page, and Halo drops what it planned with the old one.
+        SystemClock.sleep(3_000)
         next("zoom" to """{"x":530,"y":600,"in":true}""")
         next("done" to "{}")
         say("zoom in")

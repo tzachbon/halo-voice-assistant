@@ -163,14 +163,18 @@ class SkydiveWindows : AccessibilityService() {
     internal class Glance(val texts: List<Texts>, val buttons: List<Button?>, val chat: Chat?)
 
     /** Each part within [READ_MS]. An app can answer slowly, so this does not belong on the main thread. */
-    internal fun glance(points: List<Pair<Int, Int>>, height: Int, flagged: Boolean = false): Glance {
+    internal fun glance(points: List<Pair<Int, Int>>, height: Int, flagged: Boolean = false, later: Boolean = false): Glance {
         val texts = texts()
+        // Halo compares the picture next and reads the buttons after that, with [again].
+        if (later && texts.any { it.cut }) return Glance(texts, listOf(unread), null)
         // The buttons come last, because they decide, and reading a long page takes seconds.
         val buttons = points.map { (x, y) -> button(x, y) }
         val window = buttons.firstOrNull { it != null && it.known && (flagged || Critical.writes(it.label)) }?.window ?: return Glance(texts, buttons, null)
         val chat = chat(window, height, SystemClock.uptimeMillis() + READ_MS)
         return Glance(texts, points.map { (x, y) -> button(x, y) }, chat)
     }
+
+    private val unread = Button("", Rect(), known = false)
 
     /** [before] with the buttons that are there now. What it said about a chat is too old to send something. */
     internal fun again(before: Glance, points: List<Pair<Int, Int>>) = Glance(before.texts, points.map { (x, y) -> button(x, y) }, null)
