@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import SwiftUI
 
 @main struct FlightApp: App {
@@ -78,7 +79,7 @@ struct FlightView: View {
                         Text(
                             model.info.isEmpty
                                 ? (model.paired
-                                    ? "Keep your hands off the blue target. Mobile Dive will tap it for you."
+                                    ? "Keep your hands off the blue target. Halo will tap it for you."
                                     : "Pair this iPhone to try one tap here.") : model.info
                         )
                         .font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(2)

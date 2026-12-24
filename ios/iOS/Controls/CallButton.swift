@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import AppIntents
 import ActivityKit
 import SwiftUI
@@ -34,7 +35,7 @@ private struct CallActivityWidget: Widget {
             HStack(spacing: 14) {
                 icon.font(.title)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Mobile Dive").font(.headline)
+                    Text("Halo").font(.headline)
                     status(context.state).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -44,7 +45,7 @@ private struct CallActivityWidget: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Mobile Dive").font(.headline)
+                        Text("Halo").font(.headline)
                         status(context.state).font(.subheadline).foregroundStyle(.secondary)
                     }.padding(.leading, 8)
                 }
@@ -78,7 +79,7 @@ struct CallButton: ControlWidget {
             }
             .tint(phase == .stopping ? .orange : phase == .live ? .red : .cyan)
         }
-        .displayName("Mobile Dive")
-        .description("Start or end a Mobile Dive call.")
+        .displayName("Halo")
+        .description("Start or end a Halo call.")
     }
 }

@@ -1,6 +1,6 @@
 # Development
 
-Use Xcode 27.3 with its iOS SDK, XcodeGen, Rust 1.95.0, Python 3 and a signing team supporting Network Extensions for the app and the route. For a first build on macOS from the repository root, run
+Use Xcode 27.3 with its iOS SDK, XcodeGen, Rust 1.95.0, Python 3 and a signing team supporting Network Extensions for the app and the route. For a first build on macOS, run in `ios/`
 
 ```sh
 rustup toolchain install 1.95.0
@@ -19,7 +19,7 @@ Give it a new code in `FlightFault.swift`, a title of at most 38 characters, one
 
 ## Checks
 
-- `make test` runs isolated input format, session continuity, control response, route and startup tests on macOS in about 20 seconds. Run it before every release. There is no hosted CI, because GitHub often had no free Mac and reported that as a failure.
+- `make test` runs isolated input format, session continuity, control response, route and startup tests on macOS in about 20 seconds. Run it before every release. GitHub runs it, the build and `make extended` for every pull request that changes `ios/`.
 - `make ui` creates a disposable iOS 27.2 simulator and exports screenshots under build/TestFlight. It uses local service doubles and never signs in.
 - `make extended` after preparation runs the remaining asset, application name, native preparation and native connection checks. Offline host tests require a populated Cargo cache.
 - `bash Tests/Flight/run.sh --preview fault-31 fault-42` captures any failure screen by its code.
@@ -28,10 +28,11 @@ Give it a new code in `FlightFault.swift`, a title of at most 38 characters, one
   ```sh
   xcrun devicectl device process launch --terminate-existing --device <device> <bundle id> -- -selfcheck link
   ```
-- `bash Website/verify.sh` checks the static site. See [hosting](../Website/README.md).
 
 ## Release
 
-Increment CURRENT_PROJECT_VERSION in iOS/project.yml, which all three targets share. Keep MARKETING_VERSION at 1.0 for this beta. Archive the MobileDive scheme with Release and a generic iOS destination. Run `python3 Tests/Flight/archive.py path/to/MobileDive.xcarchive`, export using App Store Connect signing with automatic build renumbering off, and verify the signatures of the app and both extensions. Preserve the camera purpose string for the linked WebRTC SDK even though the app does not request camera access.
+Increment CURRENT_PROJECT_VERSION in iOS/project.yml, which all three targets share. MARKETING_VERSION is Halo's own version for iPhone, starting at 0.1.0. Archive the MobileDive scheme with Release and a generic iOS destination. Run `python3 Tests/Flight/archive.py path/to/MobileDive.xcarchive`, export using App Store Connect signing with automatic build renumbering off, and verify the signatures of the app and both extensions. Preserve the camera purpose string for the linked WebRTC SDK even though the app does not request camera access.
 
 Upload only with authorization. Check processing and the account holder’s export declaration before requesting external review. Describe the independent login, device control, local tunnel and developer support flow accurately. An accepted upload does not establish on-device behavior.
+
+_Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE._

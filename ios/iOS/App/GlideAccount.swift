@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 // Adapted for Dive Browser from JuanQuenga/skydive-ios (Apache-2.0). See NOTICE.
 import Foundation
 import Security
@@ -170,8 +171,8 @@ struct SessionVault {
         request.setValue("Bearer " + current.access, forHTTPHeaderField:"Authorization")
         request.setValue(current.accountID, forHTTPHeaderField:"ChatGPT-Account-Id")
         request.setValue("application/json", forHTTPHeaderField:"Content-Type")
-        request.setValue("MobileDive/1.0 (iOS) SkydiveEvents/1",forHTTPHeaderField:"User-Agent")
-        request.setValue("mobiledive",forHTTPHeaderField:"originator")
+        request.setValue("Halo/0.1 (iOS) SkydiveEvents/1",forHTTPHeaderField:"User-Agent")
+        request.setValue("halo",forHTTPHeaderField:"originator")
         // Freefall's macOS command vocabulary maps mouse motion to touch coordinates.
         let computer: [String:Any] = ["platform":"macos","reasoning_effort":"low","command_extensions":["hangup"],
             "drawing":["supported":["ink","annotations.clear"]],"previews":["label_text"],

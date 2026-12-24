@@ -1,7 +1,8 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 @main enum PolicyChecks {
     static func main()throws {
-        for name in ["Clock","Calculator","Safari","Wallet","Passwords","Authenticator","Mobile Dive","1Password","Apple Store"] {
+        for name in ["Clock","Calculator","Safari","Wallet","Passwords","Authenticator","Halo","1Password","Apple Store"] {
             precondition(FlightPolicy.supports(.open(name)))
         }
         for name in ["","com.example.target","app://link","open\nnotes"] {

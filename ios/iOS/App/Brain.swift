@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 
 /// Who runs the phone.
@@ -13,6 +14,6 @@ enum Brain: String, CaseIterable, Sendable {
     }
     var routed: Bool { self == .mix }
     /// What the app calls it in a sentence or on a button.
-    var name: String { routed ? "Mobile Dive" : "Skydive" }
+    var name: String { routed ? "Halo" : "Skydive" }
     var account: String { routed ? "OpenRouter" : "ChatGPT" }
 }

@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 import CryptoKit
 import Network
@@ -195,7 +196,7 @@ enum FlightAssets {
     static func assetRequest(_ file: Asset, from source: URL = sources[0], after count: Int = 0) -> URLRequest {
         var request = URLRequest(url: source.appendingPathComponent(file.name))
         if count > 0 { request.setValue("bytes=\(count)-", forHTTPHeaderField: "Range") }
-        request.setValue("MobileDive/1", forHTTPHeaderField: "User-Agent")
+        request.setValue("Halo/1", forHTTPHeaderField: "User-Agent")
         request.allowsCellularAccess = false
         return request
     }

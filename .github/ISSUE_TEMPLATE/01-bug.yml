@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Halo needs Android 13 or later, and a ChatGPT plan or your own server. Check the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and [existing issues](https://github.com/tzachbon/halo-voice-assistant/issues) first.
+        Halo needs Android 13 or later, and a ChatGPT plan or your own server. The iPhone app is only for people who build it themselves. Check the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and [existing issues](https://github.com/tzachbon/halo-voice-assistant/issues) first.
 
         Found a security problem? [Report it privately](https://github.com/tzachbon/halo-voice-assistant/security/advisories/new) instead.
   - type: input
@@ -17,7 +17,7 @@ body:
   - type: input
     id: android
     attributes:
-      label: Android version
+      label: Android or iOS version
       placeholder: Android 16
     validations:
       required: true

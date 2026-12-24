@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 // Adapted for Dive Browser from JuanQuenga/skydive-ios (Apache-2.0). See NOTICE.
 import Foundation
 import Network
@@ -35,7 +36,7 @@ import CryptoKit
         var url = URLComponents(string:"https://auth.openai.com/oauth/authorize")!
         url.queryItems = ["response_type":"code","client_id":client,"redirect_uri":Self.redirect,
             "scope":"openid profile email offline_access","state":state,"code_challenge":hash,"code_challenge_method":"S256",
-            "id_token_add_organizations":"true","codex_cli_simplified_flow":"true","originator":"mobiledive"]
+            "id_token_add_organizations":"true","codex_cli_simplified_flow":"true","originator":"halo"]
             .map { URLQueryItem(name:$0.key,value:$0.value) }
         return url.url!
     }
@@ -97,7 +98,7 @@ import CryptoKit
                     self.close(connection); return
                 }
                 let code = fields.first(where:{ $0.name == "code" })?.value
-                let response = "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nYou can return to Mobile Dive."
+                let response = "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nYou can return to Halo."
                 connection.send(content:Data(response.utf8),completion:.contentProcessed { _ in connection.cancel() })
                 if let code, !code.isEmpty { self.events.continuation.yield(code) }
                 else { self.events.continuation.finish(throwing:GlideError.account("Sign-in wasn’t approved.")) }

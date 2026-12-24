@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 // Adapted from Dive Browser's SkydiveAudio and JuanQuenga/skydive-ios (Apache-2.0).
 #import "SoloAudio.h"
 #import <mach/mach_time.h>
@@ -149,7 +150,7 @@ enum { Rate = 48000, Packet = Rate / 100, Capacity = Packet * 48 };
         _queue = [[SoloInputQueue alloc] init];
         SoloInputQueue *queue = _queue;
         NSThread *worker = [[NSThread alloc] initWithBlock:^{ [queue run]; }];
-        worker.name = @"Mobile Dive microphone";
+        worker.name = @"Halo microphone";
         worker.qualityOfService = NSQualityOfServiceUserInitiated;
         [worker start];
     }

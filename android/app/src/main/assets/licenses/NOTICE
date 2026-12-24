@@ -5,6 +5,10 @@ The setup screens in android/app/src/main/java/inc/fun/joyride/art/SetupViews.kt
 adapted from nOS setup, Copyright 2026 Fun Limited Liability Company, under the
 Apache License 2.0. See android/app/src/main/assets/licenses/nos-setup.txt.
 
+The iPhone app in ios/ is a modified copy of Mobile Dive
+(https://github.com/PallavAg/mobile-dive), Copyright 2026 PallavAg, under the Apache
+License 2.0. See ios/LICENSE and ios/NOTICE. It is not part of the Android app.
+
 The digital assistant registration and spoken replies are adapted from Freefall
 (https://github.com/colonelpanic8/freefall), used under the MIT License:
 

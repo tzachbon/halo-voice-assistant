@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import AVFAudio
 import SwiftUI
 import UserNotifications
@@ -6,18 +7,18 @@ import UserNotifications
 enum SettingsStep { case signIn, router, pair, test, check, guide, forget }
 
 enum ActionButton {
-    static let steps = "In iPhone Settings, open Action Button, swipe to Controls and choose Mobile Dive. Press it from any app to start a call and again to end it. You can also say “Hey Siri, start Mobile Dive.”"
+    static let steps = "In iPhone Settings, open Action Button, swipe to Controls and choose Halo. Press it from any app to start a call and again to end it. You can also say “Hey Siri, start Halo.”"
 }
 
 enum ControlButton {
-    static let steps = "Open Control Center, tap +, then Add a Control and choose Mobile Dive. Press it from any app, choose Share Entire Screen and start talking. Press it again to end the call."
+    static let steps = "Open Control Center, tap +, then Add a Control and choose Halo. Press it from any app, choose Share Entire Screen and start talking. Press it again to end the call."
 }
 
 /// How answers sound. Kept on this phone.
 enum SpeechChoice {
     static let speaks = "flight.speaks", better = "flight.betterVoice", listens = "flight.listensWhileSpeaking"
     static var aloud: Bool { UserDefaults.standard.bool(forKey: speaks) }
-    /// The microphone stays open while Mobile Dive speaks.
+    /// The microphone stays open while Halo speaks.
     static var open: Bool { UserDefaults.standard.object(forKey: listens) as? Bool ?? true }
 }
 
@@ -79,7 +80,7 @@ struct SettingsPage: View {
                     footer: "Checks use a local VPN that may disconnect another VPN. No screen sharing or call.") {
                     Step(title: "Check connection", note: "See if this iPhone can be controlled", icon: "antenna.radiowaves.left.and.right",
                         hue: .sky, id: "check") { go(.check) }
-                    Step(title: "Test one tap", note: "Watch Mobile Dive tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
+                    Step(title: "Test one tap", note: "Watch Halo tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
                     Step(title: "Pair again", note: "If iOS stopped accepting this pairing", icon: "link", hue: .mint, id: "settings.repair") { go(.pair) }
                     Step(title: "Setup guide", note: "Go through setup from the start", icon: "list.bullet", hue: .rose, id: "guide") { go(.guide) }
                     Outside(title: "Fix a problem", note: "Look up a code such as MD-31", icon: "wrench.and.screwdriver.fill", hue: .sky,
@@ -94,11 +95,12 @@ struct SettingsPage: View {
             }
             SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: signOut)
             FlightSection(title: "About") {
-                Outside(title: "GitHub", note: "PallavAg/mobile-dive", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
+                Outside(title: "Halo on GitHub", note: "Code, help and privacy", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
+                    link: URL(string: "https://github.com/tzachbon/halo-voice-assistant")!)
+                Outside(title: "Built on Mobile Dive", note: "By PallavAg, Apache 2.0", icon: "heart.fill", hue: .lilac,
                     link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
-                Outside(title: "X", note: "@pallavmac", icon: "at", hue: .lilac, link: URL(string: "https://x.com/pallavmac")!)
             }
-            Text("Mobile Dive \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
+            Text("Halo \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
                 .frame(maxWidth: .infinity).textSelection(.enabled)
         }
         .sheet(isPresented: $choosing, onDismiss: { mix = .saved }) {
@@ -297,16 +299,16 @@ private struct SettingsPrivacy: View {
     var body: some View {
         FlightSection(title: "Account and privacy",
             footer: brain.routed
-                ? "What your calls send and cost is under Your AI. Mobile Dive is an independent app."
-                : "Calls use your ChatGPT allowance. Mobile Dive is an independent app. Its experimental sign-in may appear as Codex.") {
+                ? "What your calls send and cost is under Your AI. Halo is an independent app."
+                : "Calls use your ChatGPT allowance. Halo is an independent app. Its experimental sign-in may appear as Codex.") {
             Outside(title: "Privacy", note: "What is shared, and with whom", icon: "hand.raised.fill", hue: .lilac,
-                link: URL(string: "https://mobile-dive.web.app/privacy")!)
+                link: URL(string: "https://github.com/tzachbon/halo-voice-assistant/tree/main/ios#what-it-shares")!)
             if signedIn {
                 Button { leaving = true } label: {
                     FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                .confirmationDialog("Sign out of Mobile Dive?", isPresented: $leaving, titleVisibility: .visible) {
+                .confirmationDialog("Sign out of Halo?", isPresented: $leaving, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive, action: signOut)
                 }
             }

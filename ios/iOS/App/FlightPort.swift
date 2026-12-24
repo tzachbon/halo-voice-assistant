@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 import Darwin
 import dnssd
@@ -62,7 +63,7 @@ enum FlightPort {
 
 /// All state is confined to one queue, which also delivers every callback.
 private final class PortSearch: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "Mobile Dive • pairing port")
+    private let queue = DispatchQueue(label: "Halo • pairing port")
     private let loopback = if_nametoindex("lo0")
     private var refs = [DNSServiceRef]()
     private var hints = FlightPort.Hints()
@@ -128,7 +129,7 @@ private final class PortSearch: @unchecked Sendable {
 
 /// Whether this phone already reaches itself at 10.7.0.1 through a VPN the
 /// owner is running. Clash, sing-box, Surge and similar apps can do this next
-/// to a normal connection, so Mobile Dive doesn't have to replace them.
+/// to a normal connection, so Halo doesn't have to replace them.
 enum LoopbackProbe {
     static let peer = "10.7.0.1"
 

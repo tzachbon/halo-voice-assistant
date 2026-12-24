@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import SwiftUI
 import UIKit
 
@@ -46,7 +47,7 @@ struct FlightGuide: View {
         }
         if model.signingIn { return "Return here after approving in Safari." }
         if offer { return "One small download lets Skydive tap, type and switch apps." }
-        if busy { return model.status.isEmpty ? "Keep Mobile Dive open." : model.status }
+        if busy { return model.status.isEmpty ? "Keep Halo open." : model.status }
         if !device.paired {
             return device.info.isEmpty
                 ? "Ask Skydive to open apps, tap and type. Pair this iPhone on Wi-Fi to get started."
@@ -63,7 +64,7 @@ struct FlightGuide: View {
     private var note: String {
         if busy { return "" }
         if fault != nil { return "" }
-        if repair { return "Approve Mobile Dive in Settings → Privacy & Security → Developer Mode." }
+        if repair { return "Approve Halo in Settings → Privacy & Security → Developer Mode." }
         let files = "Setup may download 20.5\u{00A0}MB and send device details to Apple."
         if !device.paired { return "Pairing stays on your iPhone. " + files }
         if offer { return "20.5 MB from GitHub or jsDelivr. Apple receives device details to approve setup." }
@@ -166,9 +167,9 @@ struct FlightGuide: View {
                     info("What it is", "iphone", .sky,
                         "Apple’s Developer Disk Image adds the controls Skydive needs. Use it only if you’re authorized to use Apple’s developer tools.")
                     info("Where it comes from", "arrow.down", .mint,
-                        "Mobile Dive downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
+                        "Halo downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
                     info("What Apple receives", "lock.shield.fill", .lilac,
-                        "For signing, Mobile Dive sends device identifiers directly to Apple. Your screen and microphone stay private during setup.")
+                        "For signing, Halo sends device identifiers directly to Apple. Your screen and microphone stay private during setup.")
                 }
                 Button("Check again") {
                     recheck = true

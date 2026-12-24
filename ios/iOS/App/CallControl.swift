@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import AppIntents
 import Foundation
 import Security
@@ -8,7 +9,7 @@ import ActivityKit
 
 enum CallDestination: String, AppEnum {
     case start, stop, refresh
-    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Mobile Dive call" }
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Halo call" }
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] {
         [.start: "Start a Call", .stop: "Stop Call", .refresh: "Refresh Call Status"]
     }
@@ -29,7 +30,7 @@ enum ControlVPN {
 /// The widget supplies the button. Only the main app hosts the call, even
 /// when iOS wakes it without bringing a window to the front.
 struct DiveControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Mobile Dive"
+    static let title: LocalizedStringResource = "Halo"
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static var supportedModes: IntentModes { .background }
     static var allowedExecutionTargets: IntentExecutionTargets { .main }

@@ -54,3 +54,10 @@ Spoken replies use FluidAudio by FluidInference and Paradee-8M by Sahil Mahendra
 
 Keyboard layouts are adapted from Unicode CLDR release 43, keyboards/osx.
 See iOS/App/Unicode-License.txt for the copyright notice and license.
+
+Halo for iPhone
+This folder is a modified copy of Mobile Dive (https://github.com/PallavAg/mobile-dive),
+revision 761c0b750521b134b60283cdeb2059842e9780c5. Changed for Halo: the name, icon and start picture, bundle
+identifiers, client names, links to the author's pages in the app, tests and documentation.
+Each changed source file says so in its first lines. Left out: the website, and with it
+Instrument Sans.

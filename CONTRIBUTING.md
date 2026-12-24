@@ -37,6 +37,8 @@ If you changed a session, a screen, the overlay or the glow, also run the device
 
 The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServerTest` needs a real voice server. `FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
 
+For `ios/` you need a Mac with Xcode 27.3, Rust and XcodeGen, and `make test` in `ios/`. See [Development](ios/Docs/Development.md). No Mac? GitHub tests and builds it for every pull request that changes it.
+
 [docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it.
 
 ## Find your way
@@ -45,7 +47,10 @@ The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServe
 |---|---|
 | `android/app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
 | `android/kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `android/app/` |
+| `ios/` | The start of the iPhone app, in Swift and Rust. See [its README](ios/README.md) |
 | `docs/` | The website (`index.html`) and developer notes |
+
+[GLOSSARY.md](GLOSSARY.md) explains the words that the code and the docs use.
 
 In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 
@@ -69,7 +74,7 @@ The code still uses Joyride's names, such as the `inc.fun.joyride` package. Plea
 - If you change what Halo shares or which permissions it uses, update the README, `docs/index.html` and the notice in `strings.xml` too.
 - Keep personal details out of tests, logs and screenshots.
 
-Contributions are under the [MIT License](LICENSE).
+Contributions are under the [MIT License](LICENSE), and in `ios/` under the [Apache License 2.0](ios/LICENSE).
 
 ## Release (maintainer)
 

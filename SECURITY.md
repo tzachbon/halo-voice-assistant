@@ -4,7 +4,7 @@ Halo can see the screen, control the phone, place calls and send texts, so pleas
 
 **[Report a vulnerability](https://github.com/tzachbon/halo-voice-assistant/security/advisories/new)** through GitHub. Don't open a public issue.
 
-Include the Halo version, the Android version, the steps, and what an attacker could do. Leave out sign-in codes, tokens and other people's details.
+Include the Halo version, the Android or iOS version, the steps, and what an attacker could do. Leave out sign-in codes, tokens and other people's details.
 
 Only the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) gets fixes.
 
@@ -17,5 +17,7 @@ Examples of what to report:
 - The ChatGPT sign-in, a server's API key or Halo's memory leaks out of the app.
 
 Text on the screen can trick the model that Halo uses, and Halo can't fully prevent that. The [README](README.md#use) says what can happen. Please do report it when such a text gets past one of Halo's own checks: a call or a message without your yes, a button that Halo leaves to you, or a change to its memory without your words or your yes.
+
+**iPhone:** the app in [`ios/`](ios/README.md) is an early copy of Mobile Dive and doesn't have Halo's checks yet. That it presses Send, Pay or Delete when its model decides to is known. Please report other problems in it here too.
 
 What Halo shares by design is listed in the [README](README.md#what-it-shares). Report problems in ChatGPT or Skydive itself to OpenAI.

@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 #if os(iOS)
 import UIKit
@@ -110,7 +111,7 @@ extension SessionNotices {
                 if question { desk.asked() }
             case .issue(let message):
                 key = "issue"
-                content.title = "Mobile Dive"
+                content.title = "Halo"
                 content.body = message
             }
             content.threadIdentifier = "mobile-dive-live"
