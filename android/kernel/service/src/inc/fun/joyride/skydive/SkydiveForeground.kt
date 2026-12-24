@@ -640,7 +640,7 @@ class SkydiveForeground : android.app.Service() {
 
     private fun say(line: Line) {
         told = shown(line)
-        asks = '?' in told
+        asked(told)
         spoken.result {
             confirmation.close()
             utter(line)
@@ -674,7 +674,7 @@ class SkydiveForeground : android.app.Service() {
     /** An answer in the model's own words. */
     internal fun answer(text: String) {
         if (active !== this || text.isBlank()) return
-        asks = '?' in text
+        asked(text)
         spoken.reply(text) { if (peer?.speak(text) != true) speech?.reply(text) }
         controls?.announce(text)
     }
@@ -687,8 +687,13 @@ class SkydiveForeground : android.app.Service() {
     /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, or a no while it still works. */
     internal fun urgent(speech: String) = Consent.closes(speech) || busy && Consent.objects(speech)
 
+    private var asksUntil = 0L
     /** Whether Halo's last words held a question, so what comes next can be the answer, also when it sounds like a request. */
-    internal var asks = false
+    private val asks get() = SystemClock.uptimeMillis() < asksUntil
+    /** Halo said [text]. Nobody answers a question much later. */
+    internal fun asked(text: String) {
+        asksUntil = if ('?' in text) SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L else 0L
+    }
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
     internal fun instant(speech: String): Instant? {

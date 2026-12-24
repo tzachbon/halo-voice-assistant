@@ -84,6 +84,58 @@ class LiveTurnsTest {
         assertEquals(listOf("Go back" to "", "Describe the screen" to "what is this"), work)
     }
 
+    /** "What does the mail say" can arrive only after "go home" was done, and is still a request. */
+    @Test fun aLateRequestSurvivesASimpleOne() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "go home")
+        assertEquals(listOf("go home" to "go home"), work)
+        handover("d1", "t1", "Read the mail")
+        assertEquals("Read the mail" to "", work.last())
+        assertEquals(0, closed("d1"))
+        handover("d2", "t2", "Go home")
+        assertEquals(2, work.size)
+        assertEquals(1, closed("d2"))
+    }
+
+    /** The simple one still waits for its own sentence. */
+    @Test fun aSimpleRequestSurvivesALateOne() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        handover("d1", "t2", "Go back")
+        handover("d2", "t1", "Read the mail")
+        assertEquals(listOf("Read the mail" to ""), work)
+        turn("turn.done", "t2", "go back")
+        assertEquals(listOf("Read the mail" to "", "go back" to "go back"), work)
+        assertEquals(0, closed("d1"))
+    }
+
+    /** The words of the older sentence are not those of the new one. */
+    @Test fun twoOpenSentencesLoseNothing() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "go home")
+        assertTrue(work.isEmpty())
+        handover("d1", "t1", "Go home")
+        assertEquals(listOf("Go home" to "go home"), work)
+        turn("turn.done", "t2", "what is this")
+        handover("d2", "t2", "Describe the screen")
+        assertEquals("Describe the screen" to "what is this", work.last())
+        turn("turn.created", "t3")
+        turn("turn.created", "t4")
+        handover("d4", "t4", "Go back")
+        turn("turn.done", "t3", "what time is it")
+        assertEquals(2, work.size)
+        turn("turn.done", "t4", "go back")
+        assertEquals("go back" to "go back", work.last())
+        assertEquals(3, work.size)
+    }
+
     @Test fun aSimpleRequestIsNeverLost() {
         turns.simple = { Instant.read(it) != null }
         // Without an end of the sentence.
@@ -123,7 +175,10 @@ class LiveTurnsTest {
         turns.read("Hey, how can I help?")
         says("Hey, how can I help?")
         says("One moment.")
+        // Before the user has said anything, it is the greeting in other words.
+        says("Hello, what can I do for you?")
         assertEquals(0, asked)
+        user("text Dana")
         says("What should I write to Dana?")
         assertEquals(1, asked)
     }

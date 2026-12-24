@@ -46,6 +46,13 @@ internal data class Instant(val verb: String, val app: String = "") {
         }
 
         private val all = Regex("apps?|ה?אפליקצי(?:ה|ות|ית)")
+        private const val ANYTHING = "anything|everything|something|כלום|משהו|הכול|הכל|דבר"
+        private val anything = Regex(ANYTHING)
+        private val opening = Regex("$ANYTHING|open(?:s|ed|ing)?|launch(?:es|ed|ing)?|ש?פות[חל]\\S*|ל?פתוח|ת?פתחי?|פתיחה")
+        private val asking = Regex("ask|asks|asking|confirm|check|permission|ת?שאלי?|לשאול|אישור|רשות|לאשר")
+        private val meaning = Regex("say|says|saying|mean|means|meaning|call|כש?אני|אומר|אומרת|אגיד|הכוונה|מתכוון|מתכוונת|זה|זאת|אומר")
+        private val homes = Regex("home|[הבל]?בית|הביתה")
+        private val backs = Regex("back|אחורה|חזור|חזרה|תחזור|תחזרי")
         // "בשעון" is "in the clock".
         private val prefix = Regex("^[הבלמשכו]")
 
@@ -55,13 +62,18 @@ internal data class Instant(val verb: String, val app: String = "") {
          */
         fun Instant.taught(label: String, notes: List<String>) = notes.any { note ->
             val words = Names.words(note)
-            if (verb != "open") Regex("(?:^| )(?:${if (verb == "home") HOME else BACK})(?: |$)").containsMatchIn(words.joinToString(" "))
-            // "Ask me before you open apps" is about all of them.
+            // "Ask me before you open anything".
+            if (words.any(asking::matches) && words.any((if (verb == "open") opening else anything)::matches)) true
+            // "Home means Waze" is about it, and "my home address" is not.
+            else if (verb != "open") Regex("(?:^| )(?:${if (verb == "home") HOME else BACK})(?: |$)").containsMatchIn(words.joinToString(" ")) ||
+                words.any(meaning::matches) && words.any((if (verb == "home") homes else backs)::matches)
             else words.any(all::matches) || (1..maxOf(3, Names.words(label).size)).any { size -> words.windowed(size).any { run ->
                 listOf(run.joinToString(" ")).flatMap { listOf(it, it.replace(prefix, "")) }.any { same(it, label) || same(it, app) || same(app, it) } } }
         }
 
+        // Not at every space: the status bar always says something like "Phone three bars".
+        private val parts = Regex("[,:()\\n\\d]|\\b(?:button|tab)\\b", RegexOption.IGNORE_CASE)
         /** Whether [text] on a page is a button or tab called [label], such as "Messages, 3 unread". */
-        fun shows(text: String, label: String) = text.split(',', ':', '(', ')', '\n').any { same(it, label) }
+        fun shows(text: String, label: String) = same(text, label) || text.split(parts).any { same(it, label) }
     }
 }

@@ -138,7 +138,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asks = true } } }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -488,10 +488,30 @@ class ConversationTest {
         assertEquals(2, asked.size)
     }
 
+    /** What Halo is doing can need it, so the model decides what becomes of the request before. */
+    @Test fun liveASimpleRequestDuringATaskIsForTheModel() {
+        named()
+        val home = front
+        answers.add {
+            SystemClock.sleep(2_000)
+            answer("reply" to """{"text":"The old answer."}""")
+        }
+        user("what is on the screen")
+        model("d1", "Describe the screen")
+        waitFor("the first request") { asked.size == 1 }
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d2", "Open the Clock app")
+        hears("Okay.")
+        assertEquals(2, asked.size)
+        assertEquals(home, front)
+    }
+
     /** The voice model can ask something in its own words, and what sounds like a request can be the answer. */
     @Test fun liveAnAnswerToTheVoicesOwnQuestionIsForTheModel() {
         named()
         val home = front
+        user("text Dana")
         driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
         next("reply" to """{"text":"Okay."}""")
         user("open the clock")

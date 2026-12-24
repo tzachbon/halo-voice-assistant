@@ -133,6 +133,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     // Whether [waiting] is a simple request. It usually arrives a second before the user's sentence ends, and that can go on with "and tell me the time".
     private var early = false
     private var talking = false
+    // Whether the user has said anything yet. What the voice model asks before that is its greeting.
+    private var greeted = false
     // Whether work for this turn began already.
     private var started = false
     private var turn = ""
@@ -196,7 +198,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun heardModel(kind: String, text: String) {
         voiced = if (kind == "turn.created") "" else voiced + text
         // Halo knows about its own questions, and the greeting is none.
-        if ('?' in text && !covers(own, voiced)) asked()
+        if ('?' in text && greeted && !covers(own, voiced)) asked()
         val mine = reading ?: return last?.let {
             it.said += text
             if (!it.covered) { last = null; it.told(false) }
@@ -228,6 +230,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 if (early) release()
                 handled = false
                 started = false
+                greeted = true
+                // Without an ID, it stands only for the last turn.
+                dealt.remove("")
                 talking = true
                 turn = event.optJSONObject("turn")!!.optString("id")
                 talks(true)
@@ -243,8 +248,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
             "turn.done" -> event.optJSONObject("turn")?.let {
                 if (it.optString("role") == "user") {
                     reading?.let(::expire)
-                    talking = false
-                    heard(it.optString("transcript").trim())
+                    val older = it.optString("id").ifEmpty { turn } != turn
+                    if (!older) talking = false
+                    heard(it.optString("transcript").trim(), older)
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
                     if (!asking()) last = null
@@ -257,33 +263,37 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 val text = (0 until parts.length()).joinToString(" ") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim()
                 val id = item.optString("id")
                 if (id.isEmpty() || item.optString("target", "client") != "client") return
-                val from = item.optString("user_bidi_turn_id")
+                val from = item.optString("user_bidi_turn_id").ifEmpty { turn }
+                // It can come 15 seconds after its sentence, when the user has already said something else.
+                val late = from != turn
                 when {
                     handled || from in dealt -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
                     asking() || pending() -> { hold(id, text); early = false }
-                    talking && !started && (from.isEmpty() || from == turn) && simple(text) -> {
+                    talking && !started && !late && simple(text) -> {
                         hold(id, text)
                         early = true
                         later(END_MS) { if (early && waiting?.first == id) release() }
                     }
                     else -> {
                         // This one says more about the same sentence.
-                        if (early) { waiting?.let { drop(it.first) }; waiting = null; early = false }
-                        start(id, text)
+                        if (early && !late) { waiting?.let { drop(it.first) }; waiting = null; early = false }
+                        start(id, text, late)
                     }
                 }
             }
         }
     }
 
-    private fun heard(text: String) {
-        val alone = !started && simple(text)
+    /** [older] is a sentence that ended only after the next one began. Halo never saw that happen, so it only has to be safe. */
+    private fun heard(text: String, older: Boolean) {
+        // The request that waits belongs to the new sentence. This one still arrives by itself.
+        if (older && early && !closes(text)) return
+        val alone = !older && !started && simple(text)
         if (early && !alone && !asking() && !pending() && !closes(text)) {
             if (text.isEmpty()) return release()
             // The voice model had heard only the beginning, so the whole sentence goes to work, and the rest it hands over is a repeat.
-            handled = true
-            if (turn.isNotEmpty()) dealt.add(turn)
+            dealt.add(turn)
             said = text
             return release("$text\n(The voice model understood: ${waiting?.second})")
         }
@@ -300,8 +310,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val answer = open && begun || pending()
         val held = waiting.also { waiting = null }
         if (answer || closes(text) || alone) {
-            handled = true
-            if (alone && turn.isNotEmpty()) dealt.add(turn)
+            // Only a repeat of this sentence is dropped, not an earlier request that comes late.
+            if (alone) dealt.add(turn) else handled = true
             said = ""
             current = held?.first
             return work(text, text)
@@ -329,8 +339,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         start(id, text ?: request)
     }
 
-    private fun start(id: String, text: String) {
-        started = true
+    private fun start(id: String, text: String, late: Boolean = false) {
+        if (!late) started = true
         current?.let(::drop)
         current = id
         work(text.ifEmpty { said }, said)
