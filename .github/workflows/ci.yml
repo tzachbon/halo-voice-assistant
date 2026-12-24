@@ -60,16 +60,22 @@ jobs:
           target: google_apis
           arch: x86_64
           ram-size: 3072M
-          cores: 4
+          cores: 2
           # The tests check that Halo's dots move.
           disable-animations: false
           # The screen of a small phone, and a keyboard on it. The first line removes what avdmanager chose.
           pre-emulator-launch-script: |
             sed -i -E '/^hw\.(lcd\.(width|height|density)|keyboard|cpu\.ncore) *=/d' ~/.android/avd/test.avd/config.ini
-            printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nhw.keyboard=no\nhw.cpu.ncore=4\n' >> ~/.android/avd/test.avd/config.ini
+            printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nhw.keyboard=no\nhw.cpu.ncore=2\n' >> ~/.android/avd/test.avd/config.ini
           emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
           script: |
             adb shell wm size
+            # Right after the start the emulator is busy, and "System UI isn't responding" would cover every test.
+            adb shell settings put global hide_error_dialogs 1
+            for i in $(seq 60); do [ "$(adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 5; done; adb shell cat /proc/loadavg
+            adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; adb shell input keyevent KEYCODE_HOME; sleep 5
+            adb exec-out screencap -p > screen-before.png; adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
             nohup adb logcat -v time -s TestRunner AndroidRuntime:E > device-tests.txt 2>&1 &
             ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000 -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
       # Gradle names no test before all of them ended, so this shows which one hangs.
@@ -82,3 +88,4 @@ jobs:
           path: |
             app/build/reports/androidTests/connected
             device-tests.txt
+            screen-before.png
