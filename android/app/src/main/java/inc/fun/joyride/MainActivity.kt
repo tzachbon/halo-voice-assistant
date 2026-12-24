@@ -699,13 +699,17 @@ class MainActivity : ComponentActivity() {
     private fun launchers() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.ResolveInfoFlags.of(0))
         .map { it.activityInfo.packageName }.toSet() - packageName
 
+    private var readingApps = false
     /** Reading every name takes a moment, so it is not done on the main thread. */
     private fun chooseSendApps() {
+        // A second list would open later with the older choice.
+        if (readingApps) return
+        readingApps = true
         val chosen = look.sendApps
         loginScope.launch {
             val apps = launchers().mapNotNull { id -> runCatching { id to packageManager.getApplicationLabel(packageManager.getApplicationInfo(id, 0)).toString() }.getOrNull() }
                 .sortedWith(compareBy({ it.first !in chosen }, { it.second.lowercase() }))
-            withContext(Dispatchers.Main) { if (!isDestroyed && page == Page.SETTINGS && !live && dialog?.isShowing != true) chooseSendApps(chosen, apps) }
+            withContext(Dispatchers.Main) { readingApps = false; if (!isDestroyed && page == Page.SETTINGS && !live && dialog?.isShowing != true) chooseSendApps(chosen, apps) }
         }
     }
 

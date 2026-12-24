@@ -209,10 +209,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private suspend fun go(question: Question) {
         if (question.presses) owner.agreeing = question
+        // Whether the time ran out before the touch. After it, Halo says itself what came of it.
+        var late = false
         val shows = try {
             withTimeoutOrNull(if (question.presses) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+                .also { late = it == null && owner.agreeing === question }
         } finally { if (owner.agreeing === question) owner.agreeing = null }
-        if (shows == null && question.presses) owner.tell(Phrases.notPressed)
+        if (late) owner.tell(Phrases.notPressed)
         if (shows != true) return
         delay(SETTLE_MS)
         work("${question.after} Do what is left of the request, if anything: $doing", null, doing)

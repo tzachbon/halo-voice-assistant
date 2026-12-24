@@ -532,7 +532,7 @@ class SkydiveForeground : android.app.Service() {
             return false
         }
         controls?.point(x.toFloat(), y.toFloat(), false)
-        Diary.note("critical ${if (kind) "named" else "flagged"}")
+        Diary.note("critical ${if (kind || sends) "named" else "flagged"}")
         // The list changed while the model was thinking, so this is not what it saw. The next picture lets it try again. A number can count down there.
         // Where Halo could not read all of the page, it only circles what stands there now.
         if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
@@ -589,10 +589,14 @@ class SkydiveForeground : android.app.Service() {
                         Diary.note("agreed press skipped, because the screen changed")
                         say(Phrases.screenChanged)
                         done(false)
-                    } else gesture!!.apply("click", p, w, h) { ok ->
-                        Diary.note("agreed press ${if (ok) "done" else "refused"}")
-                        if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed)
-                        done(ok)
+                    } else {
+                        // From here on, nothing can take it back.
+                        agreeing = null
+                        gesture!!.apply("click", p, w, h) { ok ->
+                            Diary.note("agreed press ${if (ok) "done" else "refused"}")
+                            if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed)
+                            done(ok)
+                        }
                     }
                 }
             }

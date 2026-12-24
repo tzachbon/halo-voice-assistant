@@ -105,14 +105,15 @@ internal object Critical {
 
     /**
      * Whether the name of a button gives away that it does something critical.
-     * A wrong match ends the request, and the user has to tap and say "go on". A miss presses the button.
+     * A wrong match ends the request, and the user has to tap and say "go on". A miss presses the button. So a chat row that is taken for a button is fine,
+     * and no rule may let a button go to avoid that.
      */
     fun of(label: String) = of(label, anywhere = true)
 
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
-        texts.singleOrNull()?.takeIf { ", " in it && ('?' in it || clock.matches(it.substringAfterLast(", ").trim())) }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
+        texts.singleOrNull()?.takeIf { '?' in it && ", " in it }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
         // A price or a number beside the name doesn't make it a row.
         fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
@@ -127,13 +128,15 @@ internal object Critical {
     private val opening = words("agree confirm accept continue review proceed finish אישור אשר המשך סיים סיום")
     private val paid = words("pay שלם שלמי שלמו לשלם")
     /** "Save and pay" is a button wherever it stands. "Go and pay rent" is what someone wrote, and "Continue and buy" is not. */
-    private fun pays(text: String) = Names.words(text.replace("&", " and ")).let { all ->
-        // A price or "now" can follow: "Save and pay ₪89".
-        val last = pieces.findAll(text).map { it.value }.toList().let { parts -> all.size - 1 - all.asReversed().takeWhile { word ->
-            word.all(Char::isDigit) || word == "now" || word == "עכשיו" || word in amounts || parts.any { it.lowercase() == word && currency(it) } }.size }
+    private fun pays(text: String): Boolean {
+        val all = Names.words(text.replace("&", " and "))
+        if (all.firstOrNull() in asking) return false
+        val coins = pieces.findAll(text).map { it.value }.filter(::currency).flatMap(Names::words).toSet()
+        // A price, "now" or a way to pay can follow: "Save and pay ₪1,234.50" or "Agree and pay with Google Pay".
+        fun ends(i: Int) = all.getOrNull(i + 1) == "with" || all.drop(i + 1).all { word -> word.all(Char::isDigit) || word == "now" || word == "עכשיו" || word in amounts || word in coins }
         // "בריא ושלם" is "safe and sound".
-        fun counts(i: Int, word: String) = all[0] in opening && (word in joined || word in plain) || word in paid && i == last && all[i - 1] !in setOf("בריא", "בריאה")
-        all.size <= LONGEST && all.firstOrNull() !in asking && (1 until all.size).any { i -> all[i - 1] == "and" && counts(i, all[i]) || and(all[i]).let { it != all[i] && counts(i, it) } }
+        fun counts(i: Int, word: String) = all[0] in opening && (word in joined || word in plain) || word in paid && ends(i) && all[i - 1] !in setOf("בריא", "בריאה")
+        return (1 until minOf(all.size, LONGEST)).any { i -> all[i - 1] == "and" && counts(i, all[i]) || and(all[i]).let { it != all[i] && counts(i, it) } }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
@@ -158,7 +161,7 @@ internal object Critical {
         val slider = all.firstOrNull() in sliding
         // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.
         val bare = all.dropWhile { it == "yes" || it == "כן" }
-        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (anywhere || bare.firstOrNull() in plain) bare else all
+        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (all.take(2) == listOf("tap", "to")) all.drop(2) else if (anywhere || bare.firstOrNull() in plain) bare else all
         if (words.isEmpty()) return false
         val short = words.size <= LONGEST
         // "Place my order" is "place order".
@@ -194,7 +197,6 @@ internal object Critical {
     private val cents = Regex("\\d[\\d,.\\s]*[.,]\\d{2}")
     private val date = Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{2}")
     private val time = Regex("(?:[01]?\\d|2[0-3])\\.[0-5]\\d")
-    private val clock = Regex("(?:[01]?\\d|2[0-3])[:.][0-5]\\d(?: ?[AaPp]\\.?[Mm]\\.?)?")
     /** Whether [word] is a currency, also in small letters. */
     private fun code(word: String) = word.uppercase().let { it in codes && it !in doubled }
     /** The same for every way to write one beside a number. */
