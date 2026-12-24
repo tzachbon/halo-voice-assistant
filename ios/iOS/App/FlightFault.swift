@@ -157,7 +157,7 @@ extension FlightFault {
                 "Tap Try again."], fix: .prepare)
     static let denied = Self(code: 47, title: "Apple didn’t approve this version",
         message: "Apple’s signing server declined these control files for this iPhone.",
-        steps: ["Check TestFlight for a newer Halo.",
+        steps: ["Check for a newer version of Halo.",
                 "If you’re on an iOS beta, support may arrive after Apple’s next release."], fix: .prepare)
     static let install = Self(code: 48, title: "iOS didn’t install the controls",
         message: "Apple approved the files, but iOS didn’t confirm the installation. Halo won’t repeat it without checking first.",
@@ -233,7 +233,7 @@ extension FlightFault {
                         "To use another account, sign out in Halo and connect ChatGPT again."]).traced(trouble.note)
         case .setup:
             message = "Skydive didn’t accept how Halo started the call."
-            steps = ["Update Halo in TestFlight, then try again.",
+            steps = ["Update Halo, then try again.",
                      "If it’s up to date, tap Details and send the report."]
         case .expired:
             message = "The call reached the longest time Skydive allows."

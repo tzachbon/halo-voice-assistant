@@ -33,12 +33,14 @@ body:
     id: providers
     attributes:
       label: Your providers
-      description: Vision and intelligence first, then voice. See Settings → Providers.
+      description: Vision and intelligence first, then voice. See Settings → Providers, or Your AI on an iPhone.
       options:
         - ChatGPT and ChatGPT
         - ChatGPT and Self-hosted
         - Self-hosted and ChatGPT
         - Self-hosted and Self-hosted
+        - "iPhone: Skydive"
+        - "iPhone: OpenRouter"
         - Setup didn't get that far
     validations:
       required: true

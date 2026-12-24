@@ -57,7 +57,7 @@ A report has fixed words and numbers only. It never contains names, addresses, a
 | `Call` | How long the call ran, with counts of taps, app switches and errors from Skydive |
 | `skydive-said · limit_exceeded backlog` | Skydive reported an error. The first word is its own name for it, the second is what Halo made of it |
 
-Send it with [a new issue](https://github.com/tzachbon/halo-voice-assistant/issues/new) or through TestFlight feedback. Say what you were doing and whether a restart helped.
+Send it with [a new issue](https://github.com/tzachbon/halo-voice-assistant/issues/new). Say what you were doing and whether a restart helped.
 
 ## Pairing
 
@@ -357,7 +357,7 @@ The request goes to `gs.apple.com` over HTTPS and contains identifiers for this 
 
 Apple’s signing server declined these control files for this iPhone.
 
-1. Check TestFlight for a newer Halo.
+1. Check for a newer version of Halo.
 2. If you’re on an iOS beta, support may arrive after Apple’s next release.
 
 ### MD-48

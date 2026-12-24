@@ -13,7 +13,7 @@ import WidgetKit
 
 private struct CallActivityWidget: Widget {
     private var icon: some View {
-        Image(.skydive).foregroundStyle(.cyan)
+        Image(systemName: "circle.circle.fill").foregroundStyle(.cyan)
     }
 
     private var stop: some View {
@@ -71,7 +71,7 @@ struct CallButton: ControlWidget {
         StaticControlConfiguration(kind: CallControl.kind, provider: Provider()) { phase in
             ControlWidgetButton(action: DiveControlIntent(phase.action)) {
                 switch phase {
-                case .idle: Label("Start a Call", image: .skydive)
+                case .idle: Label("Start a Call", systemImage: "circle.circle.fill")
                 case .starting: Label("Cancel Start", systemImage: "xmark.circle.fill")
                 case .live: Label("Stop Call", systemImage: "stop.circle.fill")
                 case .stopping: Label("Ending Call…", systemImage: "hourglass")

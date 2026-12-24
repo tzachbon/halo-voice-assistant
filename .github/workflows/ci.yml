@@ -31,8 +31,9 @@ jobs:
       - if: github.event_name == 'pull_request'
         id: find
         run: |
-          # A file that moved away counts at its old place too.
-          files=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)
+          set -o pipefail
+          # A file that moved away counts at its old place too. With -z, Git doesn't put quotes around unusual names.
+          files=$(git diff -z --no-renames --name-only HEAD^1 HEAD | tr '\0' '\n')
           has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
           # The Android tests also read the files at the root.
           echo "android=$(has '^(android|shared|fastlane|\.github)/|^(CHANGELOG\.md|LICENSE|NOTICE)$')" >> "$GITHUB_OUTPUT"
@@ -79,10 +80,8 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --target aarch64-apple-ios
           brew install --quiet xcodegen
       - run: bash Tools/prepare.sh
-      # Xcode can come without these two, and the app has Metal shaders.
-      - run: |
-          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-          xcodebuild -showdestinations -project build/TestFlight/src/MobileDive.xcodeproj -scheme MobileDive | grep 'platform:iOS, .*error:' && xcodebuild -downloadPlatform iOS || true
+      # The app has Metal shaders, and GitHub's Xcode comes without their compiler.
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       # Nobody's signing key is here, so this only shows that the app builds.
       - working-directory: ios/build/TestFlight/src
         run: |

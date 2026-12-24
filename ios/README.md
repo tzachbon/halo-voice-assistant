@@ -17,7 +17,7 @@
 - A Mac with Xcode 27.3 and a **paid** Apple developer account. The app contains a local VPN, and Apple doesn't let free accounts sign one.
 - For now, a ChatGPT account with Skydive access, or OpenRouter
 
-At every start, iOS asks what to share. Choose **Share Entire Screen**. The local VPN only connects the iPhone to itself, but iOS turns off any other VPN, such as Tailscale, during a session. The exception is a VPN that can carry the connection itself, see [Keep your own VPN](Docs/Troubleshooting.md#keep-your-own-vpn).
+At every start, iOS asks what to share. Choose **Share Entire Screen**. The local VPN only connects the iPhone to itself, but iOS turns off any other VPN, such as Tailscale, during setup, connection checks and sessions. The exception is a VPN that can carry the connection itself, see [Keep your own VPN](Docs/Troubleshooting.md#keep-your-own-vpn).
 
 ## Build
 
