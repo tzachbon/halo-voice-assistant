@@ -92,7 +92,7 @@ jobs:
           (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo fetch --locked)
           make extended
           # The library that reads the screen has tests of its own.
-          (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo test --locked -p ictl-ax guard:: | tee /dev/stderr | grep -q 'ok. [1-9][0-9]* passed')
+          (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo test --locked -p ictl-ax guard:: | tee /dev/stderr | grep -q 'ok. 1[0-9] passed')
 
   # Slow, so it runs once each time a maintainer adds the label "device tests". Later pushes were not looked at yet, so they need it again.
   device:

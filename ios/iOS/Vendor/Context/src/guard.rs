@@ -20,6 +20,7 @@ const LIMIT: usize = 1500;
 const OVER_LIMIT: usize = 200;
 
 // XCUIElementType
+const ICON: i64 = 44;
 const TEXT_FIELD: i64 = 49;
 const SECURE_FIELD: i64 = 50;
 const TEXT_VIEW: i64 = 52;
@@ -109,7 +110,10 @@ fn pressed(e: &Element) -> bool {
 }
 /// Whether a touch could mean this element, so its place has to be known
 fn matters(e: &Element) -> bool {
-    pressed(e) || !e.label.trim().is_empty()
+    pressed(e) || field(e) || !e.label.trim().is_empty()
+}
+fn field(e: &Element) -> bool {
+    matches!(e.xc_type, TEXT_FIELD | SECURE_FIELD | TEXT_VIEW) || e.traits & (trait_bit::SECURE | trait_bit::TEXT_FIELD | trait_bit::SEARCH_FIELD) != 0
 }
 fn solid(frame: Option<Frame>) -> Option<Frame> {
     frame.filter(|(x, y, w, h)| [x, y, w, h].iter().all(|n| n.is_finite()) && *w >= 0.0 && *h >= 0.0)
@@ -119,6 +123,12 @@ impl Screen {
     /// Processes in the app's tree that are not the app. Their frames mean different things.
     pub fn strangers(&self) -> HashSet<i64> {
         self.app.iter().map(Element::pid).filter(|p| *p != self.pid).collect()
+    }
+
+    /// Whether this is the Home Screen. SpringBoard is also in front while it asks something over an app, as for Face ID.
+    /// Then there are no icons, and nothing without a place is a widget.
+    pub fn home(&self, board: i64) -> bool {
+        self.pid == board && self.app.iter().any(|e| e.xc_type == ICON)
     }
 
     /// Places everything. `web` are WebKit's page processes, whose frames are on the screen already. Every other process
@@ -488,10 +498,38 @@ mod tests {
         things.push(Thing { pid: BOARD, ..thing(510, 500, "Clock", 44, (20.0, 100.0, 60.0, 60.0)) });
         things.push(Thing { pid: 77, ..thing(80, 500, "Play", 9, (5.0, 5.0, 30.0, 30.0)) });
         let screen = read(&phone(things, vec![BOARD]).await, BOARD, &mut None, Duration::from_secs(3)).await.unwrap();
-        assert!(screen.over.is_empty());
+        assert!(screen.over.is_empty() && screen.home(BOARD) && !screen.home(APP));
         let (spots, gaps) = screen.spots(&HashSet::new(), true);
         assert_eq!((found(&spots, "Play").frame, found(&spots, "Clock").frame.is_some(), gaps.len()), (None, true, 0));
         assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced"]);
+    }
+
+    #[tokio::test]
+    async fn a_question_of_the_system_is_not_the_home_screen() {
+        let mut things = board();
+        things.push(Thing { pid: BOARD, ..thing(530, 500, "Cancel", 9, (60.0, 440.0, 280.0, 60.0)) });
+        let screen = read(&phone(things, vec![BOARD]).await, BOARD, &mut None, Duration::from_secs(3)).await.unwrap();
+        assert!(!screen.home(BOARD));
+    }
+
+    #[tokio::test]
+    async fn a_field_without_a_name_or_place_is_a_gap() {
+        for (kind, traits) in [(50, 0), (49, 0), (1, trait_bit::SECURE)] {
+            let lost = Thing { frame: None, traits, ..thing(3, 1, "", kind, (0.0, 0.0, 0.0, 0.0)) };
+            let screen = look(vec![app(), thing(2, 1, "Milk", 48, (0.0, 0.0, 10.0, 10.0)), lost]).await;
+            assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced"], "{kind}");
+        }
+    }
+
+    #[test]
+    fn an_empty_order_does_not_hide_the_children() {
+        let child = Obj::Object {
+            class: "AXPTranslationObject".into(),
+            fields: vec![("pid".into(), Obj::Int(APP.into())), ("objectID".into(), Obj::Int(2))],
+        };
+        let list = |of| Obj::Array(of);
+        let attrs = Obj::Dict(vec![(Obj::Int(attr::NAVIGATION_ORDER), list(vec![])), (Obj::Int(attr::CHILDREN), list(vec![child]))]);
+        assert_eq!(tree::element(None, &attrs, None, 0).1.len(), 1);
     }
 
     #[tokio::test]

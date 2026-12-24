@@ -107,7 +107,10 @@ import AVFAudio
     #endif
     private func dial()->any PhoneCall {
         #if DEBUG
-        if reading {return ReadingCall {[weak self] in await self?.driver?.elements()}}
+        if reading {
+            return ReadingCall(look:{[weak self] in await self?.driver?.elements()},
+                               front:{[weak self] in await self?.driver?.current(budget:600)?.pid})
+        }
         #endif
         return brain.routed ? RouterCall(setup:.saved) : PhoneSession()
     }
@@ -238,9 +241,6 @@ import AVFAudio
         guard PairStore.present else {explain(.pairSaved);return}
         guard AVAudioApplication.shared.recordPermission != .denied else {explain(.microphone);return}
         fresh()
-        #if DEBUG
-        reading=false
-        #endif
         begin(test:false)
     }
     func checkConnection(){
@@ -248,7 +248,12 @@ import AVFAudio
         fresh()
         begin(test:true)
     }
-    private func fresh(){tries=0;prepared=false;resume=false;follow=nil}
+    private func fresh(){
+        tries=0;prepared=false;resume=false;follow=nil
+        #if DEBUG
+        reading=false
+        #endif
+    }
     /// The owner came back after sorting out what stopped setup.
     private func again(_ fault:FlightFault){
         guard app.isProtectedDataAvailable,PairStore.present else {return}

@@ -43,6 +43,8 @@ struct ScreenElement: Decodable, Equatable, Sendable {
     var field: Bool { [45, 49, 50, 52].contains(type) || traits & (1 << 10 | 1 << 18) != 0 }
     var search: Bool { type == 45 || traits & 1 << 10 != 0 }
     var named: Bool { label.contains { !$0.isWhitespace } }
+    /// Nobody can press what has no size, so its place is as good as unknown.
+    var placed: Bool { frame.map { $0.width >= 1 && $0.height >= 1 } ?? false }
 }
 
 /// The screen at one moment.
@@ -62,8 +64,10 @@ struct ScreenReading: Decodable, Sendable {
     /// What a touch at this point can reach. An alert takes every touch, and a banner only the ones on it.
     func reachable(at p: CGPoint, screen: CGSize) -> [Int] {
         let over = elements.indices.filter { elements[$0].over }
-        let whole = over.contains { elements[$0].alert || (elements[$0].frame.map { $0.width * $0.height > screen.width * screen.height * 0.9 } ?? false) }
-        if whole || over.contains(where: { elements[$0].frame?.contains(p) ?? false }) { return over }
+        func full(_ i: Int) -> Bool { elements[i].frame.map { $0.width * $0.height > screen.width * screen.height * 0.9 } ?? false }
+        // A window without a name that fills the screen is only what a banner stands in.
+        let real = over.filter { elements[$0].named || elements[$0].pressable || !full($0) }
+        if real.contains(where: { elements[$0].alert || full($0) || elements[$0].frame?.contains(p) ?? false }) { return over }
         return elements.indices.filter { !elements[$0].over }
     }
     func parents(of i: Int) -> Set<Int> {

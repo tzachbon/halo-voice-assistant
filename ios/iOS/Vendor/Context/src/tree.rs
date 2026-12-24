@@ -225,7 +225,8 @@ pub fn element(
         }
         e.identifier = name.to_owned();
     }
-    let kids = nav_order.or(children).map(|l| l.iter().filter_map(object_ref).collect()).unwrap_or_default();
+    // An empty order says nothing about the children.
+    let kids = nav_order.filter(|l| !l.is_empty()).or(children).map(|l| l.iter().filter_map(object_ref).collect()).unwrap_or_default();
     (e, kids)
 }
 

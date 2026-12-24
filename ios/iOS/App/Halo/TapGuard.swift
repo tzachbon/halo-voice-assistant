@@ -68,16 +68,28 @@ enum TapGuard {
     private static func touch(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ p: CGPoint) -> Outcome? {
         let reach = now.reachable(at: p, screen: screen)
         if reach.contains(where: { now.elements[$0].secure && now.elements[$0].frame?.contains(p) ?? false }) { return .left(password) }
-        // Widgets have no place, so one can be wherever no icon is.
-        if now.home, !reach.contains(where: { now.elements[$0].pressable && now.elements[$0].frame?.contains(p) ?? false }) {
+        // Widgets have no place, so one can be wherever no icon is. iOS can also list one as a large icon, with things in it that have no place.
+        if now.home, !reach.contains(where: { i in
+            let e = now.elements[i]
+            return e.pressable && e.frame.map { $0.contains(p) && $0.width * $0.height < screen.width * screen.height * 0.05 } ?? false
+                && !now.elements.indices.contains { !now.elements[$0].placed && now.parents(of: $0).contains(i) }
+        }) {
             return .left("a widget could be there, and Halo can't read those")
         }
-        if let keys = keyboard(now), keys.contains(p) {
-            let key = reach.first { now.elements[$0].key && now.elements[$0].frame?.contains(p) ?? false }.map { now.elements[$0].label }
+        // An important button that is nowhere could be here, unless another button is.
+        if !now.home, !reach.contains(where: { now.elements[$0].pressable && now.elements[$0].named && now.elements[$0].frame?.contains(p) ?? false }),
+           let lost = now.elements.first(where: { $0.pressable && !$0.placed && (users([$0.label], front.app) || ButtonWords.writes($0.label)) }) {
+            return .left("“\(lost.label)” is on this page, and iOS doesn't say where")
+        }
+        if let keys = keyboard(now), keys.contains(p), !reach.contains(where: { now.elements[$0].pressable && !now.elements[$0].key && now.elements[$0].frame?.contains(p) ?? false }) {
+            // Between two keys the finger can mean either of them.
+            let near = reach.filter { now.elements[$0].key && now.elements[$0].frame?.insetBy(dx: -6, dy: -6).contains(p) ?? false }.map { now.elements[$0].label }
+            let named = near.first(where: ButtonWords.of)
+            if let named, !ButtonWords.writes(named) { return .left("“\(named)” is the user's to press") }
             let corner = p.x > keys.minX + keys.width * 0.72 && p.y > keys.minY + keys.height * 0.74
-            if corner || key.map(ButtonWords.of) ?? false {
+            if corner || named != nil {
                 if let stop = secret(now) { return stop }
-                if let stop = enter(step, now, front, screen, named: key.flatMap { ButtonWords.of($0) ? $0 : nil }) { return stop }
+                if let stop = enter(step, now, front, screen, named: named) { return stop }
             }
             return typing(step, now)
         }
@@ -106,13 +118,21 @@ enum TapGuard {
     private static func under(_ p: CGPoint, _ now: ScreenReading, _ reach: [Int], app: String?, margin: CGFloat = 10) -> Button? {
         func area(_ i: Int) -> CGFloat { now.elements[i].frame.map { $0.width * $0.height } ?? .infinity }
         let hit = reach.filter { now.elements[$0].pressable && !now.elements[$0].key && now.elements[$0].frame?.insetBy(dx: -margin, dy: -margin).contains(p) ?? false }.sorted { area($0) < area($1) }
+        // A whole page can have a name too. That says nothing about one place on it.
+        let there = reach.filter { now.elements[$0].named && !now.elements[$0].field && !now.elements[$0].key && now.elements[$0].type != 2 && now.elements[$0].frame?.contains(p) ?? false }.sorted { area($0) < area($1) }
         // The margin only finds more. What is right under the finger comes first.
         guard let first = hit.first(where: { now.elements[$0].frame!.contains(p) }) ?? hit.first else {
-            let text = reach.filter { now.elements[$0].named && !now.elements[$0].field && now.elements[$0].frame?.contains(p) ?? false }.min { area($0) < area($1) }
-            return text.map { Button(texts: [now.elements[$0].label], index: $0) }
+            // Every text there counts, so the price in "Pay now" doesn't hide what the view does.
+            let texts = there.map { Button(texts: [now.elements[$0].label], index: $0) }
+            return texts.first { users($0.texts, app) } ?? texts.first
         }
         let around = now.parents(of: first)
-        let all = hit.filter { !around.contains($0) }.map { Button(texts: names($0, now), index: $0) }
+        let all = hit.filter { !around.contains($0) }.map { i -> Button in
+            let own = names(i, now)
+            // What nobody named is named by the text that lies on it.
+            guard own.isEmpty, let f = now.elements[i].frame else { return Button(texts: own, index: i) }
+            return Button(texts: reach.filter { j in now.elements[j].named && !now.elements[j].pressable && !now.elements[j].field && now.elements[j].frame.map { f.contains(CGPoint(x: $0.midX, y: $0.midY)) && $0.width * $0.height <= area(i) } ?? false }.map { now.elements[$0].label }, index: i)
+        }
         return all.first { users($0.texts, app) } ?? all.first { $0.index == first }
     }
     /// The texts that tell what a button does. Empty when nothing does.
@@ -121,6 +141,9 @@ enum TapGuard {
         if e.cell {
             let inside = now.texts(in: i)
             if !inside.isEmpty { return inside }
+            // A row with nothing but one button is that button.
+            let buttons = now.elements.indices.filter { now.elements[$0].pressable && now.elements[$0].named && now.parents(of: $0).contains(i) }
+            if !e.named, buttons.count == 1 { return [now.elements[buttons[0]].label] }
             // A row can be one text: "Dad, please buy milk, 09:14".
             return e.label.split(whereSeparator: { ",?".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }

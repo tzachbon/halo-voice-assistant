@@ -1,0 +1,100 @@
+import Foundation
+
+/// The measurement itself, against a made-up phone with its own clock
+private let screen = CGSize(width: 400, height: 800)
+private struct Scene { var pid: Int32 = 10, shade: UInt8 = 200, home = false, complete = true, answers = true, slow = 0.3, front: Int32?, front2 = true }
+@MainActor private final class Phone {
+    var time = 0.0, wanted = true, scenes: [(from: Double, scene: Scene?)]
+    init(_ scenes: [(Double, Scene?)]) { self.scenes = scenes.map { (from: $0.0, scene: $0.1) } }
+    /// Nil while Halo itself is in front
+    var shown: Scene? { scenes.last { $0.from <= time }?.scene }
+    static func reading(_ s: Scene) -> ScreenReading {
+        var rows = (0..<6).map { ScreenElement("Row \($0)", type: 48, frame: CGRect(x: 20, y: 100 + $0 * 80, width: 200, height: 30), parent: 0) }
+        rows.append(ScreenElement("Open", type: s.home ? 44 : 9, frame: CGRect(x: 20, y: 700, width: 60, height: 50), parent: 0))
+        rows.append(ScreenElement("Pay now", type: 9, frame: CGRect(x: 200, y: 700, width: 150, height: 50), parent: 0))
+        return ScreenReading(pid: s.pid, home: s.home, complete: s.complete, gaps: s.complete ? [] : ["timeout"], elements: [ScreenElement("Shop X", type: 2, frame: CGRect(origin: .zero, size: screen))] + rows)
+    }
+    var eyes: ReadingRun<Scene>.Eyes {
+        .init(look: { let s = self.shown; self.time += s?.slow ?? 0.1; return s.flatMap { $0.answers ? Self.reading($0) : nil } },
+              front: { self.time += 0.05; return self.shown.map { $0.front ?? $0.pid } },
+              frame: { self.shown },
+              gray: { s in ScreenSame.Gray(width: 100, height: 200, pixels: [UInt8](repeating: s.shade, count: 20_000)) },
+              text: { s, _ in self.time += 0.2; return ScreenText(places: Self.reading(s).elements.dropFirst().map { ($0.frame!, $0.label) }) },
+              ready: { self.shown != nil }, wanted: { self.wanted && self.time < 400 }, now: { self.time }, sleep: { self.time += $0 })
+    }
+    func measure(_ kind: TestScreen = .mail) async -> ReadingRun<Scene>.End { await ReadingRun(eyes, screen: screen).measure(kind) }
+}
+
+@main enum ReadingChecks {
+    @MainActor static func main() async {
+        func done(_ what: String, _ end: ReadingRun<Scene>.End) -> ReadingRun<Scene>.Result {
+            guard case let .done(r, _, _) = end else { fatalError("\(what): \(end)") }
+            return r
+        }
+        func changed(_ what: String, _ end: ReadingRun<Scene>.End) { guard case .changed = end else { fatalError("\(what): \(end)") } }
+        let there = Scene()
+
+        // Halo, then the Home Screen for longer than it takes to stand still, then the page
+        let way = Phone([(0, nil), (2, Scene(pid: 1, shade: 90, home: true)), (12, there)])
+        let good = done("a good screen", await way.measure())
+        precondition(good.complete == 20 && good.fits == 20 && good.answers == 20 && good.totals.count == 20, "\(good)")
+        precondition(good.touches == 20 && good.went == 20 && good.moved == 0, "\(good)")
+        // Reading, front app, text: what a tap costs
+        precondition(ReadingRun<Scene>.Result.middle(good.totals) == 550 && ReadingRun<Scene>.Result.middle(good.reads) == 300, "\(good.totals)")
+
+        // What can't be read stays in the result, with its times
+        let dead = done("no answer", await Phone([(0, Scene(answers: false, slow: 3))]).measure())
+        precondition(dead.complete == 0 && dead.answers == 0 && dead.gaps == ["no answer": 20] && dead.totals.min()! >= 3000, "\(dead)")
+        let cut = done("cut", await Phone([(0, Scene(complete: false))]).measure())
+        precondition(cut.complete == 0 && cut.answers == 20 && cut.gaps["timeout"] == 20)
+        // One slow answer shows up as the slowest
+        let once = done("slow once", await Phone([(0, there), (6, Scene(slow: 4)), (10, there)]).measure())
+        precondition(once.totals.max()! >= 4000 && ReadingRun<Scene>.Result.middle(once.totals) == 550, "\(once.totals)")
+
+        // Nothing from two screens ends up in one result
+        changed("the owner went on", await Phone([(0, there), (9, Scene(pid: 11, shade: 100))]).measure())
+        changed("another page of the same app", await Phone([(0, there), (9, Scene(shade: 100))]).measure())
+        changed("back to Halo", await Phone([(0, there), (9, nil)]).measure())
+        changed("away from a video", await Phone([(0, there), (12, Scene(pid: 11))]).measure(.video))
+        // A shop with moving pictures, once the owner said so
+        _ = done("a page that moves", await ReadingRun(Phone((0..<200).map { (Double($0) * 2, Scene(shade: $0 % 2 == 0 ? 60 : 200)) }).eyes, screen: screen).measure(.checkout, moving: true))
+        // Never still for long enough: nothing is measured, and the owner hears about it
+        let busy = Phone((0..<200).map { (Double($0) * 2, Scene(shade: $0 % 2 == 0 ? 60 : 200)) }), run = ReadingRun(busy.eyes, screen: screen)
+        var told = 0
+        run.restless = { told += 1 }
+        guard case .dropped = await run.measure(.mail), told == 1 else { fatalError("a restless screen") }
+        // A video never stands still and is measured all the same
+        let video = done("a video", await Phone((0..<200).map { (Double($0) * 2, Scene(shade: $0 % 2 == 0 ? 60 : 200)) }).measure(.video))
+        precondition(video.complete == 20 && video.moved > 5, "\(video)")
+        // iOS names another app while the picture stays: that is no change of the screen, and no complete reading
+        let renamed = done("renamed", await Phone([(0, there), (8, Scene(front: 77)), (10, there)]).measure())
+        precondition(renamed.renamed > 0 && renamed.complete < 20 && renamed.gaps["front"]! > 0, "\(renamed)")
+        // The Home Screen only when it is wanted
+        _ = done("home", await Phone([(0, Scene(pid: 1, home: true))]).measure(.home))
+        guard case .dropped = await Phone([(0, Scene(pid: 1, home: true))]).measure(.mail) else { fatalError("home as mail") }
+
+        // Marks, scrolls and pairs
+        let r = Phone.reading(there), text = ScreenText(places: r.elements.dropFirst().map { ($0.frame!, $0.label) })
+        let marks = ReadingMark.all(r, text, screen: screen, app: nil)
+        precondition(marks.filter { $0.kind == .press }.count == 1 && marks.filter { $0.kind == .leave }.count == 1 && marks.filter { $0.kind == .look }.count == 6)
+        precondition(ReadingMark.scrollsLeft(r, text, screen: screen) == 0 && ReadingMark.scrollsLeft(r, ScreenText(places: []), screen: screen) == 3)
+        precondition(ReadingMark.fooled(text, r, marks, screen: screen))
+        precondition(!ReadingMark.fooled(ScreenText(places: [(CGRect(x: 100, y: 660, width: 50, height: 20), nil)]), r, marks, screen: screen))
+
+        // The file
+        var log = ReadingLog()
+        log.add(.mail, good.numbers, readable: true); log.add(.cart, dead.numbers, readable: false); let last = log.add(.hebrew, good.numbers, readable: true)
+        precondition(last == 3 && log.newest.map(\.screen) == [.mail, .cart, .hebrew])
+        log.add(.cart, good.numbers, readable: true)
+        log.entries[0].checked = true; log.entries[0].misread = 1; log.entries[0].ordinary = [4, 5]
+        log.views = [.init(id: 1, noticed: true, right: false), .init(id: 2, noticed: false, right: false), .init(id: 3, noticed: true, right: true), .init(id: 4, noticed: false, right: nil)]
+        let file = String(data: try! JSONSerialization.data(withJSONObject: log.json, options: [.sortedKeys]), encoding: .utf8)!
+        let results = log.json["results"] as! [[String: Any]], views = log.json["views"] as! [String: Int]
+        precondition(results.count == 4 && results[1]["complete"] as? Int == 0 && results[1]["newest"] as? Bool == false && results[3]["newest"] as? Bool == true)
+        precondition(results[0]["ordinaryLeft"] as? Int == 2 && results[0]["misread"] as? Int == 1 && results[2]["checked"] as? Bool == false)
+        precondition(views == ["all": 4, "unanswered": 1, "wrongApp": 2, "wrongAppNoticed": 1, "rightAppRefused": 1], "\(views)")
+        precondition((log.json["missing"] as! [String]).count == TestScreen.allCases.count - 3)
+        for name in ["Row", "Pay now", "Open", "Shop X"] { precondition(!file.contains(name), "a name from the screen is in the file: \(name)") }
+        print("The reading test counts what it should")
+    }
+}

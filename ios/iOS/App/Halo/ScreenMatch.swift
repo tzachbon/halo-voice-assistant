@@ -37,7 +37,8 @@ enum ScreenMatch {
             // ponytail: a camera, a game or a map has no text that could confirm the reading, so its buttons are the user's.
             // T1a counts what that costs on the phone.
             if sparse, found == 0 || loose.count > stray { return .unknown("nothing on this screen confirms what iOS names") }
-            if let at, !named.contains(where: { holds($0.frame!, at.frame) }) { return .unknown("iOS doesn't name what is written there") }
+            // A card with one name for all of it doesn't say what each text on it does.
+            if let at, !named.contains(where: { e in holds(e.frame!, at.frame) && (e.type == 48 || e.frame!.height <= max(at.frame.height * 4, 70)) }) { return .unknown("iOS doesn't name what is written there") }
         }
         return .fits
     }

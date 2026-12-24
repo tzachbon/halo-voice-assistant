@@ -84,7 +84,7 @@ async fn elements(state:&mut State,budget:Duration)->Status<String> {
     let unknown:Vec<i64>=strangers.iter().copied().filter(|pid|!state.web.contains_key(pid)).collect();
     if !unknown.is_empty() {learn(state,unknown).await?;}
     let web:HashSet<i64>=strangers.into_iter().filter(|pid|state.web.get(pid)==Some(&true)).collect();
-    let home=screen.pid==state.board;
+    let home=screen.home(state.board);
     let (spots,gaps)=screen.spots(&web,home);
     Ok(written(screen.pid,home,&spots,&gaps,start.elapsed()))
 }
@@ -115,6 +115,8 @@ async fn read(state:&mut State,budget:Duration)->Status<String> {
         let ax=match kept.take() {
             Some(ax)=>ax,
             None=>{
+                // An element belongs to its channel.
+                state.root=None;
                 let stream:Box<dyn ReadWrite>=Box::new(way.handle.connect(way.port).await.map_err(|_|"ax-connect")?);
                 Ax::connect(stream,budget).await.map_err(|_|"ax-handshake")?
             }

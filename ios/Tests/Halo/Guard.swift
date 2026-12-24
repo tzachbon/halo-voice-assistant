@@ -121,6 +121,28 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("other field", judge(.text("hi"), chat(), seen: page([el("Search", 45, 20, 60, 300, 40) { $0.focused = true }])), failed)
         check("same field", judge(.text("hi"), chat()), pressed)
 
+        // Found by a review: each of these was pressed.
+        let banner = page([el("Pay now", 9, 20, 700, 360, 50), el("", 4, 0, 0, 400, 800, parent: nil) { $0.over = true }, el("Dana: hi", 9, 10, 50, 380, 70, parent: 2) { $0.over = true }])
+        check("pay below a banner in a full window", judge(at(200, 720), banner), left)
+        check("the banner itself", judge(at(200, 80), banner), pressed)
+        let digits = "123456789".enumerated().map { el(String($0.element), 20, Double($0.offset % 3) * 130, 400 + Double($0.offset / 3) * 60, 120, 50) }
+        check("a key named pay", judge(at(350, 760), chat(more: keys(send: "Pay"))), left)
+        check("pay between number keys", judge(at(200, 610), page(digits + [el("Pay", 9, 130, 580, 120, 60), el("0", 20, 0, 580, 120, 50)])), left)
+        check("beside a send key", judge(at(296, 762), chat(more: keys(send: "Send"))), asked)
+        for name in ["Pay now", "שלם"] {
+            check("\(name) beside a nameless button", judge(at(40, 725), page([el("", 9, 20, 700, 360, 50), el(name, 48, 150, 712, 100, 26)])), left)
+        }
+        check("the price in a pay view", judge(at(340, 725), page([el("Pay now", 1, 20, 700, 360, 50), el("₪89", 48, 320, 712, 50, 26, parent: 1)])), left)
+        check("beside the only button of a row", judge(at(350, 330), page([row, el("Delete account", 9, 20, 310, 120, 40, parent: 1)])), left)
+        let widget = page([el("Food", 44, 20, 100, 340, 160), ScreenElement("Order again", type: 9, parent: 1), el("Clock", 44, 20, 600, 60, 76)], home: true)
+        check("a widget listed as an icon", judge(at(200, 180), widget), left)
+        check("an icon beside it", judge(at(50, 630), widget), pressed)
+        for frame in [CGRect.zero, nil] {
+            let lost = page([ScreenElement("Pay", type: 9, frame: frame, parent: 0), el("Next", 9, 20, 500, 360, 50)])
+            check("where a pay button without a place could be", judge(at(200, 720), lost), left)
+            check("another button there", judge(at(200, 520), lost), pressed)
+        }
+
         try pictures()
         // As the phone sends it
         let json = #"{"ok":true,"pid":10,"home":false,"complete":true,"gaps":[],"ms":310,"elements":[{"label":"","type":2,"frame":[0.0,0.0,400.0,800.0]},{"label":"שלח \"x\"","type":9,"id":"b","traits":1,"frame":[340.0,500.0,50.0,44.0],"parent":0,"over":true}]}"#
@@ -167,6 +189,12 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         }
         expect("ordinary words", ScreenMatch.check(ScreenText(places: [(CGRect(x: 20, y: 300, width: 80, height: 30), "Level 4")]), camera, touch: [CGPoint(x: 30, y: 310)], screen: screen) == .fits, true)
         expect("unnamed words in an app that iOS names well", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 250, y: 300, width: 80, height: 30), "Level 4")]), list, touch: [CGPoint(x: 280, y: 310)], screen: screen) == .fits, false)
+        for name in ["Pay", "שלם"] {
+            let card = page((0..<6).map { el("Row \($0)", 48, 20, 100 + Double($0) * 40, 200, 20) } + [el("Your order", 9, 10, 400, 380, 350)])
+            let there = ScreenText(places: texts(page(Array(card.elements[1...6]))).places + [(CGRect(x: 170, y: 690, width: 60, height: 22), name == "Pay" ? name : nil)])
+            expect("\(name) in a card that is named as a whole", ScreenMatch.check(there, card, touch: [CGPoint(x: 200, y: 700)], screen: screen) == .fits, false)
+        }
+        expect("a long text of many lines", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 20, y: 640, width: 300, height: 18), nil)]), page(Array(list.elements.dropFirst()) + [el("A long story", 48, 10, 630, 380, 60)]), touch: [CGPoint(x: 100, y: 648)], screen: screen) == .fits, true)
         // A video in one part of the screen
         var moving = gray(list, pale: false); let before = moving
         moving = .init(width: 100, height: 200, pixels: moving.pixels.enumerated().map { (1_000..<3_000).contains($0.offset) ? 128 : $0.element })

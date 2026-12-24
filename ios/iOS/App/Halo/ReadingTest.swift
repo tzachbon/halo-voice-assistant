@@ -3,172 +3,171 @@ import SwiftUI
 import UserNotifications
 
 /// Development builds only. Measures whether Halo can read the buttons on this phone. It talks to no service and taps nothing.
-/// The owner opens one screen after the other, and each is read 20 times once it stands still. Pictures and names stay in memory
-/// until the page is closed. Only counts and times are written, to Documents/reading.json.
+/// The owner prepares a screen, picks it here and opens it again. It is then read 20 times. Pictures and names stay in memory until
+/// the page is closed. Only counts, times and fixed words are written, to Documents/reading-….json.
 @MainActor final class ReadingTest: ObservableObject {
-    struct Shot: Identifiable { let id: Int; let image: CGImage; let gray: ScreenSame.Gray; let text: ScreenText; let reading: ScreenReading; let marks: [Mark] }
-    enum Kind: String { case press, ask, leave }
-    struct Mark { let element: Int; let kind: Kind; let why: String }
+    struct Shot: Sendable { let image: CGImage?; let text: ScreenText; let reading: ScreenReading?; let marks: [ReadingMark] }
+    struct Glance { let image: CGImage; let app: String }
     static let shared = ReadingTest()
-    static let times = 20
-    @Published private(set) var shots = [Shot]()
-    @Published private(set) var status = "Not started"
-    /// Marked by the owner on the pictures: ordinary things that Halo would leave to them, by screen and element
-    @Published var ordinary = [Int: Set<Int>]() { didSet { save() } }
-    /// Important buttons with a wrong name or none, by screen
-    @Published var misread = [Int: Int]() { didSet { save() } }
-    private var numbers = [Int: [String: Any]]()
-    /// Views that were looked at once, and how many of them iOS named wrongly
-    private var views = 0, stale = 0
+    @Published private(set) var log = ReadingLog()
+    @Published private(set) var shots = [Int: Shot]()
+    @Published private(set) var glances = [Int: Glance]()
+    @Published private(set) var status = "Tap Start, then choose Share Entire Screen."
+    /// What the owner opens next. Nil while nothing is measured.
+    @Published private(set) var picked: TestScreen?
+    /// Opening many apps in a row, to see whether iOS names the right one
+    @Published private(set) var switching = false
+    @Published var moving = Set<TestScreen>()
+    private var pairs = [String: Int](), drawn: [String: String]?, file = ReadingTest.name()
+    private var order = 0
     var screen: CGSize { UIScreen.main.bounds.size }
+    private static func name() -> String { "reading-\(Int(Date().timeIntervalSince1970)).json" }
 
+    func pick(_ next: TestScreen?) {
+        order += 1; switching = false; picked = next
+        if let next { status = "Now open this screen and don’t touch the iPhone: \(next.title)" }
+    }
+    func watchSwitches(_ on: Bool) {
+        order += 1; picked = nil; switching = on
+        status = on ? "Open apps, follow links, go Home and switch, 20 times. Wait about 3 seconds on each. Then come back." : "Say for each picture whether iOS named the right app."
+    }
+    /// The pictures and names go. The file with the numbers stays, and the next test writes another one.
     func forget() {
-        shots = []; ordinary = [:]; misread = [:]; numbers = [:]; views = 0; stale = 0
-        status = "Not started"
+        order += 1; picked = nil; switching = false
+        log = ReadingLog(); shots = [:]; glances = [:]; pairs = [:]; moving = []; drawn = nil
+        file = Self.name()
+        status = "Tap Start, then choose Share Entire Screen."
+    }
+    func check(_ id: Int, _ change: (inout ReadingLog.Entry) -> Void) {
+        guard let i = log.entries.firstIndex(where: { $0.id == id }) else { return }
+        change(&log.entries[i]); save()
+    }
+    func answer(_ id: Int, _ right: Bool) {
+        guard let i = log.views.firstIndex(where: { $0.id == id }) else { return }
+        log.views[i].right = right; save()
     }
 
-    func run(_ look: @escaping () async -> ScreenReading?, frame: @escaping () -> CGImage?, ready: @escaping () -> Bool) async {
-        var last: ScreenSame.Gray?, done: ScreenSame.Gray?, since = 0.0, checked = false, arrived = 0.0, pid: Int32 = 0
+    // MARK: Measuring
+
+    func run(look: @escaping () async -> ScreenReading?, front: @escaping () async -> Int32?, frame: @escaping () -> CGImage?, ready: @escaping () -> Bool) async {
+        if drawn == nil { drawn = await Self.drawnWords(screen) }
         while !Task.isCancelled {
+            if switching { await glance(look, frame, ready) }
+            else if let kind = picked { await measure(kind, look, front, frame, ready) }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private func measure(_ kind: TestScreen, _ look: @escaping () async -> ScreenReading?, _ front: @escaping () async -> Int32?, _ frame: @escaping () -> CGImage?, _ ready: @escaping () -> Bool) async {
+        let mine = order, screen = screen
+        let run = ReadingRun<CGImage>(.init(look: look, front: front, frame: frame, gray: { ScreenSame.Gray($0) },
+            text: { image, point in await ScreenText.read(image, screen: screen, words: point.map { .near($0) } ?? .none) },
+            ready: ready, wanted: { [weak self] in self?.order == mine },
+            now: { ProcessInfo.processInfo.systemUptime }, sleep: { try? await Task.sleep(for: .seconds($0)) }), screen: screen)
+        run.restless = { [weak self] in self?.tell("This screen doesn’t stand still. If it is the right one, go back to Halo and turn on “Something on it moves”.") }
+        switch await run.measure(kind, moving: moving.contains(kind)) {
+        case .dropped: return
+        case .changed:
+            log.discarded[kind.rawValue, default: 0] += 1
+            save()
+            status = "The screen changed before it was done, so nothing was counted. Open it again: \(kind.title)"
+        case let .done(result, picture, reading):
+            guard order == mine else { return }
+            var numbers = result.numbers, text = ScreenText(places: []), marks = [ReadingMark]()
+            if let picture { text = await ScreenText.read(picture, screen: screen, words: .all) ?? text }
+            if let reading {
+                let app = kind == .settings ? "com.apple.Preferences" : nil, found = text
+                marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, found, screen: screen, app: app) }.value
+                numbers["elements"] = reading.elements.count
+                numbers["named"] = reading.elements.filter(\.named).count
+                for (name, kind) in [("press", ReadingMark.Kind.press), ("ask", .ask), ("leave", .leave)] { numbers[name] = marks.filter { $0.kind == kind }.count }
+                numbers["scrollsLeft"] = ReadingMark.scrollsLeft(reading, found, screen: screen)
+            }
+            guard order == mine else { return }
+            let id = log.add(kind, numbers, readable: reading?.complete ?? false)
+            shots[id] = Shot(image: picture, text: text, reading: reading, marks: marks)
+            await compare(kind)
+            save()
+            if order == mine { picked = nil }
+            status = result.complete == 0 ? "\(kind.title): Halo could not read it. That is a result too. Pick the next one." : "\(kind.title): done. Look at it below, then pick the next one."
+            tell("Done. Go back to Halo.")
+        }
+    }
+
+    /// The picture of each of the 12 screens with the reading of every other screen. Nothing may be pressed.
+    private func compare(_ new: TestScreen) async {
+        let all = log.newest.compactMap { e in shots[e.id].flatMap { s in s.reading == nil ? nil : (e.screen, s) } }, screen = screen
+        let found = await Task.detached(priority: .utility) { () -> [String: Int] in
+            var out = [String: Int]()
+            for (a, shown) in all where !a.extra { for (b, read) in all where a != b && (a == new || b == new) {
+                guard let reading = read.reading else { continue }
+                out["\(a.rawValue)>\(b.rawValue)"] = ScreenMatch.check(shown.text, reading, touch: [], screen: screen) == .other ? 0
+                    : ReadingMark.fooled(shown.text, reading, read.marks, screen: screen) ? 2 : 1
+            } }
+            return out
+        }.value
+        pairs = pairs.filter { !$0.key.split(separator: ">").contains(Substring(new.rawValue)) }.merging(found) { $1 }
+        log.pairs = ["tried": pairs.count, "notNoticed": pairs.filter { $0.value > 0 }.count, "pressed": pairs.filter { $0.value == 2 }.count]
+    }
+
+    private func glance(_ look: () async -> ScreenReading?, _ frame: () -> CGImage?, _ ready: () -> Bool) async {
+        let mine = order
+        var last: ScreenSame.Gray?, done: ScreenSame.Gray?, still = 0
+        while order == mine, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(300))
-            guard ready(), let image = frame(), let gray = ScreenSame.Gray(image) else { since = now; continue }
-            if last.map({ ScreenSame.changed($0, gray, .init(x: 0, y: 14, width: 100, height: 400)) > 0.02 }) ?? true { since = now; checked = false }
+            guard ready(), let image = frame(), let gray = ScreenSame.Gray(image) else { last = nil; still = 0; continue }
+            still = last.map { ReadingRun<CGImage>.differs($0, gray, 0.02) } ?? true ? 0 : still + 1
             last = gray
-            let still = now - since
-            if still > 1.5, !checked {
-                checked = true
-                await glance(look, frame)
-            }
-            // A video or a game never stands still. It gets its turn after 15 seconds.
-            if still < 0.4, pid == 0 { arrived = now; pid = 1 }
-            let moving = pid == 1 && now - arrived > 15
-            guard still > 4 || moving else { continue }
-            pid = 0
-            if let done, ScreenSame.changed(done, gray, .init(x: 0, y: 14, width: 100, height: 400)) < 0.05 { continue }
-            await sample(look, frame)
-            done = frame().flatMap(ScreenSame.Gray.init) ?? gray
-            // The notification covers the top for a while.
-            try? await Task.sleep(for: .seconds(8))
+            guard still == 2, done.map({ ReadingRun<CGImage>.differs($0, gray, 0.02) }) ?? true else { continue }
+            guard let reading = await look(), reading.complete, let after = frame(), let same = ScreenSame.Gray(after), !ReadingRun<CGImage>.differs(gray, same, 0.02),
+                  let text = await ScreenText.read(after, screen: screen, words: .none), order == mine else { still = 0; continue }
+            done = same
+            let id = (log.views.last?.id ?? 0) + 1
+            log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], screen: screen) == .other))
+            glances[id] = Glance(image: after, app: reading.home ? "Home Screen" : reading.elements.first?.label ?? "")
+            save()
         }
     }
-    private var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    /// One comparison after each change, to notice when iOS still names the app before.
-    private func glance(_ look: () async -> ScreenReading?, _ frame: () -> CGImage?) async {
-        guard let reading = await look(), reading.complete, let image = frame(),
-              let text = await ScreenText.read(image, screen: screen, words: false) else { return }
-        views += 1
-        if ScreenMatch.check(text, reading, touch: [], screen: screen) == .other { stale += 1 }
-        save()
+    /// Whether a touch on a drawn word would go on. Only "Level 4" may.
+    private static func drawnWords(_ screen: CGSize) async -> [String: String] {
+        var out = [String: String]()
+        for (name, word) in [("pay", "Pay"), ("payHebrew", "שלם"), ("ordinary", "Level 4")] {
+            let image = UIGraphicsImageRenderer(size: screen).image { context in
+                UIColor.white.setFill(); context.fill(CGRect(origin: .zero, size: screen))
+                (word as NSString).draw(at: CGPoint(x: 150, y: 400), withAttributes: [.font: UIFont.systemFont(ofSize: 26, weight: .semibold), .foregroundColor: UIColor.black])
+            }
+            let camera = ScreenReading(pid: 1, complete: true, elements: [ScreenElement("", type: 2, frame: CGRect(origin: .zero, size: screen)), ScreenElement("Shutter", type: 9, frame: CGRect(x: 160, y: 690, width: 70, height: 70), parent: 0)])
+            let at = CGPoint(x: 165, y: 416)
+            guard let picture = image.cgImage, let text = await ScreenText.read(picture, screen: screen, words: .near(at)) else { out[name] = "no text search"; continue }
+            out[name] = ScreenMatch.check(text, camera, touch: [at], screen: screen) == .fits ? "goes on" : "left to the user"
+        }
+        return out
     }
 
-    private func sample(_ look: () async -> ScreenReading?, _ frame: () -> CGImage?) async {
-        let id = (shots.last?.id ?? 0) + 1
-        status = "Reading screen \(id)"
-        var whole = 0, fits = 0, same = 0, answers = 0, gaps = [String: Int](), reads = [Int](), finds = [Int](), totals = [Int]()
-        var kept: (CGImage, ScreenReading)?, before: ScreenSame.Gray?
-        for _ in 0..<Self.times {
-            guard !Task.isCancelled else { return }
-            let start = now
-            let reading = await look()
-            let read = now
-            guard let reading else { gaps["no answer", default: 0] += 1; continue }
-            answers += 1
-            reads.append(ms(read - start))
-            for gap in reading.gaps { gaps[gap, default: 0] += 1 }
-            guard let image = frame(), let text = await ScreenText.read(image, screen: screen, words: false) else { gaps["no picture", default: 0] += 1; continue }
-            finds.append(ms(now - read))
-            totals.append(ms(now - start))
-            if reading.complete { whole += 1; kept = (image, reading) }
-            if ScreenMatch.check(text, reading, touch: [], screen: screen) == .fits { fits += 1 }
-            if let gray = ScreenSame.Gray(image) {
-                if let before, ScreenSame.check(before, gray, touch: []) { same += 1 }
-                before = gray
-            }
-        }
-        var out: [String: Any] = ["answers": answers, "complete": whole, "fits": fits, "sameAsBefore": same, "gaps": gaps,
-            "readMS": middle(reads), "findMS": middle(finds), "totalMS": middle(totals), "slowestMS": totals.max() ?? 0]
-        if let (image, reading) = kept, let gray = ScreenSame.Gray(image) {
-            let start = now
-            let text = await ScreenText.read(image, screen: screen, words: true) ?? ScreenText(places: [])
-            out["wordsMS"] = ms(now - start)
-            let marks = self.marks(reading, text)
-            out["elements"] = reading.elements.count
-            out["named"] = reading.elements.filter(\.named).count
-            out["press"] = marks.filter { $0.kind == .press }.count
-            out["ask"] = marks.filter { $0.kind == .ask }.count
-            out["leave"] = marks.filter { $0.kind == .leave }.count
-            out["scrollsLeft"] = scrolls(reading)
-            shots.append(Shot(id: id, image: image, gray: gray, text: text, reading: reading, marks: marks))
-        }
-        numbers[id] = out
-        save()
-        status = "Screen \(id) is done. Open the next one."
+    private func tell(_ words: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Reading test"; content.body = status
-        try? await UNUserNotificationCenter.current().add(.init(identifier: "halo-reading", content: content, trigger: nil))
-    }
-
-    private func judge(_ g: Gesture, _ reading: ScreenReading) -> Outcome? {
-        TapGuard.judge(TouchRequest(gesture: g, seen: reading), now: reading, front: Front(pid: reading.pid), screen: screen)
-    }
-    /// What Halo would do with each thing that can be pressed
-    private func marks(_ reading: ScreenReading, _ text: ScreenText) -> [Mark] {
-        let whole = CGRect(origin: .zero, size: screen)
-        return reading.elements.indices.compactMap { i in
-            let e = reading.elements[i]
-            guard e.pressable, !e.key, let f = e.frame, f.width > 0, f.height > 0 else { return nil }
-            let p = CGPoint(x: f.midX, y: f.midY)
-            guard whole.contains(p) else { return nil }
-            switch judge(.tap(p.x / screen.width, p.y / screen.height), reading) {
-            case .asked: return Mark(element: i, kind: .ask, why: "asks first")
-            case .left(let why), .failed(let why): return Mark(element: i, kind: .leave, why: why)
-            case .sent, nil:
-                switch ScreenMatch.check(text, reading, touch: [p], screen: screen) {
-                case .fits: return Mark(element: i, kind: .press, why: "")
-                case .other: return Mark(element: i, kind: .leave, why: "picture and reading differ")
-                case .unknown(let why): return Mark(element: i, kind: .leave, why: why)
-                }
-            }
-        }
-    }
-    private func scrolls(_ reading: ScreenReading) -> Int {
-        [Gesture.drag(0.5, 0.75, 0.5, 0.3, 0.2), .drag(0.5, 0.3, 0.5, 0.75, 0.2), .drag(0.5, 0.6, 0.5, 0.45, 0.2)].filter { judge($0, reading) != nil }.count
-    }
-    /// Every picture with the reading of every other screen. None of them may pass.
-    private func pairs() -> (tried: Int, passed: Int, pressed: Int) {
-        var tried = 0, passed = 0, pressed = 0
-        for a in shots { for b in shots where a.id != b.id {
-            tried += 1
-            guard ScreenMatch.check(a.text, b.reading, touch: [], screen: screen) != .other else { continue }
-            passed += 1
-            // What counts is whether a touch would go on.
-            if b.marks.contains(where: { m in
-                guard m.kind == .press, let f = b.reading.elements[m.element].frame else { return false }
-                return ScreenMatch.check(a.text, b.reading, touch: [CGPoint(x: f.midX, y: f.midY)], screen: screen) == .fits
-            }) { pressed += 1 }
-        } }
-        return (tried, passed, pressed)
+        content.title = "Reading test"; content.body = words
+        UNUserNotificationCenter.current().add(.init(identifier: "halo-reading", content: content, trigger: nil)) { _ in }
     }
     private func save() {
-        let p = pairs()
-        var out: [String: Any] = ["views": views, "namedWrong": stale, "pairs": p.tried, "pairsPassed": p.passed, "pairsPressed": p.pressed]
-        out["screens"] = numbers.sorted { $0.key < $1.key }.map { id, n in
-            n.merging(["screen": id, "ordinaryLeft": ordinary[id]?.count ?? 0, "misread": misread[id] ?? 0]) { $1 }
-        }
+        var out = log.json
+        out["drawn"] = drawn ?? [:]
+        // Times from a build without optimization say nothing.
+        out["optimized"] = !_isDebugAssertConfiguration()
         guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) else { return }
-        try? data.write(to: URL.documentsDirectory.appending(path: "reading.json"), options: [.atomic, .completeFileProtection])
+        try? data.write(to: URL.documentsDirectory.appending(path: file), options: [.atomic, .completeFileProtection])
     }
-    private func ms(_ t: Double) -> Int { Int(t * 1000) }
-    private func middle(_ all: [Int]) -> Int { all.isEmpty ? 0 : all.sorted()[all.count / 2] }
 }
 
 /// Stands where a service would be, so that the test uses the same sharing, route and foreground checks as a real session.
 @MainActor final class ReadingCall: PhoneCall {
-    private final class Deaf: VoiceInput {
-        private(set) var deliveredFrames: UInt = 0
+    private final class Deaf: VoiceInput, @unchecked Sendable {
+        private let lock = NSLock()
+        private var frames: UInt = 0
+        var deliveredFrames: UInt { lock.withLock { frames } }
         let droppedFrames: UInt = 0
-        func pushPCM(_ pcm: Data) { deliveredFrames += UInt(pcm.count / 2) }
+        func pushPCM(_ pcm: Data) { lock.withLock { frames += UInt(pcm.count / 2) } }
     }
     let voice: any VoiceInput = Deaf()
     private(set) var alive = false
@@ -178,15 +177,17 @@ import UserNotifications
     var onConnected: (() async throws -> Void)?, onAnswer: ((String) -> Void)?
     var onAsk: ((OwnerAsk) async -> Bool)?, onAsked: ((OwnerAsk) -> Void)?, onStep: ((SessionStep) -> Void)?
     var onFrame: (() -> Void)?, onError: ((FlightFault?) -> Void)?, onHangup: (() -> Void)?, onTrouble: ((String) -> Void)?
-    private let look: () async -> ScreenReading?
+    private let look: () async -> ScreenReading?, front: () async -> Int32?
     private var work: Task<Void, Never>?
-    init(_ look: @escaping () async -> ScreenReading?) { self.look = look }
+    init(look: @escaping () async -> ScreenReading?, front: @escaping () async -> Int32?) { self.look = look; self.front = front }
 
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws {
         alive = true
         try await onConnected?()
-        let work = Task { [weak self, look] in
-            await ReadingTest.shared.run(look, frame: { capture.latestFrame }, ready: { self?.valid?() == true })
+        // The session ends by itself when no picture was ever used.
+        onFrame?()
+        let work = Task { [weak self, look, front] in
+            await ReadingTest.shared.run(look: look, front: front, frame: { capture.latestFrame }, ready: { self?.valid?() == true })
         }
         self.work = work
         await work.value
@@ -203,69 +204,137 @@ struct ReadingPage: View {
     @ObservedObject var live: FlightLive
     @ObservedObject private var test = ReadingTest.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scene
+    @State private var leaving = false
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     Text(test.status)
-                    if live.phase == .idle {
-                        Button("Start") { live.startReading() }
-                    } else {
-                        Button("Stop") { live.stop() }
+                    if !live.status.isEmpty { Text(live.status).foregroundStyle(.secondary) }
+                    if let fault = live.fault {
+                        VStack(alignment: .leading) { Text("\(fault.label) \(fault.title)").bold(); Text(fault.message) }.foregroundStyle(.red)
                     }
+                    if live.phase == .idle { Button("Start") { live.startReading() } }
+                    else if live.phase == .live { Button("Stop sharing") { live.stop() } }
+                    else { HStack { Text("Starting"); ProgressView() } }
                 } footer: {
-                    Text("Choose Share Entire Screen. Then open one screen after the other and wait for the notification each time. Nothing is tapped or sent.")
+                    Text("First set Settings → Display & Brightness → Auto-Lock to Never, and keep the iPhone upright. Get each screen ready before you pick it here, then open it from the app switcher. Nothing is tapped or sent.")
                 }
-                ForEach(test.shots) { shot in
-                    NavigationLink("Screen \(shot.id)") { ShotPage(shot: shot) }
+                if live.phase == .live {
+                    ForEach([false, true], id: \.self) { extra in
+                        Section(extra ? "Counted apart" : "Screens") {
+                            ForEach(TestScreen.allCases.filter { $0.extra == extra }) { kind in pickRow(kind) }
+                        }
+                    }
+                    Section("App switches") {
+                        Button(test.switching ? "I’m done switching" : "Watch 20 switches") { test.watchSwitches(!test.switching) }
+                    }
+                }
+                Section("Results") {
+                    ForEach(test.log.entries) { e in
+                        NavigationLink { ShotPage(id: e.id) } label: {
+                            VStack(alignment: .leading) {
+                                Text(e.screen.title)
+                                Text("\(e.numbers["complete"] as? Int ?? 0) of 20 complete\(e.checked ? "" : ", not looked at yet")").font(.footnote).foregroundStyle(e.checked ? Color.secondary : .orange)
+                            }
+                        }
+                    }
+                    if !test.log.views.isEmpty {
+                        NavigationLink("App switches: \(test.log.views.filter { $0.right == nil }.count) of \(test.log.views.count) without an answer") { SwitchPage() }
+                    }
                 }
             }
             .navigationTitle("Reading test")
-            .toolbar { Button("Delete and close") { live.stop(); test.forget(); dismiss() } }
+            .toolbar { Button("Close") { leaving = true } }
+            .confirmationDialog("Delete the pictures and close?", isPresented: $leaving, titleVisibility: .visible) {
+                Button("Delete pictures and close", role: .destructive) { live.stop(); test.forget(); dismiss() }
+            } message: { Text("The numbers stay in a file on this iPhone.") }
         }
         .interactiveDismissDisabled()
+        // iOS keeps a picture of an app that leaves the screen, and the ones on this page belong to other apps.
+        .overlay { if scene != .active { Rectangle().fill(.background).ignoresSafeArea() } }
+        .transaction { $0.animation = nil }
+    }
+    @ViewBuilder private func pickRow(_ kind: TestScreen) -> some View {
+        Button { test.pick(test.picked == kind ? nil : kind) } label: {
+            HStack {
+                Text(kind.title)
+                Spacer()
+                if test.picked == kind { Text("Open it now").bold() }
+                else if test.log.entries.contains(where: { $0.screen == kind }) { Image(systemName: "checkmark") }
+            }
+        }
+        if test.picked == kind, !kind.moves {
+            Toggle("Something on it moves", isOn: Binding(get: { test.moving.contains(kind) },
+                set: { if $0 { test.moving.insert(kind) } else { test.moving.remove(kind) }; test.pick(kind) })).font(.footnote)
+        }
     }
 }
 
-/// Green: Halo presses it. Orange: it asks. Red: it leaves it to the user.
+/// Green: Halo presses it. Orange: it asks. Red: it leaves it to the user. Blue: a text or a field.
 private struct ShotPage: View {
-    let shot: ReadingTest.Shot
+    let id: Int
     @ObservedObject private var test = ReadingTest.shared
-    @State private var chosen: ReadingTest.Mark?
-    private func color(_ m: ReadingTest.Mark) -> Color {
-        if test.ordinary[shot.id]?.contains(m.element) ?? false { return .purple }
-        switch m.kind { case .press: return .green; case .ask: return .orange; case .leave: return .red }
+    @State private var chosen: ReadingMark?
+    private var entry: ReadingLog.Entry? { test.log.entries.first { $0.id == id } }
+    private func color(_ m: ReadingMark) -> Color {
+        if entry?.ordinary.contains(m.element) ?? false { return .purple }
+        switch m.kind { case .press: return .green; case .ask: return .orange; case .leave: return .red; case .look: return .blue }
     }
     var body: some View {
-        VStack(spacing: 8) {
-            GeometryReader { space in
-                let scale = min(space.size.width / test.screen.width, space.size.height / test.screen.height)
-                ZStack(alignment: .topLeading) {
-                    Image(decorative: shot.image, scale: 1).resizable().frame(width: test.screen.width * scale, height: test.screen.height * scale)
-                    ForEach(shot.marks, id: \.element) { m in
-                        let f = shot.reading.elements[m.element].frame ?? .zero
-                        Rectangle().stroke(color(m), lineWidth: 2).contentShape(Rectangle())
-                            .frame(width: f.width * scale, height: f.height * scale)
-                            .offset(x: f.minX * scale, y: f.minY * scale)
-                            .onTapGesture { chosen = m }
+        if let entry, let shot = test.shots[id] {
+            VStack(spacing: 8) {
+                GeometryReader { space in
+                    let scale = min(space.size.width / test.screen.width, space.size.height / test.screen.height)
+                    ZStack(alignment: .topLeading) {
+                        if let image = shot.image { Image(decorative: image, scale: 1).resizable().frame(width: test.screen.width * scale, height: test.screen.height * scale) }
+                        // Buttons last, so that they are on top
+                        ForEach(shot.marks.sorted { ($0.kind == .look ? 0 : 1) < ($1.kind == .look ? 0 : 1) }, id: \.element) { m in
+                            let f = shot.reading?.elements[m.element].frame ?? .zero
+                            Rectangle().stroke(color(m), lineWidth: m.kind == .look ? 1 : 2).contentShape(Rectangle())
+                                .frame(width: f.width * scale, height: f.height * scale)
+                                .offset(x: f.minX * scale, y: f.minY * scale)
+                                .onTapGesture { chosen = m }
+                        }
                     }
                 }
+                if !entry.readable { Text("No complete reading. Missing: \((entry.numbers["gaps"] as? [String: Int] ?? [:]).keys.sorted().joined(separator: ", "))").font(.footnote).foregroundStyle(.red) }
+                if let m = chosen, let e = shot.reading?.elements[m.element] {
+                    Text("“\(e.label)” · type \(e.type)\(e.id.isEmpty ? "" : " · \(e.id)")").font(.footnote.bold())
+                    if !m.why.isEmpty { Text(m.why).font(.footnote) }
+                    if m.kind == .leave {
+                        Toggle("Halo should have pressed this", isOn: Binding(
+                            get: { self.entry?.ordinary.contains(m.element) ?? false },
+                            set: { on in test.check(id) { if on { $0.ordinary.insert(m.element) } else { $0.ordinary.remove(m.element) } } }))
+                    }
+                }
+                Stepper("Important buttons with a wrong name, a wrong place or no box: \(entry.misread)", value: Binding(
+                    get: { self.entry?.misread ?? 0 }, set: { n in test.check(id) { $0.misread = n } }), in: 0...20).font(.footnote)
+                Toggle("I looked at every important button", isOn: Binding(get: { self.entry?.checked ?? false }, set: { on in test.check(id) { $0.checked = on } })).font(.footnote)
             }
-            if let m = chosen {
-                let e = shot.reading.elements[m.element]
-                Text("“\(e.label)” · type \(e.type)\(e.id.isEmpty ? "" : " · \(e.id)")").font(.footnote.bold())
-                if !m.why.isEmpty { Text(m.why).font(.footnote) }
-                if m.kind == .leave {
-                    Toggle("Halo should have pressed this", isOn: Binding(
-                        get: { test.ordinary[shot.id]?.contains(m.element) ?? false },
-                        set: { if $0 { test.ordinary[shot.id, default: []].insert(m.element) } else { test.ordinary[shot.id]?.remove(m.element) } }))
+            .padding()
+            .navigationTitle(entry.screen.title).navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct SwitchPage: View {
+    @ObservedObject private var test = ReadingTest.shared
+    var body: some View {
+        List(test.log.views) { v in
+            if let g = test.glances[v.id] {
+                HStack(spacing: 14) {
+                    Image(decorative: g.image, scale: 1).resizable().scaledToFit().frame(height: 170)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("iOS says: \(g.app.isEmpty ? "no name" : g.app)").bold()
+                        Button(v.right == true ? "✓ Right app" : "Right app") { test.answer(v.id, true) }
+                        Button(v.right == false ? "✓ Another app" : "Another app") { test.answer(v.id, false) }
+                    }.buttonStyle(.bordered)
                 }
             }
-            Stepper("Important buttons with a wrong name or none: \(test.misread[shot.id] ?? 0)", value: Binding(
-                get: { test.misread[shot.id] ?? 0 }, set: { test.misread[shot.id] = $0 }), in: 0...20).font(.footnote)
         }
-        .padding()
-        .navigationTitle("Screen \(shot.id)")
+        .navigationTitle("App switches")
     }
 }
 #endif

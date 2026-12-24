@@ -4,24 +4,31 @@ import Foundation
 import Vision
 
 extension ScreenText {
-    /// Finds text in a picture. The places need no language, so they include Hebrew. Words are only read when `words` is set.
+    enum Words { case none, near(CGPoint), all }
+    /// Finds text in a picture. The places need no language, so they include Hebrew. Words are only read where `words` says, because that is slow.
     /// Runs on the processor, because iOS takes the graphics chip away from an app that isn't in front.
-    static func read(_ image: CGImage, screen: CGSize, words: Bool) async -> ScreenText? {
+    static func read(_ image: CGImage, screen: CGSize, words: Words) async -> ScreenText? {
         await Task.detached(priority: .userInitiated) {
             let find = VNDetectTextRectanglesRequest(), say = VNRecognizeTextRequest()
             say.recognitionLevel = .accurate
             say.usesLanguageCorrection = false
-            let all: [VNRequest] = words ? [find, say] : [find]
-            for request in all { onProcessor(request) }
-            guard (try? VNImageRequestHandler(cgImage: image).perform(all)) != nil else { return nil }
+            for request in [find, say] as [VNRequest] { onProcessor(request) }
+            guard (try? VNImageRequestHandler(cgImage: image).perform([find])) != nil else { return nil }
+            let whole = CGRect(origin: .zero, size: screen)
+            var part = whole
+            if case let .near(p) = words { part = CGRect(x: 0, y: p.y - 70, width: screen.width, height: 140).intersection(whole) }
             // Vision counts from the bottom left, in fractions.
-            func place(_ box: CGRect) -> CGRect {
-                CGRect(x: box.minX * screen.width, y: (1 - box.maxY) * screen.height, width: box.width * screen.width, height: box.height * screen.height)
+            func place(_ box: CGRect, in part: CGRect) -> CGRect {
+                CGRect(x: part.minX + box.minX * part.width, y: part.minY + (1 - box.maxY) * part.height, width: box.width * part.width, height: box.height * part.height)
             }
-            var places = (find.results ?? []).map { (frame: place($0.boundingBox), words: String?.none) }
+            var places = (find.results ?? []).map { (frame: place($0.boundingBox, in: whole), words: String?.none) }
+            if case .none = words { return ScreenText(places: places) }
+            let scale = CGFloat(image.width) / screen.width, down = CGFloat(image.height) / screen.height
+            let cut = CGRect(x: part.minX * scale, y: part.minY * down, width: part.width * scale, height: part.height * down)
+            guard let piece = image.cropping(to: cut), (try? VNImageRequestHandler(cgImage: piece).perform([say])) != nil else { return ScreenText(places: places) }
             for found in say.results ?? [] {
                 guard let best = found.topCandidates(1).first else { continue }
-                let frame = place(found.boundingBox)
+                let frame = place(found.boundingBox, in: part)
                 places.removeAll { frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
                 places.append((frame, best.confidence >= 0.9 ? best.string : nil))
             }

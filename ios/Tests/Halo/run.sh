@@ -34,3 +34,21 @@ broken() {
 broken 'a guard that always presses' TapGuard 's/^(    static func judge\(.*-> Outcome\? \{)$/\1 if screen.width > 0 { return nil }/'
 broken 'a reading that always fits the picture' ScreenMatch 's/^(    static func check\(_ text.*-> Result \{)$/\1 if screen.width > 0 { return .fits }/'
 broken 'pictures that are always the same' ScreenMatch 's/^(    static func check\(_ seen: Gray.*-> Bool \{)$/\1 if seen.width > 0 { return true }/'
+
+# The reading test, against a made-up phone. $1 is the file to test
+reading() { swiftc -swift-version 5 -D DEBUG -parse-as-library iOS/App/LaunchName.swift "$work/Gesture.swift" $H/{ButtonWords,ScreenReading,TapGuard,ScreenMatch}.swift "$1" Tests/Halo/Reading.swift -o "$work/reading"; }
+reading $H/ReadingRun.swift
+"$work/reading"
+# $1 names what is broken, $2 the change
+wrongly() {
+  sed -E "$2" $H/ReadingRun.swift > "$work/Broken.swift"
+  if cmp -s $H/ReadingRun.swift "$work/Broken.swift"; then echo "Nothing was broken: $1" >&2; exit 1; fi
+  reading "$work/Broken.swift"
+  if "$work/reading" > "$work/log" 2>&1; then echo "The reading test did not notice: $1" >&2; exit 1; fi
+  echo "Noticed: $1"
+}
+wrongly 'two screens in one result' 's/if !moves, Self\.differs\(first, gray, 0\.05\)/if false/'
+wrongly 'failed readings without their time' 's/out\.gaps\["no answer", default: 0\] \+= 1; break defer_/out.gaps["no answer", default: 0] += 1; continue/'
+wrongly 'a screen read before it was opened' 's/reading\.home != \(kind == \.home\)/false/'
+wrongly 'a wrong app that counts as complete' 's/guard reading\.complete, front == reading\.pid else/guard reading.complete else/'
+wrongly 'a result that takes the place of another' 's/\(entries\.last\?\.id \?\? 0\) \+ 1/(entries.last { $0.readable }?.id ?? 0) + 1/'
