@@ -248,9 +248,12 @@ class SkydiveForeground : android.app.Service() {
             main.postDelayed(this, UNHEARD_MS)
         }
     }
+    // How often the user began to talk. A press they agreed to waits for a look at the screen, and "no, wait" can come in between.
+    private var talked = 0
     /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
     internal fun spoke() {
         agreed = ""
+        talked++
         spoken.talking(true)
         main.removeCallbacks(unheard)
         main.postDelayed(unheard, UNHEARD_MS)
@@ -553,6 +556,7 @@ class SkydiveForeground : android.app.Service() {
         val height = titleHeight
         val point = points("click", p)
         val act = { done: (Boolean) -> Unit ->
+            val before = talked
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
                 main.post {
@@ -561,7 +565,11 @@ class SkydiveForeground : android.app.Service() {
                     val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
                     unmark.run()
-                    if (!same) {
+                    if (talked != before) {
+                        Diary.note("agreed press skipped, because the user went on talking")
+                        say(Phrases.cancelled)
+                        done(false)
+                    } else if (!same) {
                         Diary.note("agreed press skipped, because the screen changed")
                         say(Phrases.screenChanged)
                         done(false)
