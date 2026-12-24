@@ -1,5 +1,5 @@
 - Safer: Halo leaves more pay buttons to you, also in other languages when the model notices them.
 - Safer: Halo leaves Send to you on every page that shows an amount of money.
-- Safer: words after your yes, such as "no wait", still hold Send back.
+- Safer: with ChatGPT's voice, words after your yes, such as "no wait", still hold Send back.
 - Fixed: "press it" counts as a yes.
 - Fixed: Halo refused to zoom right beside the × at the screen edge.

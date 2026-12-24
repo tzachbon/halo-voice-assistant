@@ -34,11 +34,11 @@ class CriticalTest {
 
     /** What people write in a chat or a list says nothing about the row it stands in. */
     @Test fun aRowIsNoButtonBecauseOfItsText() {
-        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"), listOf("Dana", "please buy milk for ₪20", "09:14"), listOf("Mom", "did you pay ₪50?"))) assertFalse("$row", Critical.of(row))
+        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"), listOf("Dana", "please buy milk for ₪20", "09:14"), listOf("Mom", "did you pay ₪50?"), listOf("Dana", "Go and buy milk", "09:14"), listOf("Adobe", "Sign and send"), listOf("Netflix", "Law and Order"), listOf("אמא", "לך לסופר וקנה חלב"))) assertFalse("$row", Critical.of(row))
         for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"), listOf("Agree and pay", "₪89"), listOf("₪10", "Tap to pay"),
             listOf("Yes, delete", "3 items"), listOf("Permanently delete", "3 items"), listOf("Agree and pay", "89 ש״ח"), listOf("Agree and pay", "89 NIS"), listOf("Agree and pay", "89 euros"), listOf("Agree and pay", "₪89 / month"), listOf("Agree and pay", "CHF 89 incl. VAT"),
             listOf("Agree and pay", "$9.99 per month"), listOf("Agree and pay", "$9.99/week"), listOf("Agree and pay", "89 ₪ לחודש"), listOf("Agree and pay", "AED 89"), listOf("Agree and pay", "Visa 1234"), listOf("Tap to pay", "Visa 1234"),
-            listOf("Pay now?, Visa 1234"), listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Subtotal ₪89", "Agree and pay"), listOf("Visa 1234", "Agree and pay"), listOf("Your order", "Agree and pay"), listOf("ההזמנה שלך", "המשך ושלם"), listOf("Your cart", "Go to checkout", "₪89"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
+            listOf("Pay now?, Visa 1234"), listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Subtotal ₪89", "Agree and pay"), listOf("Visa 1234", "Agree and pay"), listOf("Your order", "Agree and pay"), listOf("ההזמנה שלך", "המשך ושלם"), listOf("Your cart", "Go to checkout", "₪89"), listOf("Visa 1234", "Agree & Pay"), listOf("Order total ₪89", "Go to checkout"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
         for (search in listOf("how to delete instagram account", "where to buy milk", "Did you pay?")) assertFalse(search, Critical.of(search))
     }
 
@@ -71,8 +71,14 @@ class CriticalTest {
     @Test fun onlyAButtonThatSendsTextIsAskedAbout() {
         for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
         for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message")) assertFalse(label, Critical.writes(label))
-        for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח", "US$50", "A$20", "R$ 50", "You send $50.00", "Amount $50", "Subtotal $45", "Grand total $45", "50 zł", "100 kr", "Rs 500", "USD50", "$", "₪", "I owe you ₪50", "100 דולר")) assertTrue(text, Critical.money(text))
-        for (text in listOf("", "50", "Dana Levi", "12:30", "3 items", "2 months", "Try again in 5 minutes")) assertFalse(text, Critical.money(text))
+        for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח", "US$50", "A$20", "R$ 50", "You send $50.00", "Amount $50", "Subtotal $45", "Grand total $45", "50 zł", "100 kr", "Rs 500", "USD50", "$", "₪", "I owe you ₪50", "100 דולר", "SAR 50.00", "EGP 50", "TRY 50", "500 TL", "100 Kč", "50 Ft", "Rp 50.000", "RM 50", "PHP 200", "100 руб", "50 לירות", "Total 900", "Amount: 50.00", "1,234.50", "USD", "שקל", "ש״ח")) assertTrue(text, Critical.money(text))
+        for (text in listOf("", "50", "Dana Levi", "12:30", "3 items", "2 months", "Try again in 5 minutes", "Ron", "See you at 5, Ron", "Lira", "Yen", "ALL", "TRY AGAIN", "Bob 5", "Version 0.13.2", "12.5 km", "3 photos")) assertFalse(text, Critical.money(text))
+    }
+
+    /** What an app calls a button inside is no name. It only counts when it says more than that the button sends. */
+    @Test fun aNameInsideTheAppIsNoName() {
+        for (name in listOf("", "compose send", "chat input arrow", "send message", "reply")) assertTrue(name, Critical.hidden(name))
+        for (name in listOf("send money", "pay", "delete", "submit order", "send payment", "confirm")) assertFalse(name, Critical.hidden(name))
     }
 
     /** A field with only a number can hold an amount that the page doesn't name. */
