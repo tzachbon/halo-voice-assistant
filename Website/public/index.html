@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mobile Dive — Control your iPhone by voice</title>
+<meta name="description" content="Ask Skydive to open apps, tap and type on your iPhone. Get the standalone Mobile Dive beta and setup guide for iOS 27.">
+<link rel="canonical" href="https://mobile-dive.web.app/">
+<link rel="icon" href="/dive.png"><link rel="apple-touch-icon" href="/dive.png">
+<meta name="theme-color" content="#f8fbff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mobile Dive — Your iPhone, by voice">
+<meta property="og:description" content="Talk to Skydive and watch it work across your iPhone apps. Independent beta for iOS 27.">
+<meta property="og:url" content="https://mobile-dive.web.app/">
+<meta property="og:image" content="https://mobile-dive.web.app/mobile-dive-14.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Mobile Dive listening on iPhone">
+<meta name="twitter:card" content="summary_large_image">
+<link href="/font.css" rel="stylesheet"><link href="/site.css" rel="stylesheet">
+<script defer src="/site.js"></script>
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/dive.png" alt="" width="42" height="42">Mobile Dive</a>
+<nav><a href="#setup">Setup</a><a href="#faq">FAQ</a><a href="https://github.com/PallavAg/mobile-dive">GitHub ↗</a></nav></header>
+<main>
+<section class="hero">
+<div class="intro"><h1>Your iPhone,<br>by voice.</h1>
+<p>Ask Skydive to open apps, tap, swipe and type as you talk.</p>
+<a class="ts-button" href="https://testflight.apple.com/join/v1aUvTQM"><svg width="22" height="24" viewBox="0 0 24 26" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="13" r="10.7"/><circle cx="12" cy="13" r="2.4"/><path d="M12 10.5V3m-2 11.3-6.6 3.8m10.6-3.8 6.6 3.8"/></g></svg><span>Open TestFlight</span></a>
+<small>iOS 27+ · Requires Skydive access</small>
+</div>
+<div class="show">
+<div class="phone"><img id="screen" src="/listening.webp" width="402" height="874" fetchpriority="high" alt="Mobile Dive listening on iPhone"></div>
+<div class="say" id="quote">“What’s 83 times 17?”</div>
+<div class="choice" role="group" aria-label="Preview app screens">
+<button type="button" aria-pressed="true" data-view="listening">Listening</button><button type="button" aria-pressed="false" data-view="reply">Answer</button><button type="button" aria-pressed="false" data-view="ready">Ready</button>
+</div></div>
+</section>
+<aside class="release"><b>Updating from the original beta?</b> Look for build 14 or later in TestFlight. If you see build 11, wait for the standalone update. You’ll pair again on your iPhone.</aside>
+<div class="guide">
+<section id="setup"><h2>Set up on iPhone.</h2>
+<p>Start on trusted Wi-Fi with your phone unlocked. You’ll need Developer Mode and a ChatGPT account with Skydive access.</p>
+<ol>
+<li><h3>Pair this iPhone</h3>Allow Local Network. In Settings → Privacy &amp; Security → Developer Mode, select Mobile Dive and approve pairing. Restart if iOS asks, then return to the app.</li>
+<li><h3>Check connection</h3>Approve the local VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB and installs them by itself. Then try Test one tap. Leave the blue target untouched.</li>
+<li><h3>Connect ChatGPT</h3>Review the sign-in in Safari. Mobile Dive is an independent client. Its experimental sign-in may appear as Codex. Continue only if you’re comfortable.</li>
+</ol></section>
+<section class="first"><h2>Try a first call.</h2>
+<p>Tap <b>Start Skydive</b>. Turn on the microphone, choose <b>Share Entire Screen</b> and dismiss the panel. When Home appears, try saying</p>
+<blockquote>“Open Calculator and multiply 47 by 29.”</blockquote>
+<p>When you see 1,363, say “Now add ten.” You should see 1,373. Stop with the sharing indicator at the top of your screen.</p>
+<p class="note">Your whole screen, including notifications, and your voice go to OpenAI. Stay present and stop before opening anything sensitive. Calls use your Skydive allowance.</p>
+</section></div>
+<section id="faq"><h2>Good to know.</h2>
+<details><summary>Do I need a computer?</summary><p>Calls run from your phone with internet access. If Developer Mode is missing, you may need to pair with Xcode once. We’ve tested restoring developer support on a previously prepared phone. A first setup on a never-paired phone is still unverified.</p></details>
+<details><summary>How does the local VPN work?</summary><p>It connects Mobile Dive to developer services on this same phone for touch control. It can disconnect your existing VPN. Reconnect that VPN after the session.</p></details>
+<details><summary>Can I use cellular?</summary><p>Set up on Wi-Fi first. iOS opens controls on Wi-Fi or in Airplane Mode. When starting on cellular, turn on Airplane Mode for a moment when asked, then turn it off again. If you cancel, check that Airplane Mode is off.</p></details>
+<details><summary>What if I’m upgrading?</summary><p>The standalone build replaces the companion on your phone. Open the setup guide, pair again and connect your account. The old desktop viewer and its shortcuts aren’t part of this version.</p></details>
+<details><summary>Where do answers appear?</summary><p>In build 16 and later, allow notifications to see answers and connection issues while using other apps. Review your iPhone notification preview settings before sharing. You can still read the latest answer in Mobile Dive.</p></details>
+<details><summary>What are the limits?</summary><p>Keep the phone upright and unlocked. A call ends after 2 minutes without a request. Typing uses a US keyboard unless you choose another in Settings. Protected screens and ambiguous commands may stop an action. Review every step.</p></details>
+</section>
+</main>
+<footer><span>Mobile Dive · Independent software</span><a href="/privacy">Privacy</a><a href="https://github.com/PallavAg/mobile-dive/issues">Support</a></footer>
+</body></html>
+
