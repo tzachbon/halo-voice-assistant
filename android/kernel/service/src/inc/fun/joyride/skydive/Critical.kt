@@ -112,7 +112,7 @@ internal object Critical {
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
-        texts.singleOrNull()?.takeIf { '?' in it && ", " in it }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
+        texts.singleOrNull()?.takeIf { ", " in it && ('?' in it || clock.matches(it.substringAfterLast(", ").trim())) }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
         // A price or a number beside the name doesn't make it a row.
         fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
@@ -128,8 +128,11 @@ internal object Critical {
     private val paid = words("pay שלם שלמי שלמו לשלם")
     /** "Save and pay" is a button wherever it stands. "Go and pay rent" is what someone wrote, and "Continue and buy" is not. */
     private fun pays(text: String) = Names.words(text.replace("&", " and ")).let { all ->
+        // A price or "now" can follow: "Save and pay ₪89".
+        val last = pieces.findAll(text).map { it.value }.toList().let { parts -> all.size - 1 - all.asReversed().takeWhile { word ->
+            word.all(Char::isDigit) || word == "now" || word == "עכשיו" || word in amounts || parts.any { it.lowercase() == word && currency(it) } }.size }
         // "בריא ושלם" is "safe and sound".
-        fun counts(i: Int, word: String) = all[0] in opening && (word in joined || word in plain) || word in paid && i == all.lastIndex && all[i - 1] !in setOf("בריא", "בריאה")
+        fun counts(i: Int, word: String) = all[0] in opening && (word in joined || word in plain) || word in paid && i == last && all[i - 1] !in setOf("בריא", "בריאה")
         all.size <= LONGEST && all.firstOrNull() !in asking && (1 until all.size).any { i -> all[i - 1] == "and" && counts(i, all[i]) || and(all[i]).let { it != all[i] && counts(i, it) } }
     }
 
@@ -190,7 +193,8 @@ internal object Critical {
     private val pieces = Regex("\\p{L}+|\\d+")
     private val cents = Regex("\\d[\\d,.\\s]*[.,]\\d{2}")
     private val date = Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{2}")
-    private val time = Regex("\\d{1,2}\\.\\d{2}")
+    private val time = Regex("(?:[01]?\\d|2[0-3])\\.[0-5]\\d")
+    private val clock = Regex("(?:[01]?\\d|2[0-3])[:.][0-5]\\d(?: ?[AaPp]\\.?[Mm]\\.?)?")
     /** Whether [word] is a currency, also in small letters. */
     private fun code(word: String) = word.uppercase().let { it in codes && it !in doubled }
     /** The same for every way to write one beside a number. */

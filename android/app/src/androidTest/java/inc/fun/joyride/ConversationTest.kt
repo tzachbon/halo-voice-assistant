@@ -630,6 +630,32 @@ class ConversationTest {
         waitFor("the reason") { "Send after your yes" in results }
     }
 
+    /** A slow answer can hide that the page changed, so Halo doesn't press what it could not read again. */
+    @Test fun aSlowAppGetsNoPress() {
+        page()
+        var left = 2
+        lateinit var field: EditText
+        driver.runOnMainSync {
+            field = page.all().filterIsInstance<EditText>().single()
+            field.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    if (SkydiveForeground.active?.agreeing != null && left-- > 0) SystemClock.sleep(3_200)
+                }
+            }
+        }
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        // Android remembers what it read until something changes there.
+        driver.runOnMainSync { field.setText("Ten minutes late") }
+        SystemClock.sleep(300)
+        say("yes")
+        waitFor("the answer") { Phrases.screenChanged.english in said || Phrases.notPressed.english in said }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** That Send may send the money and not only the text. */
     @Test fun aSendBesideAnAmountIsTheUsers() {
         page()
@@ -1285,6 +1311,16 @@ class ConversationTest {
         whatsapp("Dana Levi", "Send money")
         waitFor("the handover") { handed("Send money") }
         settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The user turned WhatsApp off under Settings. Halo still opens the chat, and Send is the user's. */
+    @Test fun liveAWhatsappYesDoesNotPressWhereTheUserTurnedItOff() {
+        Look(context).sendApps = emptySet()
+        whatsapp("Dana Levi")
+        waitFor("the handover") { handed("Send") }
+        settled()
+        assertNull(card())
         assertTrue("$pressed", pressed.isEmpty())
     }
 

@@ -526,7 +526,7 @@ class SkydiveForeground : android.app.Service() {
         // The user already agreed to exactly this message to this person, and Halo opened the chat for it. One complete reading of the chat
         // has to show both, and the button has to be in it. A key of the keyboard is not, and nobody knows what it does.
         val chat = now.chat
-        if (window.app == Outside.now.whatsapp && agreed.isNotEmpty() && Critical.sends(label) && chat != null && chat.window == window.id && button?.window == window.id &&
+        if (window.app == Outside.now.whatsapp && window.app in Look(this).sendApps && agreed.isNotEmpty() && Critical.sends(label) && chat != null && chat.window == window.id && button?.window == window.id &&
             was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             agreed = ""
             return false

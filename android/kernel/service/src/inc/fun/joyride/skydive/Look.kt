@@ -115,10 +115,10 @@ internal class Look(private val context: Context) {
     }
 
     companion object {
-        // Messages, mail and assistants. No browsers, because any page can call a button Send.
-        private val MESSENGERS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram",
+        // Messengers and assistants. No browsers, because any page can call a button Send, and no mail, because Halo may not see who gets it.
+        val MESSENGERS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram",
             "org.thoughtcrime.securesms", "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.google.android.apps.dynamite", "com.facebook.orca",
-            "com.instagram.android", "com.discord", "com.Slack", "com.microsoft.teams", "com.viber.voip", "jp.naver.line.android", "com.google.android.gm", "com.microsoft.office.outlook",
+            "com.instagram.android", "com.discord", "com.Slack", "com.microsoft.teams", "com.viber.voip", "jp.naver.line.android",
             "com.openai.chatgpt", "com.anthropic.claude", "com.google.android.apps.bard")
 
         inline fun <reified E : Enum<E>> pick(value: String?): E? =

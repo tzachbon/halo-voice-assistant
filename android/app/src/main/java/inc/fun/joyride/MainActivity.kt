@@ -705,7 +705,7 @@ class MainActivity : ComponentActivity() {
         loginScope.launch {
             val apps = launchers().mapNotNull { id -> runCatching { id to packageManager.getApplicationLabel(packageManager.getApplicationInfo(id, 0)).toString() }.getOrNull() }
                 .sortedWith(compareBy({ it.first !in chosen }, { it.second.lowercase() }))
-            withContext(Dispatchers.Main) { if (!isDestroyed && page == Page.SETTINGS) chooseSendApps(chosen, apps) }
+            withContext(Dispatchers.Main) { if (!isDestroyed && page == Page.SETTINGS && !live && dialog?.isShowing != true) chooseSendApps(chosen, apps) }
         }
     }
 
