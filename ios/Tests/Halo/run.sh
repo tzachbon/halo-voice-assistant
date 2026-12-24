@@ -15,7 +15,7 @@ echo "With broken rules: $(tail -1 "$work/log")"
 
 # The check before a touch, with made-up screens
 H=iOS/App/Halo
-{ echo 'import Foundation'; sed -n '/^enum Gesture:/,/^}$/p' iOS/App/Channel.swift; } > "$work/Gesture.swift"
+{ printf 'import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n'; sed -n '/^enum Gesture:/,/^}$/p' iOS/App/Channel.swift; } > "$work/Gesture.swift"
 grep -q 'case tap' "$work/Gesture.swift"
 # $1 is the name of the program, $2 the file to leave out, and the rest what takes its place
 build() { local out=$1 without=$2 f files=(); shift 2

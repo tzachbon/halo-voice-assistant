@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 set -euo pipefail
 # Exercise the production startup logic up to the picker using only local doubles.
 # This never presents system UI or accesses a network, phone, pairing or account.
@@ -167,6 +168,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 }
 @MainActor final class Startup {
     var app=MockApp(), phase:State = .idle, signedIn = scenario != .signedOut, brain=Brain.skydive, signingIn=false, pending=false
+    let reading=false // Only development builds can start Halo's reading test.
     var checking=false,checked=false,restoreData=false,link:FlightPath?,connector:FlightConnector?
     enum Follow {case retry, prepare, start}
     var follow:Follow?,tries=0,prepared=false,resume=false,stranger:Int32?,stuck=false,rejoins=0,spoken=0,lastApp:String?,outside:Int32=0,ask:Int?

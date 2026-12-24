@@ -92,7 +92,7 @@ import UserNotifications
             let start = now
             let text = await ScreenText.read(image, screen: screen, words: true) ?? ScreenText(places: [])
             out["wordsMS"] = ms(now - start)
-            let marks = marks(reading, text)
+            let marks = self.marks(reading, text)
             out["elements"] = reading.elements.count
             out["named"] = reading.elements.filter(\.named).count
             out["press"] = marks.filter { $0.kind == .press }.count
@@ -110,7 +110,7 @@ import UserNotifications
     }
 
     private func judge(_ g: Gesture, _ reading: ScreenReading) -> Outcome? {
-        TapGuard.judge(Step(gesture: g, seen: reading), now: reading, front: Front(pid: reading.pid), screen: screen)
+        TapGuard.judge(TouchRequest(gesture: g, seen: reading), now: reading, front: Front(pid: reading.pid), screen: screen)
     }
     /// What Halo would do with each thing that can be pressed
     private func marks(_ reading: ScreenReading, _ text: ScreenText) -> [Mark] {

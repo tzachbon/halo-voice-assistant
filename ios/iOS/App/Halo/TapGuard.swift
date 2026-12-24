@@ -4,7 +4,7 @@ import Foundation
 /// Then it has to be a plain "Send".
 struct Draft: Equatable, Sendable { let app: String; let heading: String; let text: String; let button: String? }
 /// What a model asked for. `seen` was read together with the picture it saw.
-struct Step { let gesture: Gesture; var flagged = false; var seen: ScreenReading?; var agreed: Draft? }
+struct TouchRequest { let gesture: Gesture; var flagged = false; var seen: ScreenReading?; var agreed: Draft? }
 enum Outcome: Equatable, Sendable { case sent, asked(Draft), left(String), failed(String) }
 /// `tried` is the place of the last try that failed because only digits had changed.
 struct Front { let pid: Int32; var app: String?; var tried: CGPoint? }
@@ -19,7 +19,7 @@ enum TapGuard {
     private static let addresses: Set<String> = ["URL", "TabBarItemTitle", "Address"]
 
     /// Nil: go on and press.
-    static func judge(_ step: Step, now: ScreenReading?, front: Front, screen: CGSize) -> Outcome? {
+    static func judge(_ step: TouchRequest, now: ScreenReading?, front: Front, screen: CGSize) -> Outcome? {
         if step.gesture.navigation { return nil }
         guard let now, now.complete, now.pid == front.pid else { return .left(unread) }
         switch step.gesture {
@@ -47,11 +47,11 @@ enum TapGuard {
     private static func focus(_ reading: ScreenReading?) -> [String] {
         (reading?.elements ?? []).filter { $0.focused && $0.field }.map { "\($0.type) \($0.id) \($0.label)" }
     }
-    private static func typing(_ step: Step, _ now: ScreenReading) -> Outcome? {
+    private static func typing(_ step: TouchRequest, _ now: ScreenReading) -> Outcome? {
         step.seen != nil && focus(step.seen) == focus(now) ? nil : .failed(changed)
     }
     /// Return sends in a chat, and only starts a search or a new line elsewhere.
-    private static func enter(_ step: Step, _ now: ScreenReading, _ front: Front, _ screen: CGSize, named: String?) -> Outcome? {
+    private static func enter(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, named: String?) -> Outcome? {
         let field = now.elements.first { $0.focused && $0.field }
         if !(named.map(ButtonWords.of) ?? false), let field {
             if field.search || addresses.contains(field.id) { return nil }
@@ -65,7 +65,7 @@ enum TapGuard {
 
     // MARK: Touches
 
-    private static func touch(_ step: Step, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ p: CGPoint) -> Outcome? {
+    private static func touch(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ p: CGPoint) -> Outcome? {
         let reach = now.reachable(at: p, screen: screen)
         if reach.contains(where: { now.elements[$0].secure && now.elements[$0].frame?.contains(p) ?? false }) { return .left(password) }
         // Widgets have no place, so one can be wherever no icon is.
@@ -157,7 +157,7 @@ enum TapGuard {
         return (inside.isEmpty ? titles : inside).joined(separator: "\n")
     }
     /// Nil once the user agreed to exactly this.
-    private static func send(_ step: Step, _ now: ScreenReading, _ front: Front, _ screen: CGSize, button: String) -> Outcome? {
+    private static func send(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, button: String) -> Outcome? {
         let texts = filled(now)
         guard texts.count == 1 else { return .left(texts.isEmpty ? "Halo can't see what this would send" : "more than one field is filled in") }
         if now.elements.contains(where: { $0.named && ButtonWords.money($0.label) }) || ButtonWords.money(texts[0]) { return .left("there is an amount of money on this page") }
@@ -169,7 +169,7 @@ enum TapGuard {
 
     // MARK: Drags
 
-    private static func drag(_ step: Step, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ from: CGPoint, _ to: CGPoint) -> Outcome? {
+    private static func drag(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ from: CGPoint, _ to: CGPoint) -> Outcome? {
         if now.row(at: from, screen: screen).contains(where: ButtonWords.slides) { return .left("this slide is the user's") }
         // A short one can be taken for a tap.
         if hypot(to.x - from.x, to.y - from.y) < 10 { return touch(step, now, front, screen, from) }
@@ -202,7 +202,7 @@ enum TapGuard {
             p.count == q.count && (0...(p.count == 3 ? 20 : 1)).contains(q.reduce(0) { $0 * 60 + $1 } - p.reduce(0) { $0 * 60 + $1 })
         }
     }
-    private static func same(_ step: Step, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ p: CGPoint, strict: Bool) -> Outcome? {
+    private static func same(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ p: CGPoint, strict: Bool) -> Outcome? {
         guard let seen = step.seen, seen.pid == now.pid else { return .failed(changed) }
         func there(_ r: ScreenReading) -> [String] {
             let button = under(p, r, r.reachable(at: p, screen: screen), app: front.app)

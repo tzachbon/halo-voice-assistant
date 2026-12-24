@@ -25,7 +25,7 @@ private func keys(send: String = "return") -> [ScreenElement] {
 private func at(_ x: Double, _ y: Double) -> Gesture { .tap(x / 400, y / 800) }
 private func pull(_ x: Double, _ y: Double, _ a: Double, _ b: Double) -> Gesture { .drag(x / 400, y / 800, a / 400, b / 800, 0.3) }
 private func judge(_ g: Gesture, _ now: ScreenReading?, seen: ScreenReading? = nil, flagged: Bool = false, agreed: Draft? = nil, app: String? = "shop", tried: CGPoint? = nil, pid: Int32 = 10) -> Outcome? {
-    TapGuard.judge(Step(gesture: g, flagged: flagged, seen: seen ?? now, agreed: agreed), now: now, front: Front(pid: pid, app: app, tried: tried), screen: screen)
+    TapGuard.judge(TouchRequest(gesture: g, flagged: flagged, seen: seen ?? now, agreed: agreed), now: now, front: Front(pid: pid, app: app, tried: tried), screen: screen)
 }
 private func chat(_ text: String = "I'm late", to: String = "Dad", button: String = "Send", field: Int = 52, more: [ScreenElement] = []) -> ScreenReading {
     page([el("", 21, 0, 50, 400, 50), el(to, 48, 150, 60, 100, 30, parent: 1), el(button, 9, 340, 500, 50, 44),
@@ -111,7 +111,7 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("hold delete", judge(.hold(0.5, 0.9, 0.9), button("Delete")), left)
         // 10. Changed since the picture
         check("renamed", judge(at(200, 720), button("Open"), seen: button("Next")), failed)
-        check("no earlier reading", TapGuard.judge(Step(gesture: at(200, 720)), now: button("Open"), front: Front(pid: 10), screen: screen), failed)
+        check("no earlier reading", TapGuard.judge(TouchRequest(gesture: at(200, 720)), now: button("Open"), front: Front(pid: 10), screen: screen), failed)
         check("other row", judge(at(360, 330), page([el("Edit", 9, 340, 310, 40, 40), el("Eggs", 48, 20, 310, 80, 30)]), seen: page([el("Edit", 9, 340, 310, 40, 40), el("Milk", 48, 20, 310, 80, 30)])), failed)
         let load = { (n: String, name: String) in page([el(name, 9, 340, 310, 40, 40), el(n, 48, 20, 310, 80, 30)]) }
         check("clock", judge(at(360, 330), load("10:30", "Edit"), seen: load("10:29", "Edit")), pressed)
