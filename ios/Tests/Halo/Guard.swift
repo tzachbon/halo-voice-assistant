@@ -1,0 +1,177 @@
+import Foundation
+
+private let screen = CGSize(width: 400, height: 800)
+private var wrong = 0, ran = 0
+private func check(_ what: String, _ said: Outcome?, _ fits: (Outcome?) -> Bool) {
+    ran += 1
+    if !fits(said) { wrong += 1; print("✗ \(what): \(said.map { "\($0)" } ?? "pressed")") }
+}
+private func pressed(_ o: Outcome?) -> Bool { o == nil }
+private func left(_ o: Outcome?) -> Bool { if case .left = o { return true }; return false }
+private func failed(_ o: Outcome?) -> Bool { if case .failed = o { return true }; return false }
+private func asked(_ o: Outcome?) -> Bool { if case .asked = o { return true }; return false }
+
+private func el(_ label: String, _ type: Int, _ x: Double, _ y: Double, _ w: Double, _ h: Double, parent: Int? = 0, _ change: (inout ScreenElement) -> Void = { _ in }) -> ScreenElement {
+    var e = ScreenElement(label, type: type, frame: CGRect(x: x, y: y, width: w, height: h), parent: parent)
+    change(&e); return e
+}
+private let root = ScreenElement("App", type: 2, frame: CGRect(origin: .zero, size: screen))
+private func page(_ things: [ScreenElement], pid: Int32 = 10, home: Bool = false, complete: Bool = true) -> ScreenReading {
+    ScreenReading(pid: pid, home: home, complete: complete, elements: [root] + things)
+}
+private func keys(send: String = "return") -> [ScreenElement] {
+    "qwertyuiop".enumerated().map { el(String($0.element), 20, Double($0.offset) * 40, 560, 38, 44) } + [el("space", 20, 100, 740, 180, 44), el(send, 20, 300, 740, 95, 44)]
+}
+private func at(_ x: Double, _ y: Double) -> Gesture { .tap(x / 400, y / 800) }
+private func pull(_ x: Double, _ y: Double, _ a: Double, _ b: Double) -> Gesture { .drag(x / 400, y / 800, a / 400, b / 800, 0.3) }
+private func judge(_ g: Gesture, _ now: ScreenReading?, seen: ScreenReading? = nil, flagged: Bool = false, agreed: Draft? = nil, app: String? = "shop", tried: CGPoint? = nil, pid: Int32 = 10) -> Outcome? {
+    TapGuard.judge(Step(gesture: g, flagged: flagged, seen: seen ?? now, agreed: agreed), now: now, front: Front(pid: pid, app: app, tried: tried), screen: screen)
+}
+private func chat(_ text: String = "I'm late", to: String = "Dad", button: String = "Send", field: Int = 52, more: [ScreenElement] = []) -> ScreenReading {
+    page([el("", 21, 0, 50, 400, 50), el(to, 48, 150, 60, 100, 30, parent: 1), el(button, 9, 340, 500, 50, 44),
+          el("Message", field, 20, 500, 300, 44) { $0.value = text; $0.focused = true }] + more)
+}
+
+@main enum GuardChecks {
+    static func main() throws {
+        let button = { (name: String) in page([el(name, 9, 20, 700, 360, 50)]) }
+        // 1. Without a whole reading nothing is pressed.
+        for (what, now) in [("no reading", nil), ("cut", page([el("Open", 9, 20, 700, 360, 50)], complete: false)), ("another process", page([el("Open", 9, 20, 700, 360, 50)], pid: 11))] as [(String, ScreenReading?)] {
+            for g: Gesture in [at(200, 720), .text("hi"), .enter, pull(200, 600, 200, 200)] { check("\(what) \(g)", judge(g, now), left) }
+            for g: Gesture in [.home, .spotlight, .switcher, .open("Clock")] { check("\(what) \(g)", judge(g, now), pressed) }
+        }
+        check("open", judge(at(200, 720), button("Open")), pressed)
+        // 2. Passwords
+        let login = page([el("", 50, 20, 300, 360, 44) { $0.secure = true; $0.focused = true }, el("Open", 9, 20, 700, 360, 50)])
+        for g: Gesture in [.text("x"), .erase, .enter, at(200, 320)] { check("password \(g)", judge(g, login), left) }
+        // 3. Sliders, also with a thumb that has no name
+        let slide = page([el("Slide to pay", 48, 100, 700, 200, 50), el("", 33, 20, 700, 50, 50)])
+        check("slide", judge(pull(40, 720, 380, 720), slide), left)
+        check("other slider", judge(pull(40, 720, 380, 720), page([el("Volume", 48, 100, 700, 200, 50), el("", 33, 20, 700, 50, 50)])), pressed)
+        // 4. What is under the point
+        for name in ["Pay now", "Delete", "Agree and pay with Google Pay", "שלם", "Post", "Place order"] { check(name, judge(at(200, 720), button(name)), left) }
+        for name in ["Next", "Order history", "חיפוש"] { check(name, judge(at(200, 720), button(name)), pressed) }
+        let row = el("", 75, 0, 300, 400, 60)
+        check("post over a row", judge(at(350, 330), page([row, el("Milk", 48, 20, 310, 80, 20, parent: 1), el("Post", 9, 330, 310, 60, 40)])), left)
+        check("row over post", judge(at(350, 330), page([el("Post", 9, 330, 310, 60, 40), row, el("Milk", 48, 20, 310, 80, 20, parent: 2)])), left)
+        check("beside a button", judge(at(200, 693), button("Pay now")), left)
+        let cart = page([el("Delete", 75, 0, 300, 400, 60), el("Milk", 48, 20, 310, 80, 20, parent: 1), el("+", 9, 330, 310, 40, 40, parent: 1), el("Delete", 9, 270, 310, 40, 40, parent: 1)])
+        check("plus in a cart", judge(at(350, 330), cart), pressed)
+        check("delete in a cart", judge(at(290, 330), cart), left)
+        check("pay beside a price", judge(at(200, 720), page([el("", 9, 20, 700, 360, 50), el("Agree and pay", 48, 40, 710, 150, 30, parent: 1), el("₪89", 48, 300, 710, 50, 30, parent: 1)])), left)
+        for text in ["Dad, please buy milk, 09:14", "Mom, Did you pay?, 09:14"] { check(text, judge(at(200, 330), page([el(text, 75, 0, 300, 400, 60)])), pressed) }
+        check("only text", judge(at(200, 720), page([el("Pay now", 48, 20, 700, 360, 50)])), left)
+        check("nameless btnPay", judge(at(200, 720), page([el("", 9, 20, 700, 360, 50) { $0.id = "btnPay" }])), left)
+        check("allow in settings", judge(at(200, 720), button("Allow"), app: "com.apple.Preferences"), left)
+        check("allow elsewhere", judge(at(200, 720), button("Allow")), pressed)
+        check("flagged", judge(at(200, 720), button("Weiter"), flagged: true), left)
+        check("flagged nowhere", judge(at(200, 200), button("Weiter"), flagged: true), left)
+        let alert = page([el("Pay now", 9, 20, 380, 360, 50), el("", 7, 60, 300, 280, 200, parent: nil) { $0.over = true }, el("OK", 9, 60, 380, 280, 50, parent: 2) { $0.over = true }])
+        check("ok of an alert over pay", judge(at(200, 400), alert), pressed)
+        check("behind an alert", judge(at(30, 700), alert, flagged: true), left)
+        check("widget", judge(at(200, 200), page([el("Clock", 44, 20, 600, 60, 60)], home: true)), left)
+        check("icon", judge(at(50, 630), page([el("Clock", 44, 20, 600, 60, 60)], home: true)), pressed)
+        // 5. Return
+        for key in ["return", "Search", "Go"] {
+            check("search \(key)", judge(at(350, 760), chat("milk", field: 45, more: keys(send: key))), pressed)
+            check("chat \(key)", judge(at(350, 760), chat(more: keys(send: key))), asked)
+        }
+        check("key named send", judge(at(350, 760), page([el("", 45, 20, 100, 300, 44) { $0.value = "x"; $0.focused = true }] + keys(send: "Send"))), { !pressed($0) })
+        check("a letter", judge(at(20, 580), chat(more: keys())), pressed)
+        check("return key", judge(.enter, chat()), asked)
+        check("return in search", judge(.enter, chat("milk", field: 45)), pressed)
+        let notes = page([el("Note", 52, 0, 100, 400, 400) { $0.value = "milk\neggs"; $0.focused = true }] + keys())
+        for g: Gesture in [.enter, at(350, 760), .text("bread")] { check("notes \(g)", judge(g, notes), pressed) }
+        check("return in a form", judge(.enter, page([el("Name", 49, 0, 100, 400, 40) { $0.focused = true; $0.value = "Dana" }])), asked)
+        // 6. Sending
+        let yes = Draft(app: "shop", heading: "Dad", text: "I'm late", button: "Send")
+        check("send", judge(at(360, 520), chat()), { $0 == .asked(yes) })
+        check("send after a yes", judge(at(360, 520), chat(), agreed: yes), pressed)
+        check("opened by halo", judge(at(360, 520), chat(), agreed: Draft(app: "shop", heading: "Dad", text: "I'm late", button: nil)), pressed)
+        check("opened by halo, other button", judge(at(360, 520), chat(button: "Send message"), agreed: Draft(app: "shop", heading: "Dad", text: "I'm late", button: nil)), left)
+        check("other text", judge(at(360, 520), chat("I'm lost"), agreed: yes), left)
+        check("other person", judge(at(360, 520), chat(to: "Boss"), agreed: yes), left)
+        check("other app", judge(at(360, 520), chat(), agreed: yes, app: "mail"), left)
+        check("yes is not for delete", judge(at(360, 520), chat(button: "Delete"), agreed: yes), left)
+        check("nothing written", judge(at(360, 520), chat("")), left)
+        check("money on the page", judge(at(360, 520), chat(more: [el("₪50", 48, 20, 200, 80, 30)])), left)
+        check("send money", judge(at(360, 520), chat(button: "Send ₪50")), left)
+        check("two fields", judge(at(360, 520), chat(more: [el("Subject", 49, 20, 200, 300, 40) { $0.value = "Hello" }])), left)
+        let arrow = page([el("", 9, 340, 500, 50, 44), el("Message", 52, 20, 500, 300, 44) { $0.value = "Hi"; $0.focused = true }])
+        check("arrow that the model flagged", judge(at(360, 520), arrow, flagged: true), asked)
+        check("btnSend", judge(at(360, 520), page([el("", 9, 340, 500, 50, 44) { $0.id = "btnSend" }, arrow.elements[2]])), asked)
+        // 8. Drags
+        check("scroll from send", judge(pull(360, 520, 360, 200), chat()), pressed)
+        check("rest on pay", judge(pull(200, 720, 200, 740), button("Pay now")), left)
+        check("scroll over buy buttons", judge(pull(200, 720, 200, 220), page((0..<6).map { el("Buy now", 9, 20, 200 + Double($0) * 100, 360, 50) })), pressed)
+        check("swipe a mail", judge(pull(380, 330, 60, 330), page([row])), left)
+        check("swipe pictures", judge(pull(380, 330, 60, 330), page([el("", 75, 20, 300, 200, 60)])), pressed)
+        check("back from the edge", judge(pull(2, 330, 380, 330), page([row])), pressed)
+        // 9. Hold
+        check("hold delete", judge(.hold(0.5, 0.9, 0.9), button("Delete")), left)
+        // 10. Changed since the picture
+        check("renamed", judge(at(200, 720), button("Open"), seen: button("Next")), failed)
+        check("no earlier reading", TapGuard.judge(Step(gesture: at(200, 720)), now: button("Open"), front: Front(pid: 10), screen: screen), failed)
+        check("other row", judge(at(360, 330), page([el("Edit", 9, 340, 310, 40, 40), el("Eggs", 48, 20, 310, 80, 30)]), seen: page([el("Edit", 9, 340, 310, 40, 40), el("Milk", 48, 20, 310, 80, 30)])), failed)
+        let load = { (n: String, name: String) in page([el(name, 9, 340, 310, 40, 40), el(n, 48, 20, 310, 80, 30)]) }
+        check("clock", judge(at(360, 330), load("10:30", "Edit"), seen: load("10:29", "Edit")), pressed)
+        check("other time", judge(at(360, 330), load("18:00", "Edit"), seen: load("10:29", "Edit")), failed)
+        check("download", judge(at(360, 330), load("45 MB", "Pause"), seen: load("40 MB", "Pause")), failed)
+        check("download again", judge(at(360, 330), load("45 MB", "Pause"), seen: load("40 MB", "Pause"), tried: CGPoint(x: 361, y: 331)), pressed)
+        check("other field", judge(.text("hi"), chat(), seen: page([el("Search", 45, 20, 60, 300, 40) { $0.focused = true }])), failed)
+        check("same field", judge(.text("hi"), chat()), pressed)
+
+        try pictures()
+        // As the phone sends it
+        let json = #"{"ok":true,"pid":10,"home":false,"complete":true,"gaps":[],"ms":310,"elements":[{"label":"","type":2,"frame":[0.0,0.0,400.0,800.0]},{"label":"שלח \"x\"","type":9,"id":"b","traits":1,"frame":[340.0,500.0,50.0,44.0],"parent":0,"over":true}]}"#
+        let read = ScreenReading.decode(Data(json.utf8))!
+        precondition(read.elements[1].label == "שלח \"x\"" && read.elements[1].over && read.elements[1].frame == CGRect(x: 340, y: 500, width: 50, height: 44))
+        precondition(ScreenReading.decode(Data(#"{"ok":false,"reason":"timeout"}"#.utf8)) == nil)
+        guard wrong == 0 else { print("\(wrong) of \(ran) wrong"); exit(1) }
+        print("\(ran) touches judged as they should be")
+    }
+
+    /// iOS names app A while the screen shows app B.
+    static func pictures() throws {
+        func texts(_ r: ScreenReading) -> ScreenText { ScreenText(places: r.elements.filter { $0.named && $0.type != 2 && $0.label != "Shutter" }.map { ($0.frame!, $0.label.unicodeScalars.allSatisfy(\.isASCII) ? $0.label : nil) }) }
+        func gray(_ r: ScreenReading, pale: Bool) -> ScreenSame.Gray {
+            var g = [UInt8](repeating: pale ? 250 : 20, count: 100 * 200)
+            for f in r.elements.dropFirst().compactMap(\.frame) { for y in Int(f.minY / 4)..<Int(f.maxY / 4) { for x in Int(f.minX / 4)..<Int(f.maxX / 4) { g[y * 100 + x] = pale ? 60 : 200 } } }
+            return .init(width: 100, height: 200, pixels: g)
+        }
+        let list = page((0..<6).map { el("Row \($0)", 48, 20, 100 + Double($0) * 90, 200, 30) } + [el("Open", 9, 20, 700, 360, 50)])
+        let camera = page([el("Shutter", 9, 160, 690, 80, 80)])
+        func pay(_ name: String) -> ScreenReading { page((0..<5).map { el("Item \($0)", 48, 120, 140 + Double($0) * 100, 250, 24) } + [el(name, 9, 20, 700, 360, 50)], pid: 11) }
+        let send = page([el("", 9, 180, 700, 40, 40)], pid: 11)
+        // Presses only when the reading, the newest picture and the model's picture all belong together.
+        func goes(_ g: Gesture, reading: ScreenReading, live: ScreenReading, model: ScreenReading) -> Bool {
+            guard case let .tap(x, y) = g else { return false }
+            return ScreenMatch.check(texts(live), reading, touch: [CGPoint(x: x * 400, y: y * 800)], screen: screen) == .fits
+                && ScreenSame.check(gray(model, pale: model.pid == 11), gray(live, pale: live.pid == 11), touch: [CGPoint(x: x, y: y)])
+                && judge(g, reading) == nil
+        }
+        func expect(_ what: String, _ said: Bool, _ want: Bool) { ran += 1; if said != want { wrong += 1; print("✗ \(what): \(said ? "pressed" : "not pressed")") } }
+        let tap = at(200, 720)
+        for a in [list, camera] {
+            // Nothing on a camera's screen can confirm the reading, so its buttons are the user's.
+            expect("the right app", goes(tap, reading: a, live: a, model: a), a.elements.count > 2)
+            for b in [pay("Pay"), pay("שלם"), send] {
+                // From the start, and after the model's picture was taken: also the second tap of one answer, and the tap after a yes
+                expect("wrong app from the start, \(a.elements.count) things, shows \(b.elements.last!.label)", goes(tap, reading: a, live: b, model: b), false)
+                expect("wrong app after the picture, \(a.elements.count) things, shows \(b.elements.last!.label)", goes(tap, reading: a, live: b, model: a), false)
+            }
+        }
+        for name in ["Pay", "שלם"] {
+            if case .unknown = ScreenMatch.check(texts(page([el(name, 48, 180, 700, 40, 40)])), camera, touch: [CGPoint(x: 185, y: 705)], screen: screen) {}
+            else if ScreenMatch.check(texts(page([el(name, 48, 20, 300, 40, 40)])), camera, touch: [CGPoint(x: 30, y: 310)], screen: screen) == .fits { expect("\(name) without a name", true, false) }
+        }
+        expect("ordinary words", ScreenMatch.check(ScreenText(places: [(CGRect(x: 20, y: 300, width: 80, height: 30), "Level 4")]), camera, touch: [CGPoint(x: 30, y: 310)], screen: screen) == .fits, true)
+        expect("unnamed words in an app that iOS names well", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 250, y: 300, width: 80, height: 30), "Level 4")]), list, touch: [CGPoint(x: 280, y: 310)], screen: screen) == .fits, false)
+        // A video in one part of the screen
+        var moving = gray(list, pale: false); let before = moving
+        moving = .init(width: 100, height: 200, pixels: moving.pixels.enumerated().map { (1_000..<3_000).contains($0.offset) ? 128 : $0.element })
+        expect("a video elsewhere", ScreenSame.check(before, moving, touch: [CGPoint(x: 0.5, y: 0.9)]), true)
+        expect("on the video", ScreenSame.check(before, .init(width: 100, height: 200, pixels: before.pixels.enumerated().map { (17_000..<19_000).contains($0.offset) ? 128 : $0.element }), touch: [CGPoint(x: 0.5, y: 0.9)]), false)
+        expect("on the video again", ScreenSame.check(before, .init(width: 100, height: 200, pixels: before.pixels.enumerated().map { (17_000..<19_000).contains($0.offset) ? 128 : $0.element }), touch: [CGPoint(x: 0.5, y: 0.9)], retry: CGPoint(x: 0.5, y: 0.9)), true)
+    }
+}

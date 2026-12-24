@@ -1,3 +1,4 @@
+// Changed for Halo. See README.md in this library.
 //! A remoteAXService session: the handshake Xcode 27's Device Hub does, the trees the phone pushes after every
 //! change, and requests (one at a time).
 //!
@@ -817,7 +818,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         self.walk_report_attrs(root, limit, budget, prune, &attr::WALK).await
     }
 
-    async fn walk_report_attrs(
+    pub(crate) async fn walk_report_attrs(
         &self,
         root: ObjectRef,
         limit: usize,

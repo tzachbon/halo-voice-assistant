@@ -4,10 +4,19 @@ import SwiftUI
 @main struct FlightApp: App {
     @StateObject private var check = ControlHost.setup
     @StateObject private var live = ControlHost.live
+    #if DEBUG
+    @State private var reading = false
+    #endif
     @ViewBuilder private var root: some View {
         #if DEBUG
         if let kind = SelfCheck.requested { SelfCheckView(kind: kind, model: check, live: live) }
-        else { LiveView(model: live, setup: check) }
+        else {
+            LiveView(model: live, setup: check)
+                .overlay(alignment: .bottomTrailing) {
+                    Button("Reading test") { reading = true }.font(.caption2).padding(8).disabled(!check.paired)
+                }
+                .sheet(isPresented: $reading) { ReadingPage(live: live) }
+        }
         #else
         LiveView(model: live, setup: check)
         #endif

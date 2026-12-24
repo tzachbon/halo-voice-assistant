@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 #ifndef DIVE_FLIGHT_CONTEXT_H
 #define DIVE_FLIGHT_CONTEXT_H
 #include <stdint.h>
@@ -10,10 +11,14 @@ typedef struct RRDevice RRDevice;
 // The context belongs to exactly one live, paired RRDevice. Free before
 // closing that device. One lookup at a time. Inputs may run on another thread
 // meanwhile. Return buffers use rr_string_free.
-// Only process identity is returned, never screen contents.
+// flight_context_read returns only process identity, never screen contents.
 FlightContext *flight_context_new(void);
 void flight_context_free(FlightContext *);
 char *flight_context_read(FlightContext *, RRDevice *, uint32_t timeout_ms);
+// The elements of the app in front and of system alerts over it, as JSON with
+// names, places and field text, but never a password. Sends no input. Never
+// log it. Not beside flight_context_read: the phone serves one such client.
+char *flight_screen_elements(FlightContext *, RRDevice *, uint32_t timeout_ms);
 
 // Which of the phone's own screens is lit, its size and how it is turned. Safe
 // beside inputs. Notes a fold, so the next touch goes to the lit screen.

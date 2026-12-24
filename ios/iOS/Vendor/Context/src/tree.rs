@@ -1,3 +1,4 @@
+// Changed for Halo. See README.md in this library.
 //! Elements as remoteAXService describes them, and the trees the phone pushes.
 //!
 //! Attribute numbers are AccessibilityPlatformTranslation's, as iOS 27 answers them (not public; found in our own
@@ -40,6 +41,14 @@ pub mod attr {
         AUTOMATION_TYPE as i64, TRAITS as i64,
     ];
 
+    /// What Halo needs to know which button is under a touch, and what a message says before it is sent. `VALUE` and
+    /// `PLACEHOLDER` come for every element, and [`crate::guard`] keeps them only for fields that hold no password.
+    pub const GUARD: [i64; 10] = [
+        CHILDREN as i64, NAVIGATION_ORDER as i64, FRAME as i64,
+        IDENTIFIER as i64, FOCUSED as i64, LABEL as i64,
+        AUTOMATION_TYPE as i64, TRAITS as i64, VALUE as i64, PLACEHOLDER as i64,
+    ];
+
     /// Detect the presence of overlays without requesting notification text.
     pub const OVERLAY: [i64; 4] = [
         CHILDREN as i64, NAVIGATION_ORDER as i64, AUTOMATION_TYPE as i64,
@@ -61,6 +70,8 @@ pub mod trait_bit {
     pub const TEXT_FIELD: u64 = 1 << 18;
     /// SpringBoard's status bar items
     pub const STATUS_BAR: u64 = 1 << 23;
+    /// A field that hides what is typed, also on a web page
+    pub const SECURE: u64 = 1 << 24;
     /// A view showing another process's elements, which come right after it with frames relative to it
     pub const REMOTE_HOST: u64 = 1 << 34;
     pub const SWITCH: u64 = 1 << 53;
