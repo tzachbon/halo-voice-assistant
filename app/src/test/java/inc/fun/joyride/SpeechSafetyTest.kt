@@ -92,8 +92,7 @@ class SpeechSafetyTest {
                         if (random.nextBoolean()) at(now + random.nextLong(3_000)) { result("result $n") }
                     }
                 }
-                2 -> actions.reply("answer") { speech.reply("answer $n") }
-                3 -> if (!actions.pending) speech.status("status $n")
+                2, 3 -> actions.reply("answer") { speech.reply("answer $n") }
                 4 -> result("result $n")
                 else -> if (actions.cancel()) {
                     cancelledAt = now

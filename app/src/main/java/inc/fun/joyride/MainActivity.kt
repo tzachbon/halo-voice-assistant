@@ -69,8 +69,6 @@ class MainActivity : ComponentActivity() {
             if (step != field && accessGuide == AccessGuide.ANDROID) container.scrollTo(0, 0)
             field = step
         }
-    private var accessDenied = false
-    private val blocked get() = accessDenied
     private val look by lazy { Look(this) }
     private val finished get() = setup.getBoolean("finished", false)
     // Without this, a setup that was left halfway would go on with ChatGPT, also for someone who had picked their own server.
@@ -114,7 +112,6 @@ class MainActivity : ComponentActivity() {
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
         controlsWait.deadline = state?.getLong("controlsDeadline") ?: 0L
-        accessDenied = state?.getBoolean("accessDenied") == true
         awaitingAssistant = state?.getBoolean("awaitingAssistant") == true
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
         brain = state?.getString("brain")?.let(Provider::valueOf) ?: look.brain
@@ -145,7 +142,6 @@ class MainActivity : ComponentActivity() {
         out.putBoolean("replaying", replaying)
         out.putBoolean("voiceSettled", voiceSettled)
         out.putString("accessStep", accessStep.name)
-        out.putBoolean("accessDenied", accessDenied)
         out.putBoolean("awaitingAssistant", awaitingAssistant)
         out.putBoolean("widgetStart", widgetStart)
         out.putBoolean("pendingStart", pendingStart)
@@ -228,16 +224,6 @@ class MainActivity : ComponentActivity() {
         wasLive = live
         if (page == Page.ASSISTANT && live) return finishAssistant()
         if (page == Page.ASSISTANT && isAssistant && awaitingAssistant) return meetHalo()
-        if (page == Page.HOME && denialPending && !live) {
-            denialPending = false
-            accessDenied = true
-            widgetStart = false
-            pendingStart = false
-            controlsWait.deadline = 0L
-            awaitingLogin = false
-            signInError = null
-            offerWidget = false
-        }
         // Halo could change these itself, and the form can hold a key.
         if (live && page in setOf(Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER)) return show(Page.HOME)
         if (page == Page.SIGN_IN && awaitingLogin && login.signedIn) {
@@ -286,13 +272,10 @@ class MainActivity : ComponentActivity() {
             is SettingsPage -> view.update()
             is ProvidersView -> view.update()
             is HomeView -> {
-                if ((blocked || awaitingLogin) && !live) {
-                    if (signing || (blocked && (!awaitingLogin || signInError != null))) {
-                        return view.showAccount(signing, finishingLogin, browserUrl != null, signInError, ::signIn)
-                    }
+                if (awaitingLogin && !live) {
+                    if (signing) return view.showAccount(finishingLogin, browserUrl != null, ::signIn)
                     message = signInError.orEmpty()
                     awaitingLogin = false
-                    if (signInError == null) accessDenied = false
                 }
                 if (controlsWait.deadline != 0L && visible.value === this) {
                     main.removeCallbacks(reconnectTimeout)
@@ -754,7 +737,6 @@ class MainActivity : ComponentActivity() {
                     signIn()
                 },
                 Setting(R.string.sign_out, personal = true, shown = { login.signedIn }) {
-                    accessDenied = false
                     awaitingLogin = false
                     login.signOut()
                     message = ""
@@ -770,7 +752,7 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private fun startVoice() {
-        if (page != Page.HOME || blocked || signing || live || pendingStart) return
+        if (page != Page.HOME || signing || live || pendingStart) return
         offerWidget = false
         message = ""
         if (!chosen) return show(Page.PROVIDERS)
@@ -816,8 +798,7 @@ class MainActivity : ComponentActivity() {
         pendingStart = false
         if (!needsLogin && !live) {
             if (!connected) message = getString(R.string.controls_timeout)
-            else startForegroundService(Intent(this, SkydiveForeground::class.java)
-                .putExtra("task", ""))
+            else startForegroundService(Intent(this, SkydiveForeground::class.java))
         }
         refresh()
     }
@@ -884,12 +865,6 @@ class MainActivity : ComponentActivity() {
         private var signInError: String? = null
         private var dropped = false
         private var message = ""
-        private var denialPending = false
-
-        internal fun skydiveDenied() {
-            denialPending = true
-            update("")
-        }
 
         fun update(text: String? = null) {
             if (text != null) message = text

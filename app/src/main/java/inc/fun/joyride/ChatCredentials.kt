@@ -1,10 +1,18 @@
 package inc.`fun`.joyride
 
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
 
 /** Keep the bearer and its workspace together, including on a 401 retry. */
 internal class ChatCredentials private constructor(val token: String, val accountId: String?) {
+    fun authorize(request: HttpsURLConnection) {
+        if (token.isBlank()) throw IOException("Sign-in required")
+        request.setRequestProperty("Authorization", "Bearer $token")
+        if (accountId != null) request.setRequestProperty("ChatGPT-Account-Id", accountId)
+    }
+
     companion object {
         private val accountFormat = Regex("[A-Za-z0-9_-]{1,128}")
 

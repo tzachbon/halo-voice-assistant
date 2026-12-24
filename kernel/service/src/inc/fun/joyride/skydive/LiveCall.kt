@@ -19,6 +19,31 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 
+internal open class PeerEvents : Observer {
+    val gathered = CompletableDeferred<Unit>()
+    override fun onIceGatheringChange(state: IceGatheringState) {
+        if (state == IceGatheringState.COMPLETE) gathered.complete(Unit)
+    }
+    override fun onIceConnectionChange(state: IceConnectionState) {}
+    override fun onIceConnectionReceivingChange(value: Boolean) {}
+    override fun onIceCandidate(candidate: IceCandidate) {}
+    override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) {}
+    override fun onSignalingChange(state: SignalingState) {}
+    override fun onAddStream(stream: MediaStream) {}
+    override fun onRemoveStream(stream: MediaStream) {}
+    override fun onDataChannel(channel: DataChannel) {}
+    override fun onRenegotiationNeeded() {}
+}
+
+internal class Description : SdpObserver {
+    private val result = CompletableDeferred<SessionDescription?>()
+    override fun onCreateSuccess(value: SessionDescription) { result.complete(value) }
+    override fun onSetSuccess() { result.complete(null) }
+    override fun onCreateFailure(message: String) { result.completeExceptionally(IllegalStateException()) }
+    override fun onSetFailure(message: String) = onCreateFailure(message)
+    suspend fun await() = withTimeout(10_000) { result.await() }
+}
+
 /**
  * Listens and talks with GPT-Live through the user's ChatGPT plan. It hears the user while it speaks, so they can interrupt.
  * It cannot see the screen or touch the phone. The provider for vision and intelligence does that, and Halo itself asks before a call or message.
@@ -84,7 +109,8 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
 
     override suspend fun open() {
         withContext(worker) {
-            SkydivePeer.initialize(owner)
+            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(owner.applicationContext)
+                .setEnableInternalTracer(false).createInitializationOptions())
             val device = JavaAudioDeviceModule.builder(owner.applicationContext).setSamplesReadyCallback(::loud).createAudioDeviceModule()
             this@LiveCall.device = device
             device.setSpeakerMute(true)
@@ -165,7 +191,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             request.setRequestProperty("Content-Type", "application/json")
             request.setRequestProperty("OpenAI-Alpha", "quicksilver=v2")
             request.setRequestProperty("originator", "halo")
-            SkydiveSignaling.authorize(request, credentials)
+            credentials.authorize(request)
             request.outputStream.use { it.write(body(sdp).toString().toByteArray()) }
             // The answer to a refusal can repeat the request, so only its number is kept.
             if (request.responseCode / 100 != 2) throw Refused(request.responseCode)

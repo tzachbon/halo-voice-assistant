@@ -252,22 +252,13 @@ private class SkydiveAccessView(context: Context, switch: () -> Unit) :
         })
     }
 
-    fun show(signing: Boolean, finishing: Boolean, canResume: Boolean, error: String?) {
-        title.setText(if (signing) R.string.switch_account else R.string.skydive_access_title)
-        detail.text = when {
-            signing && !finishing -> "Finish sign-in in your browser, then return here."
-            signing || !error.isNullOrEmpty() -> error
-            else -> context.getText(R.string.skydive_access_detail)
-        }
-        detail.visibility = if (detail.text.isEmpty()) GONE else VISIBLE
-        action.text = when {
-            finishing -> "Finishing sign-in…"
-            !signing -> context.getString(R.string.switch_account)
-            canResume -> "Continue sign-in"
-            else -> "Opening sign-in…"
-        }
-        action.isEnabled = !signing || canResume
-        action.alpha = if (action.isEnabled) 1f else .6f
+    fun show(finishing: Boolean, canResume: Boolean) {
+        title.setText(R.string.switch_account)
+        detail.text = if (finishing) "" else "Finish sign-in in your browser, then return here."
+        detail.visibility = if (finishing) GONE else VISIBLE
+        action.text = if (finishing) "Finishing sign-in…" else if (canResume) "Continue sign-in" else "Opening sign-in…"
+        action.isEnabled = canResume
+        action.alpha = if (canResume) 1f else .6f
     }
 }
 
@@ -373,15 +364,15 @@ internal class HomeView(context: Context, start: () -> Unit, settings: () -> Uni
         status.offsetTopAndBottom(control.bottom + context.dp(16) - status.top)
     }
 
-    fun showAccount(signing: Boolean, finishing: Boolean, canResume: Boolean, error: String?, switch: () -> Unit) {
+    fun showAccount(finishing: Boolean, canResume: Boolean, switch: () -> Unit) {
         control.visibility = GONE
         status.visibility = GONE
-        menu.visibility = if (signing) INVISIBLE else VISIBLE
+        menu.visibility = INVISIBLE
         val panel = access ?: SkydiveAccessView(context, switch).also {
             access = it
             addView(it, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))
         }
-        panel.show(signing, finishing, canResume, error)
+        panel.show(finishing, canResume)
     }
 
     fun show(live: Boolean, pending: Boolean, message: String, addWidget: (() -> Unit)? = null) {

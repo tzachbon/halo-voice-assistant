@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.Intent
@@ -51,9 +52,7 @@ class SkydiveWindows : AccessibilityService() {
         active.observe()
     }
 
-    // Set when screenshots keep failing. The next session asks to share the screen instead.
-    @Volatile internal var captureBroken = false
-    internal val canCapture get() = canCapture(serviceInfo?.capabilities ?: 0, captureBroken)
+    internal val canCapture get() = (serviceInfo?.capabilities ?: 0) and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT != 0
 
     // The non-interactive pill outlives the foreground session.
     private var endAlert: View? = null

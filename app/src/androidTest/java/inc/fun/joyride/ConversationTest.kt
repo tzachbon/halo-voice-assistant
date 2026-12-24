@@ -173,7 +173,7 @@ class ConversationTest {
             phone = { TestPhone(it) }, whatsapp = context.packageName)
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
-        context.startForegroundService(Intent(context, SkydiveForeground::class.java).putExtra("task", ""))
+        context.startForegroundService(Intent(context, SkydiveForeground::class.java))
         if (real) return
         waitFor("the session") { SkydiveForeground.active != null }
         waitFor("the greeting") { said.size == 1 && hearing != null }
@@ -494,7 +494,7 @@ class ConversationTest {
         val spot = Rect()
         driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == name }.getGlobalVisibleRect(spot) }
         val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-        val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+        val (width, height) = captureSize(screen.width(), screen.height())
         return spot.centerX() * width / screen.width() to spot.centerY() * height / screen.height()
     }
     private fun tap(name: String) = at(name).let { (x, y) -> "tap" to """{"x":$x,"y":$y}""" }
@@ -827,7 +827,7 @@ class ConversationTest {
         val at = IntArray(2)
         driver.runOnMainSync { page.getChildAt(0).getLocationOnScreen(at); at[1] += page.getChildAt(0).height / 2 }
         val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-        val y = at[1] * SkydiveVideo.captureSize(screen.width(), screen.height()).second / screen.height()
+        val y = at[1] * captureSize(screen.width(), screen.height()).second / screen.height()
         next("draw" to """{"strokes":[[[60,$y],[400,$y]]]}""")
         next("done" to "{}")
         say("pay")
@@ -848,7 +848,7 @@ class ConversationTest {
         lateinit var points: List<Pair<Int, Int>>
         driver.runOnMainSync {
             val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+            val (width, height) = captureSize(screen.width(), screen.height())
             points = page.all().filterIsInstance<Button>().toList().map { button ->
                 val at = IntArray(2).also(button::getLocationOnScreen)
                 (at[0] + button.width / 2) * width / screen.width() to (at[1] + button.height / 2) * height / screen.height()
@@ -879,7 +879,7 @@ class ConversationTest {
         lateinit var points: List<Pair<Int, Int>>
         driver.runOnMainSync {
             val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+            val (width, height) = captureSize(screen.width(), screen.height())
             points = page.all().filterIsInstance<Button>().toList().map { button ->
                 val at = IntArray(2).also(button::getLocationOnScreen)
                 (at[0] + button.width / 2) * width / screen.width() to (at[1] + button.height / 2) * height / screen.height()
@@ -1086,7 +1086,7 @@ class ConversationTest {
         var half = 0
         driver.runOnMainSync {
             val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            half = page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.height / 2 * SkydiveVideo.captureSize(screen.width(), screen.height()).second / screen.height()
+            half = page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.height / 2 * captureSize(screen.width(), screen.height()).second / screen.height()
         }
         next("swipe" to """{"x1":$x,"y1":$y,"x2":$x,"y2":${y + half + 3}}""")
         next("done" to "{}")
@@ -1340,7 +1340,7 @@ class ConversationTest {
         waitFor("three strokes") { strokes.size == 3 }
         // The finger went close to every corner.
         val bounds = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-        val scale = bounds.width() / SkydiveVideo.captureSize(bounds.width(), bounds.height()).first.toFloat()
+        val scale = bounds.width() / captureSize(bounds.width(), bounds.height()).first.toFloat()
         for ((x, y) in listOf(100 to 400, 200 to 300, 300 to 400, 200 to 500))
             assertTrue("$x $y in $path", path.any { kotlin.math.hypot(it.first - x * scale, it.second - y * scale) < 30 })
         assertEquals(1, asked.size)
@@ -1393,7 +1393,7 @@ class ConversationTest {
         shows()
         val session = SkydiveForeground.active!!
         val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
-        val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+        val (width, height) = captureSize(screen.width(), screen.height())
         val spot = IntArray(2)
         var done: Boolean? = null
         driver.runOnMainSync {
@@ -1406,20 +1406,13 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
-    /** OpenAI voice has no tools, so it says it with a command and then clicks. */
-    @Test fun aCommandBeforeTheClickAsksToo() {
+    /** The card follows the language that the user speaks. */
+    @Test fun aHebrewRequestGetsAHebrewCard() {
         page()
-        next("done" to "{}")
-        say("hi")
-        waitFor("a picture") { asked.size == 1 }
-        SystemClock.sleep(700)
         val (x, y) = at("")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"\u05dc\u05e9\u05dc\u05dd 269 \u05e9\u05e7\u05dc\u05d9\u05dd?","details":"\u05d7\u05e0\u05d5\u05ea \u05dc\u05d3\u05d5\u05d2\u05de\u05d4, \u05d0\u05d5\u05d6\u05e0\u05d9\u05d5\u05ea"}""")
         next("done" to "{}")
-        driver.runOnMainSync {
-            val session = SkydiveForeground.active!!
-            session.run(PhoneCommand.parse("@confirm/he \u05dc\u05e9\u05dc\u05dd 269 \u05e9\u05e7\u05dc\u05d9\u05dd? | \u05d7\u05e0\u05d5\u05ea \u05dc\u05d3\u05d5\u05d2\u05de\u05d4, \u05d0\u05d5\u05d6\u05e0\u05d9\u05d5\u05ea")!!)
-            session.dispatch("click", JSONObject().put("input_window", session.generation).put("x", x).put("y", y)) {}
-        }
+        say("\u05ea\u05e9\u05dc\u05dd \u05e2\u05dc \u05d6\u05d4 \u05d1\u05d1\u05e7\u05e9\u05d4")
         shows()
         picture("card-hebrew")
         assertTrue("$pressed", pressed.isEmpty())

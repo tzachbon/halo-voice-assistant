@@ -1,7 +1,6 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
-import inc.`fun`.joyride.PhoneCommand
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -120,11 +119,7 @@ class CriticalTest {
     @Test fun whatIsCheckedIsWhatIsTouched() {
         assertEquals(267, onScreen(100, 540, 1440))
         assertEquals(0, onScreen(0, 540, 1440))
-    }
-
-    @Test fun openAiVoiceCanAskForTheCard() {
-        val command = PhoneCommand.parse("@confirm/en Pay 20 dollars? | Example shop, headphones")!!
-        assertEquals("Pay 20 dollars?", command.target)
-        assertEquals("Example shop, headphones", command.text)
+        assertEquals(540 to 1212, captureSize(1080, 2426))
+        assertEquals(1212 to 540, captureSize(2426, 1080))
     }
 }

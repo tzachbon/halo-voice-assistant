@@ -16,7 +16,7 @@
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
 | AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
 | AC13 | A person, app or memory is never guessed when more than one fits | `HaloTest` |
-| AC14 | Skydive learns the user's memory and briefing, and only commands the phone understands | `ProtocolTest`, `HaloTest` |
+| AC14 | The model learns the user's memory and briefing | `HaloTest` |
 | AC15 | The dots, pointers, greeting and new screens look right | `AuraTest`, and a look at the pictures that `PictureTest` saves |
 | AC16 | Each reply uses a voice in its own language, falls back to one on the phone, and always reopens the microphone | `VoicesTest`, `LabelSpeechTest` |
 | AC17 | Setup offers the assistant step once, and the access steps are in order | `SetupTest` |
@@ -24,7 +24,7 @@
 | AC19 | A setting changed by voice or by touch applies at once. | `LookTest`, `HaloTest` |
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
-| AC10 | Upstream checks | `./gradlew testDebugUnitTest lintRelease && node --test tests/*.test.mjs` |
+| AC10 | Upstream checks | `./gradlew testDebugUnitTest lintRelease` |
 
 ## Android facts
 

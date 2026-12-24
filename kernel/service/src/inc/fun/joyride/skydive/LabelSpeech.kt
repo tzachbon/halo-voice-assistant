@@ -57,15 +57,11 @@ internal class LabelSpeech(
     private var online = true
     private var started = false
     private var done = false
-    private var replying = false
     private var closed = false
 
     val speaking get() = current != null
 
-    fun reply(text: String) = detected(text, isReply = true)
-
-    /** Progress is optional. It must never cut off an answer. */
-    fun status(text: String) { if (!replying) detected(text, isReply = false) }
+    fun reply(text: String) = detected(text)
 
     /** The user switched language in a request that has no spoken reply. */
     fun follow(code: String) {
@@ -83,15 +79,13 @@ internal class LabelSpeech(
         // The end would be cut off, so all of it cannot be read.
         if (told != null && length > LONGEST) return told(false)
         val id = replace(length, told)
-        replying = true
         microphone.hold { speak(id, known) }
     }
 
-    private fun detected(raw: String, isReply: Boolean) {
+    private fun detected(raw: String) {
         val text = raw.replace(Regex("\\s+"), " ").trim()
         if (closed || text.isEmpty()) return
         val id = replace(text.length)
-        replying = isReply
         var quiet = false
         var known: Words? = null
         fun proceed() { known?.let { if (quiet) speak(id, it) } }
@@ -99,8 +93,7 @@ internal class LabelSpeech(
             // A late answer says nothing about a newer reply.
             if (known != null || current != id || closed) return
             val next = Voices.next(language, text, guess)
-            // Skydive's progress notes may not be in the language of the conversation.
-            if (isReply && next != language) {
+            if (next != language) {
                 language = next
                 changed(next)
             }
@@ -172,7 +165,6 @@ internal class LabelSpeech(
         if (closed || current != id) return
         current = null
         words = null
-        replying = false
         microphone.release()
         told.also { told = null }?.invoke(false)
         idle()

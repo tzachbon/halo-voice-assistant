@@ -23,12 +23,8 @@ internal object Diary {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-log").apply { isDaemon = true } }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val word = Regex("\"(?:type|status|op|code)\":\"([a-z0-9_.]{1,48})\"")
-    private val known = ("begin delta ready cancelled succeeded skipped failed stale_context invalid_command input input.accepted input.text.append error " +
-        "session.created session.close computer.annotations.clear computer.click computer.command.results computer.commands computer.confirm " +
-        "computer.double_click computer.drag computer.hangup computer.hold computer.hotkey computer.ink computer.inspect computer.label " +
-        "computer.label.updated computer.move computer.press computer.release computer.safety.finished computer.safety.started computer.scroll " +
-        "computer.sleep computer.stop computer.text computer.wait session.started session.updated session.context.appended turn.created turn.delta " +
-        "turn.done delegation.created input_transcript.added output_transcript.added").split(' ').toSet()
+    private val known = ("error session.created session.started session.updated session.close session.context.appended turn.created turn.delta turn.done " +
+        "delegation.created input_transcript.added output_transcript.added").split(' ').toSet()
     @Volatile private var folder: File? = null
     private var expected = 0L
 

@@ -14,7 +14,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** What Skydive should know before the user says anything. */
+/** What a model should know before the user says anything. */
 internal object Briefing {
     data class Event(val title: String, val start: Long, val allDay: Boolean)
 
@@ -22,15 +22,14 @@ internal object Briefing {
     private const val MAX_EVENTS = 10
     private val clock = DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.US)
 
-    /** [steps] also gives the steps of the user's workflows, for a model that can't load them later. */
-    fun collect(context: Context, steps: Boolean = false): String {
+    fun collect(context: Context): String {
         val memory = Memory(context)
         val battery = context.getSystemService(BatteryManager::class.java)
         return text(memory.name, memory.notes, ZonedDateTime.now(),
             battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 },
             battery?.isCharging == true,
             context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime,
-            events(context)) + Skills(context).briefing(steps)
+            events(context)) + Skills(context).briefing()
     }
 
     /** Null without calendar access, so an empty day is not confused with an unknown one. */

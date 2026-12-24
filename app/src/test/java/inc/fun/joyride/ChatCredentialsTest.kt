@@ -29,7 +29,7 @@ class ChatCredentialsTest {
             override fun getLocalCertificates() = null
             override fun getServerCertificates() = error("No TLS")
         }
-        SkydiveSignaling.authorize(request, credentials)
+        credentials.authorize(request)
         return headers
     }
 

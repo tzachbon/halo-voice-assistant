@@ -18,7 +18,6 @@ CI runs these on every pull request:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleDebug
-node --test tests/*.test.mjs
 ```
 
 If you changed a screen, the overlay or the glow, also run the device tests on an emulator. They need no ChatGPT account.
@@ -30,7 +29,7 @@ If you changed a screen, the overlay or the glow, also run the device tests on a
 
 `FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, on a test device, with `class` instead of `notClass`.
 
-[docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it. The [video benchmark](docs/benchmark.md) runs on a phone.
+[docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it.
 
 ## Find your way
 
@@ -38,8 +37,6 @@ If you changed a screen, the overlay or the glow, also run the device tests on a
 |---|---|
 | `app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
 | `kernel/service/` | The live session: capture, microphone, speech, overlay and gestures |
-| `kernel/runtime/` | JavaScript that turns Skydive's commands into phone actions |
-| `tests/` | Node tests for `kernel/runtime/` |
 | `docs/` | The website (`index.html`) and developer notes |
 
 The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them. The app ID `dev.tzach.joyride` can never change, because updates would stop installing.

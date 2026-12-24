@@ -54,7 +54,7 @@ class ScrollTest {
                 lateinit var gesture: SkydiveGesture
                 driver.runOnMainSync {
                     overlays = SkydiveOverlays(ax, 4_000)
-                    gesture = SkydiveGesture(ax, screen, overlays, 1_000)
+                    gesture = SkydiveGesture(ax, screen, overlays)
                 }
                 try {
                     // A long and a short one, down and back up, from the middle of a long page.

@@ -32,7 +32,7 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
         request.setRequestProperty("Content-Type", "application/json")
         request.setRequestProperty("Accept", "text/event-stream")
         request.setRequestProperty("originator", "halo")
-        SkydiveSignaling.authorize(request, credentials)
+        credentials.authorize(request)
         request.setFixedLengthStreamingMode(body.size)
         request.outputStream.use {
             if (!wanted()) throw IOException()

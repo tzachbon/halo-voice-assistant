@@ -25,7 +25,7 @@ import kotlin.math.sin
 
 /** Answers with a ChatGPT model or the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
-    private val language: () -> String) : AssistantModel, Listener.Events {
+    private val language: () -> String) : AutoCloseable, Listener.Events {
     private companion object {
         // About two minutes. A game or a long form needs many, and the user can always stop it or say "go on".
         const val STEPS = 40
@@ -62,7 +62,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // Changes when something moved, so points in an older picture are no longer safe.
     private var moves = 0
 
-    override fun start() {
+    fun start() {
         scope.launch {
             try {
                 check(ax.canCapture)
@@ -71,7 +71,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing) else Outside.now.chat(settings.address, settings.key(), settings.model, briefing)
                 }
                 ears.open()
-                owner.connected(true)
+                owner.connected()
             } catch (e: Exception) {
                 Log.w("Joyride", "Server setup failed: " + e.javaClass.simpleName)
                 val status = refusal(e)
@@ -94,10 +94,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         else -> null
     }
 
-    // Each picture reads the size of the screen, and a tap checks its window again.
-    override fun resize(next: Pair<Int, Int>) {}
-    override fun interrupt() {}
-    override fun cover() {
+    /** Halo's own panel appeared or went away after the last picture. */
+    fun cover() {
         moves++
     }
 
@@ -114,7 +112,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
     }
 
-    override fun setRecording(enabled: Boolean, applied: () -> Unit) {
+    /** Runs [applied] once recording has really started or stopped. */
+    fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
         if (!enabled) { forgetEarly(); interrupted() }
         if (!enabled) ears.cancel() else if (ears.steady || task?.isActive != true) ears.listen(language(), switching)
@@ -180,21 +179,26 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    override fun speak(text: String): Boolean {
+    /** Says it in the model's own voice. False when the phone has to read it. */
+    fun speak(text: String): Boolean {
         return live && ears.speak(text)
     }
-    override val talks get() = live
-    override fun read(line: String, told: ((Boolean) -> Unit)?) = live && ears.read(line, told)
-    override val reading get() = ears.reading
-    override fun cut() = ears.cut()
-    override fun note(text: String) = ears.note(text)
-    override val hears get() = true
+    /** Whether it has a voice of its own, so the phone's voice says nothing. */
+    val talks get() = live
+    /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. */
+    fun read(line: String, told: ((Boolean) -> Unit)?) = live && ears.read(line, told)
+    val reading get() = ears.reading
+    /** What is being read is not needed any more. */
+    fun cut() = ears.cut()
+    /** Something it should know but not say. */
+    fun note(text: String) = ears.note(text)
     /** The user answered by touch, so what they were saying is over. */
     private fun tapped() {
         spoke = false
         if (!ears.steady) { ears.cancel(); owner.rested() }
     }
-    override fun approved(question: Question) {
+    /** The user said yes to [question] by touch. */
+    fun approved(question: Question) {
         mark("approved by touch")
         tapped()
         turn { go(question) }
@@ -212,7 +216,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // The user's own request, also after a yes.
     private var doing = ""
 
-    override val linger get() = if (live) 2_500L else 0L
+    /** Time to finish a sentence that Halo cannot hear the end of. */
+    val linger get() = if (live) 2_500L else 0L
 
     override fun heard(text: String, said: String) {
         mark("text ready")
@@ -541,13 +546,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val texts = if (epoch < 0) emptyList() else withContext(Dispatchers.Default) { ax.texts() }
             val shot = if (epoch < 0) null else shoot()
             if (shot != null) {
-                val (width, height) = SkydiveVideo.captureSize(shot.width, shot.height)
+                val (width, height) = captureSize(shot.width, shot.height)
                 val (small, data) = withContext(Dispatchers.Default) {
                     val small = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), width, height, true)
                     small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at)
+                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at)
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)

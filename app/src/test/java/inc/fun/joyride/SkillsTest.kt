@@ -47,8 +47,6 @@ class SkillsTest {
 
     @Test fun stepsStayOutOfTheBriefingUntilTheyAreNeeded() {
         assertTrue("no workflows yet" in skills.briefing())
-        // OpenAI voice can't save one.
-        assertEquals("", skills.briefing(steps = true))
         // A skill from elsewhere is not a workflow of the user's own.
         skills.save("Trip", "Plans a trip", "Ask where to", workflow = false)
         assertTrue("no workflows yet" in skills.briefing() && "Trip: Plans a trip" in skills.briefing())
@@ -56,7 +54,6 @@ class SkillsTest {
         assertFalse("no workflows yet" in skills.briefing())
         assertEquals(mapOf("Lunch" to true, "Trip" to false), skills.all().associate { it.title to it.workflow })
         assertTrue("Lunch: Orders lunch" in skills.briefing() && "Open Wolt" !in skills.briefing())
-        assertTrue("Open Wolt" in skills.briefing(steps = true))
     }
 
     @Test fun aYesToSavingIsNoYesToPaying() {

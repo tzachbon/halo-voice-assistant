@@ -36,30 +36,29 @@ class LookTest {
         if (this@all is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).all())
     }
 
-    /** What Skydive writes, through to what Halo does and says. */
+    /** "setting | value", as a model sends them, through to what Halo does and says. */
     private fun ask(mark: String): Pair<Line, Boolean?> {
         var panel: Boolean? = null
-        val command = PhoneCommand.parse(mark)!!
-        return look.change(command.target.lowercase(), command.text) { panel = it } to panel
+        return look.change(mark.substringBefore('|').trim(), mark.substringAfter('|', "").trim()) { panel = it } to panel
     }
 
     @Test fun onlyKnownSettingsChange() {
-        assertEquals(Phrases.changed("pointer", "Comet") to null, ask("@set/en pointer | comet"))
+        assertEquals(Phrases.changed("pointer", "Comet") to null, ask("pointer | comet"))
         assertEquals(Pointer.COMET, look.pointer)
-        assertEquals(Phrases.changed("glow", "Vivid") to null, ask("@set/he glow | Vivid"))
+        assertEquals(Phrases.changed("glow", "Vivid") to null, ask("glow | Vivid"))
         look.voice = Provider.SELF
-        assertEquals(Phrases.changed("speed", "Slow") to null, ask("@set speed|slow"))
+        assertEquals(Phrases.changed("speed", "Slow") to null, ask("speed|slow"))
         // ChatGPT's voice has no speed, so Halo must not say that it changed.
         look.voice = Provider.CHATGPT
-        assertEquals(Phrases.noSpeed to null, ask("@set speed|fast"))
+        assertEquals(Phrases.noSpeed to null, ask("speed|fast"))
         assertEquals(Glow.VIVID to Speed.SLOW, look.glow to look.speed)
         val button = look.closeButton
-        assertEquals(Phrases.changed("close button", "Off") to null, ask("@set/en close button | off"))
+        assertEquals(Phrases.changed("close button", "Off") to null, ask("close button | off"))
         assertEquals(CloseButton.OFF, look.closeButton)
         look.closeButton = button
-        assertEquals(Phrases.settingsOpen to true, ask("@set/en panel | open"))
-        assertEquals(Phrases.settingsClosed to false, ask("@set/en panel | close"))
-        for (mark in listOf("@set pointer | dragon", "@set volume | normal", "@set panel", "@set panel | closed", "@set name | Dana"))
+        assertEquals(Phrases.settingsOpen to true, ask("panel | open"))
+        assertEquals(Phrases.settingsClosed to false, ask("panel | close"))
+        for (mark in listOf("pointer | dragon", "volume | normal", "panel", "panel | closed", "name | Dana"))
             assertEquals(mark, Phrases.noSetting to null, ask(mark))
         assertEquals(Pointer.COMET, look.pointer)
     }
@@ -91,7 +90,7 @@ class LookTest {
                 pointer.targetChanged(true)
                 parked = tip()
                 assertTrue(option("Arrow").isSelected)
-                ask("@set/en pointer | comet")
+                ask("pointer | comet")
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity {

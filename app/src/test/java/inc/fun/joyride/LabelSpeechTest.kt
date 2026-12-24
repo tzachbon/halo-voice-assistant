@@ -58,17 +58,6 @@ class LabelSpeechTest {
         assertEquals(listOf(true, false), states)
     }
 
-    @Test fun statusNeverCutsOffAReply() {
-        speech.status("Opening Clock")
-        speech.reply("It is 9:41")
-        speech.status("Waiting")
-        assertEquals(listOf("Opening Clock", "It is 9:41"), spoken)
-        speech.finished(ids.last())
-        timers.last().second()
-        speech.status("Waiting")
-        assertEquals("Waiting", spoken.last())
-    }
-
     @Test fun silentEngineCannotHoldTheMicrophoneForever() {
         speech.reply("Hello")
         speech.started(ids[0])
@@ -144,13 +133,6 @@ class LabelSpeechTest {
         speech.say(Phrases.calling("Dana"))
         assertEquals(Phrases.calling("Dana").hebrew, spoken.last())
         assertEquals("he", voices.last())
-        // A progress note in English does not change the conversation.
-        speech.finished(ids.last())
-        fire(250L)
-        speech.status("Opening the clock now")
-        guesses[1](Guess("en", 1f))
-        assertEquals("en", voices.last())
-        assertEquals(listOf("he"), languages)
     }
 
     @Test fun aFailedVoiceIsReplacedByAnOfflineOneAndThenGivesUp() {
@@ -254,7 +236,6 @@ class LabelSpeechTest {
         speech.shutdown()
         speech.shutdown()
         speech.reply("Late")
-        speech.status("Late")
         assertEquals(listOf("Hello"), spoken)
         assertEquals(1, shutdowns)
     }

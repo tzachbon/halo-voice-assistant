@@ -374,32 +374,6 @@ class SetupTest {
         }
     }
 
-    @Test fun deniedSessionReplacesStartOnHomeAcrossRotation() = withSetup(true, true, true) {
-        // Session startup has already sent the activity to the background.
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { MainActivity.skydiveDenied() }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            fun checkHome() = scenario.onActivity { activity ->
-                val home = activity.window.decorView.descendants().filterIsInstance<HomeView>().single()
-                val texts = home.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toList()
-                assertTrue(context.getString(R.string.skydive_access_title) in texts)
-                val eligibility = home.descendants().filterIsInstance<TextView>().single {
-                    it.text.toString() == context.getString(R.string.skydive_access_detail)
-                }
-                assertTrue(eligibility.isShown)
-                assertTrue(eligibility.movementMethod is LinkMovementMethod)
-                assertEquals("https://openai.com/index/meet-skydive/", eligibility.urls.single().url)
-                assertTrue(context.getString(R.string.switch_account) in texts)
-                assertFalse("Back to home" in texts)
-                assertTrue(home.descendants().none { it is Button && it.text == "Start" && it.parent is View &&
-                    (it.parent as View).visibility == View.VISIBLE })
-            }
-            checkHome()
-            scenario.recreate()
-            checkHome()
-            assertEquals("test-only", account.getString("session", null))
-        }
-    }
-
     @Test fun skipPersistsAndStartCanRecoverAccess() = withSetup(true, true) {
         assumeFalse(SkydiveWindows.instance != null)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

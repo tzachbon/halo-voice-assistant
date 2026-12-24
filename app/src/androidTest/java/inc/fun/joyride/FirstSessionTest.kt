@@ -175,7 +175,7 @@ class FirstSessionTest {
             var tapped: Boolean? = null
             driver.runOnMainSync {
                 val screen = Rect(ax.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds)
-                SkydiveGesture(ax, screen, overlays, 1_000).apply("click",
+                SkydiveGesture(ax, screen, overlays).apply("click",
                     org.json.JSONObject().put("x", spot.centerX()).put("y", spot.centerY()), screen.width(), screen.height()) { tapped = it }
             }
             waitFor("the refusal") { tapped == false }

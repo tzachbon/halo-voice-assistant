@@ -17,27 +17,8 @@ import inc.`fun`.joyride.skydive.Line
 import inc.`fun`.joyride.skydive.Phrases
 import java.util.concurrent.ConcurrentHashMap
 
-/** Skydive cannot declare tools, so it writes these as text1 marks. Halo runs them instead of showing them. */
-internal data class PhoneCommand(val verb: String, val target: String, val text: String,
-    /** What the user is speaking, when Skydive said so. */
-    val language: String? = null) {
-    companion object {
-        private val verbs = setOf("open", "call", "sms", "whatsapp", "remember", "forget", "set", "confirm")
-
-        // Invisible direction marks that can come with Hebrew and Arabic.
-        private val marks = Regex("[\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2066-\\u2069]")
-
-        fun parse(raw: String): PhoneCommand? {
-            val match = Regex("^\\s*@(\\w+)(?:/([a-zA-Z]{2,3}))?\\s+(.+)$", RegexOption.DOT_MATCHES_ALL).find(raw.replace(marks, "")) ?: return null
-            val verb = match.groupValues[1].lowercase()
-            if (verb !in verbs) return null
-            val language = match.groupValues[2].lowercase().ifEmpty { null }
-            val rest = match.groupValues[3].trim()
-            if (verb !in setOf("sms", "whatsapp", "set", "confirm")) return PhoneCommand(verb, rest, "", language)
-            return PhoneCommand(verb, rest.substringBefore('|').trim(), rest.substringAfter('|', "").trim(), language)
-        }
-    }
-}
+/** Something to do on the phone, such as a call. */
+internal data class PhoneCommand(val verb: String, val target: String, val text: String)
 
 internal data class PhoneRow(val contact: Long, val name: String, val number: String, val primary: Boolean, val mobile: Boolean)
 
