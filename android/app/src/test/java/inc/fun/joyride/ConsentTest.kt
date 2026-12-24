@@ -89,4 +89,26 @@ class ConsentTest {
         for (other in listOf("yes", "no, call Robert", "no, say I'm late", "לא, תשלח ליעל", "")) for (call in listOf(true, false))
             assertFalse(other, Consent.refuses(other, call))
     }
+
+    /** One of these ends everything that Halo is doing. A sentence that only has a no in it does not. */
+    @Test fun onlyAStopHalts() {
+        for (stop in listOf("stop", "no, cancel that", "cancel the call", "stop calling Dana", "never mind", "please don't send it", "call Dana, no, stop", "open the clock, actually never mind",
+            "תבטלי את השיחה", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")) assertTrue(stop, Consent.halts(stop))
+        for (other in listOf("no", "no thanks", "לא", "I don't know", "no, Rome is nicer", "don't you think it's late?", "when does the train stop?", "where is the last stop", "לא יודע"))
+            assertFalse(other, Consent.halts(other))
+        // More words that would turn it around.
+        for (other in listOf("don't stop", "no, don't cancel it", "don't forget that I'm vegan", "forget my address", "אל תפסיק", "אל תשכח", "אל על", "no, call Robert", "")) assertFalse(other, Consent.halts(other))
+    }
+
+    /** Then nothing is left to do. After "stop the music" there is. */
+    @Test fun aStopWithMoreAfterItIsANewRequest() {
+        for (stop in listOf("stop", "Halo, stop please", "no, cancel that", "never mind", "please don't send it", "don't call her", "call Dana, no, stop", "open the clock, actually never mind",
+            "call Dana, no, cancel, sorry", "I said stop", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")) assertTrue(stop, Consent.halts(stop) && Consent.onlyHalts(stop))
+        for (more in listOf("stop the music", "cancel the call", "stop calling Dana", "don't call Dana, text her", "don't send it, call her", "never mind, call Robert", "don't share my location", "don't tell Dana", "אל תגידי לדנה", "תבטלי את השיחה"))
+            assertTrue(more, Consent.halts(more) && !Consent.onlyHalts(more))
+        // Also quickly.
+        val row = "no please ".repeat(200)
+        assertTrue(Consent.onlyHalts("stop $row"))
+        assertFalse(Consent.onlyHalts("stop $row Robert") || Consent.halts("$row Robert"))
+    }
 }

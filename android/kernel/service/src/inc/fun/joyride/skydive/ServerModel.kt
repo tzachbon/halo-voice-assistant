@@ -227,26 +227,29 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
-        val unfinished = paused
+        val closing = Consent.closes(said)
+        val stop = !closing && Consent.halts(said)
+        // A stop also ends the task that was paused.
+        val unfinished = if (stop) "" else paused
         paused = ""
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
         if (owner.carding) forgetEarly()
-        val question = owner.question()
+        // A stop is no answer to it.
+        val question = owner.question().takeUnless { stop }
         val first = early
         early = null
-        val closing = Consent.closes(said)
+        // Before anything else, so nothing that began earlier can still run.
+        if (stop) owner.stopAll()
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
-        val dropped = question == null && owner.dropped(said)
         owner.rested()
         turn {
-            if (dropped) {
+            if (stop && Consent.onlyHalts(said)) {
                 first?.cancel()
-                owner.tell(Phrases.cancelled)
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
             } else if (question != null && question.refused(said)) {
@@ -263,11 +266,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+            } else work((if (stop || halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
         }
     }
+
+    /** Ends the request that runs now. */
+    fun halt() { task?.cancel() }
 
     private fun turn(body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.

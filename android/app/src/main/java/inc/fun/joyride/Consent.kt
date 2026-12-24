@@ -99,6 +99,28 @@ internal object Consent {
     /** The same for a no. */
     fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
 
+    // ponytail: a list of verbs, because "don't you think" and "don't worry" stop nothing. Add the ones that users miss.
+    // "על" belongs to a button there, and "אל על" is an airline.
+    private val acting = calling + sending + pressing - "על" + setOf("open", "close", "start", "play", "do", "go", "continue", "phone", "ring", "dial", "type", "write", "save", "change", "set", "turn",
+        "click", "touch", "swipe", "scroll", "draw", "reply", "tell", "email", "whatsapp", "contact", "forward", "share", "transfer", "upload", "install", "add", "תפתח", "תפתחי", "תסגור", "תסגרי", "תפעיל", "תפעילי", "תעשה", "תעשי", "תמשיך", "תמשיכי", "תחייג", "תחייגי", "תקליד", "תקלידי",
+        "תכתוב", "תכתבי", "תשמור", "תשמרי", "תשנה", "תשני", "תגלול", "תגללי", "תיגע", "תיגעי", "תעביר", "תעבירי", "תשתף", "תשתפי", "תגיד", "תגידי")
+    private const val STOP = "stop|cancel|never ?mind|forget it|עצור|עצרי|תעצור|תעצרי|בטל|בטלי|תבטל|תבטלי|תפסיק|תפסיקי|עזוב|עזבי|תעזוב|תעזבי"
+    // These can also take back what was said before them.
+    private const val BACK = "no|wait|actually|sorry|לא|רגע|בעצם|סליחה"
+    private const val FILLER = "$BACK|nope|please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|i said|thanks|thank you|can you|could you|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן"
+    private val first = "^(?:(?:$FILLER) )*(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
+    // Some words are in both lists. Without "*+", a long row of them would be tried in every combination.
+    private val rest = "(?: (?:$FILLER|${(no + extra).joinToString("|")})(?= |$))*+$"
+    private val stopFirst = Regex("$first(?: .*)?$")
+    private val stopOnly = Regex(first + rest)
+    private val stopLast = Regex("(?:^| )(?:$BACK) (?:(?:$FILLER) )*(?:$STOP)$rest")
+
+    /** Whether [speech] ends what Halo is doing: "stop", "don't call Dana, text her" or "call Dana, no, stop". A no alone can answer something else. */
+    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopLast.containsMatchIn(it) }
+
+    /** Whether nothing is left to do after that stop, unlike after "stop the music". */
+    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) }
+
     private val callOn = agreement(CALL)
     private val sendOn = agreement(SEND)
     private val glad = "yes yeah yep ok okay sure thanks thank you great good perfect nice cool please go ahead mm hmm mhm uh huh כן תודה רבה אוקיי אוקי מעולה יופי סבבה טוב בסדר".split(' ').toSet()
@@ -113,9 +135,6 @@ internal object Consent {
         if (said.isEmpty()) return false
         return (if (call) callOn else sendOn).matches(said.joinToString(" ")) || said.all(glad::contains) || said.size > 1 && Names.words(line).take(said.size) == said
     }
-
-    /** Whether there is a no in it at all. */
-    fun objects(speech: String) = Names.words(speech).any(no::contains)
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = Names.words(speech).let { said ->

@@ -149,6 +149,17 @@ class SpokenActionsTest {
         assertEquals("now", log.last())
     }
 
+    @Test fun afterAStopNothingThatWaitedIsSaid() {
+        actions.result { log.add("opening"); speaking = true }
+        actions.reply("text") { log.add("answer") }
+        actions.result { log.add("result") }
+        actions.hush()
+        actions.urgent { log.add("cancelled") }
+        speaking = false
+        actions.idle()
+        assertEquals(listOf("opening", "cancelled"), log)
+    }
+
     @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {
         actions.add("a", line("one")) { log.add("did one") }
         read()

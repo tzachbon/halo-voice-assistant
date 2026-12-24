@@ -203,8 +203,8 @@ class SkydiveForeground : android.app.Service() {
     private val actions by lazy { Outside.now.phone(ax) }
     // One at a time, so two requests keep their order.
     private val contacts = Executors.newSingleThreadExecutor()
-    // Changes when the user cancels, so a contact that is still being looked up is not called afterwards.
-    private var requests = 0
+    // Grows with every stop, so a contact that is still being looked up is not called afterwards.
+    private var round = 0
     // Contacts that are being looked up now.
     private var looking = 0
     // Halo is about to close, so no call or message can begin.
@@ -651,11 +651,21 @@ class SkydiveForeground : android.app.Service() {
     private fun cancel() {
         spoken.cancel()
         confirmation.drop()
-        requests++
+        round++
         // This one replaces the announcement that is still being read.
         told = shown(Phrases.cancelled)
         spoken.urgent { utter(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
+    }
+
+    /** The user said stop. Ends all that Halo is doing or about to do, and says so once. */
+    internal fun stopAll() {
+        if (active !== this) return
+        peer?.halt()
+        agreed = ""
+        closeCard()
+        spoken.hush()
+        cancel()
     }
 
     /** How often Halo's panel appeared or went away. A tap belongs to one of these states. */
@@ -676,12 +686,9 @@ class SkydiveForeground : android.app.Service() {
     internal fun tell(line: Line) { if (active === this) say(line) }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
-    private var busy = false
-    internal fun working(on: Boolean) { busy = on; controls?.working(on) }
-    /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, or a no while it still works. */
-    internal fun urgent(speech: String) = Consent.closes(speech) || busy && Consent.objects(speech)
-    /** Whether [speech] only takes back what Halo is still working on. */
-    internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))
+    internal fun working(on: Boolean) { controls?.working(on) }
+    /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye or a stop. */
+    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech)
 
     /**
      * [done] learns whether an app or a chat came to the front. Otherwise Halo has said why not, or asked something.
@@ -710,7 +717,7 @@ class SkydiveForeground : android.app.Service() {
         if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
         if (leaving) return done(false)
         // Comparing everyone in a long contact list takes a moment.
-        val mine = requests
+        val mine = round
         looking++
         contacts.execute {
             val found = runCatching { actions.person(target) }.getOrElse {
@@ -719,7 +726,7 @@ class SkydiveForeground : android.app.Service() {
             }
             main.post {
                 looking--
-                if (active !== this || mine != requests || !wanted()) done(false) else reach(command, found, request, { tell(it) }, done)
+                if (active !== this || mine != round || !wanted()) done(false) else reach(command, found, request, { tell(it) }, done)
             }
         }
     }

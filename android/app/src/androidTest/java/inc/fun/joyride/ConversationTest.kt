@@ -34,7 +34,9 @@ import org.junit.Test
 import org.junit.rules.TestName
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Whole conversations with My server in a real session: the overlay, screenshots, questions and timing are Halo's own.
@@ -84,11 +86,16 @@ class ConversationTest {
 
     /** What WhatsApp shows once Halo opened a chat there. The page of these tests plays that part. */
     @Volatile private var chat: () -> Unit = {}
+    /** Holds back the search for a contact. */
+    @Volatile private var lookup: CountDownLatch? = null
+    @Volatile private var lookups = 0
     private inner class TestPhone(context: Context) : PhoneActions(context) {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true),
             PhoneRow(3, "\u05e9\u05d9\u05e8\u05d4", "0503333333", false, true))
         // Android's own search finds the start of any word.
         override fun phones(from: Uri): List<PhoneRow> {
+            lookups++
+            lookup?.await(20, TimeUnit.SECONDS)
             val query = from.lastPathSegment.orEmpty()
             return if (!from.toString().contains("/filter/")) people
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
@@ -1174,6 +1181,40 @@ class ConversationTest {
         settled()
         assertTrue("$acts", acts.isEmpty())
         assertFalse("$said", "Calling Dana Levi" in said)
+    }
+
+    /** The contact is still being looked up, and the voice model hands nothing over for the stop. */
+    @Test fun liveAStopDuringAContactLookupCallsNobody() {
+        val used = listOf("stop", "no, cancel that", "never mind", "please don't send it", "call Dana, no, stop", "open the clock, actually never mind", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")
+        // More follows the stop, so the server hears these too.
+        val more = listOf("cancel the call", "stop calling Dana", "תבטלי את השיחה")
+        for ((i, stop) in (used + more).withIndex()) {
+            val held = CountDownLatch(1).also { lookup = it }
+            val before = lookups
+            asked.clear()
+            said.clear()
+            next("call" to """{"who":"Dana"}""")
+            user("call Dana")
+            model("d$i", "Call Dana")
+            waitFor("the lookup before \"$stop\"") { lookups > before }
+            if (stop in more) next("done" to "{}")
+            user(stop)
+            waitFor("the end of \"$stop\"") { said.any { it == Phrases.cancelled.english || it == Phrases.cancelled.hebrew } }
+            if (stop in more) waitFor("the request after \"$stop\"") { asked.size == 2 }
+            held.countDown()
+            settled()
+            assertTrue("$stop: $acts", acts.isEmpty())
+            assertEquals("$stop: $said", 1, said.size)
+            assertEquals("$stop: $asked", if (stop in more) 2 else 1, asked.size)
+            if (stop in more) assertTrue(asked.last(), "already cancelled" in asked.last())
+        }
+        // The next request is a new one.
+        lookup = null
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        model("next", "Call Robert")
+        over()
+        assertEquals(listOf("call 0502222222"), acts.toList())
     }
 
     /** A server's request can still be running when the user says no to a call. */

@@ -96,6 +96,9 @@ internal class SpokenActions(
     /** Something urgent, such as "Cancelled", replaces anything but a result. */
     fun urgent(speak: () -> Unit) { if (telling && speaking()) result(speak) else speak() }
 
+    /** Forgets what waits to be said. What is announced needs [cancel]. */
+    fun hush() = held.clear()
+
     /** Call this when the speaker falls silent. */
     fun idle() {
         if (speaking()) return
