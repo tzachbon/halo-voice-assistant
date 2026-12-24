@@ -11,6 +11,7 @@ import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
@@ -231,6 +232,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         paused = ""
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
+        // Before the card closes, because the answer can be about that.
+        val instant = if (unfinished.isEmpty()) owner.instant(said) else null
+        owner.asks = false
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val question = owner.question()
@@ -263,10 +267,28 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
+            } else if (instant != null && alone(instant)) {
+                first?.cancel()
             } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
         }
+    }
+
+    // What the user asked for and Halo did at once, so the model can still follow "do that again".
+    private var meanwhile = ""
+
+    /** Does [wish] without the model. False when the model has to decide after all. */
+    private suspend fun alone(wish: Instant): Boolean {
+        val said = heard
+        val app = if (wish.verb == "open") owner.named(wish) else ""
+        val page = wish.verb == "open" && owner.paged
+        if (withContext(Dispatchers.Default) { owner.unclear(wish, app, page) }) return false
+        mark("instant ${wish.verb}")
+        // Halo has already said why when no app opened.
+        val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb)
+        if (ran) meanwhile += "\n- $said"
+        return ran || wish.verb == "open"
     }
 
     private fun turn(body: suspend () -> Unit) {
@@ -309,7 +331,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            val done = if (meanwhile.isEmpty()) "" else "(Since your last turn, Halo did this for the user without you:$meanwhile)\n\n"
+            meanwhile = ""
+            val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)

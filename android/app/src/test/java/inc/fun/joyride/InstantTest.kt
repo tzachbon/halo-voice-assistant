@@ -1,0 +1,39 @@
+package inc.`fun`.joyride
+
+import inc.`fun`.joyride.Instant.Companion.taught
+import org.junit.Assert.*
+import org.junit.Test
+
+class InstantTest {
+    @Test fun onlyAWholeSimpleSentenceCounts() {
+        for (text in listOf("Go home", "go home, please", "Hey Halo, go to the home screen", "back to home screen", "תחזור למסך הבית", "מסך הבית", "לך למסך הבית בבקשה")) assertEquals(text, Instant("home"), Instant.read(text))
+        for (text in listOf("go back", "Okay, go back now", "תחזור אחורה", "חזרי אחורה")) assertEquals(text, Instant("back"), Instant.read(text))
+        for ((text, app) in listOf("Open the clock" to "the clock", "can you open up YouTube for me" to "youtube", "launch Google Maps" to "google maps", "תפתח את השעון" to "השעון", "פתחי לי וואטסאפ בבקשה" to "וואטסאפ"))
+            assertEquals(text, Instant("open", app), Instant.read(text))
+        for (text in listOf("", "no", "don't go home", "don't open the clock", "take me home", "navigate home", "go home page", "go back to the last chat", "go back and tap send", "close the clock",
+            "when does the shop open", "אל תפתח את השעון", "תחזור", "תחזור הביתה")) assertNull(text, Instant.read(text))
+    }
+
+    /** What else is in the sentence becomes part of the name, and no app is called that. */
+    @Test fun anAppNeedsItsWholeName() {
+        for ((heard, label) in listOf("the clock" to "Clock", "you tube" to "YouTube", "clock app" to "Clock", "השעון" to "Clock", "אפליקציית השעון" to "שעון", "clock" to "שעון", "וואטסאפ" to "WhatsApp", "my banking" to "My Banking"))
+            assertTrue("$heard, $label", Instant.same(heard, label))
+        for ((heard, label) in listOf("the clock and set an alarm" to "Clock", "clock" to "Clockify", "message from dana" to "Messages", "the first link" to "Link", "photos" to "Photo Editor", "whatsapp" to "WhatsApp Business", "" to "", "the" to "Clock", "it" to "★"))
+            assertFalse("$heard, $label", Instant.same(heard, label))
+    }
+
+    @Test fun whatTheUserTaughtComesFirst() {
+        fun taught(speech: String, label: String, note: String) = Instant.read(speech)!!.taught(label, listOf("Vegan", note))
+        for ((speech, label, note) in listOf(Triple("open photos", "Photos", "When I say photos, I mean Immich"), Triple("open my photos", "Google Photos", "photos are in Immich"),
+            Triple("תפתח את השעון", "Clock", "שעון זה הטיימר במטבח"), Triple("open the clock", "Clock", "בשעון צריך תמיד טיימר"), Triple("open you tube", "YouTube", "Use YouTube Music for songs"),
+            Triple("open waze", "Waze", "Ask me before you open apps"), Triple("open waze", "Waze", "Ask me before you open any app"), Triple("תפתח את ווייז", "Waze", "תשאל אותי לפני שפותחים אפליקציה"), Triple("go home, please", "", "When I say go home, open Waze"), Triple("go back", "", "Go back means the last chat")))
+            assertTrue("$speech, $note", taught(speech, label, note))
+        for ((speech, label, note) in listOf(Triple("open photos", "Photos", "I like photography"), Triple("go home", "", "My home address is 1 Main Street"), Triple("go back", "", "I have back pain")))
+            assertFalse("$speech, $note", taught(speech, label, note))
+    }
+
+    @Test fun aButtonWithTheSameNameCounts() {
+        for (text in listOf("Messages", "Messages, 3 unread", "Messages: 3", "messages (3)", "Selected, Messages", "הודעות")) assertTrue(text, Instant.shows(text, "Messages"))
+        for (text in listOf("", "Phone three bars.", "You have new messages")) assertFalse(text, Instant.shows(text, "Messages"))
+    }
+}
