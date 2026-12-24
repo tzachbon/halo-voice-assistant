@@ -707,6 +707,28 @@ class ConversationTest {
         assertEquals(listOf("Send"), pressed.toList())
     }
 
+    /** Halo looks at the screen once more before the press, and a stop can come in between. */
+    @Test fun aStopAfterTheYesPressesNothing() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        // The same thread searches for contacts, so this search holds that look back.
+        val held = CountDownLatch(1).also { lookup = it }
+        val before = lookups
+        driver.runOnMainSync { SkydiveForeground.active!!.run(PhoneCommand("call", "Dana", "")) }
+        waitFor("the search") { lookups > before }
+        say("yes")
+        waitFor("the yes to count") { SkydiveForeground.active?.asking == false }
+        SystemClock.sleep(500)
+        driver.runOnMainSync { SkydiveForeground.active!!.stopAll() }
+        held.countDown()
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertTrue("$acts", acts.isEmpty())
+        assertEquals("$said", 1, said.count { it == Phrases.cancelled.english })
+    }
+
     @Test fun aNoOrAnotherTextSendsNothing() {
         page()
         next(tap("Send"))

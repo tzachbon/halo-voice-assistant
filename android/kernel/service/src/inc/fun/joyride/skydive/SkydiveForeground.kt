@@ -557,6 +557,7 @@ class SkydiveForeground : android.app.Service() {
         val point = points("click", p)
         val act = { done: (Boolean) -> Unit ->
             val before = talked
+            val mine = round
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
                 main.post {
@@ -565,7 +566,11 @@ class SkydiveForeground : android.app.Service() {
                     val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
                     unmark.run()
-                    if (talked != before) {
+                    if (mine != round) {
+                        // Halo has already said "Cancelled".
+                        Diary.note("agreed press skipped, because the user stopped it")
+                        done(false)
+                    } else if (talked != before) {
                         Diary.note("agreed press skipped, because the user went on talking")
                         say(Phrases.cancelled)
                         done(false)
@@ -575,7 +580,7 @@ class SkydiveForeground : android.app.Service() {
                         done(false)
                     } else gesture!!.apply("click", p, w, h) { ok ->
                         Diary.note("agreed press ${if (ok) "done" else "refused"}")
-                        if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed)
+                        if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed, keep = true)
                         done(ok)
                     }
                 }
