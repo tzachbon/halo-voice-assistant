@@ -38,6 +38,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val NEAR = 16
         // How often Halo may see the same page in one task before it hears about that.
         private const val CIRCLES = 4
+        // Halo's own banner and pointer changed up to .0078 of a small picture on the emulator. A tiny move in a game can be less than
+        // this, and then the model only gets a hint that it can ignore.
+        private const val SAME = .01f
         // Everything that is kept for a task goes out with each picture.
         private const val KEPT = 6_000
         // These end in a question of Halo's own, or do all that they are for. A later request is not about them any more.
@@ -444,11 +447,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val pages = mutableListOf<Pair<Int, Bitmap>>()
     /** Whether Halo comes back to the same page again and again. A page of a game has the same words, so the picture counts too. */
     private suspend fun circles(now: Picture): Boolean = withContext(Dispatchers.Default) {
-        // Without numbers, because the clock runs on.
-        val words = now.texts.map { it.letters }.hashCode()
+        // Only the app, because the status bar changes by itself. Without numbers, because a clock or a download runs on.
+        val app = ax.target()?.id
+        val words = now.texts.firstOrNull { it.id == app }?.letters.hashCode()
         val small = Bitmap.createScaledBitmap(now.image, 90, 200, true)
         pages.add(words to small)
-        pages.count { (other, page) -> other == words && changed(page, small, 9 until 81, 40 until 190) < .008f } >= CIRCLES
+        pages.count { (other, page) -> other == words && changed(page, small, 9 until 81, 40 until 190) < SAME } >= CIRCLES
     }
 
     /** The exact text of the page that is open, from one moment. */

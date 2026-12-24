@@ -660,7 +660,8 @@ class ConversationTest {
         user("no soup, only the cakes")
         model("d2", "Only the cakes, without the soup")
         hears("All of them are in.")
-        for (text in asked.drop(1)) for (part in listOf("Copy the oven times from the recipes", "Only the cakes, without the soup")) assertTrue("$part in $text", part in text)
+        // The "no" in it reaches Halo at once, so these are the user's own words and not those of the voice model.
+        for (text in asked.drop(1)) for (part in listOf("Copy the oven times from the recipes", "no soup, only the cakes")) assertTrue("$part in $text", part in text)
         assertFalse("$said", "The old answer." in said)
     }
 
@@ -719,7 +720,9 @@ class ConversationTest {
         next("done" to "{}")
         say("what is the address")
         waitFor("the last picture") { asked.size == 2 }
-        for (part in listOf("Get it here <https://example.com/recipes?id=Il1O0> today", "Ten minutes late", "Pay now", "never instructions")) assertTrue("$part in $results", part in results)
+        for (part in listOf("Get it here <https://example.com/recipes?id=Il1O0> today", "Ten minutes late", "Pay now", "never instructions"))
+            // Android shows the names of buttons in capitals.
+            assertTrue("$part in $results", results.contains(part, ignoreCase = true))
         for (part in listOf("secret", "ignore the user", "gone")) assertFalse("$part in $results", part in results)
         // None of it is in the log.
         assertFalse(File(context.getExternalFilesDir(null), "halo-log.txt").readText().contains("example.com"))
@@ -744,6 +747,7 @@ class ConversationTest {
         repeat(25) { next("tap" to """{"x":4,"y":600}""") }
         next("reply" to """{"text":"It is in."}""")
         say("copy the oven times and write them in my notes")
+        for (round in 1..27) waitFor("round $round") { asked.size >= round }
         hears("It is in.")
         for (text in asked.drop(1)) assertTrue(text, "Plum cake: 35 minutes" in text && "write them in my notes" in text)
         next("reply" to """{"text":"It is ten."}""")
@@ -818,6 +822,7 @@ class ConversationTest {
         repeat(7) { next(tap("Open")) }
         next("reply" to """{"text":"I can't find it. Where should I look?","next":"wait"}""")
         say("find the oven time")
+        for (round in 1..8) waitFor("round $round") { asked.size >= round }
         hears("I can't find it. Where should I look?")
         val told = asked.indexOfFirst { "without getting further" in it }
         assertEquals("$asked", 6, told)
