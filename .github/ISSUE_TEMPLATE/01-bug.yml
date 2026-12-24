@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Halo needs Android 13 or later and ChatGPT Pro with Skydive access. Check the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and [existing issues](https://github.com/tzachbon/halo-voice-assistant/issues) first.
+        Halo needs Android 13 or later, and a ChatGPT plan or your own server. Check the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and [existing issues](https://github.com/tzachbon/halo-voice-assistant/issues) first.
 
         Found a security problem? [Report it privately](https://github.com/tzachbon/halo-voice-assistant/security/advisories/new) instead.
   - type: input
@@ -26,7 +26,20 @@ body:
     attributes:
       label: Halo version
       description: If installation failed, use the version on the download page.
-      placeholder: "0.4.0"
+      placeholder: "0.13.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: providers
+    attributes:
+      label: Your providers
+      description: Vision and intelligence first, then voice. See Settings → Providers.
+      options:
+        - ChatGPT and ChatGPT
+        - ChatGPT and Self-hosted
+        - Self-hosted and ChatGPT
+        - Self-hosted and Self-hosted
+        - Setup didn't get that far
     validations:
       required: true
   - type: textarea

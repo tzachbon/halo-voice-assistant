@@ -23,6 +23,7 @@ import kotlin.math.abs
 class OverlayTest {
     @Test fun connectionBubblePrecedesTheFirstTargetAndChangesInPlace() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val driver = InstrumentationRegistry.getInstrumentation()
             val shown = CountDownLatch(1)
             lateinit var pointer: SkydivePointer
             lateinit var bubble: SkydiveAnnouncement
@@ -37,10 +38,11 @@ class OverlayTest {
                 activity.addContentView(pointer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
             assertTrue(shown.await(3, TimeUnit.SECONDS))
+            // The dots never stop, so ActivityScenario's wait for a quiet screen would never end.
             val frames = mutableListOf<Bitmap>()
             val positions = mutableSetOf<List<Float>>()
             repeat(8) {
-                scenario.onActivity {
+                driver.runOnMainSync {
                     val words = bubble.getChildAt(0) as TextView
                     val joy = pointer.getChildAt(0)
                     assertTrue(bubble.left > joy.x + joy.width && bubble.right <= pointer.width)
@@ -55,7 +57,7 @@ class OverlayTest {
             }
             assertEquals(1, positions.size)
             if (ValueAnimator.areAnimatorsEnabled()) assertTrue(frames.any { !it.sameAs(frames.first()) })
-            scenario.onActivity {
+            driver.runOnMainSync {
                 val words = bubble.getChildAt(0) as TextView
                 val prefix = words.layout.getPrimaryHorizontal("Connecting".length).toInt() - 1
                 val fixed = frames.map { Bitmap.createBitmap(it, 0, 0, prefix, it.height) }
@@ -71,9 +73,9 @@ class OverlayTest {
             // The reading interval starts after the persistent connection message.
             // Wide margins, because an emulator can run late.
             Thread.sleep(2500)
-            scenario.onActivity { assertTrue(bubble.isShown) }
+            driver.runOnMainSync { assertTrue(bubble.isShown) }
             Thread.sleep(3000)
-            scenario.onActivity { assertFalse(bubble.isShown) }
+            driver.runOnMainSync { assertFalse(bubble.isShown) }
         }
     }
 
@@ -205,6 +207,7 @@ class OverlayTest {
 
     @Test fun cursorGlidesThroughAnImmediateTapAndOnlyShowsOnEligibleWindows() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val driver = InstrumentationRegistry.getInstrumentation()
             val laidOut = CountDownLatch(1)
             val arrived = CountDownLatch(1)
             lateinit var pointer: SkydivePointer
@@ -218,7 +221,7 @@ class OverlayTest {
             assertTrue(laidOut.await(3, TimeUnit.SECONDS))
             val x = 80f
             val y = 210f
-            scenario.onActivity {
+            driver.runOnMainSync {
                 val cursor = pointer.getChildAt(0)
                 assertEquals(1f, cursor.alpha, 0f)
                 pointer.point(x, y)
@@ -233,7 +236,7 @@ class OverlayTest {
                 })
             }
             assertTrue(arrived.await(3, TimeUnit.SECONDS))
-            scenario.onActivity {
+            driver.runOnMainSync {
                 val cursor = pointer.getChildAt(0)
                 pointer.targetChanged(true)
                 assertEquals(1f, cursor.alpha, 0f)

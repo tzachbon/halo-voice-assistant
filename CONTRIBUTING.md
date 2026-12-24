@@ -1,12 +1,16 @@
 # Contributing
 
-Halo is a small experiment. Bug reports and focused pull requests are welcome. For anything large, open an issue first.
+Halo is a small experiment. Bug reports and focused pull requests are welcome, from people and from coding agents. Look at the [open issues](https://github.com/tzachbon/halo-voice-assistant/issues) for ideas. For anything large, open an issue first.
+
+You need no ChatGPT account, server, signing key or phone to build Halo and run its tests.
 
 ## Set up
 
-Use JDK 21, Android SDK 37, and Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`.
+Use JDK 21, Android SDK 37, and Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`. The Gradle wrapper brings its own Gradle.
 
 ```sh
+git clone https://github.com/tzachbon/halo-voice-assistant.git
+cd halo-voice-assistant
 ./gradlew assembleDebug
 ```
 
@@ -17,17 +21,21 @@ Install `app/build/outputs/apk/debug/app-debug.apk`. Look for **Halo Dev** and *
 CI runs these on every pull request:
 
 ```sh
-./gradlew testDebugUnitTest lintRelease assembleDebug
+./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 ```
 
-If you changed a screen, the overlay or the glow, also run the device tests on an emulator. They need no ChatGPT account.
+One test class: `./gradlew testDebugUnitTest --tests '*CriticalTest'`.
+
+If you changed a session, a screen, the overlay or the glow, also run the device tests. Use an emulator with Android 13 or later and a Google APIs image, never your own phone: the tests turn Halo Controls on and change settings. They replace the microphone, voice, server, calls and texts, so nobody is contacted.
 
 ```sh
 # Set ANDROID_SERIAL first
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
+# All of them
 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest
 ```
 
-`FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, on a test device, with `class` instead of `notClass`.
+`FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them.
 
 [docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it.
 
@@ -36,15 +44,28 @@ If you changed a screen, the overlay or the glow, also run the device tests on a
 | Path | Contents |
 |---|---|
 | `app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
-| `kernel/service/` | The live session: capture, microphone, speech, overlay and gestures |
+| `kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `app/` |
 | `docs/` | The website (`index.html`) and developer notes |
+
+In `kernel/service/src/inc/fun/joyride/skydive/`:
+
+| File | What it decides |
+|---|---|
+| `SkydiveForeground.kt` | The session itself: starting, stopping, taps, questions and handing the last tap over |
+| `ServerModel.kt`, `ServerChat.kt`, `PlanChat.kt` | Vision and intelligence: one request with a picture, then its actions |
+| `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
+| `Critical.kt` | Which buttons are left to the user |
+| `SkydiveWindows.kt` | Reading the screen through Accessibility |
+| `SpokenActions.kt`, `Confirmation.kt` | Calls and texts: read aloud, ask, wait, run once |
 
 The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them.
 
 ## Pull requests
 
-- Change one thing at a time and say how you tested it.
+- Branch from `main` and open the pull request against `main`. Change one thing at a time and say how you tested it.
 - Add a test when you change behavior.
+- Halo must never send, pay, call or delete without the user. If you touch `Critical.kt`, `LiveTurns.kt`, `Confirmation.kt` or `SpokenActions.kt`, never loosen a check without an issue about it first.
+- Don't raise the version or add release notes. The maintainer does that for each release.
 - If you change what Halo shares or which permissions it uses, update the README, `docs/index.html` and the notice in `strings.xml` too.
 - Keep personal details out of tests, logs and screenshots.
 
