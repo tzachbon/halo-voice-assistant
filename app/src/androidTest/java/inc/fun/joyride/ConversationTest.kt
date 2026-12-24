@@ -572,13 +572,50 @@ class ConversationTest {
         }
     }
 
-    /** Also when the model sees it as an ordinary button. Halo cannot know who gets it. */
-    @Test fun aSendButtonIsTheUsers() {
+    /** Halo asks with the text on the card, and presses Send only after the user's own yes. */
+    @Test fun aSendButtonIsPressedAfterAYes() {
         page()
         next(tap("Send"))
         say("send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Ten minutes late" in it && "Should I send it?" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+        next("done" to "{}")
+        say("yes, I approve, send it")
+        waitFor("the press") { pressed.toList() == listOf("Send") }
+        hears(Phrases.pressed.english)
+        settled()
+        assertEquals(listOf("Send"), pressed.toList())
+    }
+
+    @Test fun aNoOrAnotherTextSendsNothing() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        say("no")
+        hears("Cancelled.")
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        // The yes was for the text on the card.
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("Something else") }
+        SystemClock.sleep(500)
+        say("yes")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** That Send may send the money and not only the text. */
+    @Test fun aSendBesideAnAmountIsTheUsers() {
+        page()
+        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "\u20aa50" }) }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
         waitFor("the handover") { handed("Send") }
-        waitFor("the circle") { inked() }
         settled()
         assertNull(card())
         assertTrue("$pressed", pressed.isEmpty())
@@ -629,16 +666,30 @@ class ConversationTest {
         waitFor("the user's tap") { pressed.toList() == listOf("Pay now") }
     }
 
-    /** The model warned about a button that Android can't name. A yes to nothing presses it either. */
-    @Test fun aButtonThatOnlyTheModelKnowsIsTheUsers() {
+    /** The model warned about a button that Android can't name, such as an arrow that sends. Halo circles it and asks. */
+    @Test fun aButtonThatOnlyTheModelKnowsIsAskedAbout() {
         page()
+        val (x, y) = at("")
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        say("send that")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        waitFor("the circle") { inked() }
+        assertTrue("$said", said.any { "Ten minutes late" in it && "the circled button" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+        next("done" to "{}")
+        say("yes")
+        waitFor("the press") { pressed.toList() == listOf("") }
+    }
+
+    /** Without a text there is nothing that the user could say yes to. */
+    @Test fun aButtonWithoutANameOrATextIsTheUsers() {
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("") }
+        SystemClock.sleep(500)
         val (x, y) = at("")
         next("tap_critical" to """{"x":$x,"y":$y}""")
         say("book a table")
         waitFor("the handover") { handed("") }
-        next("done" to "{}")
-        say("yes")
-        waitFor("the next request") { asked.size == 2 }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
@@ -1051,7 +1102,7 @@ class ConversationTest {
 
     @Test fun liveAnotherChatNeedsItsOwnYes() {
         whatsapp("Family")
-        waitFor("the handover") { handed("Send") }
+        waitFor("a question about that chat") { said.any { "Family: I'm late. Should I send it?" in it } }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
@@ -1074,7 +1125,7 @@ class ConversationTest {
     /** The user began to say something, and nobody knows yet what. */
     @Test fun liveTalkingTakesBackAWhatsappYes() {
         whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
-        waitFor("the handover") { handed("Send") }
+        waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }

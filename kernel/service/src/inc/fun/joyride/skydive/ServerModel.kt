@@ -510,7 +510,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         val height = owner.titleHeight
-        var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height) } }
+        var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical")) } }
         val now = glance?.texts
         // On a split screen, another app can take the place of the one in the picture while the focus stays where it is.
         if (now != null) {

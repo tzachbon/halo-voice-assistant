@@ -38,7 +38,7 @@ internal object Consent {
     }
 
     // ponytail: the two languages Halo asks in. Add phrases here when Halo asks in more.
-    private const val YES = "yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|go ahead(?: and)?|כן|בטח|ברור|אוקיי|אוקי|בסדר|סבבה|יאללה|קדימה|מאשר|מאשרת"
+    private const val YES = "yes|yeah|yep|yup|sure|ok|okay|of course|absolutely|definitely|go ahead(?: and)?|(?:i )?(?:approve|approved|confirm|agree)|כן|בטח|ברור|אוקיי|אוקי|בסדר|סבבה|יאללה|קדימה|(?:אני )?(?:מאשר|מאשרת|מסכים|מסכימה)"
     // "Correct" and "right" are a yes only at the end, unlike in "correct it".
     private const val END = "(?:that ?s |thats )?(?:correct|right|exactly)|נכון|בדיוק"
     private const val DO = "do (?:it|that)|go for it"

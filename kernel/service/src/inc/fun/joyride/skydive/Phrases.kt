@@ -136,6 +136,20 @@ internal object Phrases {
     val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
     val send = Line("Send", "לשלוח")
     val delete = Line("Delete", "למחוק")
+    /** [to] is what the page is called, [label] what the app calls the button. Neither comes from a model. */
+    fun press(app: String, to: String, text: String, label: String): Line {
+        val place = listOf(app, to).filter(String::isNotEmpty).joinToString(", ")
+        return when {
+            Critical.writes(label) -> Line("$place: $text. Should I send it?", "$place: $text. לשלוח?")
+            label.isEmpty() -> Line("$place: $text. Should I press the circled button?", "$place: $text. ללחוץ על הכפתור המסומן?")
+            else -> Line("$place: $text. Should I press $label?", "$place: $text. ללחוץ על $label?")
+        }
+    }
+    fun pressTitle(label: String) = if (Critical.writes(label)) Line("Send this?", "לשלוח את זה?") else Line("Press this button?", "ללחוץ על הכפתור?")
+    val press = Line("Press it", "ללחוץ")
+    val pressed = Line("Done, I pressed it.", "לחצתי.")
+    val screenChanged = Line("The screen changed, so I didn't press it.", "המסך השתנה, אז לא לחצתי.")
+    val notPressed = Line("I couldn't press it.", "לא הצלחתי ללחוץ.")
     /** For a button that Halo never presses. [label] comes from the app, never from a model. */
     fun yours(label: String) = if (label.isEmpty()) Line("The last tap is yours. I circled the button.", "הלחיצה האחרונה שלך. הכפתור מסומן בעיגול.")
         else Line("The last tap is yours: $label.", "הלחיצה האחרונה שלך: $label.")

@@ -69,7 +69,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
             "When you hand something over, say no more than okay or one moment, never that you are doing it. " +
-            "Halo itself decides when to ask before it calls or sends, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. " +
+            "Halo itself decides when to ask before it calls, sends or presses Send, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. " +
             "When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. " +
             "Never turn a message around: \"I'm late\" stays \"I'm late\". After a question, wait for the user, and do not ask it again."
 

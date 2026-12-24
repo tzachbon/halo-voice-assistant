@@ -1,5 +1,5 @@
-- New: ask Halo what it can do, or why it stopped. It knows now.
+- New: Halo asks and then presses Send itself, after your "yes, send it" or a tap.
+- New: ask Halo what it can do, or why it stopped.
 - Fixed: talking while Halo worked could make it say that your server didn't answer.
 - Safer: Halo leaves more pay buttons to you, also with a price beside them.
 - Safer: Halo asks before it saves a memory that you didn't say that way, and before it deletes one.
-- Safer: Halo leaves "Approve", "Install" and Android's "Allow" to you.

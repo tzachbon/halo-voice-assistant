@@ -525,6 +525,8 @@ class SkydiveForeground : android.app.Service() {
         // The list changed while the model was thinking, so this is not what it saw. The next picture lets it try again. A number can count down there.
         // Where Halo could not read all of the page, it only circles what stands there now.
         if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
+        // Paying, deleting and everything else that Halo knows by name stays the user's, also after a yes.
+        if (button != null && button.known && (if (kind) Critical.writes(label) else true) && askToPress(p, window, button, now, row)) return true
         if (why.isEmpty()) why = if (kind) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
         handOver(button?.spot ?: Rect(), x, y, label, row)
         return true
@@ -535,6 +537,49 @@ class SkydiveForeground : android.app.Service() {
         private set
     private fun refuse(reason: String, done: (Boolean) -> Unit) { why = reason; done(false) }
 
+    /**
+     * Asks before Halo presses a button that sends what was written. A yes counts for exactly this text, on this page, with this button.
+     * False when that is not all it could do, so the button stays the user's.
+     */
+    private fun askToPress(p: JSONObject, window: SkydiveWindows.Target, button: Button, now: SkydiveWindows.Glance, row: String): Boolean {
+        val chat = now.chat ?: return false
+        val label = button.label.replace(Regex("\\s+"), " ").trim()
+        if (chat.window != button.window || chat.typed.isBlank()) return false
+        // A button without a clear name could belong to a form, such as one with a card number.
+        if (!Critical.writes(label) && chat.fields != 1) return false
+        if (now.texts.any { it.id == chat.window && (it.cut || it.priced) } || Critical.money(chat.typed)) return false
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(button.app ?: window.app, 0)).toString() }.getOrDefault(window.app)
+        val to = chat.heading.orEmpty().replace(Regex("\\s+"), " ").trim().take(60).takeIf { it != chat.typed && it != label }.orEmpty()
+        val height = titleHeight
+        val point = points("click", p)
+        val act = { done: (Boolean) -> Unit ->
+            contacts.execute {
+                val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
+                main.post {
+                    observe()
+                    val there = again?.buttons?.firstOrNull()
+                    val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app &&
+                        there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
+                    unmark.run()
+                    if (!same) {
+                        Diary.note("agreed press skipped, because the screen changed")
+                        say(Phrases.screenChanged)
+                        done(false)
+                    } else gesture!!.apply("click", p, w, h) { ok ->
+                        Diary.note("agreed press ${if (ok) "done" else "refused"}")
+                        if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed)
+                        done(ok)
+                    }
+                }
+            }
+        }
+        why = "Halo asked the user first, and presses it itself after a yes"
+        ask(Phrases.press(app, to, chat.typed, label), Question(false, Consent.names(to), "The user said yes, and Halo pressed that button. Don't press it again.", act = act),
+            Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
+        circled(button.spot, point[0].first, point[0].second)
+        return true
+    }
+
     /** Whether the last [dispatch] left the rest to the user, so the request ends there. */
     internal var handed = false
         private set
@@ -543,20 +588,13 @@ class SkydiveForeground : android.app.Service() {
     private var circle = 0
 
     /**
-     * Sending, paying, deleting, booking and what only the model warned about is never pressed by Halo. It circles the button
-     * around ([x], [y]) instead.
+     * Paying, deleting and booking is never pressed by Halo, and neither is anything it can't ask about clearly. It circles the
+     * button around ([x], [y]) instead.
      */
     private fun handOver(spot: Rect, x: Int, y: Int, label: String, row: String) {
         handed = true
         say(Phrases.yours(label))
-        // Only one button can be next.
-        unmark.run()
-        val near = ViewConfiguration.get(this).scaledTouchSlop * 3
-        // Some apps are one big button to Android.
-        val at = spot.takeIf { !it.isEmpty && it.height() < screen.height() / 4 } ?: Rect(x - near, y - near, x + near, y + near)
-        fun across(value: Int) = value * w / screen.width()
-        fun down(value: Int) = value * h / screen.height()
-        mark(ring(across(at.left), down(at.top), across(at.right), down(at.bottom), w, h))
+        circled(spot, x, y)
         val mine = ++circle
         val since = SystemClock.uptimeMillis()
         val until = since + ServerModel.MARK_MS
@@ -572,6 +610,17 @@ class SkydiveForeground : android.app.Service() {
             }, 500)
         }
         watch()
+    }
+
+    private fun circled(spot: Rect, x: Int, y: Int) {
+        // Only one button can be next.
+        unmark.run()
+        val near = ViewConfiguration.get(this).scaledTouchSlop * 3
+        // Some apps are one big button to Android.
+        val at = spot.takeIf { !it.isEmpty && it.height() < screen.height() / 4 } ?: Rect(x - near, y - near, x + near, y + near)
+        fun across(value: Int) = value * w / screen.width()
+        fun down(value: Int) = value * h / screen.height()
+        mark(ring(across(at.left), down(at.top), across(at.right), down(at.bottom), w, h))
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */

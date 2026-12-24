@@ -5,6 +5,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 ## 0.13.2
 
 - New: ask Halo about itself, such as “what can you do?” or “what was the problem?”. It looks at its own guide, settings and log, and says why it stopped. Before, it only knew that something had failed.
+- New: Halo presses Send for you after your yes. It shows the text on a card, reads it and waits for “yes, send it” or a tap. Before, it left every Send in an app to you. This also works for a button without a name, such as an arrow. Paying, posting and deleting stay yours.
 - Fixed: when you talked while Halo was working, it could say that your server didn't answer. Halo had closed that connection itself.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay with Google Pay”, “המשך ושלם” and “תשלום”.
 - Safer: Halo looks at a button once more right before it presses it, and checks both when one lies over another.

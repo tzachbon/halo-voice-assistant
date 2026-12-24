@@ -18,6 +18,9 @@ internal data class Button(val label: String, val spot: Rect,
 internal class Texts(val id: Int, private val window: Rect, private val all: List<Pair<Rect, String>>,
     /** Whether there was more than Halo reads, so nobody knows what the rest says. */
     val cut: Boolean = false) {
+    /** Whether an amount of money stands by itself on the page. */
+    val priced get() = all.any { Critical.money(it.second) }
+
     companion object {
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
         /**
@@ -53,8 +56,8 @@ internal class Card(val title: Line, val place: String, val text: String, val ye
 }
 
 /**
- * Buttons that send, submit, post, pay, order, book, call, approve, install or delete. Halo never presses them. The only exception is Send in WhatsApp,
- * for a message that the user already agreed to.
+ * Buttons that send, submit, post, pay, order, book, call, approve, install or delete. Halo leaves them to the user. The only exception is one that sends
+ * what was written: Halo presses it after a yes to exactly that text.
  */
 internal object Critical {
     // Longer text is a message or a headline that only has such a word in it.
@@ -152,6 +155,18 @@ internal object Critical {
             anywhere && words[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||
             anywhere && short && words[0] !in asking && (words.any(verbs::contains) ||
                 (1 until words.size).any { i -> does(i) && words[i] !in doubtful && words[i - 1] !in naming })
+    }
+
+    private val sending = words("send resend reply שלח שלחי שליחה לשלוח השב השבה")
+    private val message = sending + belongs + words("message text reply chat prompt email mail now it הודעה את ההודעה תשובה עכשיו")
+    /** Whether this button sends what was written, and not "Send money". Halo asks before it presses one. */
+    fun writes(label: String) = Names.words(label).let { it.firstOrNull() in sending && it.all(message::contains) } && label.none { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
+
+    private val coins = words("nis ils usd eur gbp chf aed dollar dollars euro euros pound pounds shekel shekels שח שקל שקלים")
+    /** Whether [text] is nothing but an amount of money, such as "₪50". A page that shows one may send that, and not only a message. */
+    fun money(text: String) = Names.words(text.replace(Regex("[\"”״]"), "")).let { all ->
+        text.any(Char::isDigit) && all.filter { it.any(Char::isLetter) }.let { it.all(amounts::contains) || it.all(coins::contains) } &&
+            (all.any(coins::contains) || text.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() })
     }
 
     /** Whether this is the whole name of the button that sends a message in WhatsApp. "Send money" and "Send $" are not. */

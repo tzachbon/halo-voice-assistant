@@ -137,7 +137,7 @@ class SkydiveWindows : AccessibilityService() {
     }
 
     /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
-    internal data class Chat(val window: Int, val typed: String, val heading: String?)
+    internal data class Chat(val window: Int, val typed: String, val heading: String?, /** How many fields that is. */ val fields: Int = 1)
 
     /** Reads both at once from one window. Null when any part of it is missing, because that could be another name or more text. */
     private fun chat(id: Int, height: Int, end: Long): Chat? {
@@ -146,7 +146,9 @@ class SkydiveWindows : AccessibilityService() {
         val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
             node.isVisibleToUser.also { seen ->
                 val text = node.text?.toString()?.trim().orEmpty()
-                if (seen && node.isEditable) { if (!node.isPassword && !node.isShowingHintText && text.isNotEmpty()) typed.add(text) }
+                // The address of a browser says where this goes, and nobody wrote it.
+                val address = node.viewIdResourceName?.substringAfterLast('/').orEmpty().let { "url" in it || "location_bar" in it }
+                if (seen && node.isEditable && !address) { if (!node.isPassword && !node.isShowingHintText && text.isNotEmpty()) typed.add(text) }
                 else if (seen && text.isNotEmpty()) {
                     // A pinned message or someone in a group stands below the title.
                     val top = Rect().also(node::getBoundsInScreen).top
@@ -154,18 +156,18 @@ class SkydiveWindows : AccessibilityService() {
                 }
             }
         }
-        return if (all) Chat(id, typed.joinToString("\n"), heading?.second) else null
+        return if (all) Chat(id, typed.joinToString("\n"), heading?.second, typed.size) else null
     }
 
-    /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends. */
+    /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends, or the model says so. */
     internal class Glance(val texts: List<Texts>, val buttons: List<Button?>, val chat: Chat?)
 
     /** Each part within [READ_MS]. An app can answer slowly, so this does not belong on the main thread. */
-    internal fun glance(points: List<Pair<Int, Int>>, height: Int): Glance {
+    internal fun glance(points: List<Pair<Int, Int>>, height: Int, flagged: Boolean = false): Glance {
         val texts = texts()
         // The buttons come last, because they decide, and reading a long page takes seconds.
         val buttons = points.map { (x, y) -> button(x, y) }
-        val window = buttons.firstOrNull { it != null && Critical.sends(it.label) }?.window ?: return Glance(texts, buttons, null)
+        val window = buttons.firstOrNull { it != null && it.known && (flagged || Critical.writes(it.label)) }?.window ?: return Glance(texts, buttons, null)
         val chat = chat(window, height, SystemClock.uptimeMillis() + READ_MS)
         return Glance(texts, points.map { (x, y) -> button(x, y) }, chat)
     }

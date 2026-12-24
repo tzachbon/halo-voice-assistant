@@ -67,6 +67,14 @@ class CriticalTest {
         for (label in listOf("", "Send message", "Send $", "Send!", "Send money", "Send and pay", "Send 50", "Send payment", "Send to all", "Resend", "Voice message")) assertFalse(label, Critical.sends(label))
     }
 
+    /** Halo asks before it presses these. Every other critical button stays the user's. */
+    @Test fun onlyAButtonThatSendsTextIsAskedAbout() {
+        for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
+        for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message")) assertFalse(label, Critical.writes(label))
+        for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח")) assertTrue(text, Critical.money(text))
+        for (text in listOf("", "50", "I owe you ₪50", "Dana Levi", "12:30", "3 items", "₪", "2 months")) assertFalse(text, Critical.money(text))
+    }
+
     /** A yes to deleting a workflow of Halo's own. */
     @Test fun aYesToDeletingIsOnlyThat() {
         for (yes in listOf("yes", "sure, go ahead", "do it", "press it", "approved", "delete it", "\u05db\u05df", "\u05ea\u05de\u05d7\u05e7")) {
