@@ -18,7 +18,7 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
 internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
     class Refused(val status: Int) : IOException()
 
-    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PROMPT + briefing))
+    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PROMPT + Steps.PROMPT + briefing))
 
     /** The request to send for [text], the screen as a base64 JPEG and the [list] of what is on it. */
     fun ask(text: String, picture: String?, list: String? = null): JSONObject {
@@ -170,6 +170,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("zoom", "Pinch with two fingers around a point, to zoom a camera, map or picture. in is true to zoom in", "x" to "integer", "y" to "integer", "in" to "boolean"),
             tool("highlight", "Circle something on the screen for the user, without touching the app. The box around it", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
             tool("type_text", "Type into the focused field", "text" to "string"),
+            Steps.TOOL,
             tool("go_back", "Android Back"),
             tool("go_home", "Go to the home screen"),
             tool("open_app", "Open an app by name", "name" to "string"),

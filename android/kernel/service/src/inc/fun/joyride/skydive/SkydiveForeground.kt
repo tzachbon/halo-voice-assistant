@@ -249,7 +249,8 @@ class SkydiveForeground : android.app.Service() {
         }
     }
     // How often the user began to talk. A press they agreed to waits for a look at the screen, and "no, wait" can come in between.
-    private var talked = 0
+    internal var talked = 0
+        private set
     /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
     internal fun spoke() {
         agreed = ""
@@ -467,6 +468,8 @@ class SkydiveForeground : android.app.Service() {
         // On a wide button, a finger that slides and lifts still presses it. The fingers can be anywhere along this line.
         return if (method == "pinch") (1..9).map { screen.width() * it / 10 to y } else listOf(x to y)
     }
+    /** Whether a touch at this pixel of the screen would go to Halo itself. */
+    internal fun covers(x: Int, y: Int): Boolean = controls?.run { panel(x.toFloat(), y.toFloat()) || covers(x.toFloat(), y.toFloat()) } != false
     /** How far down the title of a chat can stand. */
     internal val titleHeight get() = screen.height() / 5
     /** Ends a drawing. */

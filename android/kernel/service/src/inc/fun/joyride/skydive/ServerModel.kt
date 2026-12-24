@@ -330,7 +330,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (outcome == "finished" || outcome == "stopped") over = true
                 said = outcome == "said"
                 // The screen is not what the model saw, so the rest was aimed at something else.
-                if (outcome.startsWith("failed") || outcome == "stopped" || outcome == "skipped") dropped = true
+                if (outcome.startsWith("failed") || outcome == "stopped" || outcome.startsWith("skipped")) dropped = true
                 chat.result(call, outcome + reason + if (owner.told == before) "" else ". Halo told the user: ${owner.told}")
                 told++
             } } finally {
@@ -344,7 +344,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             text = "The screen now. The request was: $root" +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
             // Marks and workflows do not count as moves, and a typed word changes little.
-            if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" } && idle(seen, next!!)) {
+            if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" || Steps.types(it) } && idle(seen, next!!)) {
                 mark("nothing changed")
                 text += "\n\n(Your actions changed nothing that Halo can see. Look closely before you say that it worked.)"
             }
@@ -433,6 +433,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
             "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
+            "steps" -> {
+                val (outcome, reason) = Steps(owner, ax, BETWEEN_MS, { spoke }, { picture(acted = true, send = false) }) { method, now, aimed, last, fill ->
+                    why = ""
+                    input(method, now, aimed, last = last, fill = fill) to why
+                }.run(a.optJSONArray("steps"), seen)
+                // What the user says now can end the request, so no new one starts meanwhile.
+                while (spoke) delay(BETWEEN_MS)
+                // Every other reason is in the outcome, which can hold a name from the screen. This one is logged.
+                outcome.since(reason)
+            }
             else -> "failed"
         }
     }
@@ -506,8 +516,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // The row where only a number had changed when the last tap was skipped.
     private var counting: String? = null
 
-    /** The session refuses it when the window is no longer the one in the picture. */
-    private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
+    /** The session refuses it when the window is no longer the one in the picture. A step of a plan brings a [last] check. */
+    private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, last: Last? = null, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed".since(BLIND)
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
@@ -545,11 +555,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             counting = null
         }
+        // Nothing may be awaited between this and the dispatch.
+        val judged = if (last == null) glance else (last() ?: return "skipped").glance
         val ran = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.
                 if (method == "draw") done.invokeOnCancellation { owner.lift() }
-                owner.glance = glance
+                owner.glance = judged
                 owner.dispatch(method, params) { if (done.isActive) done.resume(it) }
             }
         }
@@ -559,8 +571,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return if (ran == true) "done" else (if (owner.carding || owner.handed) "stopped" else "failed").since(if (ran == null) "the app took too long" else owner.why)
     }
 
-    /** After Halo [acted], an app can still be opening, which is worth waiting for. */
-    private suspend fun picture(acted: Boolean = false): Picture? {
+    /** After Halo [acted], an app can still be opening, which is worth waiting for. What Halo doesn't [send] is only for its own steps. */
+    private suspend fun picture(acted: Boolean = false, send: Boolean = true): Picture? {
         val end = SystemClock.uptimeMillis() + OPENING_MS
         var left = 3
         var opening = false
@@ -580,21 +592,21 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val at = SystemClock.uptimeMillis()
             val (texts, list) = if (epoch < 0) emptyList<Texts>() to null else withContext(Dispatchers.Default) {
                 val until = at + SkydiveWindows.READ_MS
-                ax.texts(until) to ScreenReader.read(ax, until)
+                ax.texts(until) to ScreenReader.read(ax, until, note = send)
             }
             // Both pictures at once, because the second one only tells whether the list may be sent.
             val (shot, sendable) = if (epoch < 0) null to false else coroutineScope {
-                val allowed = async { list != null && ScreenReader.sendable(ax, list.window) }
+                val allowed = async { send && list != null && ScreenReader.sendable(ax, list.window) }
                 shoot() to allowed.await()
             }
             if (shot != null) {
                 val (width, height) = captureSize(shot.width, shot.height)
                 val (small, data) = withContext(Dispatchers.Default) {
                     val small = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), width, height, true)
-                    small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
+                    small to if (!send) "" else ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at, list.takeIf { sendable })
+                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at, list.takeIf { sendable || !send })
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)

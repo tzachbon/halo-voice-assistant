@@ -19,7 +19,7 @@ internal class Item(val role: String, val label: String, val state: String, val 
  * The whole focused window. There is none for a part of it, because something with the same name could be in the rest.
  * [above] is where other windows cover it, and [point] is the middle of a place in the picture. Never log anything of it but numbers.
  */
-internal class ScreenList(val window: Int, items: List<Item>, private val words: List<Word>, private val above: List<Spot>, point: (Spot) -> Pair<Int, Int>) {
+internal class ScreenList(val window: Int, items: List<Item>, private val words: List<Word>, private val above: List<Spot>, val point: (Spot) -> Pair<Int, Int>) {
     companion object {
         const val LIST = "list"
         const val FIELD = "field"
@@ -30,7 +30,7 @@ internal class ScreenList(val window: Int, items: List<Item>, private val words:
         private const val MORE = "(There is more than this list shows.)"
 
         /** On one line, without marks that nobody sees, such as those that turn the direction. */
-        private fun clean(text: String) = StringBuilder().also { out ->
+        fun clean(text: String) = StringBuilder().also { out ->
             text.map { if (it.isWhitespace()) ' ' else it }.joinToString("").codePoints()
                 .filter { Character.getType(it) != Character.CONTROL.toInt() && Character.getType(it) != Character.FORMAT.toInt() }.forEach(out::appendCodePoint)
         }.split(' ').filter(String::isNotEmpty).joinToString(" ")
@@ -83,6 +83,9 @@ internal class ScreenList(val window: Int, items: List<Item>, private val words:
         val (fields, others) = all.filter { wanted.isNotEmpty() && plain(it.label) == wanted }.partition { it.role == FIELD }
         return if (typing) fields else others.ifEmpty { fields }
     }
+
+    /** The one thing of this kind in this state. Null when there are several. */
+    fun only(role: String, state: String = ""): Item? = all.singleOrNull { it.role == role && (state.isEmpty() || state in it.state.split(", ")) }
 
     /** The same thing as [old], which is in the earlier list [from]. A row that the app uses again for something else is not the same. */
     fun again(old: Item, from: ScreenList): Item? {

@@ -30,12 +30,12 @@ internal object ScreenReader {
 
     /**
      * Null when any part is missing. It can take until [end], so it does not belong on the main thread. Without [fresh], Android can answer
-     * with what it remembers.
+     * with what it remembers. A step reads the page several times, and without [note] that is not in the log.
      */
-    fun read(ax: SkydiveWindows, end: Long, fresh: Boolean = false): ScreenList? {
+    fun read(ax: SkydiveWindows, end: Long, fresh: Boolean = false, note: Boolean = true): ScreenList? {
         val began = SystemClock.uptimeMillis()
         val list = whole(ax, end, fresh)
-        Diary.note(if (list == null) "no list: incomplete" else "list ${list.count} things, ${list.text.length} characters, ${SystemClock.uptimeMillis() - began} ms")
+        if (note) Diary.note(if (list == null) "no list: incomplete" else "list ${list.count} things, ${list.text.length} characters, ${SystemClock.uptimeMillis() - began} ms")
         return list
     }
 

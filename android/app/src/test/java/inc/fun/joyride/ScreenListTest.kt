@@ -115,6 +115,16 @@ class ScreenListTest {
         assertEquals(2, page.find("Done", false).size)
     }
 
+    @Test fun oneOfAKindIsFoundWithoutAName() {
+        val note = item("field", "Note", 0, "focused, disabled")
+        val rows = item("list", "", 200)
+        assertSame(note, page(note, item("field", "Title", 100), item("button", "Done", 150, "focused"), rows).only("field", "focused"))
+        assertSame(rows, page(note, rows).only("list"))
+        // None, or nobody can say which one is meant.
+        assertNull(page(item("field", "Title", 100)).only("field", "focused"))
+        assertNull(page(rows, item("list", "", 300)).only("list"))
+    }
+
     @Test fun aThingIsTheSameByItsNameAndRow() {
         val done = item("button", "Done", 0, key = 1)
         val before = page(done, words = listOf(word("Milk", 0)))

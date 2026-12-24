@@ -57,6 +57,7 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
 | `ScreenReader.kt`, `ScreenList.kt` | The numbered list of buttons and fields that goes with each picture |
+| `Steps.kt` | Several steps of one answer, each checked again right before its touch |
 | `SpokenActions.kt`, `Confirmation.kt` | Calls and texts: read aloud, ask, wait, run once |
 
 The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them.
