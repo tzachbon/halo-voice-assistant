@@ -64,6 +64,7 @@ internal object Critical {
     // Anywhere in a short label, such as "Agree and pay", or at the start of a long one.
     private val verbs = chatty + words("pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate approve install " +
         "שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך התקנה להתקין התקיני")
+    private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
         "order" to "history details status number summary id tracking of by total updates",
@@ -74,7 +75,7 @@ internal object Critical {
         "התקשר" to "", "התקשרי" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     // Such as "Total ₪89", "89 ש״ח" or "3 items".
-    private val amounts = words("total nis ils usd eur gbp dollar dollars shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
+    private val amounts = words("total nis ils usd eur gbp chf dollar dollars euro euros pound pounds month year incl vat shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
     private val belongs = words("a an the this your my all")
     // In front of such a word these make it a noun.
     private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio speed כל מה זה")
@@ -119,7 +120,8 @@ internal object Critical {
         // "Slide to pay" pays.
         val slider = all.firstOrNull() in sliding
         // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.
-        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (anywhere) all.dropWhile { it == "yes" || it == "כן" } else all
+        val bare = all.dropWhile { it == "yes" || it == "כן" }
+        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (anywhere || bare.firstOrNull() in plain) bare else all
         if (words.isEmpty()) return false
         val short = words.size <= LONGEST
         // "Place my order" is "place order".

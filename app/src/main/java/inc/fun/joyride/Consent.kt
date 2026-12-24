@@ -16,11 +16,12 @@ internal object Consent {
 
     /**
      * Whether [speech] itself asks Halo to remember [note]. A task can take many steps after "remember that I'm vegan and find me
-     * a restaurant", and a page can ask for another note meanwhile. So all of its words have to be the user's.
+     * a restaurant", and a page can ask for another note meanwhile. So the note has to be one part of what the user said, in plain characters.
      */
     fun remembers(speech: String, note: String): Boolean {
-        val said = Names.words(speech)
-        return remember.matches(said.joinToString(" ")) && Names.words(note).let { it.isNotEmpty() && it.all(said::contains) }
+        val said = Names.words(speech).joinToString(" ")
+        val words = Names.words(note).joinToString(" ")
+        return remember.matches(said) && words.isNotEmpty() && " $words " in " $said " && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" }
     }
 
     /** "*123#" is not 123. */
