@@ -113,13 +113,15 @@ internal object Consent {
     private val rest = "(?: (?:$FILLER|${(no + extra).joinToString("|")})(?= |$))*+$"
     private val stopFirst = Regex("$first(?: .*)?$")
     private val stopOnly = Regex(first + rest)
+    // Alone these take something back too, unlike a no, which can answer a question.
+    private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|רגע)$rest")
     private val stopLast = Regex("(?:^| )(?:$BACK) (?:(?:$FILLER) )*(?:$STOP)$rest")
 
     /** Whether [speech] ends what Halo is doing: "stop", "don't call Dana, text her" or "call Dana, no, stop". A no alone can answer something else. */
-    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopLast.containsMatchIn(it) }
+    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) }
 
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
-    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) }
+    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) }
 
     private val callOn = agreement(CALL)
     private val sendOn = agreement(SEND)

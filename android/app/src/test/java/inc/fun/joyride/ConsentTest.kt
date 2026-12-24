@@ -106,6 +106,9 @@ class ConsentTest {
             "call Dana, no, cancel, sorry", "I said stop", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")) assertTrue(stop, Consent.halts(stop) && Consent.onlyHalts(stop))
         for (more in listOf("stop the music", "cancel the call", "stop calling Dana", "don't call Dana, text her", "don't send it, call her", "never mind, call Robert", "don't share my location", "don't tell Dana", "אל תגידי לדנה", "תבטלי את השיחה"))
             assertTrue(more, Consent.halts(more) && !Consent.onlyHalts(more))
+        // They stop only when nothing else is said.
+        for (hold in listOf("wait", "hold on", "no, wait", "wait, wait", "רגע", "לא, רגע")) assertTrue(hold, Consent.halts(hold) && Consent.onlyHalts(hold))
+        for (other in listOf("I can't wait", "wait, what is the capital of Peru?", "how long do I wait?", "wait for me")) assertFalse(other, Consent.halts(other))
         // Also quickly.
         val row = "no please ".repeat(200)
         assertTrue(Consent.onlyHalts("stop $row"))

@@ -160,6 +160,17 @@ class SpokenActionsTest {
         assertEquals(listOf("opening", "cancelled"), log)
     }
 
+    /** The text went out before the stop, so "Cancelled" alone would be wrong. */
+    @Test fun whatHasHappenedIsSaidAlsoAfterAStop() {
+        actions.result { log.add("opening"); speaking = true }
+        actions.result(keep = true) { log.add("sent") }
+        actions.result { log.add("other") }
+        actions.hush()
+        speaking = false
+        actions.idle()
+        assertEquals(listOf("opening", "sent"), log)
+    }
+
     @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {
         actions.add("a", line("one")) { log.add("did one") }
         read()

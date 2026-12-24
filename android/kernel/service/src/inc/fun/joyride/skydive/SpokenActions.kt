@@ -21,7 +21,7 @@ internal class SpokenActions(
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
 
-    private class Held(val reply: Boolean, val speak: () -> Unit)
+    private class Held(val reply: Boolean, val keep: Boolean = false, val speak: () -> Unit)
     private val held = ArrayDeque<Held>()
     // A result is being read. It is said only once, so an answer must not replace it.
     private var telling = false
@@ -81,23 +81,23 @@ internal class SpokenActions(
         // Drawing and clearing marks come without text.
         if (text.isBlank()) return
         held.removeAll { it.reply }
-        if (pending || (telling && speaking())) held.add(Held(true, speak)) else {
+        if (pending || (telling && speaking())) held.add(Held(true, speak = speak)) else {
             telling = false
             speak()
         }
     }
 
-    /** A result never cuts off an answer or an announcement. */
-    fun result(speak: () -> Unit) {
-        held.add(Held(false, speak))
+    /** A result never cuts off an answer or an announcement. With [keep], the user hears it also after a stop, because it has happened. */
+    fun result(keep: Boolean = false, speak: () -> Unit) {
+        held.add(Held(false, keep, speak))
         resume()
     }
 
     /** Something urgent, such as "Cancelled", replaces anything but a result. */
-    fun urgent(speak: () -> Unit) { if (telling && speaking()) result(speak) else speak() }
+    fun urgent(speak: () -> Unit) { if (telling && speaking()) result(speak = speak) else speak() }
 
-    /** Forgets what waits to be said. What is announced needs [cancel]. */
-    fun hush() = held.clear()
+    /** Forgets what waits to be said, unless it has to be heard. What is announced needs [cancel]. */
+    fun hush() { held.removeAll { !it.keep } }
 
     /** Call this when the speaker falls silent. */
     fun idle() {

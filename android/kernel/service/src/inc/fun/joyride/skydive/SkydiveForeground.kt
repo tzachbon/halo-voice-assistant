@@ -634,9 +634,9 @@ class SkydiveForeground : android.app.Service() {
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
     private fun utter(line: Line) { if (peer?.read(shown(line), null) != true) speech?.say(line) }
 
-    private fun say(line: Line) {
+    private fun say(line: Line, keep: Boolean = false) {
         told = shown(line)
-        spoken.result {
+        spoken.result(keep) {
             confirmation.close()
             utter(line)
         }
@@ -761,7 +761,7 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "call" -> spoken.add(key, Phrases.calling(person.name)) {
                 // The call needs the microphone.
-                if (actions.call(person.number)) end() else say(Phrases.callFailed)
+                if (actions.call(person.number)) end() else say(Phrases.callFailed, keep = true)
             }
             "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text)) {
                 val known = spoken.sending()
@@ -769,7 +769,7 @@ class SkydiveForeground : android.app.Service() {
                 main.postDelayed(known, 10_000)
                 actions.sms(person.number, command.text) { ok ->
                     if (active === this) {
-                        say(if (ok) Phrases.sent else Phrases.notSent(person.name))
+                        say(if (ok) Phrases.sent else Phrases.notSent(person.name), keep = true)
                         known()
                     }
                 }
