@@ -4,6 +4,6 @@ It needs Android 13 or later on an ARM phone. You choose twice between ChatGPT, 
 
 During a session, your provider for vision and intelligence gets your words as text, pictures of your screen, what you asked Halo to remember, your workflows, matching contact names, and your time, battery, next alarm and calendar for the next 24 hours. With ChatGPT as the voice, OpenAI hears your microphone all through the session unless you mute it, and gets what Halo says. With a self-hosted voice, your phone listens, and its speech recognition can send the sound to its provider. Halo then prefers an online voice when it sounds better, and that voice's provider gets the text it reads. If you set up your own voice server, it gets the English text, including names and messages. Halo uses Android's Accessibility service to read the screen, tap, swipe and type. With your permission it can place calls and send texts. A text waits for your yes, and Halo says who it calls or texts before it does, so you can cancel.
 
-Say “close”, tap the small × at the screen edge or hold the power button again to end a session. Sessions also end when the screen locks and after 10 minutes.
+Say “close”, tap the Halo chip in the status bar, or hold the power button again to end a session. Phones without the chip show a small × at the screen edge. Sessions also end when the screen locks and after 10 minutes.
 
 Halo is a modified copy of Joyride by fun.inc. It is not affiliated with OpenAI or fun.inc.

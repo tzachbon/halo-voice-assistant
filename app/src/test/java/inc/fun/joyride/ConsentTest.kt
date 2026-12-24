@@ -4,10 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConsentTest {
-    /** Before a call runs, the user's no counts in any words. */
-    @Test fun aNoInAnyWordsStopsWhatIsAboutToRun() {
-        for (no in listOf("No, don't call Dana", "cancel the call", "stop the call", "hold on", "no, call Robert", "\u05dc\u05d0, \u05d0\u05dc \u05ea\u05ea\u05e7\u05e9\u05e8 \u05dc\u05d3\u05e0\u05d4")) assertTrue(no, Consent.halts(no))
-        for (other in listOf("yes", "what time is it", "thanks", "")) assertFalse(other, Consent.halts(other))
+    /** Before a call runs, anything new the user says stops it. */
+    @Test fun anythingNewStopsWhatIsAboutToRun() {
+        val line = "Calling Dana Levi"
+        for (other in listOf("No, don't call Dana", "cancel the call", "hold on", "no, call Robert", "call Robert instead", "I meant Robert", "actually, make it ten minutes",
+            "what time is it", "yes, but call Robert", "", "\u05dc\u05d0, \u05d0\u05dc \u05ea\u05ea\u05e7\u05e9\u05e8 \u05dc\u05d3\u05e0\u05d4")) assertFalse(other, Consent.lets(other, line))
+        for (fine in listOf("yes", "okay, thanks", "great", "yes, call her", "go ahead", "Calling Dana Levi", "Dana Levi", "\u05db\u05df, \u05ea\u05d5\u05d3\u05d4")) assertTrue(fine, Consent.lets(fine, line))
     }
 
     @Test fun aPlainCallNeedsNoQuestion() {

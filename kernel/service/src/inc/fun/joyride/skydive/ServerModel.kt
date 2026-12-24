@@ -47,7 +47,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         const val OPENING_MS = 8_000L
     }
 
-    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap)
+    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val live = Look(owner).voice == Provider.CHATGPT
@@ -58,7 +58,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var task: Job? = null
     // Taken while speech is still being turned into text, to save time.
     private var early: Deferred<Picture?>? = null
-    private var rows = emptyMap<Pair<Int, Int>, String>()
     // Changes when something moved, so points in an older picture are no longer safe.
     private var moves = 0
 
@@ -127,17 +126,21 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         forgetEarly()
         early = scope.async { picture() }
     }
+    private fun missed() {
+        // Silence is not an answer, but words that nobody understood could have been one.
+        val spoke = ears.steady || early != null
+        forgetEarly()
+        owner.missed(spoke)
+    }
     override fun nothing() {
         mark("nothing heard")
         failures = 0
-        forgetEarly()
-        owner.missed()
+        missed()
         if (wanted) ears.listen(language(), switching)
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
-        forgetEarly()
-        owner.missed()
+        missed()
         failures++
         // Android can only switch between languages that are both installed.
         if (code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) switching = false
@@ -161,7 +164,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return live && ears.speak(text)
     }
     override val talks get() = live
-    override fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?) = live && ears.read(line, must, told)
+    override fun read(line: String, told: ((Boolean) -> Unit)?) = live && ears.read(line, told)
     override val reading get() = ears.reading
     override fun cut() = ears.cut()
     override fun note(text: String) = ears.note(text)
@@ -201,10 +204,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val question = owner.question()
         val first = early
         early = null
+        // A goodbye decides for itself what happens to it.
+        val halted = question == null && owner.pending && !Consent.closes(said) && !Consent.lets(said, line)
+        // At once, because the call or text would not wait until the last request has ended.
+        if (halted) owner.cancelPending()
         turn {
-            val halted = question == null && owner.pending && Consent.halts(said)
-            // At once, because the call or text would not wait for a model.
-            if (halted) owner.cancelPending()
             if (halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
             } else if (question != null && question.refused(said)) {
@@ -264,9 +268,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
-            // What stands beside each point now, so a list that moves after the first tap is noticed.
-            rows = if (calls.size < 2) emptyMap() else calls.mapNotNull { call ->
-                call.arguments.run { if (has("x") && has("y")) optInt("x") to optInt("y") else null } }.associateWith { (x, y) -> owner.row(x, y) }
             var over = false
             var dropped = false
             var said = false
@@ -427,7 +428,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one. */
     private suspend fun same(seen: Picture, x: Int, y: Int): Boolean {
         owner.observe()
-        if (owner.generation != seen.epoch || owner.panels != seen.panels || rows[x to y] != owner.row(x, y)) return false
+        if (owner.generation != seen.epoch || owner.panels != seen.panels || owner.row(seen.texts, x, y) != owner.row(withContext(Dispatchers.Default) { ax.texts() }, x, y)) return false
         // Android refuses pictures that come too close together.
         val shot = shoot() ?: run { delay(350); shoot() } ?: return false
         return withContext(Dispatchers.Default) {
@@ -445,7 +446,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped"
         val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
-            suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
+            suspendCancellableCoroutine { done ->
+                // The user went on, so a long stroke must not.
+                if (method == "draw") done.invokeOnCancellation { owner.lift() }
+                owner.dispatch(method, params) { if (done.isActive) done.resume(it) }
+            }
         } == true
         // The next point needs a new picture. Typing can move things too, such as search results.
         if (moving) moves++
@@ -472,12 +477,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val shot = if (epoch < 0) null else shoot()
             if (shot != null) {
                 val (width, height) = SkydiveVideo.captureSize(shot.width, shot.height)
+                // A long page takes a while to walk through, and nothing else on the main thread may wait for it.
+                val texts = withContext(Dispatchers.Default) { ax.texts() }
                 val (small, data) = withContext(Dispatchers.Default) {
                     val small = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), width, height, true)
                     small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small)
+                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts)
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)

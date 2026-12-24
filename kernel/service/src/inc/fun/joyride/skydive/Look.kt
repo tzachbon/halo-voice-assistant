@@ -87,7 +87,8 @@ internal class Look(private val context: Context) {
             }
             "pointer" -> pick<Pointer>(value)?.also { pointer = it }
             "glow" -> pick<Glow>(value)?.also { glow = it }
-            "speed" -> pick<Speed>(value)?.also { speed = it }
+            // Only the phone and a voice server can change how fast they read.
+            "speed" -> if (voice == Provider.CHATGPT) return Phrases.noSpeed else pick<Speed>(value)?.also { speed = it }
             "close button" -> pick<CloseButton>(value)?.also { closeButton = it }
             else -> null
         }

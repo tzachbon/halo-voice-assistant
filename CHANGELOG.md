@@ -2,6 +2,18 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.2
+
+- Safer: with ChatGPT's voice, a question counts only when it was read word for word. “Should I call Dana Smith?” no longer counts for “Should I call Dana?”, nor “10” for “100”.
+- Safer: Halo always asks in its own words when it knows what a button does, and reads the button's label aloud, with its amount.
+- Safer: your yes to a WhatsApp message counts only in the chat that Halo opened, and ends when you say something else.
+- Safer: a question ends when another window comes up, and after an answer that Halo didn't understand only a tap counts.
+- Fixed: anything new you say, such as “call Robert instead”, now stops the call or text that Halo just announced. It no longer waits for another request to finish.
+- Fixed: a swipe that ends just beside a button like Pay could press it, and a tap could hit another row when a list changed while Halo was thinking.
+- Fixed: “yes, change it” now counts when Halo asks to change a workflow.
+- A voice server that is only busy is tried again. The speaking speed is shown only for voices that have one.
+- Halo's own texts now say more exactly what goes to which provider.
+
 ## 0.11.1
 
 - Safer: a spoken yes counts only for what Halo asked. “Delete it” no longer confirms a payment, and “keep it” no longer confirms deleting.
@@ -9,7 +21,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: with ChatGPT's voice, every word of a question has to be said before your spoken yes counts. Otherwise only a tap on the card does.
 - Safer: after your yes to a WhatsApp message, Halo asks again unless the chat shows that person and that message.
 - Fixed: “no, don't call Dana” or “cancel the call” now stops a call or text that is about to run. Before, only a bare “no” did.
-- Fixed: a call you replaced with another request could still start.
+- Fixed: a call you replaced while Halo was still looking up the contact could start.
 - Halo now also asks before buttons such as “Confirm & pay”, “Order now ₪89” or “Call Dana Levi”.
 - Fixed: a second tap in a list that had moved could hit another item.
 - Fixed: when your ChatGPT sign-in has expired, Halo says so.

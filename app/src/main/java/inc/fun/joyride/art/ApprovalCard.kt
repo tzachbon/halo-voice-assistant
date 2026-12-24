@@ -7,6 +7,7 @@ import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -70,13 +71,15 @@ internal class ApprovalCard(context: Context, card: Card, language: String, hint
                 }
                 background = RippleDrawable(ColorStateList.valueOf(0x44ffffff), shape, null)
                 minimumHeight = context.dp(52)
-                // A touch that was meant for the app is no answer.
-                setOnClickListener { if (!mine() && SystemClock.uptimeMillis() - since > 400) answer(yes) }
+                setOnClickListener { if (!mine()) answer(yes) }
             }, LayoutParams(0, WRAP_CONTENT, 1f).apply { if (yes != hebrew) leftMargin = context.dp(10) })
         }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(16) })
         addView(words(hint.shown(), 14f, 0xffb4b4ba.toInt()).apply { gravity = Gravity.CENTER },
             LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
     }
+
+    /** A touch that began this early was meant for the app, so it is no answer. */
+    override fun onInterceptTouchEvent(event: MotionEvent) = event.downTime - since < 400
 
     private fun words(value: String, size: Float, color: Int) = TextView(context).apply {
         text = value

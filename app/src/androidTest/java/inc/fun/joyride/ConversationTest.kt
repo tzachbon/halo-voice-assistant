@@ -131,14 +131,14 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, events::heard, {}, { ms, run -> main.postDelayed(run, ms) }, owner::silent) }
+                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
                 override fun speak(text: String) = said.add(text)
-                override fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?): Boolean {
+                override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
                     said.add(line)
-                    turns!!.read(line, must, told)
+                    turns!!.read(line, told)
                     // It says the first half at once, and the rest a moment later.
                     val text = if (misread && told != null) "Something about that?" else line
                     talk("turn.created")
@@ -581,6 +581,22 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** A question about the same thing can still name another amount. */
+    @Test fun theLabelIsReadWhenTheModelNamesAnotherAmount() {
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.text = "Pay 900" }
+        SystemClock.sleep(500)
+        val (x, y) = at("Pay 900")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 90 shekels?","details":""}""")
+        say("pay for it")
+        shows()
+        // Android draws the letters of a button as capitals.
+        assertTrue("$said", said.any { it.contains("Pay 900", true) && "Pay now?" in it })
+        assertTrue("$said", said.none { "90 shekels" in it })
+        touch("Cancel")
+        gone()
+    }
+
     /** What was typed is part of what the user agreed to, also when it was changed by hand. */
     @Test fun aChangedAmountIsNotPaid() {
         page()
@@ -623,6 +639,96 @@ class ConversationTest {
         assertEquals(listOf("Milk"), pressed.toList())
     }
 
+    /** The list changed while the model was still thinking, so its picture is about other rows. */
+    @Test fun aRowThatChangedBeforeTheFirstTapIsNoticed() {
+        page()
+        driver.runOnMainSync {
+            page.removeAllViews()
+            for (name in listOf("Milk", "Eggs", "Bread")) page.addView(LinearLayout(page.context).apply {
+                addView(android.widget.TextView(context).apply { text = name; minWidth = 300 })
+                addView(Button(context).apply { text = "Done"; setOnClickListener { pressed.add((getChildAt(0) as android.widget.TextView).text.toString()) } })
+            })
+        }
+        SystemClock.sleep(800)
+        lateinit var points: List<Pair<Int, Int>>
+        driver.runOnMainSync {
+            val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+            val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+            points = page.all().filterIsInstance<Button>().toList().map { button ->
+                val at = IntArray(2).also(button::getLocationOnScreen)
+                (at[0] + button.width / 2) * width / screen.width() to (at[1] + button.height / 2) * height / screen.height()
+            }
+        }
+        answers.add {
+            driver.runOnMainSync { page.all().filterIsInstance<android.widget.TextView>().first { it.text.toString() == "Eggs" }.text = "Beer" }
+            SystemClock.sleep(500)
+            answer(*points.take(2).map { (x, y) -> "tap" to """{"x":$x,"y":$y}""" }.toTypedArray())
+        }
+        next("done" to "{}")
+        say("milk and eggs are done")
+        waitFor("a new picture") { asked.size == 2 }
+        settled()
+        assertEquals(listOf("Milk"), pressed.toList())
+    }
+
+    /** A dialog that comes and goes can have changed what the button does. */
+    @Test fun aWindowInBetweenEndsTheQuestion() {
+        page()
+        next(tap("Pay now"))
+        say("pay for it")
+        shows()
+        lateinit var dialog: android.app.AlertDialog
+        driver.runOnMainSync { dialog = android.app.AlertDialog.Builder(page.context).setMessage("New price").show() }
+        SystemClock.sleep(400)
+        driver.runOnMainSync { dialog.dismiss() }
+        hears(Phrases.screenChanged.english)
+        gone()
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The user corrects who to call, without a no. */
+    @Test fun liveAnotherNameStopsTheCall() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        hears("Calling Dana Levi")
+        next("done" to "{}")
+        user("call Robert instead")
+        model("d2", "Call Robert")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue(asked.last(), "already cancelled" in asked.last())
+    }
+
+    /** A server's request can still be running when the user says no to a call. */
+    @Test fun liveANoDoesNotWaitForAnotherRequest() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        hears("Calling Dana Levi")
+        answers.add { SystemClock.sleep(6_000); answer("done" to "{}") }
+        user("what is on the screen")
+        SystemClock.sleep(300)
+        next("done" to "{}")
+        user("no, don't call Dana")
+        SystemClock.sleep(3_500)
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Words that nobody understood end the spoken answer. The card can still be tapped. */
+    @Test fun liveAMissedAnswerNeedsATap() {
+        liveTextDana()
+        user("")
+        hears(Phrases.needsTap.english)
+        assertFalse(SkydiveForeground.active!!.asking)
+        shows()
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
     /** A finger that slides along a wide button and lifts there presses it. */
     @Test fun aSwipeInsideACriticalButtonIsRefused() {
         page()
@@ -631,6 +737,16 @@ class ConversationTest {
         next("done" to "{}")
         say("swipe there")
         waitFor("the refusal") { asked.size == 2 }
+        // Android still counts a finger that lifts a little beside the button.
+        var half = 0
+        driver.runOnMainSync {
+            val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+            half = page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.height / 2 * SkydiveVideo.captureSize(screen.width(), screen.height()).second / screen.height()
+        }
+        next("swipe" to """{"x1":$x,"y1":$y,"x2":$x,"y2":${y + half + 3}}""")
+        next("done" to "{}")
+        say("swipe a little down")
+        waitFor("the second refusal") { asked.size == 4 }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }

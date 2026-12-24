@@ -8,11 +8,8 @@ import java.lang.Character.UnicodeScript
  */
 internal data class Words(val text: String, val language: String, val english: String? = null, val exact: Boolean = false)
 
-/**
- * Something Halo says itself. Names and messages inside it never decide which voice reads it.
- * [must] is what the user has to hear when a voice model reads it. Empty means every word, as in all questions.
- */
-internal data class Line(val english: String, val hebrew: String, val must: List<String> = emptyList()) {
+/** Something Halo says itself. Names and messages inside it never decide which voice reads it. */
+internal data class Line(val english: String, val hebrew: String) {
     fun words(language: String) = if (language == "he") Words(hebrew, "he", english) else Words(english, "en")
 
     /**
@@ -48,6 +45,7 @@ internal object Phrases {
     private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור", "close button" to "כפתור הסגירה")
     fun changed(setting: String, value: String) =
         Line("Okay, my $setting is $value now.", "סבבה, ${settings.getValue(setting)} עכשיו $value.")
+    val noSpeed = Line("ChatGPT's voice has no speed setting. You can ask me to talk faster or slower for now.", "לקול של ChatGPT אין הגדרת מהירות. אפשר לבקש ממני לדבר מהר או לאט יותר בינתיים.")
     val noSetting = Line("I don't have that option. Say open your settings to see them all.",
         "אין לי אפשרות כזאת. אפשר לבקש ממני לפתוח את ההגדרות שלי ולראות הכול.")
 
@@ -60,12 +58,12 @@ internal object Phrases {
     fun forgotten(note: String) = Line("Okay, I forgot: $note", "סבבה, שכחתי: $note")
     val notRemembered = Line("I couldn't find one matching thing to forget.", "לא מצאתי דבר אחד מתאים לשכוח.")
 
-    fun calling(name: String) = Line("Calling $name", "מתקשרים אל $name", listOf(name))
+    fun calling(name: String) = Line("Calling $name", "מתקשרים אל $name")
     val callFailed = Line("I couldn't start the call.", "לא הצלחתי להתחיל את השיחה.")
     val whatMessage = Line("What should the message say?", "מה לכתוב בהודעה?")
     fun texting(name: String, message: String) = Line("Texting $name: $message", "שולחים הודעה אל $name: $message")
     /** After a yes to the whole message. */
-    fun texting(name: String) = Line("Texting $name", "שולחים הודעה אל $name", listOf(name))
+    fun texting(name: String) = Line("Texting $name", "שולחים הודעה אל $name")
     val sent = Line("Sent.", "נשלח.")
     fun notSent(name: String) = Line("The message to $name wasn't sent.", "ההודעה אל $name לא נשלחה.")
     val noWhatsapp = Line("I couldn't open that WhatsApp chat.", "לא הצלחתי לפתוח את הצ'אט הזה בוואטסאפ.")
@@ -116,8 +114,8 @@ internal object Phrases {
     fun updateWorkflow(title: String) = Line("Should I change your workflow $title?", "לשנות את התהליך $title?")
     fun deleteWorkflow(title: String) = Line("Should I delete your workflow $title?", "למחוק את התהליך $title?")
     fun offerMemory(note: String) = Line("Should I remember this: $note?", "לזכור את זה: $note?")
-    fun workflowSaved(title: String) = Line("Saved. Next time, just ask for $title.", "נשמר. בפעם הבאה פשוט לבקש $title.", listOf(title))
-    fun workflowDeleted(title: String) = Line("Okay, I deleted $title.", "סבבה, מחקתי את $title.", listOf(title))
+    fun workflowSaved(title: String) = Line("Saved. Next time, just ask for $title.", "נשמר. בפעם הבאה פשוט לבקש $title.")
+    fun workflowDeleted(title: String) = Line("Okay, I deleted $title.", "סבבה, מחקתי את $title.")
     fun noWorkflow(name: String) = Line("I couldn't find a workflow called $name.", "לא מצאתי תהליך בשם $name.")
     val workflowNotSaved = Line("I couldn't save that workflow. It may be too long, or you have too many.", "לא הצלחתי לשמור את התהליך. אולי הוא ארוך מדי, או שיש יותר מדי תהליכים.")
     val save = Line("Save", "לשמור")
@@ -149,7 +147,7 @@ internal object Phrases {
         label.isEmpty() -> Line("Should I press this?", "ללחוץ על זה?")
         else -> Line("Should I press $label?", "ללחוץ על $label?")
     }
-    /** The whole card as one sentence. [label] is the button, when the title does not say what it does. */
+    /** The whole card as one sentence. [label] is the button, when the title does not say all of what it does. */
     fun aloud(title: Line, app: String, text: String, label: String = "") = (if (text.isEmpty()) "" else ": $text").let {
         Line("In $app${if (label.isEmpty()) "" else ", the button $label"}$it. ${title.english}",
             "ב-$app${if (label.isEmpty()) "" else ", הכפתור $label"}$it. ${title.hebrew}")

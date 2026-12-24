@@ -16,7 +16,7 @@ internal interface Ears : AutoCloseable {
     suspend fun open() {}
     /** Only for one that also talks. See [AssistantModel]. */
     fun speak(text: String) = false
-    fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?) = false
+    fun read(line: String, told: ((Boolean) -> Unit)?) = false
     val reading get() = false
     fun cut() {}
     /** Something it should know but not say. */

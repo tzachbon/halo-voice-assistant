@@ -62,7 +62,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private var spectrum: VoiceSpectrum? = null
 
     private val turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, { request, said ->
-        events.heard(request, said)
+        if (request.isEmpty()) events.nothing() else events.heard(request, said)
         update()
     }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }) {
         update()
@@ -202,8 +202,8 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         turns.speak(text)
         return true
     }
-    override fun read(line: String, must: List<String>, told: ((Boolean) -> Unit)?): Boolean {
-        turns.read(line, must, told?.let { { ok ->
+    override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
+        turns.read(line, told?.let { { ok ->
             Diary.note(if (ok) "read aloud" else "not read as written")
             it(ok)
         } })

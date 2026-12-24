@@ -100,7 +100,7 @@ class LiveTurnsTest {
     private fun talk(text: String) = turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
     private fun model(event: String) = turns.event(JSONObject("""{"type":"$event","turn":{"role":"assistant","transcript":"so"}}"""))
     private val question = "A text to Dana Levi: I'm late. Should I send it?"
-    private fun ask() = turns.read(question, listOf("Dana Levi", "I'm late")) { told.add(it) }
+    private fun ask() = turns.read(question) { told.add(it) }
 
     /** Before the user has spoken, the service says only what it is ordered to say. */
     @Test fun halosOwnLinesAreAnOrder() {
@@ -160,7 +160,7 @@ class LiveTurnsTest {
         fire(8_000L + question.length * 100L)
         assertEquals(listOf(false), told)
         ask()
-        turns.read("Calling Dana Levi", listOf("Dana Levi")) { told.add(it) }
+        turns.read("Calling Dana Levi") { told.add(it) }
         assertEquals(listOf(false, false), told)
         talk("Calling Dana Levi.")
         fire(1_000)
@@ -185,30 +185,50 @@ class LiveTurnsTest {
     }
 
     @Test fun theUserMustHearWhoAndWhat() {
-        fun heard(said: String, line: String = question, vararg must: String = arrayOf("Dana Levi", "I'm late")) = LiveTurns.covers(line, must.toList(), said)
-        assertTrue(heard("Got it. A text to Dana Levi: \u201cI\u2019m late.\u201d Should I send it?"))
-        assertFalse(heard("A text to Dana Cohen: I'm late. Should I send it?"))
-        assertFalse(heard("A text to Dana Levi: I'm not late. Should I send it?"))
-        assertFalse(heard("A text to Dana Levi. Should I send it?"))
-        assertFalse(heard(""))
+        fun heard(line: String, said: String) = LiveTurns.covers(line, said)
+        assertTrue(heard(question, "Got it. A text to Dana Levi: \u201cI\u2019m late.\u201d Should I send it?"))
+        assertTrue(heard(question, "Let me see. Okay, a text to Dana Levi: I'm late. Should I send it now?"))
+        for (other in listOf("A text to Dana Cohen: I'm late. Should I send it?", "A text to Dana Levi: I'm not late. Should I send it?", "A text to Dana Levi. Should I send it?",
+            "A text to Dana Levi Cohen: I'm late. Should I send it?", "A text to Dana Levi: I'm late today. Should I send it?", "Dana, I'm late.", "")) assertFalse(other, heard(question, other))
+        assertFalse(heard("Should I call Dana?", "Should I call Dana Smith?"))
         val pay = "In Wolt: 2 pizzas, 148.50 shekels. Pay now?"
-        assertTrue(heard("In Wolt: two pizzas, 148 shekels and 50. Should I pay now?", pay, "Wolt", "2 pizzas, 148.50 shekels"))
-        assertFalse(heard("In Wolt: two pizzas, 184 shekels. Should I pay now?", pay, "Wolt", "2 pizzas, 148.50 shekels"))
-        val hebrew = "הודעה אל דנה לוי: אני מאחר ב-10 דקות. לשלוח?"
-        assertTrue(heard("בסדר. הודעה אל דנה לוי: אני מאחר בעשר דקות. לשלוח?", hebrew, "דנה לוי", "אני מאחר ב-10 דקות"))
-        assertFalse(heard("הודעה אל דנה לוי: אני לא מאחר בעשר דקות. לשלוח?", hebrew, "דנה לוי", "אני מאחר ב-10 דקות"))
+        assertTrue(heard(pay, "In Wolt: two pizzas, 148.50 shekels. Pay now?"))
+        assertTrue(heard(pay, "In Wolt: two pizzas, one hundred forty eight point five shekels. Pay now?"))
+        for (other in listOf("In Wolt: two pizzas, 184.50 shekels. Pay now?", "In Wolt: two pizzas, 48.50 shekels. Pay now?", "In Wolt: two pizzas, some shekels. Pay now?")) assertFalse(other, heard(pay, other))
+        assertFalse(heard("Pay 100?", "Pay 10?"))
+        assertTrue(heard("Should I call 050-123-4567?", "Should I call 050 1234567?"))
+        val hebrew = "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05d0\u05dc \u05d3\u05e0\u05d4 \u05dc\u05d5\u05d9: \u05d0\u05e0\u05d9 \u05de\u05d0\u05d7\u05e8 \u05d1-10 \u05d3\u05e7\u05d5\u05ea. \u05dc\u05e9\u05dc\u05d5\u05d7?"
+        assertTrue(heard(hebrew, "\u05d1\u05e1\u05d3\u05e8. " + hebrew.replace("\u05d1-10", "\u05d1\u05e2\u05e9\u05e8")))
+        assertFalse(heard(hebrew, hebrew.replace("\u05de\u05d0\u05d7\u05e8", "\u05dc\u05d0 \u05de\u05d0\u05d7\u05e8")))
         // A name that is only a number still has to be said.
-        val number = Phrases.calling("0501234567")
-        assertFalse(LiveTurns.covers(number.english, number.must, "Okay, one moment."))
-        assertTrue(LiveTurns.covers(number.english, number.must, "Calling zero five zero one two three four five six seven."))
-        assertFalse(LiveTurns.covers("Should I call 0501234567?", emptyList(), "Okay. Should I call?"))
-        // Without a part that has to be there, all of it has to.
-        assertFalse(heard("Something else.", "In Photos. Delete this?", *emptyArray()))
-        for ((line, said) in listOf(Phrases.aloud(Phrases.press(Critical.PAY, "Pay"), "Wolt", "") to "Should I open Wolt?",
+        assertFalse(heard("Calling 0501234567", "Okay, one moment."))
+        assertTrue(heard("Calling 0501234567", "Okay, calling zero five zero one two three four five six seven."))
+        assertFalse(heard("Should I call 0501234567?", "Okay. Should I call?"))
+        for ((line, other) in listOf(Phrases.aloud(Phrases.press(Critical.PAY, "Pay"), "Wolt", "") to "Should I open Wolt?",
             Phrases.deleteWorkflow("Lunch") to "Should I keep Lunch?", Phrases.confirm("sms", "Dana", "I'm late") to "Dana, I'm late.")) {
-            assertFalse(said, LiveTurns.covers(line.english, line.must, said))
-            assertTrue(line.english, LiveTurns.covers(line.english, line.must, "Got it. ${line.english}"))
+            assertFalse(other, heard(line.english, other))
+            assertTrue(line.english, heard(line.english, "Got it. ${line.english}"))
         }
+    }
+
+    /** More words can still follow what sounded like the whole line. */
+    @Test fun aLineThatGoesOnIsNotTheLine() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        talk(" Smith.")
+        fire(1_000)
+        assertTrue(told.isEmpty())
+        model("turn.done")
+        fire(3_000)
+        assertEquals(listOf(false), told)
+    }
+
+    @Test fun anAnswerThatNobodyUnderstoodIsReported() {
+        user("")
+        assertTrue(work.isEmpty())
+        asking = true
+        user("")
+        assertEquals(listOf("" to ""), work)
     }
 
     @Test fun longTextIsSentInParts() {

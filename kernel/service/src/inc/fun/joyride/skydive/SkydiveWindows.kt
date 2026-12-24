@@ -42,6 +42,10 @@ class SkydiveWindows : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val active = SkydiveForeground.active ?: return
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) active.interruptInput()
+        // It comes also when that window is already gone again. Halo's own card and banner are windows too.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.windowId >= 0 &&
+            windows.none { it.id == event.windowId && it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY })
+            active.appeared(event.windowId, event.packageName?.toString(), event.eventTime)
         active.observe()
     }
 
@@ -120,22 +124,18 @@ class SkydiveWindows : AccessibilityService() {
         return found.joinToString("\n")
     }
 
-    /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. Never logged. */
-    internal fun row(x: Int, y: Int): String {
-        val at = Rect()
-        val window = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
-            .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) } ?: return ""
+    /** All text on the screen with its place, from the top window down. Never logged. */
+    internal fun texts(): List<Texts> = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
         val open = ArrayDeque(listOfNotNull(window.root))
-        val found = mutableListOf<String>()
-        var left = 500
+        val found = mutableListOf<Pair<Rect, String>>()
+        var left = 800
         while (open.isNotEmpty() && left-- > 0) {
             val node = open.removeFirst()
-            node.getBoundsInScreen(at)
-            if (!node.isVisibleToUser || y !in at.top until at.bottom) continue
-            if (!node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { it.toString() }
+            if (!node.isVisibleToUser) continue
+            if (!node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { Rect().also(node::getBoundsInScreen) to it.toString() }
             for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
         }
-        return found.joinToString("\n")
+        Texts(Rect().also(window::getBoundsInScreen), found)
     }
 
     /** Whether the focused window has exactly [name] in its first [height] pixels, as a chat does. */

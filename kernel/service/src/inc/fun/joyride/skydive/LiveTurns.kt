@@ -9,7 +9,7 @@ import org.json.JSONObject
  * the user's. Only the transcript of the user's turn can answer a question from Halo.
  */
 internal class LiveTurns(private val asking: () -> Boolean, private val closes: (String) -> Boolean,
-    /** Work to do, with what the user really said, or an empty text when that is not known. */
+    /** Work to do, with what the user really said, or an empty text when that is not known. Both are empty when an answer was not understood. */
     private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit,
     private val later: (Long, () -> Unit) -> Unit,
     /** Runs when a line from [read] is over. */
@@ -24,24 +24,28 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         // A line that it has not begun by then does not come any more.
         private const val BEGIN_MS = 3_000L
 
-        // "אל" is left out, because it also means "to".
-        private val not = "no not dont doesnt didnt wont cant never without isnt arent לא בלי אין".split(' ').toSet()
+        // What it may put around a line. Anything else could change what the user agrees to.
+        private const val BEFORE = "ok|okay|sure|alright|all right|right|great|perfect|got it|of course|no problem|so|well|and|im|i am|just|בסדר|אוקיי|אוקי|סבבה|טוב|בטח|הנה|אז|אני"
+        private const val AFTER = "now|right now|for you|please|עכשיו|בבקשה"
+        private const val NUMBER = "zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|" +
+            "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|point|and|double|am|pm|oclock|" +
+            "[ובלהמכש]{0,2}(?:אפס|אחד|אחת|שתיים|שניים|שתי|שני|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|" +
+            "שישים|שבעים|שמונים|תשעים|מאה|מאתיים|מאות|אלף|אלפיים|אלפים|נקודה|חצי|רבע)"
 
         /**
-         * The voice model may word a line in its own way. Whether [said] still holds all of [must], in order, and turns nothing around.
-         * ponytail: of a number that is said as a word, only its place is checked. The card shows the right one.
+         * Whether [said] ends with [line], word for word.
+         * ponytail: a number that is said in words only has to be a number. The card shows the right one.
          */
-        fun covers(line: String, must: List<String>, said: String): Boolean {
-            val heard = Names.words(said)
-            val all = Names.words(line).toSet()
-            val digits = line.filter(Char::isDigit)
-            if (heard.any { it in not && it !in all || it.any(Char::isDigit) && it.filter(Char::isDigit) !in digits }) return false
-            // Null stands for a number. With nothing else to listen for, all of the line has to be there.
-            fun parts(texts: List<String>) = texts.flatMap { it.split(Regex("\\s+")) }.flatMap { if (it.any(Char::isDigit)) listOf(null) else Names.words(it) }
-            val wanted = parts(must).takeIf { it.any { word -> word != null } } ?: parts(listOf(line))
-            var next = 0
-            for (word in heard) if (next < wanted.size && (wanted[next] ?: word) == word) next++
-            return heard.isNotEmpty() && next == wanted.size
+        fun covers(line: String, said: String): Boolean {
+            val words = line.split(Regex("\\s+")).flatMap { part ->
+                if (part.none(Char::isDigit)) Names.words(part).map(Regex::escape)
+                else listOf("(?:" + Names.words(part).joinToString("").map { Regex.escape(it.toString()) }.joinToString(" ?") + "|(?:$NUMBER)(?: (?:$NUMBER))*)")
+            }
+            if (words.isEmpty()) return false
+            val whole = Regex("(?:(?:$BEFORE) )*" + words.joinToString(" ") + "(?: (?:$AFTER))?")
+            // It can still be finishing another sentence when it begins with this one.
+            val starts = listOf(0) + Regex("[.!?][\"”’]*\\s+").findAll(said).map { it.range.last + 1 }
+            return starts.any { whole.matches(Names.words(said.substring(it)).joinToString(" ")) }
         }
 
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
@@ -73,12 +77,12 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     private var current: String? = null
 
     /** A line of Halo's that the voice model reads now. */
-    private class Reading(val line: String, val must: List<String>, val told: (Boolean) -> Unit) {
+    private class Reading(val line: String, val told: (Boolean) -> Unit) {
         var said = ""
         var cut = false
         // Changes when the user or the voice model begins or ends a sentence.
         var turn = 0
-        val covered get() = covers(line, must, said)
+        val covered get() = covers(line, said)
     }
     private var reading: Reading? = null
     // What to say once the voice model has finished a line that nobody needs any more.
@@ -89,12 +93,12 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     /** Whether the voice model must not be heard, because it still reads a question that was already answered by touch. */
     val quiet get() = reading?.cut == true
 
-    /** Reads one of Halo's own [line]s aloud. [told] learns whether the user really heard what it [must] hold. */
-    fun read(line: String, must: List<String> = emptyList(), told: ((Boolean) -> Unit)? = null) {
-        if (quiet) { held.add { read(line, must, told) }; return }
+    /** Reads one of Halo's own [line]s aloud. [told] learns whether the user really heard it. */
+    fun read(line: String, told: ((Boolean) -> Unit)? = null) {
+        if (quiet) { held.add { read(line, told) }; return }
         if (told != null) {
             val before = reading
-            val mine = Reading(line, must, told).also { reading = it }
+            val mine = Reading(line, told).also { reading = it }
             before?.told?.invoke(false)
             later(8_000L + line.length * 100L) { finish(mine, false) }
         }
@@ -119,7 +123,7 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
             mine.said += text
             if (mine.cut || !mine.covered) return
             // The user can answer a question while its last word is still playing.
-            if (!mine.line.endsWith("?")) later(TAIL_MS) { finish(mine, true) }
+            if (!mine.line.endsWith("?")) later(TAIL_MS) { if (mine.covered) finish(mine, true) }
             else if (mine.said.trimEnd().endsWith("?")) finish(mine, true)
             return
         }
@@ -166,7 +170,8 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     }
 
     private fun heard(text: String) {
-        if (text.isEmpty()) return
+        // Something was said that nobody understood, so a later yes could be about that.
+        if (text.isEmpty()) { if (asking() && begun) work("", ""); return }
         val open = asking()
         val answer = open && begun
         val held = waiting.also { waiting = null }

@@ -54,8 +54,9 @@ internal object Consent {
     }
 
     private val toKeep = agreement(KEEP)
-    /** The same for something that Halo offered to save. */
-    fun keeps(speech: String) = toKeep.matches(Names.words(speech).joinToString(" "))
+    private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")
+    /** The same for something that Halo offered to save, or with [change] to replace. */
+    fun keeps(speech: String, change: Boolean = false) = (if (change) toChange else toKeep).matches(Names.words(speech).joinToString(" "))
 
     /** What a yes can call the person that was read aloud: the whole name or its first word. Never what the server called them. */
     fun names(read: String) = listOfNotNull(read, Names.words(read).firstOrNull())
@@ -92,9 +93,17 @@ internal object Consent {
     /** The same for a no. */
     fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
 
-    /** Whether [speech] holds a no at all. Before a call or text runs, stopping it by mistake is better than the other way around. */
-    fun halts(speech: String) = Names.words(speech).let { said ->
-        said.any { it in no || it in setOf("undo", "abort", "ביטול", "תפסיק", "תפסיקי", "חכה", "חכי") } || said.zipWithNext().any { (a, b) -> a in setOf("hold", "hang") && b == "on" }
+    private val fine = agreement("$CALL|$SEND")
+    private val glad = "yes yeah yep ok okay sure thanks thank you great good perfect nice cool please go ahead mm hmm mhm uh huh כן תודה רבה אוקיי אוקי מעולה יופי סבבה טוב בסדר".split(' ').toSet()
+
+    /**
+     * Whether a call or text that was just announced may still run after [speech]. Anything new stops it, such as "call Robert instead",
+     * because stopping it by mistake is better than the other way around. [line] is what Halo said, which the microphone can pick up.
+     */
+    fun lets(speech: String, line: String): Boolean {
+        val said = Names.words(speech)
+        if (said.isEmpty()) return false
+        return fine.matches(said.joinToString(" ")) || said.all(glad::contains) || " ${said.joinToString(" ")} " in " ${Names.words(line).joinToString(" ")} "
     }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */

@@ -555,7 +555,10 @@ class MainActivity : ComponentActivity() {
                 if (old != null) setNeutralButton(R.string.delete) { _, _ ->
                     dialog = AlertDialog.Builder(context).setMessage(getString(R.string.delete_workflow, old.title))
                         .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.delete) { _, _ -> Skills(context).delete(old); refresh() }.show()
+                        .setPositiveButton(R.string.delete) { _, _ ->
+                            if (!Skills(context).delete(old)) Toast.makeText(context, R.string.workflow_not_deleted, Toast.LENGTH_LONG).show()
+                            refresh()
+                        }.show()
                 }
             }.show()
         dialog = shown
@@ -695,11 +698,11 @@ class MainActivity : ComponentActivity() {
                     refresh()
                 }),
             R.string.voice to listOf(
-                Setting(R.string.phone_voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }) {
+                Setting(R.string.phone_voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }, shown = { look.voice == Provider.SELF }) {
                     // Dismissing the dialog also closes its speech engine.
                     dialog = VoicePicker.show(this)
                 },
-                Setting(R.string.setting_speed, { look.speed.label }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
+                Setting(R.string.setting_speed, { look.speed.label }, shown = { look.voice == Provider.SELF }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
             R.string.settings_look to listOf(
                 Setting(R.string.setting_pointer, { look.pointer.label }) { choose(R.string.setting_pointer, Pointer.entries, look.pointer) { look.pointer = it } },
                 Setting(R.string.setting_glow, { look.glow.label }) { choose(R.string.setting_glow, Glow.entries, look.glow) { look.glow = it } },
@@ -847,7 +850,6 @@ class MainActivity : ComponentActivity() {
             return enabled?.split(':')?.any { ComponentName.unflattenFromString(it) == service } == true
         }
 
-        /** Opens the server form. */
         private const val MICROPHONE = 1
         private const val PHONE = 3
         private val visible = MutableStateFlow<MainActivity?>(null)

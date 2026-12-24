@@ -98,7 +98,8 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
             if (!reading.wanted) return
             request.outputStream.use { it.write(bytes) }
             val status = request.responseCode
-            if (status in 400..499 || status == 200 && !isSound(request.contentType)) throw Refused(status)
+            // A busy or slow server can still read the next line.
+            if (status in 400..499 && status != 408 && status != 429 || status == 200 && !isSound(request.contentType)) throw Refused(status)
             if (status != 200) throw IOException()
             val sound = AudioTrack.Builder().setAudioAttributes(attributes)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)

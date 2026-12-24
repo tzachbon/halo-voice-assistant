@@ -312,7 +312,9 @@ class SetupTest {
     @Test fun olderChoicesCarryOver() = withoutProviders {
         val look = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)
         val server = ServerSettings(context)
+        val before = if (look.contains("live")) look.getBoolean("live", false) else null
         try {
+            look.edit().remove("live").commit()
             assertEquals(Provider.CHATGPT to Provider.CHATGPT, Look(context).run { brain to voice })
             // OpenAI voice did everything itself, also with a voice server for the phone's lines.
             val speech = ServerSettings(context, ServerSettings.SPEECH)
@@ -325,7 +327,7 @@ class SetupTest {
             assertEquals(Provider.SELF to Provider.SELF, Look(context).run { brain to voice })
             look.edit().putBoolean("live", true).commit()
             assertEquals(Provider.SELF to Provider.CHATGPT, Look(context).run { brain to voice })
-        } finally { look.edit().remove("live").commit() }
+        } finally { look.edit().apply { if (before == null) remove("live") else putBoolean("live", before) }.commit() }
     }
 
     @Test fun welcomeGreetsAndRequiresSignIn() = withSetup(false, false) {
@@ -433,7 +435,7 @@ class SetupTest {
                 android.os.SystemClock.sleep(100)
             }
             scenario.onActivity { a ->
-                for (title in listOf(context.getString(R.string.phone_voice), "Speaking speed", "Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
+                for (title in (if (Look(context).voice == Provider.SELF) listOf(context.getString(R.string.phone_voice), "Speaking speed") else emptyList()) + listOf("Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
                     "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.

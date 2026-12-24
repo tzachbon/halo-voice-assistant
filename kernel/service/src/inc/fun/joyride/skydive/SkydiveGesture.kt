@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 
 /** A continued stroke keeps one Android pointer down across separate commands. Main thread only. */
@@ -143,8 +144,10 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
                 val all = mutableListOf(x to y)
                 for (i in 1 until points.length()) points.getJSONArray(i).let { point ->
                     val next = (point.getInt(0) * sx).coerceIn(0f, screen.width() - 1f) to (point.getInt(1) * sy).coerceIn(0f, screen.height() - 1f)
-                    // Android rejects a piece that goes nowhere.
-                    if (next != all.last()) all.add(next)
+                    // A long line is drawn in parts, so it can end between them. Android rejects a part that goes nowhere.
+                    val from = all.last()
+                    val parts = ceil(hypot(next.first - from.first, next.second - from.second) / (DRAW_PX_PER_MS * DRAW_PIECE_MS / 2)).toInt()
+                    for (part in 1..parts) all.add(from.first + (next.first - from.first) * part / parts to from.second + (next.second - from.second) * part / parts)
                 }
                 trace(all, done)
             }

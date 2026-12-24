@@ -71,7 +71,7 @@ internal class Skills(private val folder: File) {
         val wanted = Memory.clean(words)
         if (wanted.isEmpty()) return null
         val all = all()
-        return all.firstOrNull { it.name.equals(wanted, true) || it.title.equals(wanted, true) } ?: all.singleOrNull { it.title.contains(wanted, true) }
+        return all.firstOrNull { it.title.equals(wanted, true) } ?: all.firstOrNull { it.name.equals(wanted, true) } ?: all.singleOrNull { it.title.contains(wanted, true) }
     }
 
     /** Saves it under [title], in place of [old]. False when it does not fit, or another one has that title. */

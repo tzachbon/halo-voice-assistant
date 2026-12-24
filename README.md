@@ -84,7 +84,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Workflows.** Lead Halo through a task, then say “save this as a workflow called Lunch”. Next time, say “do Lunch”. Until you have your first workflow, Halo offers this itself when a task looks worth keeping. It saves nothing without your yes. Change them under **Settings → Workflows**, or paste an [Agent Skill](https://agentskills.io). Your provider for vision and intelligence gets the names and descriptions in every session, and the steps when they are needed.
 - **Settings.** Say “open your settings” or “make your pointer Comet”, or open Halo and tap **Settings**. Halo can change them for you too, except the ones only you should: sign-in, reset, phone permissions, the default assistant and your providers. Those are locked during a session.
 - **Start over.** **Settings → Reset Halo** runs setup again or erases everything.
-- **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. Choose the phone's voices under **Settings → Phone's voice**.
+- **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. With a self-hosted voice, choose the phone's voices and speaking speed under **Settings**. ChatGPT's voice has neither setting.
 - **Screen capture.** Halo needs Halo Controls to take screenshots. If it can't, turn Halo Controls off and on.
 
 ## Providers
@@ -104,7 +104,7 @@ Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** twice
 
 **A self-hosted voice** means your phone listens. A voice server can read English instead of the phone, for example [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). Any server with OpenAI's `/audio/speech` works, if it can answer with `pcm`: 24 kHz, 16-bit, mono. The phone reads other languages, such as Hebrew, and everything when the server can't be reached. You can't interrupt this voice by talking.
 
-With every combination, Halo shows each text and WhatsApp message on a card and reads it to you. It goes out only after your yes. If you tap before Halo is done reading, it stops reading. It asks before calls too, except after a plain “call Dana”. You can answer aloud or on the card, in English or Hebrew. The model can't change the call or text you said yes to. For WhatsApp, Halo opens the chat with that message, and the model then presses Send. Halo asks again unless the chat shows that name and that message. If ChatGPT's voice changes any word of a question, only a tap on the card counts. A number it says as a word isn't checked, so look at the card when the number matters.
+With every combination, Halo shows each text and WhatsApp message on a card and reads it to you. It goes out only after your yes. If you tap before Halo is done reading, it stops reading. It asks before calls too, except after a plain “call Dana”. You can answer aloud or on the card, in English or Hebrew. The model can't change the call or text you said yes to. For WhatsApp, Halo opens the chat with that message, and the model then presses Send. Halo asks again unless the chat shows that name and that message. If ChatGPT's voice changes, adds or leaves out a word of a question, only a tap on the card counts. A number it says as a word isn't checked, so look at the card when the number matters.
 
 ## Build
 

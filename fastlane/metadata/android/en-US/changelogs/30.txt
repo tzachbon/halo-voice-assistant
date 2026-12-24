@@ -1,0 +1,5 @@
+- Safer: a question from ChatGPT's voice counts only when it was read word for word.
+- Safer: Halo asks in its own words and reads the button's label and amount aloud.
+- Safer: a yes on WhatsApp counts only in the chat Halo opened.
+- Fixed: "call Robert instead" now stops the call Halo just announced.
+- Fixed: a tap or swipe could hit the wrong thing when a list changed.

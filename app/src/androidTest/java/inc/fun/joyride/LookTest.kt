@@ -17,11 +17,18 @@ class LookTest {
     private val look = Look(context)
     private lateinit var before: Triple<Pointer, Glow, Speed>
 
-    @Before fun save() { before = Triple(look.pointer, look.glow, look.speed) }
+    private val store = context.getSharedPreferences("look", 0)
+    private var voice: String? = null
+
+    @Before fun save() {
+        before = Triple(look.pointer, look.glow, look.speed)
+        voice = store.getString("voice", null)
+    }
     @After fun restore() {
         look.pointer = before.first
         look.glow = before.second
         look.speed = before.third
+        store.edit().putString("voice", voice).commit()
     }
 
     private fun View.all(): Sequence<View> = sequence {
@@ -40,7 +47,11 @@ class LookTest {
         assertEquals(Phrases.changed("pointer", "Comet") to null, ask("@set/en pointer | comet"))
         assertEquals(Pointer.COMET, look.pointer)
         assertEquals(Phrases.changed("glow", "Vivid") to null, ask("@set/he glow | Vivid"))
+        look.voice = Provider.SELF
         assertEquals(Phrases.changed("speed", "Slow") to null, ask("@set speed|slow"))
+        // ChatGPT's voice has no speed, so Halo must not say that it changed.
+        look.voice = Provider.CHATGPT
+        assertEquals(Phrases.noSpeed to null, ask("@set speed|fast"))
         assertEquals(Glow.VIVID to Speed.SLOW, look.glow to look.speed)
         val button = look.closeButton
         assertEquals(Phrases.changed("close button", "Off") to null, ask("@set/en close button | off"))

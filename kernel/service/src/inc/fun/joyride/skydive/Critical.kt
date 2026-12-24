@@ -6,6 +6,15 @@ import inc.`fun`.joyride.Names
 /** What the app says about the thing under a touch. [label] is empty when it says nothing. */
 internal data class Button(val label: String, val spot: Rect)
 
+/** The text of one window. */
+internal class Texts(private val window: Rect, private val all: List<Pair<Rect, String>>) {
+    companion object {
+        /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. */
+        fun row(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.all.orEmpty()
+            .filter { (spot, _) -> y in spot.top until spot.bottom }.joinToString("\n") { it.second }
+    }
+}
+
 /** What Halo asks before it touches something critical. [spot] is the button, when there is one. */
 internal class Card(val title: Line, val place: String, val text: String, val yes: Line, val no: Line = Phrases.cancel,
     val spot: Rect? = null,

@@ -64,5 +64,14 @@ class SkillsTest {
         for (other in listOf("no", "yes but call it lunch", "pay it")) assertFalse(other, Consent.keeps(other))
         assertFalse(Consent.approves("save it"))
         assertTrue(Consent.declines("no, don't save it"))
+        for (yes in listOf("yes, change it", "update it", "save it", "\u05db\u05df, \u05dc\u05e9\u05e0\u05d5\u05ea")) assertTrue(yes, Consent.keeps(yes, change = true))
+        assertFalse(Consent.keeps("yes, change it"))
+    }
+
+    /** The folder of the first is what the second one is called. */
+    @Test fun anExactTitleComesBeforeAFolder() {
+        assertTrue(skills.save("Lunch run", "", "one") && skills.save("Lunch-run", "", "two"))
+        assertEquals("one", skills.find("Lunch run")!!.steps)
+        assertEquals("two", skills.find("lunch-run")!!.steps)
     }
 }

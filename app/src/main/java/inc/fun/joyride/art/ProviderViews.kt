@@ -59,10 +59,12 @@ private fun View.drop(options: List<CharSequence>, use: (Int) -> Unit) {
         setOnItemClickListener { _, _, index, _ -> dismiss(); use(index) }
         show()
         // Such as when a session starts, which closes the page but not the list.
-        this@drop.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        val watch = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {}
             override fun onViewDetachedFromWindow(view: View) = dismiss()
-        })
+        }
+        this@drop.addOnAttachStateChangeListener(watch)
+        setOnDismissListener { this@drop.removeOnAttachStateChangeListener(watch) }
     }
 }
 

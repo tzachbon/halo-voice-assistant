@@ -1,5 +1,5 @@
 - Safer: a spoken yes counts only for exactly what Halo asked, and Halo checks that nothing changed before it presses.
 - Safer: Halo asks again on WhatsApp unless the chat shows the right person and message.
-- Fixed: "no, don't call Dana" now stops the call. A call you replaced can no longer start.
+- Fixed: "no, don't call Dana" now stops the call.
 - Fixed: adding a workflow could silently replace one with the same name.
 - Fixed: the voice choice after an update from OpenAI voice.
