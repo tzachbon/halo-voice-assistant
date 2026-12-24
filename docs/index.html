@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Halo: an experimental voice assistant for Android</title>
-<meta name="description" content="Hold the power button and talk. Halo is an open source Android assistant that sees your screen and can use your apps. Needs ChatGPT Pro with Skydive access.">
+<meta name="description" content="Hold the power button and talk. Halo is an open source Android assistant that sees your screen and can use your apps. Uses your ChatGPT plan, your own server, or both.">
 <meta property="og:title" content="Halo">
 <meta property="og:description" content="An experimental, open source voice assistant for Android. Hold the power button and talk.">
 <meta property="og:type" content="website">
@@ -115,7 +115,7 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
       <div class="needs">
         <strong>Check first. You need:</strong>
         <ul>
-          <li>ChatGPT Pro with Skydive access. Pro accounts in the EU/EEA, Switzerland and the UK don't have it. With your own server you need only the ChatGPT sign-in.</li>
+          <li>A ChatGPT plan, your own OpenAI-compatible server, or both. You choose who sees the screen and who talks. With your own server for the screen and your phone's voice, you need no ChatGPT sign-in.</li>
           <li>An ARM phone with Android 13 or later. Halo has been tried on one phone so far.</li>
         </ul>
       </div>
@@ -151,7 +151,7 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
       <dl class="rows">
         <div><dt>“Open Spotify.”</dt><dd>Opens the app. Then ask for what you want to do there. Halo taps, scrolls and types on the screen.</dd></div>
         <div><dt>“Call Dana.”</dt><dd>Reads the name aloud and waits 2.5 seconds before it calls. If two people match, it asks which one.</dd></div>
-        <div><dt>“Text Dana I'm late.”</dt><dd>Reads the message aloud and waits 2.5 seconds before it sends.</dd></div>
+        <div><dt>“Text Dana I'm late.”</dt><dd>Shows and reads the message, and asks you. After your yes it says who it texts, and waits 2.5 seconds.</dd></div>
         <div><dt>“When is my next alarm?”</dt><dd>Answers from your time, battery, next alarm and calendar.</dd></div>
         <div><dt>“Remember I'm vegetarian.”</dt><dd>Keeps it for the next sessions. Say “forget” to remove it, or edit the list in the app.</dd></div>
       </dl>
@@ -183,7 +183,7 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
       <dl class="rows">
         <div><dt>Use the screen</dt><dd>Halo uses Android's Accessibility service to see the screen, tap, swipe and type. Before buttons such as Send, Submit, Pay or Delete, it asks you on a card. It finds them by their name in English or Hebrew and with the model's help, so it can miss one that has only a picture.</dd></div>
         <div><dt>Call and text</dt><dd>Needs your permission. A text waits for your yes. Hold the power button to cancel while Halo reads it aloud or waits. If it can't read it aloud, it doesn't run.</dd></div>
-        <div><dt>Send on WhatsApp</dt><dd>Halo fills in the message and asks you before it presses Send.</dd></div>
+        <div><dt>Send on WhatsApp</dt><dd>Halo shows and reads the message and asks you. After your yes it opens the chat and presses Send. It asks again if the chat doesn't show that name and message.</dd></div>
         <div><dt>Read answers aloud</dt><dd>ChatGPT does this, or with a self-hosted voice your phone's text-to-speech app, with your own voice server for English if you set one up.</dd></div>
         <div><dt>Stop</dt><dd>Say “close”, tap the Halo chip in the status bar, or hold the power button again. Phones without the chip show a small × at the edge. A session also ends when the screen locks, and after 10 minutes.</dd></div>
       </dl>

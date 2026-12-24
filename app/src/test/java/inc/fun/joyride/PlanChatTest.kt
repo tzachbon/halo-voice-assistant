@@ -36,4 +36,15 @@ class PlanChatTest {
         for (end in listOf(emptySequence(), sequenceOf("""data: {"type":"response.failed"}"""), sequenceOf("""data: {"type":"response.incomplete"}"""), sequenceOf("data: {broken", done)))
             assertThrows(IOException::class.java) { PlanChat.answer(sequenceOf(tap) + end) }
     }
+
+    /** Why a model will not do something is an answer, not a broken server. */
+    @Test fun aRefusalIsAnAnswer() {
+        val no = PlanChat.answer(sequenceOf(
+            """data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"refusal","refusal":"I can't help with that."}]}}""",
+            """data: {"type":"response.completed"}"""))
+        val chat = ServerChat("", "", "m", "")
+        assertEquals("I can't help with that.", chat.read(no).single().text("text"))
+        val other = JSONObject("""{"choices":[{"message":{"content":null,"refusal":"No."}}]}""")
+        assertEquals("No.", chat.read(other).single().text("text"))
+    }
 }

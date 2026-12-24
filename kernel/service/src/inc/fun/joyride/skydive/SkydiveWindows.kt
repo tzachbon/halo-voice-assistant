@@ -120,6 +120,39 @@ class SkydiveWindows : AccessibilityService() {
         return found.joinToString("\n")
     }
 
+    /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. Never logged. */
+    internal fun row(x: Int, y: Int): String {
+        val at = Rect()
+        val window = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
+            .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) } ?: return ""
+        val open = ArrayDeque(listOfNotNull(window.root))
+        val found = mutableListOf<String>()
+        var left = 500
+        while (open.isNotEmpty() && left-- > 0) {
+            val node = open.removeFirst()
+            node.getBoundsInScreen(at)
+            if (!node.isVisibleToUser || y !in at.top until at.bottom) continue
+            if (!node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { it.toString() }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+        }
+        return found.joinToString("\n")
+    }
+
+    /** Whether the focused window has exactly [name] in its first [height] pixels, as a chat does. */
+    internal fun headed(name: String, height: Int): Boolean {
+        val at = Rect()
+        val open = ArrayDeque(listOfNotNull(windows.firstOrNull { it.isFocused }?.root))
+        var left = 500
+        while (open.isNotEmpty() && left-- > 0) {
+            val node = open.removeFirst()
+            node.getBoundsInScreen(at)
+            if (!node.isVisibleToUser || at.top > height) continue
+            if (at.bottom <= height && !node.isEditable && node.text?.toString()?.trim() == name) return true
+            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+        }
+        return false
+    }
+
     /** The button that a touch at this point would press. */
     internal fun button(x: Int, y: Int): Button? {
         val at = Rect()

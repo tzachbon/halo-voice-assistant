@@ -6,8 +6,8 @@ import org.junit.Test
 class ConfirmationTest {
     private var now = 1_000L
     private val confirmation = Confirmation { now }
-    private val first = Question(true, listOf("Dana")) { false }
-    private val second = Question(false, listOf("Dana")) { false }
+    private val first = Question(true, listOf("Dana")) {}
+    private val second = Question(false, listOf("Dana")) {}
 
     @Test fun aQuestionCountsOnceAndOnlyAfterItWasRead() {
         val asked = confirmation.ask(first)

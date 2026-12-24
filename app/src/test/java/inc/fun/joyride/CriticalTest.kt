@@ -9,23 +9,47 @@ class CriticalTest {
     @Test fun buttonsThatCannotBeTakenBackAreFound() {
         for ((label, kind) in listOf("Send" to Critical.SEND, "SEND" to Critical.SEND, "Send message" to Critical.SEND, "\u05e9\u05dc\u05d7" to Critical.SEND,
             "\u05e9\u05dc\u05d9\u05d7\u05d4" to Critical.SEND, "Pay \u20aa269" to Critical.PAY, "Buy now" to Critical.PAY, "Place your order" to Critical.PAY, "\u05dc\u05ea\u05e9\u05dc\u05d5\u05dd" to Critical.PAY,
-            "Delete" to Critical.DELETE, "Delete 3 items" to Critical.DELETE, "Post" to Critical.POST, "Submit" to Critical.OTHER, "Book now" to Critical.OTHER, "Call" to Critical.OTHER))
+            "Delete" to Critical.DELETE, "Delete 3 items" to Critical.DELETE, "Post" to Critical.POST, "Submit" to Critical.OTHER, "Book now" to Critical.OTHER, "Call" to Critical.OTHER,
+            "Pay \u20aa1,234.50 with Visa" to Critical.PAY, "Confirm & pay" to Critical.PAY, "Place order \u00b7 $23.40" to Critical.PAY, "Order now \u20aa89" to Critical.PAY,
+            "Call Dana Levi" to Critical.OTHER))
             assertEquals(label, kind, Critical.of(label))
     }
 
     @Test fun ordinaryButtonsDoNotAsk() {
-        for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Post office", "Call log", "Remove ads and more", "Sent", "Payments", "Book club",
+        for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "23.40", "Remove ads and more", "Sent", "Payments", "Book club",
             "Send me the photos when you are home", "Play", "e4", "\u05d7\u05d9\u05e4\u05d5\u05e9")) assertNull(label, Critical.of(label))
     }
 
     @Test fun aYesToAButtonIsOnlyAYes() {
-        for (yes in listOf("yes", "sure, go ahead", "yes, pay", "submit it", "yes, send it", "do it", "approved", "\u05db\u05df", "\u05db\u05df, \u05dc\u05e9\u05dc\u05dd", "\u05ea\u05e9\u05dc\u05d7 \u05d0\u05ea \u05d6\u05d4")) {
-            assertTrue(yes, Consent.approves(yes))
+        for (kind in Critical.entries + null) for (yes in listOf("yes", "sure, go ahead", "do it", "press it", "approved", "\u05db\u05df")) {
+            assertTrue(yes, Consent.approves(yes, kind))
             assertFalse(yes, Consent.declines(yes))
         }
         for (other in listOf("no", "yes but change the address", "yes, pay with the other card", "wait", "what is it", "don't pay", "yes, no", "send it to Dana", "")) assertFalse(other, Consent.approves(other))
         for (no in listOf("no", "don't pay", "no, don't send it", "cancel", "\u05dc\u05d0", "\u05d0\u05dc \u05ea\u05e9\u05dc\u05dd")) assertTrue(no, Consent.declines(no))
         for (other in listOf("no, use the other card", "pay")) assertFalse(other, Consent.declines(other))
+    }
+
+    /** "Delete it" is no yes to paying, and "keep it" is none to deleting. */
+    @Test fun aYesNamesOnlyWhatHaloAskedAbout() {
+        val own = mapOf(Critical.SEND to listOf("yes, send it", "\u05ea\u05e9\u05dc\u05d7 \u05d0\u05ea \u05d6\u05d4"), Critical.POST to listOf("post it"),
+            Critical.PAY to listOf("yes, pay", "\u05db\u05df, \u05dc\u05e9\u05dc\u05dd"), Critical.DELETE to listOf("delete it", "\u05ea\u05de\u05d7\u05e7"))
+        for ((asked, _) in own) for ((kind, words) in own) for (yes in words) assertEquals("$yes $asked", asked == kind, Consent.approves(yes, asked))
+        for (kind in Critical.entries + null) for (other in listOf("keep it", "save it", "remember that")) assertFalse(other, Consent.approves(other, kind))
+        assertTrue(Consent.approves("submit it", Critical.OTHER, "Submit"))
+        assertFalse(Consent.approves("call", Critical.OTHER, "Submit"))
+        for (yes in listOf("delete it", "pay", "send it")) assertFalse(yes, Consent.keeps(yes))
+    }
+
+    /** A model's question counts only when it is about what the button does. */
+    @Test fun aQuestionTellsWhatItIsAbout() {
+        for ((question, kind) in listOf("Pay 269 shekels?" to Critical.PAY, "Order the pizza?" to Critical.PAY, "Delete this photo?" to Critical.DELETE,
+            "Send it to Dana?" to Critical.SEND, "Book the table?" to Critical.OTHER, "Open this photo?" to null, "" to null)) assertEquals(question, kind, Critical.asks(question))
+    }
+
+    @Test fun whatIsCheckedIsWhatIsTouched() {
+        assertEquals(267, onScreen(100, 540, 1440))
+        assertEquals(0, onScreen(0, 540, 1440))
     }
 
     @Test fun openAiVoiceCanAskForTheCard() {

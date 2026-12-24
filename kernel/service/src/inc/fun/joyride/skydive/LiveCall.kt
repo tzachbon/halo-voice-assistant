@@ -21,7 +21,7 @@ import javax.net.ssl.HttpsURLConnection
 
 /**
  * Listens and talks with GPT-Live through the user's ChatGPT plan. It hears the user while it speaks, so they can interrupt.
- * It cannot see the screen or touch the phone. The user's own server does that, and Halo itself asks before a call or message.
+ * It cannot see the screen or touch the phone. The provider for vision and intelligence does that, and Halo itself asks before a call or message.
  */
 internal class LiveCall(private val owner: SkydiveForeground, private val events: Listener.Events) : Ears {
     class Refused(val status: Int) : IOException()

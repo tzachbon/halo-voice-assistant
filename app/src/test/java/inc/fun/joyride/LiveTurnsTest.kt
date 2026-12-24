@@ -31,6 +31,14 @@ class LiveTurnsTest {
         assertEquals("Call Robert" to "", work.last())
     }
 
+    /** Words that led to no work must not count for what comes after them. */
+    @Test fun wordsFromAnEarlierTurnAreForgotten() {
+        user("call Dana")
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        model("d1", "Call Dana")
+        assertEquals("Call Dana" to "", work.last())
+    }
+
     /** The voice model is not the user, so it can never say yes. */
     @Test fun onlyTheUserAnswersAQuestion() {
         asking = true
@@ -189,8 +197,18 @@ class LiveTurnsTest {
         val hebrew = "הודעה אל דנה לוי: אני מאחר ב-10 דקות. לשלוח?"
         assertTrue(heard("בסדר. הודעה אל דנה לוי: אני מאחר בעשר דקות. לשלוח?", hebrew, "דנה לוי", "אני מאחר ב-10 דקות"))
         assertFalse(heard("הודעה אל דנה לוי: אני לא מאחר בעשר דקות. לשלוח?", hebrew, "דנה לוי", "אני מאחר ב-10 דקות"))
+        // A name that is only a number still has to be said.
+        val number = Phrases.calling("0501234567")
+        assertFalse(LiveTurns.covers(number.english, number.must, "Okay, one moment."))
+        assertTrue(LiveTurns.covers(number.english, number.must, "Calling zero five zero one two three four five six seven."))
+        assertFalse(LiveTurns.covers("Should I call 0501234567?", emptyList(), "Okay. Should I call?"))
         // Without a part that has to be there, all of it has to.
         assertFalse(heard("Something else.", "In Photos. Delete this?", *emptyArray()))
+        for ((line, said) in listOf(Phrases.aloud(Phrases.press(Critical.PAY, "Pay"), "Wolt", "") to "Should I open Wolt?",
+            Phrases.deleteWorkflow("Lunch") to "Should I keep Lunch?", Phrases.confirm("sms", "Dana", "I'm late") to "Dana, I'm late.")) {
+            assertFalse(said, LiveTurns.covers(line.english, line.must, said))
+            assertTrue(line.english, LiveTurns.covers(line.english, line.must, "Got it. ${line.english}"))
+        }
     }
 
     @Test fun longTextIsSentInParts() {
@@ -198,6 +216,9 @@ class LiveTurnsTest {
         val parts = LiveTurns.chunks(text)
         assertTrue(parts.size > 1 && parts.all { it.toByteArray().size <= 500 })
         assertEquals(text.replace(" ", ""), parts.joinToString("").replace(" ", ""))
+        val word = "\ud83d\ude00\u05e9".repeat(200)
+        assertTrue(LiveTurns.chunks(word).all { it.toByteArray().size <= 500 && !it.last().isHighSurrogate() })
+        assertEquals(word, LiveTurns.chunks(word).joinToString("").replace(" ", ""))
     }
 
     @Test fun theCallHoldsNoTypeOrInputBlock() {

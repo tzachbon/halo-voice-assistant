@@ -2,6 +2,20 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.1
+
+- Safer: a spoken yes counts only for what Halo asked. “Delete it” no longer confirms a payment, and “keep it” no longer confirms deleting.
+- Safer: Halo asks with what the button really does, also when the model words its question differently, and it checks that nothing you typed changed before it presses.
+- Safer: with ChatGPT's voice, every word of a question has to be said before your spoken yes counts. Otherwise only a tap on the card does.
+- Safer: after your yes to a WhatsApp message, Halo asks again unless the chat shows that person and that message.
+- Fixed: “no, don't call Dana” or “cancel the call” now stops a call or text that is about to run. Before, only a bare “no” did.
+- Fixed: a call you replaced with another request could still start.
+- Halo now also asks before buttons such as “Confirm & pay”, “Order now ₪89” or “Call Dana Levi”.
+- Fixed: a second tap in a list that had moved could hit another item.
+- Fixed: when your ChatGPT sign-in has expired, Halo says so.
+- Fixed: adding a workflow could silently replace one with the same name. The card now also shows its description.
+- Fixed: people who had OpenAI voice with their own voice server now get ChatGPT as the voice, as before. If you already chose under **Providers**, nothing changes.
+
 ## 0.11.0
 
 - New: Halo can **draw** a whole picture in one go, **zoom** with two fingers, **circle** something on the screen for you, and go straight to the home screen.

@@ -1,5 +1,7 @@
 package inc.`fun`.joyride
 
+import inc.`fun`.joyride.skydive.Critical
+
 /**
  * A server's model also reads the screen, so what it wants is not proof that the user asked for it. Halo reads every
  * call and message back and waits for a yes. Only a plain "call Dana" runs without that question.
@@ -35,15 +37,25 @@ internal object Consent {
     private val toCall = agreement("$CALL|call (.+?)|(?:תתקשר|תתקשרי|התקשר|התקשרי) (?:ל ?|אל )(.+?)")
     private val toSend = agreement("$SEND|send (?:it|that|the message) to (.+?)|(?:text|message) (.+?)|(?:תשלח|תשלחי|שלח|שלחי) (?:ל ?|אל )(.+?)")
 
-    private const val PRESS = "(?:tap|press|submit|pay|buy|order|book|post|publish|delete|remove|confirm|approve|send|call)(?: (?:it|that|this|for it))?|approved|" +
-        "looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תשלם|תשלמי|לשלם|תקנה|תקני|לקנות|תזמין|תזמיני|להזמין|תמחק|תמחקי|למחוק|תפרסם|תפרסמי|לפרסם|" +
-        "תגיש|תגישי|להגיש|תאשר|תאשרי|לאשר|תשלח|תשלחי|לשלוח)(?: (?:את זה|על זה))?"
-    private val toPress = agreement(PRESS)
+    private const val IT = "(?: (?:it|that|this|for it))?"
+    private const val PRESS = "(?:tap|press|confirm|approve)$IT|approved|looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תאשר|תאשרי|לאשר)(?: (?:את זה|על זה))?"
+    private const val KEEP = "(?:save|remember|keep)$IT|(?:תשמור|תשמרי|שמור|שמרי|לשמור|תזכור|תזכרי|לזכור)(?: את זה)?"
+    // Only the verbs of what Halo asked about. "Delete it" is no yes to paying.
+    private val deeds = mapOf(
+        Critical.SEND to "send$IT|(?:תשלח|תשלחי|שלח|שלחי|לשלוח)(?: את זה)?",
+        Critical.POST to "(?:post|publish)$IT|(?:תפרסם|תפרסמי|לפרסם)(?: את זה)?",
+        Critical.PAY to "(?:pay|buy|order)$IT|(?:תשלם|תשלמי|לשלם|תקנה|תקני|לקנות|תזמין|תזמיני|להזמין)(?: את זה)?",
+        Critical.DELETE to "(?:delete|remove)$IT|(?:תמחק|תמחקי|למחוק)(?: את זה)?")
 
-    private val toSave = agreement("(?:save|remember|keep|delete|remove)(?: (?:it|that|this))?|(?:תשמור|תשמרי|שמור|שמרי|לשמור|תזכור|תזכרי|לזכור|תמחק|תמחקי|למחוק)(?: את זה)?")
+    /** Whether [speech] is only a yes to pressing a button that does [kind]. [label] is what the button or the question says. */
+    fun approves(speech: String, kind: Critical? = null, label: String = ""): Boolean {
+        val own = deeds[kind] ?: Names.words(label).firstOrNull()?.takeIf { kind == Critical.OTHER }?.let { Regex.escape(it) + IT }
+        return agreement(listOfNotNull(PRESS, own).joinToString("|")).matches(Names.words(speech).joinToString(" "))
+    }
 
-    /** Whether [speech] is only a yes to pressing the button that Halo asked about, or with [saves] to keeping or deleting something of its own. */
-    fun approves(speech: String, saves: Boolean = false) = (if (saves) toSave else toPress).matches(Names.words(speech).joinToString(" "))
+    private val toKeep = agreement(KEEP)
+    /** The same for something that Halo offered to save. */
+    fun keeps(speech: String) = toKeep.matches(Names.words(speech).joinToString(" "))
 
     /** What a yes can call the person that was read aloud: the whole name or its first word. Never what the server called them. */
     fun names(read: String) = listOfNotNull(read, Names.words(read).firstOrNull())
@@ -79,6 +91,11 @@ internal object Consent {
 
     /** The same for a no. */
     fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
+
+    /** Whether [speech] holds a no at all. Before a call or text runs, stopping it by mistake is better than the other way around. */
+    fun halts(speech: String) = Names.words(speech).let { said ->
+        said.any { it in no || it in setOf("undo", "abort", "ביטול", "תפסיק", "תפסיקי", "חכה", "חכי") } || said.zipWithNext().any { (a, b) -> a in setOf("hold", "hang") && b == "on" }
+    }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = Names.words(speech).let { said ->

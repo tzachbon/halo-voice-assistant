@@ -24,7 +24,7 @@ internal interface AssistantModel : AutoCloseable {
     /** Whether the user can also answer Halo's questions aloud. Otherwise Halo never learns what was said. */
     val hears get() = false
     /** The user said yes to [question] by touch. */
-    fun approved(question: Question) { question.act() }
+    fun approved(question: Question) { question.act {} }
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = 0L
 }

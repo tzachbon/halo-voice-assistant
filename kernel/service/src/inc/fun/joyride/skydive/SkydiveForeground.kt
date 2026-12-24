@@ -23,7 +23,7 @@ import inc.`fun`.joyride.StartWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
-import kotlin.math.abs
+import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 
 /** A call or message starts only from a current picture. Without one it can be from before a stop, or from words on another screen. */
@@ -35,6 +35,9 @@ internal fun outdated(seen: Long?, now: Long) = seen != now || now < 0
 /** A touch aimed before Halo's panel appeared or went away could hit something else. */
 internal fun missesPanel(method: String, p: JSONObject, panels: Int) =
     (method == "click" || method == "drag" || method == "draw" || method == "pinch") && p.optInt("panel", panels) != panels
+
+/** Where a point of the picture is on the screen. Android rounds a touch, so what Halo checks and what it touches must be the same pixel. */
+internal fun onScreen(point: Int, picture: Int, screen: Int) = (point * screen.toFloat() / picture).roundToInt()
 
 class SkydiveForeground : android.app.Service() {
     companion object {
@@ -345,39 +348,44 @@ class SkydiveForeground : android.app.Service() {
         if (!asked && all.all().any { it.workflow } || !offer(asked)) return
         val called = Memory.clean(title).take(60)
         val old = all.all().firstOrNull { it.title.equals(called, true) }
+        val about = Memory.clean(description)
         ask(if (old != null) Phrases.updateWorkflow(called) else Phrases.saveWorkflow(called, first = !asked),
-            Question(false, null, saves = true) {
-                say(if (all.save(called, description, steps, workflow = old?.workflow != false)) Phrases.workflowSaved(called) else Phrases.workflowNotSaved)
-                false
-            }, if (old != null) Phrases.updateTitle else Phrases.saveTitle, called, steps, Phrases.save)
+            Question(false, null, yes = Consent::keeps) { done ->
+                say(if (all.save(called, about, steps, old, old?.workflow != false)) Phrases.workflowSaved(called) else Phrases.workflowNotSaved)
+                done(false)
+                // Every session reads the description too, so the user sees it.
+            }, if (old != null) Phrases.updateTitle else Phrases.saveTitle, called, listOf(about, steps).filter(String::isNotBlank).joinToString("\n\n"), Phrases.save)
     }
 
     internal fun deleteWorkflow(name: String) {
         if (active !== this) return
         val old = Skills(this).find(name) ?: return say(Phrases.noWorkflow(name))
-        ask(Phrases.deleteWorkflow(old.title), Question(false, null, saves = true) {
-            Skills(this).delete(old)
-            say(Phrases.workflowDeleted(old.title))
-            false
+        ask(Phrases.deleteWorkflow(old.title), Question(false, null, yes = { Consent.approves(it, Critical.DELETE) }) { done ->
+            say(if (Skills(this).delete(old)) Phrases.workflowDeleted(old.title) else Phrases.workflowNotDeleted)
+            done(false)
         }, Phrases.deleteTitle, old.title, old.steps, Phrases.yes(Critical.DELETE, ""))
     }
 
     internal fun offerMemory(note: String) {
         if (!offer(asked = false)) return
         val clean = Memory.clean(note)
-        ask(Phrases.offerMemory(clean), Question(false, null, saves = true) {
+        ask(Phrases.offerMemory(clean), Question(false, null, yes = Consent::keeps) { done ->
             say(if (Memory(this).remember(clean)) Phrases.remembered(clean) else Phrases.memoryFull)
-            false
+            done(false)
         }, Phrases.rememberTitle, "", clean, Phrases.save)
     }
 
-    private class Tap(val method: String, val p: JSONObject, val window: SkydiveWindows.Target, val button: Button?, val typed: String)
+    private class Tap(val method: String, val p: JSONObject, val window: SkydiveWindows.Target, val button: Button?, val typed: String, val row: String)
     // What a model without tools said about its next tap.
     private var flagged: PhoneCommand? = null
     private var flaggedAt = 0L
     // The user already agreed to this WhatsApp message, so its Send button is not a second question.
     private var agreed = ""
+    private var agreedTo = ""
     private var agreedAt = 0L
+
+    /** What stands beside a point of the picture. */
+    internal fun row(x: Int, y: Int) = if (w == 0) "" else ax.row(onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
 
     /** Whether this has to wait for the user. Then Halo asked, or refuses it. */
     private fun critical(method: String, p: JSONObject, window: SkydiveWindows.Target): Boolean {
@@ -390,12 +398,12 @@ class SkydiveForeground : android.app.Service() {
         if (method == "type_text" || method == "press_key") agreed = ""
         if (method == "pinch") {
             // On a wide button, a finger that slides and lifts still presses it. The fingers can be anywhere along this line.
-            val row = p.optInt("y", -1) * screen.height() / h
+            val row = onScreen(p.optInt("y", -1), h, screen.height())
             return (1..9).any { i -> ax.button(screen.width() * i / 10, row)?.let { Critical.of(it.label) } != null }
         }
         if (!touch && !enter) return false
-        val x = p.optInt("x", p.optInt("from_x", -1)) * screen.width() / w
-        val y = p.optInt("y", p.optInt("from_y", -1)) * screen.height() / h
+        val x = p.optInt("x", p.optInt("from_x", -1)).let { onScreen(it, w, screen.width()) }
+        val y = p.optInt("y", p.optInt("from_y", -1)).let { onScreen(it, h, screen.height()) }
         if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
         val button = when {
             touch -> ax.button(x, y)
@@ -404,18 +412,19 @@ class SkydiveForeground : android.app.Service() {
         }
         val kind = button?.let { Critical.of(it.label) }
         val flag = flagged?.takeIf { SystemClock.uptimeMillis() - flaggedAt < 15_000L }
-        val title = p.optString("question").ifBlank { flag?.target.orEmpty() }.trim()
+        val wanted = p.optString("question").ifBlank { flag?.target.orEmpty() }.trim()
         // A short stroke presses what is under it, and a drawing has no business on such a button.
         if (method == "draw") return kind != null
         if (method == "drag") {
-            // A swipe can start on such a button. One that stays there is a tap in disguise.
-            val near = phase == "down" || abs(p.optInt("to_x") - p.optInt("from_x")) + abs(p.optInt("to_y") - p.optInt("from_y")) < 24
-            return near && kind != null
+            // A swipe can start on such a button. One that ends on it presses it, however long it is.
+            return kind != null && (phase == "down" ||
+                button!!.spot.contains(onScreen(p.optInt("to_x"), w, screen.width()), onScreen(p.optInt("to_y"), h, screen.height())))
         }
-        if (kind == null && title.isEmpty()) return false
+        if (kind == null && wanted.isEmpty()) return false
         flagged = null
-        val typed = if (kind == Critical.SEND || kind == Critical.POST) ax.typed() else ""
-        if (kind == Critical.SEND && window.app == "com.whatsapp" && agreed.isNotEmpty() && typed == agreed &&
+        val typed = ax.typed()
+        // The same words can wait in another chat, so the name at the top has to be right too.
+        if (kind == Critical.SEND && window.app == "com.whatsapp" && agreed.isNotEmpty() && typed == agreed && ax.headed(agreedTo, screen.height() / 5) &&
             SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             agreed = ""
             return false
@@ -423,34 +432,43 @@ class SkydiveForeground : android.app.Service() {
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(window.app, 0)).toString() }.getOrDefault(window.app)
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").take(40)
         val details = p.optString("details").ifBlank { flag?.text.orEmpty() }.trim()
-        val text = if (typed.isEmpty() || typed in details) details else listOf(details, typed).filter(String::isNotEmpty).joinToString("\n")
-        val shown = if (title.isEmpty()) Phrases.press(kind, label) else Line(title, title)
+        // Android knows what this button does. A model's question counts only when it is about the same.
+        val fits = wanted.isNotEmpty() && (kind == null || Critical.asks(wanted) == kind)
+        val shown = if (fits) Line(wanted, wanted) else Phrases.press(kind, label)
+        val deed = kind ?: Critical.asks(wanted)
+        fun text(all: Boolean) = listOf(if (fits) "" else wanted, details, typed.takeIf { all && it !in details }.orEmpty()).filter(String::isNotEmpty).joinToString("\n")
+        val message = deed == Critical.SEND || deed == Critical.POST
+        // The card shows everything typed, unless the button is not about that.
+        val text = text(message || deed != Critical.PAY && deed != Critical.DELETE)
         val yes = Phrases.yes(kind, label)
-        val tap = Tap(method, JSONObject(p.toString()), window, button, typed)
+        val tap = Tap(method, JSONObject(p.toString()), window, button, typed, if (touch) ax.row(x, y) else "")
         if (touch) controls?.point(x.toFloat(), y.toFloat(), false)
         Diary.note("critical ${kind?.name?.lowercase() ?: "flagged"}")
-        ask(Phrases.aloud(shown, app, text, own = title.isEmpty()), Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.") { press(tap, yes) },
+        ask(Phrases.aloud(shown, app, text(message), if (fits && (kind == null || kind == Critical.OTHER)) label else ""),
+            Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.",
+                { Consent.approves(it, deed, if (kind == null) wanted else label) }) { done -> press(tap, yes, done) },
             // The app and the button come from Android, so the user can check what the model wrote.
             shown, listOf(app, label).filter(String::isNotEmpty).joinToString(" · "), text, yes, button?.spot?.takeIf { !it.isEmpty }, window)
         return true
     }
 
     /** Presses what the user agreed to, if it is still there. */
-    private fun press(tap: Tap, label: Line): Boolean {
+    private fun press(tap: Tap, label: Line, done: (Boolean) -> Unit) {
         observe()
-        val x = tap.p.optInt("x") * screen.width() / maxOf(w, 1)
-        val y = tap.p.optInt("y") * screen.height() / maxOf(h, 1)
-        val same = active === this && w > 0 && target == tap.window && (tap.typed.isEmpty() || ax.typed() == tap.typed) &&
-            (tap.button == null || if (tap.method == "press_key") ax.sends else ax.button(x, y)?.label == tap.button.label)
+        val same = active === this && w > 0 && target == tap.window && ax.typed() == tap.typed && if (tap.method == "press_key") ax.sends
+            else row(tap.p.optInt("x"), tap.p.optInt("y")) == tap.row &&
+                ax.button(onScreen(tap.p.optInt("x"), w, screen.width()), onScreen(tap.p.optInt("y"), h, screen.height()))?.label == tap.button?.label
         if (!same) {
             say(Phrases.screenChanged)
-            return false
+            return done(false)
         }
         controls?.work()
-        controls?.announce(shown(Phrases.pressed(label)))
-        val done = { ok: Boolean -> Diary.note("agreed ${tap.method} ${if (ok) "done" else "refused"}") }
-        if (tap.method == "press_key") done(SkydiveEditor.apply(ax, tap.window, tap.p, null)) else gesture!!.apply(tap.method, tap.p, w, h, done)
-        return true
+        val pressed = { ok: Boolean ->
+            Diary.note("agreed ${tap.method} ${if (ok) "done" else "refused"}")
+            if (active === this) { if (ok) controls?.announce(shown(Phrases.pressed(label))) else say(Phrases.notPressed) }
+            done(ok)
+        }
+        if (tap.method == "press_key") pressed(SkydiveEditor.apply(ax, tap.window, tap.p, null)) else gesture!!.apply(tap.method, tap.p, w, h, pressed)
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
@@ -510,9 +528,9 @@ class SkydiveForeground : android.app.Service() {
     /**
      * [done] learns whether an app or a chat came to the front. Otherwise Halo has said why not, or asked something.
      * A server's model also sends the user's [request]. Unless that is a plain call, Halo reads the call or message
-     * back and waits for a yes.
+     * back and waits for a yes. Nothing happens any more once the request is not [wanted].
      */
-    internal fun run(command: PhoneCommand, request: String? = null, done: (Boolean) -> Unit = {}) {
+    internal fun run(command: PhoneCommand, request: String? = null, wanted: () -> Boolean = { true }, done: (Boolean) -> Unit = {}) {
         if (active !== this) return
         Diary.note("command ${command.verb}")
         val target = command.target
@@ -551,7 +569,7 @@ class SkydiveForeground : android.app.Service() {
             }
             main.post {
                 looking--
-                if (active !== this || mine != requests) done(false) else reach(command, found, request, { tell(it) }, done)
+                if (active !== this || mine != requests || !wanted()) done(false) else reach(command, found, request, { tell(it) }, done)
             }
         }
     }
@@ -562,12 +580,14 @@ class SkydiveForeground : android.app.Service() {
         // Without the user's words, a call is announced and can be cancelled, and WhatsApp asks at its Send button.
         if (if (request == null) command.verb == "sms" else !(toCall && !person.close && Consent.plainCall(command.target, request))) {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
-                "Press Send if the picture shows that chat.") {
-                if (command.verb == "whatsapp") {
+                "Press Send if the picture shows that chat.") { asked ->
+                val opened = contact(command, person)
+                if (opened) {
                     agreed = command.text.trim()
+                    agreedTo = person.name
                     agreedAt = SystemClock.uptimeMillis()
                 }
-                contact(command, person)
+                asked(opened)
             }
             ask(Phrases.confirm(command.verb, person.name, command.text), question, Phrases.contactTitle(command.verb, person.name),
                 if (command.verb == "whatsapp") "WhatsApp · ${person.number}" else person.number, command.text,

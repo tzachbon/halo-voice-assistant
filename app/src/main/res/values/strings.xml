@@ -19,6 +19,7 @@
     <string name="chatgpt">ChatGPT</string>
     <string name="chatgpt_help">Uses your ChatGPT plan. Needs sign-in.</string>
     <string name="self_help">Uses your own server and key.</string>
+    <string name="self_voice_help">Your phone listens. Your phone or your own server reads.</string>
     <string name="connections">Connections</string>
     <string name="your_server">Your server</string>
     <string name="signed_in">Signed in</string>
@@ -26,6 +27,7 @@
     <string name="off">Off</string>
     <string name="phone_reads">Your phone reads aloud</string>
     <string name="phone_voice">Phone’s voice</string>
+    <string name="phone_voice_note">Your phone listens and reads aloud.</string>
     <string name="self_voice_note">Your phone listens, and your server reads English. Your phone reads other languages, such as Hebrew.</string>
     <string name="next_step">Continue</string>
     <string name="next_steps">Next: %1$s.</string>
@@ -114,7 +116,7 @@
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="working">Working</string>
-    <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with ChatGPT, or with your own server if you choose one. Tap the Halo notification to end control.</string>
+    <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap the Halo notification to end control.</string>
     <string name="sharing_notice">While in use, Halo shares your microphone, pictures of your screen, what you asked it to remember, your workflows, and your time, battery, alarm and upcoming calendar events with ChatGPT.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
@@ -149,7 +151,7 @@
     <string name="no_workflows">Teach Halo a task once, then just ask for it by name. Lead it through the steps and say “save this as a workflow”. Until you have your first one, Halo offers to save a task that looks worth keeping.</string>
     <string name="workflow_title">Name, such as Order my usual</string>
     <string name="workflow_steps">What to do, step by step. You can also paste a SKILL.md file.</string>
-    <string name="workflow_invalid">Enter a name and the steps. A SKILL.md file needs a valid name and some text.</string>
+    <string name="workflow_invalid">Enter a new name and the steps. A SKILL.md file needs a valid name and some text.</string>
     <string name="memory_name">Your name</string>
     <string name="memory_notes">Things to remember, one per line</string>
     <string name="memory_trimmed">Some lines didn’t fit and weren’t saved.</string>

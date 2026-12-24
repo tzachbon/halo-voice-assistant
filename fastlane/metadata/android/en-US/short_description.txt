@@ -1,1 +1,1 @@
-Hold the power button and talk. Needs ChatGPT Pro with Skydive.
+Hold the power button and talk. Uses your ChatGPT plan or your own server.

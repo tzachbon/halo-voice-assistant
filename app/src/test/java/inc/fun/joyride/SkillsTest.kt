@@ -16,8 +16,9 @@ class SkillsTest {
         assertEquals(Skill("order-my-usual", "Order my \"usual\"", "Orders lunch: soup \\ bread", "1. Open Wolt\n2. Tap Order again\n---\n3. Ask me how many", workflow = true), saved)
         assertEquals(saved, skills.find("order my \"USUAL\""))
         assertEquals(saved, skills.find("usual"))
-        // The same title again changes it.
-        assertTrue(skills.save("order my \"usual\"", "", "1. Open Wolt"))
+        // The same title never replaces one by accident.
+        assertFalse(skills.save("order my \"usual\"", "", "1. Open Wolt"))
+        assertTrue(skills.save("order my \"usual\"", "", "1. Open Wolt", saved))
         assertEquals("1. Open Wolt", skills.all().single().steps)
         skills.delete(saved)
         assertTrue(skills.all().isEmpty() && folder.root.list()!!.isEmpty())
@@ -59,8 +60,8 @@ class SkillsTest {
     }
 
     @Test fun aYesToSavingIsNoYesToPaying() {
-        for (yes in listOf("yes", "yes, save it", "sure, remember that", "כן, תשמור את זה")) assertTrue(yes, Consent.approves(yes, saves = true))
-        for (other in listOf("no", "yes but call it lunch", "pay it")) assertFalse(other, Consent.approves(other, saves = true))
+        for (yes in listOf("yes", "yes, save it", "sure, remember that", "כן, תשמור את זה")) assertTrue(yes, Consent.keeps(yes))
+        for (other in listOf("no", "yes but call it lunch", "pay it")) assertFalse(other, Consent.keeps(other))
         assertFalse(Consent.approves("save it"))
         assertTrue(Consent.declines("no, don't save it"))
     }

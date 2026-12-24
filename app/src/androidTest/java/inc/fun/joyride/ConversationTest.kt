@@ -110,6 +110,10 @@ class ConversationTest {
 
     @Before fun begin() {
         assumeTrue(ServerSettings(context).model.isEmpty())
+        // The real connection must never use someone's account.
+        if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
+        begun = true
+        voiceBefore = look.getString("voice", null)
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
         enabled = shell("settings get secure enabled_accessibility_services")
@@ -177,10 +181,16 @@ class ConversationTest {
         said.clear()
     }
 
+    private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+    private var voiceBefore: String? = null
+    private var begun = false
+
     @After fun end() {
+        // A skipped test changed nothing, so there is nothing to put back.
+        if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
-        context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().remove("voice").commit()
+        look.edit().putString("voice", voiceBefore).commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
@@ -414,6 +424,20 @@ class ConversationTest {
         assertTrue(acts.isEmpty())
     }
 
+    /** It names someone, so it is more than a no, and it still stops the call first. */
+    @Test fun liveDontCallHerStopsTheCall() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        hears("Calling Dana Levi")
+        next("done" to "{}")
+        user("no, don't call Dana")
+        model("d2", "The user does not want the call")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     @Test fun liveANewRequestReplacesTheOldOne() {
         answers.add {
             SystemClock.sleep(2_000)
@@ -431,7 +455,6 @@ class ConversationTest {
 
     /** The real connection code, up to the point where it needs an account. */
     @Test fun liveVoiceWithoutASignInEndsTheSession() {
-        assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
         SystemClock.sleep(1_000)
         over()
     }
@@ -539,6 +562,77 @@ class ConversationTest {
         say("yes, book it")
         waitFor("the button") { pressed.toList() == listOf("") }
         gone()
+    }
+
+    /** Android knows what the button does, so a harmless question from a model must not stand in for that. */
+    @Test fun aQuestionCannotHideWhatTheButtonDoes() {
+        page()
+        val (x, y) = at("Pay now")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Open this photo?","details":""}""")
+        say("open the photo")
+        shows()
+        assertTrue("$said", said.any { "Pay now?" in it })
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        // A yes to something else is a new request.
+        say("delete it")
+        waitFor("the next request") { asked.size == 2 }
+        gone()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** What was typed is part of what the user agreed to, also when it was changed by hand. */
+    @Test fun aChangedAmountIsNotPaid() {
+        page()
+        next(tap("Pay now"))
+        say("pay for it")
+        shows()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().first().setText("Twenty minutes late") }
+        SystemClock.sleep(500)
+        touch("Pay")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The first tap makes the list move up, and every row looks the same around its box. */
+    @Test fun aSecondTapDoesNotHitAnotherRow() {
+        page()
+        driver.runOnMainSync {
+            page.removeAllViews()
+            for (name in listOf("Milk", "Eggs", "Bread")) page.addView(LinearLayout(page.context).apply {
+                addView(android.widget.TextView(context).apply { text = name })
+                addView(Button(context).apply { text = "Done"; setOnClickListener { pressed.add(name); page.removeView(this@apply.parent as View) } })
+            })
+        }
+        SystemClock.sleep(800)
+        lateinit var points: List<Pair<Int, Int>>
+        driver.runOnMainSync {
+            val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+            val (width, height) = SkydiveVideo.captureSize(screen.width(), screen.height())
+            points = page.all().filterIsInstance<Button>().toList().map { button ->
+                val at = IntArray(2).also(button::getLocationOnScreen)
+                (at[0] + button.width / 2) * width / screen.width() to (at[1] + button.height / 2) * height / screen.height()
+            }
+        }
+        next(*points.take(2).map { (x, y) -> "tap" to """{"x":$x,"y":$y}""" }.toTypedArray())
+        next("done" to "{}")
+        say("milk and eggs are done")
+        waitFor("a new picture") { asked.size == 2 }
+        settled()
+        assertEquals(listOf("Milk"), pressed.toList())
+    }
+
+    /** A finger that slides along a wide button and lifts there presses it. */
+    @Test fun aSwipeInsideACriticalButtonIsRefused() {
+        page()
+        val (x, y) = at("Pay now")
+        next("swipe" to """{"x1":${x - 30},"y1":$y,"x2":${x + 30},"y2":$y}""")
+        next("done" to "{}")
+        say("swipe there")
+        waitFor("the refusal") { asked.size == 2 }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     @Test fun cancelAndNoPressNothing() {
@@ -780,7 +874,7 @@ class ConversationTest {
             })
         }
         SystemClock.sleep(800)
-        next("draw" to """{"strokes":[[[100,400],[200,300],[300,400],[200,500],[100,400]],[[100,700],[400,700]],[[250,600],[250,620]]]}""", "done" to "{}")
+        next("draw" to """{"strokes":[[[100,400],[200,300],[300,400],[200,500],[100,400]],[[100,700],[400,700],[100,760],[400,760],[100,820],[400,820]],[[250,600],[250,620]]]}""", "done" to "{}")
         say("draw it")
         waitFor("three strokes") { strokes.size == 3 }
         // The finger went close to every corner.

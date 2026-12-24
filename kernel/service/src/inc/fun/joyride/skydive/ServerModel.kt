@@ -58,6 +58,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var task: Job? = null
     // Taken while speech is still being turned into text, to save time.
     private var early: Deferred<Picture?>? = null
+    private var rows = emptyMap<Pair<Int, Int>, String>()
     // Changes when something moved, so points in an older picture are no longer safe.
     private var moves = 0
 
@@ -73,15 +74,24 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.connected(true)
             } catch (e: Exception) {
                 Log.w("Joyride", "Server setup failed: " + e.javaClass.simpleName)
-                val status = (e as? LiveCall.Refused)?.status
+                val status = refusal(e)
                 if (status != null) Diary.note("live voice refused: $status")
                 owner.end(when {
                     !live -> "Could not start. Check Settings → Providers."
+                    status == 401 -> "ChatGPT didn't accept your sign-in. Open Settings → Switch account."
                     status == 429 -> "Your ChatGPT plan has no voice time left right now."
                     else -> "The ChatGPT voice didn't start" + (status?.let { " (error $it)" } ?: "") + ". Try again, or choose another voice under Settings → Providers."
                 })
             }
         }
+    }
+
+    /** The status of an answer that refused the request. A sign-in that can't be renewed is refused as well. */
+    private fun refusal(e: Exception): Int? = when (e) {
+        is ServerChat.Refused -> e.status
+        is LiveCall.Refused -> e.status
+        is ChatLogin.ExchangeFailed -> if (e.status in 400..403) 401 else e.status
+        else -> null
     }
 
     // Each picture reads the size of the screen, and a tap checks its window again.
@@ -163,7 +173,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     private suspend fun go(question: Question) {
-        if (!question.act()) return
+        val shows = withTimeoutOrNull(ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+        if (shows != true) return
         delay(SETTLE_MS)
         work("${question.after} Do what is left of the request, if anything: $doing", null, doing)
     }
@@ -191,9 +202,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         turn {
-            if (question == null && owner.pending && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+            val halted = question == null && owner.pending && Consent.halts(said)
+            // At once, because the call or text would not wait for a model.
+            if (halted) owner.cancelPending()
+            if (halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
-                owner.cancelPending()
             } else if (question != null && question.refused(said)) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
@@ -208,7 +221,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else work((if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+            } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
         }
@@ -223,8 +236,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             try { body() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
-                val status = (e as? ServerChat.Refused)?.status
+                val status = refusal(e)
+                mark("server request failed: " + e.javaClass.simpleName + (status?.let { " $it" } ?: ""))
                 owner.tell(if (plan) Phrases.planFailed(status) else when (status) {
                     null -> Phrases.serverFailed
                     401, 403 -> Phrases.serverRefused
@@ -250,7 +263,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
-            if (calls.isEmpty()) return owner.tell(Phrases.serverFailed)
+            if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
+            // What stands beside each point now, so a list that moves after the first tap is noticed.
+            rows = if (calls.size < 2) emptyMap() else calls.mapNotNull { call ->
+                call.arguments.run { if (has("x") && has("y")) optInt("x") to optInt("y") else null } }.associateWith { (x, y) -> owner.row(x, y) }
             var over = false
             var dropped = false
             var said = false
@@ -276,8 +292,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // A long task can outlast the conversation that is kept.
             text = "The screen now. The request was: $root" +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
-            // Marks, workflows and typing do not count as moves, and may change little.
-            if (seen != null && seen.moves != moves && idle(seen, next!!)) {
+            // Marks and workflows do not count as moves, and a typed word changes little.
+            if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" } && idle(seen, next!!)) {
                 mark("nothing changed")
                 text += "\n\n(Your actions changed nothing that Halo can see. Look closely before you say that it worked.)"
             }
@@ -370,7 +386,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
     private suspend fun run(command: PhoneCommand, request: String? = null): Boolean = suspendCancellableCoroutine { done ->
-        owner.run(command, request) { if (done.isActive) done.resume(it) }
+        owner.run(command, request, { done.isActive }) { if (done.isActive) done.resume(it) }
     }
 
     /** Every stroke is checked like a touch of its own, so the drawing stops when the window changes or the user touches it. */
@@ -411,28 +427,28 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one. */
     private suspend fun same(seen: Picture, x: Int, y: Int): Boolean {
         owner.observe()
-        if (owner.generation != seen.epoch || owner.panels != seen.panels) return false
+        if (owner.generation != seen.epoch || owner.panels != seen.panels || rows[x to y] != owner.row(x, y)) return false
         // Android refuses pictures that come too close together.
         val shot = shoot() ?: run { delay(350); shoot() } ?: return false
         return withContext(Dispatchers.Default) {
             val now = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), seen.image.width, seen.image.height, true)
             // An empty spot looks the same on another page, so most of the screen has to be the same as well.
             changed(seen.image, now, maxOf(0, x - NEAR)..minOf(now.width - 1, x + NEAR), maxOf(0, y - NEAR)..minOf(now.height - 1, y + NEAR)) <= .2f &&
-                changed(seen.image, now, 0 until now.width step 9, 0 until now.height step 9) <= .3f
+                changed(seen.image, now, 0 until now.width step 9, 0 until now.height step 9) <= .15f
         }.also { mark(if (it) "still the same there" else "changed there") }
     }
 
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed"
-        val params = try { JSONObject().put("input_window", seen.epoch).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
+        val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped"
         val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
         } == true
-        // The next point needs a new picture. Typing goes to the focused field, so it can follow.
-        if (moving && method != "type_text") moves++
+        // The next point needs a new picture. Typing can move things too, such as search results.
+        if (moving) moves++
         // The rest waits for the answer. After a yes, Halo presses it itself.
         return if (ok) "done" else if (owner.carding) "stopped" else "failed"
     }

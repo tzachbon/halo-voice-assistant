@@ -29,25 +29,33 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
 
         /**
          * The voice model may word a line in its own way. Whether [said] still holds all of [must], in order, and turns nothing around.
-         * ponytail: a number said as a word is not checked, only one that was written with other digits. The card shows the right one.
+         * ponytail: of a number that is said as a word, only its place is checked. The card shows the right one.
          */
         fun covers(line: String, must: List<String>, said: String): Boolean {
             val heard = Names.words(said)
             val all = Names.words(line).toSet()
             val digits = line.filter(Char::isDigit)
             if (heard.any { it in not && it !in all || it.any(Char::isDigit) && it.filter(Char::isDigit) !in digits }) return false
-            val wanted = must.ifEmpty { listOf(line) }.flatMap { it.split(Regex("\\s+")) }.filter { it.none(Char::isDigit) }.flatMap(Names::words)
+            // Null stands for a number. With nothing else to listen for, all of the line has to be there.
+            fun parts(texts: List<String>) = texts.flatMap { it.split(Regex("\\s+")) }.flatMap { if (it.any(Char::isDigit)) listOf(null) else Names.words(it) }
+            val wanted = parts(must).takeIf { it.any { word -> word != null } } ?: parts(listOf(line))
             var next = 0
-            for (word in heard) if (next < wanted.size && word == wanted[next]) next++
+            for (word in heard) if (next < wanted.size && (wanted[next] ?: word) == word) next++
             return heard.isNotEmpty() && next == wanted.size
         }
 
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
 
+        /** A long address can be more than fits. No letter takes more than four bytes. */
+        private fun fitting(word: String): List<String> {
+            if (word.toByteArray().size <= LONGEST) return listOf(word)
+            return word.codePoints().toArray().toList().chunked(LONGEST / 4).map { part -> String(part.toIntArray(), 0, part.size) }
+        }
+
         /** The service takes at most 500 bytes at a time. */
         fun chunks(text: String): List<String> {
             val all = mutableListOf(StringBuilder())
-            for (word in text.split(' ')) {
+            for (word in text.split(' ').flatMap(::fitting)) {
                 val next = if (all.last().isEmpty()) word else " $word"
                 if (all.last().isNotEmpty() && (all.last().toString() + next).toByteArray().size > LONGEST) all.add(StringBuilder(word))
                 else all.last().append(next)
@@ -129,6 +137,8 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         when (event.optString("type")) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 handled = false
+                // Words from an earlier turn are not what the user says now.
+                said = ""
                 begun = asking()
                 // It stops talking when the user does.
                 reading?.let { if (it.cut) finish(it, false) else it.turn++ }

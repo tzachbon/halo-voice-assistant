@@ -58,6 +58,11 @@ private fun View.drop(options: List<CharSequence>, use: (Int) -> Unit) {
         setAdapter(ArrayAdapter(context, android.R.layout.simple_list_item_1, options))
         setOnItemClickListener { _, _, index, _ -> dismiss(); use(index) }
         show()
+        // Such as when a session starts, which closes the page but not the list.
+        this@drop.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {}
+            override fun onViewDetachedFromWindow(view: View) = dismiss()
+        })
     }
 }
 
@@ -124,7 +129,7 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
             filterTouchesWhenObscured = true
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.expand, 0)
             setOnClickListener { view ->
-                view.drop(Provider.entries.map { option(it, it == now()) }) { index -> Provider.entries[index].let { if (it != now()) use(it) } }
+                view.drop(Provider.entries.map { option(name, it, it == now()) }) { index -> Provider.entries[index].let { if (it != now()) use(it) } }
             }
         }
         addView(field, MATCH_PARENT, WRAP_CONTENT)
@@ -134,9 +139,13 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
         }
     }
 
-    private fun option(which: Provider, chosen: Boolean) = SpannableStringBuilder(which.title + if (chosen) "  \u2713" else "").apply {
+    private fun option(name: Int, which: Provider, chosen: Boolean) = SpannableStringBuilder(which.title + if (chosen) "  \u2713" else "").apply {
         val start = length
-        append("\n").append(context.getString(if (which == Provider.CHATGPT) R.string.chatgpt_help else R.string.self_help))
+        append("\n").append(context.getString(when {
+            which == Provider.CHATGPT -> R.string.chatgpt_help
+            name == R.string.voice -> R.string.self_voice_help
+            else -> R.string.self_help
+        }))
         setSpan(RelativeSizeSpan(.8f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         setSpan(ForegroundColorSpan(GREY), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }

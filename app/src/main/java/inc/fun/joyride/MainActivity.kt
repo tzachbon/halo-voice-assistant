@@ -166,9 +166,11 @@ class MainActivity : ComponentActivity() {
                 show(Page.PROVIDERS)
             }
             Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = firstSetup, pick = { nextBrain, nextVoice ->
-                brain = nextBrain
-                voice = nextVoice
-                if (firstSetup) refresh() else advance()
+                if (!live) {
+                    brain = nextBrain
+                    voice = nextVoice
+                    if (firstSetup) refresh() else advance()
+                }
             }, next = ::advance, back = ::goBack)
             Page.SERVER -> serverPage(speech = false)
             Page.VOICE_SERVER -> serverPage(speech = true)
@@ -583,6 +585,7 @@ class MainActivity : ComponentActivity() {
 
     /** Goes to the next thing that the two choices need. Once nothing is missing, they count. */
     private fun advance() {
+        if (live) return
         show(when {
             (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn -> Page.SIGN_IN
             brain == Provider.SELF && ServerSettings(this).model.isEmpty() -> Page.SERVER
@@ -608,7 +611,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun providersNote(): String {
-        if (voice == Provider.SELF && !firstSetup) return getString(R.string.self_voice_note)
+        if (voice == Provider.SELF && !firstSetup) return getString(
+            if (ServerSettings(this, ServerSettings.SPEECH).enabled) R.string.self_voice_note else R.string.phone_voice_note)
         if (!firstSetup) return ""
         val steps = listOfNotNull(
             getString(R.string.step_sign_in).takeIf { (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn },

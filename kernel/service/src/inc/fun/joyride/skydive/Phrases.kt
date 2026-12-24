@@ -10,7 +10,7 @@ internal data class Words(val text: String, val language: String, val english: S
 
 /**
  * Something Halo says itself. Names and messages inside it never decide which voice reads it.
- * [must] is what the user has to hear as it is, when a voice model reads it. Empty means all of it.
+ * [must] is what the user has to hear when a voice model reads it. Empty means every word, as in all questions.
  */
 internal data class Line(val english: String, val hebrew: String, val must: List<String> = emptyList()) {
     fun words(language: String) = if (language == "he") Words(hebrew, "he", english) else Words(english, "en")
@@ -103,19 +103,19 @@ internal object Phrases {
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
     /** Everything a yes would allow, so the user hears who and what. */
     fun confirm(verb: String, name: String, message: String) = when (verb) {
-        "call" -> Line("Should I call $name?", "להתקשר אל $name?", listOf(name))
-        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?", listOf(name, message))
-        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?", listOf(name, message))
+        "call" -> Line("Should I call $name?", "להתקשר אל $name?")
+        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?")
+        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?")
     }
 
     /** [first] also explains what a workflow is, because the user has none yet. */
     fun saveWorkflow(title: String, first: Boolean) = if (first)
         Line("I can save this as a workflow, so next time you just ask for $title. Should I save it?",
-            "אפשר לשמור את זה כתהליך, ובפעם הבאה פשוט לבקש $title. לשמור?", listOf(title))
-        else Line("Should I save this as the workflow $title?", "לשמור את זה כתהליך $title?", listOf(title))
-    fun updateWorkflow(title: String) = Line("Should I change your workflow $title?", "לשנות את התהליך $title?", listOf(title))
-    fun deleteWorkflow(title: String) = Line("Should I delete your workflow $title?", "למחוק את התהליך $title?", listOf(title))
-    fun offerMemory(note: String) = Line("Should I remember this: $note?", "לזכור את זה: $note?", listOf(note))
+            "אפשר לשמור את זה כתהליך, ובפעם הבאה פשוט לבקש $title. לשמור?")
+        else Line("Should I save this as the workflow $title?", "לשמור את זה כתהליך $title?")
+    fun updateWorkflow(title: String) = Line("Should I change your workflow $title?", "לשנות את התהליך $title?")
+    fun deleteWorkflow(title: String) = Line("Should I delete your workflow $title?", "למחוק את התהליך $title?")
+    fun offerMemory(note: String) = Line("Should I remember this: $note?", "לזכור את זה: $note?")
     fun workflowSaved(title: String) = Line("Saved. Next time, just ask for $title.", "נשמר. בפעם הבאה פשוט לבקש $title.", listOf(title))
     fun workflowDeleted(title: String) = Line("Okay, I deleted $title.", "סבבה, מחקתי את $title.", listOf(title))
     fun noWorkflow(name: String) = Line("I couldn't find a workflow called $name.", "לא מצאתי תהליך בשם $name.")
@@ -149,9 +149,13 @@ internal object Phrases {
         label.isEmpty() -> Line("Should I press this?", "ללחוץ על זה?")
         else -> Line("Should I press $label?", "ללחוץ על $label?")
     }
-    /** The whole card as one sentence. [own] is false for a title that a model wrote. */
-    fun aloud(title: Line, app: String, text: String, own: Boolean = true) = Line("In $app${if (text.isEmpty()) "" else ": $text"}. ${title.english}",
-        "ב-$app${if (text.isEmpty()) "" else ": $text"}. ${title.hebrew}", listOfNotNull(app, text, title.english.takeIf { !own }))
+    /** The whole card as one sentence. [label] is the button, when the title does not say what it does. */
+    fun aloud(title: Line, app: String, text: String, label: String = "") = (if (text.isEmpty()) "" else ": $text").let {
+        Line("In $app${if (label.isEmpty()) "" else ", the button $label"}$it. ${title.english}",
+            "ב-$app${if (label.isEmpty()) "" else ", הכפתור $label"}$it. ${title.hebrew}")
+    }
+    val notPressed = Line("I couldn't press it. Want me to try again?", "לא הצלחתי ללחוץ על זה. לנסות שוב?")
+    val workflowNotDeleted = Line("I couldn't delete that workflow.", "לא הצלחתי למחוק את התהליך.")
     fun pressed(label: Line) = Line("${label.english} tapped", "נלחץ: ${label.hebrew}")
     fun contactTitle(verb: String, name: String) = when (verb) {
         "call" -> Line("Call $name?", "להתקשר אל $name?")

@@ -23,6 +23,9 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         // Some drawing apps read one point per frame, so a fast finger would cut the corners.
         const val DRAW_PX_PER_MS = 1.5f
         const val DRAW_POINT_MS = 34L
+        const val DRAW_LONGEST_MS = 10_000L
+        // Android can't take back a stroke, so a long one is drawn in pieces of about this length.
+        const val DRAW_PIECE_MS = 700L
     }
     private val main = Handler(Looper.getMainLooper())
     private var held: Touch? = null
@@ -60,7 +63,36 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         }
     }
 
+    private var drawings = 0
+
+    /** Draws along [points] without lifting the finger. */
+    private fun trace(points: List<Pair<Float, Float>>, done: (Boolean) -> Unit) {
+        val mine = ++drawings
+        val steps = points.zipWithNext { a, b -> maxOf((hypot(b.first - a.first, b.second - a.second) / DRAW_PX_PER_MS).toLong(), DRAW_POINT_MS) }
+        val slow = minOf(1f, DRAW_LONGEST_MS / maxOf(steps.sum(), 1).toFloat())
+        fun piece(from: Int, before: StrokeDescription?) {
+            val path = at(points[from].first, points[from].second)
+            var to = from
+            var time = 0L
+            while (to < points.lastIndex && time < DRAW_PIECE_MS) {
+                time += (steps[to++] * slow).toLong()
+                path.lineTo(points[to].first, points[to].second)
+            }
+            val more = to < points.lastIndex
+            val last = maxOf(time, 45)
+            overlay.point(points[to].first, points[to].second, false, last)
+            val stroke = before?.continueStroke(path, 0, last, more) ?: StrokeDescription(path, 0, last, more)
+            dispatch(stroke) { ok ->
+                if (!ok || !more) done(ok)
+                else if (mine == drawings) piece(to, stroke)
+                else dispatch(stroke.continueStroke(at(points[to].first, points[to].second), 0, 1, false)) { done(false) }
+            }
+        }
+        piece(0, null)
+    }
+
     fun cancel(id: Long? = null) {
+        if (id == null) drawings++
         // A cancel may arrive before its down, or after a later gesture has begun.
         if (id != null) {
             if (id < lastId) return
@@ -78,8 +110,8 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
     fun apply(method: String, p: JSONObject, width: Int, height: Int, done: (Boolean) -> Unit) {
         val sx = screen.width().toFloat() / width
         val sy = screen.height().toFloat() / height
-        val x = p.optInt("x", p.optInt("from_x", -1)) * sx
-        val y = p.optInt("y", p.optInt("from_y", -1)) * sy
+        val x = onScreen(p.optInt("x", p.optInt("from_x", -1)), width, screen.width()).toFloat()
+        val y = onScreen(p.optInt("y", p.optInt("from_y", -1)), height, screen.height()).toFloat()
         if (!screen.contains(x.toInt(), y.toInt())) return done(false)
         val phase = p.optString("phase")
         val id = p.optLong("gesture_id", -1)
@@ -108,22 +140,13 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
             }
             "draw" -> {
                 val points = p.getJSONArray("points")
-                val path = at(x, y)
-                var fromX = x
-                var fromY = y
-                var length = 0f
-                for (i in 1 until points.length()) {
-                    val point = points.getJSONArray(i)
-                    val nextX = (point.getInt(0) * sx).coerceIn(0f, screen.width() - 1f)
-                    val nextY = (point.getInt(1) * sy).coerceIn(0f, screen.height() - 1f)
-                    path.lineTo(nextX, nextY)
-                    length += hypot(nextX - fromX, nextY - fromY)
-                    fromX = nextX
-                    fromY = nextY
+                val all = mutableListOf(x to y)
+                for (i in 1 until points.length()) points.getJSONArray(i).let { point ->
+                    val next = (point.getInt(0) * sx).coerceIn(0f, screen.width() - 1f) to (point.getInt(1) * sy).coerceIn(0f, screen.height() - 1f)
+                    // Android rejects a piece that goes nowhere.
+                    if (next != all.last()) all.add(next)
                 }
-                val time = maxOf((length / DRAW_PX_PER_MS).toLong(), points.length() * DRAW_POINT_MS).coerceIn(45, 10_000)
-                overlay.point(fromX, fromY, false, time)
-                dispatch(StrokeDescription(path, 0, time), done)
+                trace(all, done)
             }
             "drag" -> when (phase) {
                 "down" -> {

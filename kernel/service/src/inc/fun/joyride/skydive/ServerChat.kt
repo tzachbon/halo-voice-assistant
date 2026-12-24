@@ -42,7 +42,8 @@ internal open class ServerChat(private val address: String, private val key: Str
     /** Remembers the answer and returns its actions. A plain text answer counts as a reply. */
     fun read(response: JSONObject): List<ToolCall> {
         val message = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-        val text = if (message.isNull("content")) "" else message.optString("content").trim()
+        // Why it will not do something is an answer too.
+        val text = listOf("content", "refusal").firstNotNullOfOrNull { field -> message.optString(field).trim().takeIf { it.isNotEmpty() && !message.isNull(field) } }.orEmpty()
         val raw = message.optJSONArray("tool_calls") ?: JSONArray()
         val calls = List(raw.length()) { i ->
             val call = raw.getJSONObject(i)

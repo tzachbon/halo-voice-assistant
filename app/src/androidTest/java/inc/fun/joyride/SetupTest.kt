@@ -314,6 +314,12 @@ class SetupTest {
         val server = ServerSettings(context)
         try {
             assertEquals(Provider.CHATGPT to Provider.CHATGPT, Look(context).run { brain to voice })
+            // OpenAI voice did everything itself, also with a voice server for the phone's lines.
+            val speech = ServerSettings(context, ServerSettings.SPEECH)
+            speech.save("https://example.invalid/v1", "some-voice", null)
+            speech.enabled = true
+            assertEquals(Provider.CHATGPT to Provider.CHATGPT, Look(context).run { brain to voice })
+            speech.store.edit().clear().commit()
             server.save("https://example.invalid/v1", "some-model", null)
             server.enabled = true
             assertEquals(Provider.SELF to Provider.SELF, Look(context).run { brain to voice })

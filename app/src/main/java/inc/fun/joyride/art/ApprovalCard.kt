@@ -5,6 +5,7 @@ import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -23,6 +24,8 @@ internal class ApprovalCard(context: Context, card: Card, language: String, hint
     answer: (Boolean) -> Unit) : LinearLayout(context) {
     // The app itself is only in English, so Android never flips it. This card follows the conversation.
     private val hebrew = language == "he"
+
+    private val since = SystemClock.uptimeMillis()
 
     init {
         fun Line.shown() = words(language).text
@@ -67,7 +70,8 @@ internal class ApprovalCard(context: Context, card: Card, language: String, hint
                 }
                 background = RippleDrawable(ColorStateList.valueOf(0x44ffffff), shape, null)
                 minimumHeight = context.dp(52)
-                setOnClickListener { if (!mine()) answer(yes) }
+                // A touch that was meant for the app is no answer.
+                setOnClickListener { if (!mine() && SystemClock.uptimeMillis() - since > 400) answer(yes) }
             }, LayoutParams(0, WRAP_CONTENT, 1f).apply { if (yes != hebrew) leftMargin = context.dp(10) })
         }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(16) })
         addView(words(hint.shown(), 14f, 0xffb4b4ba.toInt()).apply { gravity = Gravity.CENTER },

@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConsentTest {
+    /** Before a call runs, the user's no counts in any words. */
+    @Test fun aNoInAnyWordsStopsWhatIsAboutToRun() {
+        for (no in listOf("No, don't call Dana", "cancel the call", "stop the call", "hold on", "no, call Robert", "\u05dc\u05d0, \u05d0\u05dc \u05ea\u05ea\u05e7\u05e9\u05e8 \u05dc\u05d3\u05e0\u05d4")) assertTrue(no, Consent.halts(no))
+        for (other in listOf("yes", "what time is it", "thanks", "")) assertFalse(other, Consent.halts(other))
+    }
+
     @Test fun aPlainCallNeedsNoQuestion() {
         for ((who, text) in listOf("Dana" to "Call Dana", "Dana Levi" to "please call Dana Levi now", "mom" to "can you call my mom?", "דנה" to "תתקשר לדנה",
             "אמא" to "תתקשרי אל אמא בבקשה", "ג׳ון" to "תתקשר לג'ון", "0501234567" to "call 050 123 4567", "+972 50-123-4567" to "call +972 50 123 4567", "100" to "תחייג ל-100"))

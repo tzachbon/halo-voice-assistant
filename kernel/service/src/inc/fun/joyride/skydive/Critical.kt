@@ -31,7 +31,7 @@ internal enum class Critical {
         ).flatMap { (kind, words) -> words.split(' ').map { it to kind } }.toMap()
         // These are also ordinary words, such as in "Order history", so all of the label has to match.
         private val whole = mapOf(
-            PAY to "check out|proceed to checkout|place order|place your order|order|order now|confirm order|confirm payment|confirm purchase|" +
+            PAY to "check out|proceed to checkout|place order|place your order|order|order now|confirm order|confirm payment|confirm purchase|confirm pay|" +
                 "confirm and pay|continue to payment|subscribe|הזמן|הזמיני|הזמן עכשיו|להזמין|להזמנה|בצע הזמנה|ביצוע הזמנה|שליחת הזמנה|למעבר לתשלום|מעבר לתשלום",
             POST to "post|post now|post all|share now",
             DELETE to "remove|discard|empty trash|empty bin|reset|factory reset|erase all data|הסר|הסרה|להסיר|איפוס",
@@ -39,10 +39,20 @@ internal enum class Critical {
                 "call|call now|voice call|video call|audio call|אשר|אשרי|שריין|הזמן מקום|התקשר|חייג|שיחה קולית|שיחת וידאו"
         ).flatMap { (kind, labels) -> labels.split('|').map { it to kind } }.toMap()
 
+        // More can follow these, such as "Order now with Visa". "Check out our menu" is something else.
+        private val starts = whole.filter { (label, kind) -> kind == PAY && ' ' in label && label != "check out" }
+        private val calls = setOf("call", "התקשר", "התקשרי", "חייג", "חייגי")
+        private val aboutCalls = "log logs history settings forwarding waiting recording recordings details list of".split(' ').toSet()
+
         fun of(label: String): Critical? {
-            val words = Names.words(label)
+            // An amount says nothing about what the button does.
+            val words = Names.words(label).filter { it.any(Char::isLetter) }
             if (words.isEmpty() || words.size > LONGEST) return null
-            return first[words[0]] ?: whole[words.joinToString(" ")]
+            return first[words[0]] ?: whole[words.joinToString(" ")] ?: (2..words.size).firstNotNullOfOrNull { starts[words.take(it).joinToString(" ")] }
+                ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }
         }
+
+        /** What a model's own [question] is about, by the verb it begins with. */
+        fun asks(question: String): Critical? = Names.words(question).let { if (it.isEmpty()) null else first[it[0]] ?: whole[it.joinToString(" ")] ?: whole[it[0]] }
     }
 }

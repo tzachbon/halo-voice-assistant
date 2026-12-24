@@ -66,11 +66,9 @@ internal class Look(private val context: Context) {
 
     /** ChatGPT is GPT-Live. Otherwise the phone listens, and the user's voice server or the phone reads. */
     var voice: Provider
-        get() = pick<Provider>(store.getString("voice", null)) ?: when {
-            // Chosen before there were two settings.
-            server.enabled -> if (store.getBoolean("live", false)) Provider.CHATGPT else Provider.SELF
-            else -> if (speech.enabled) Provider.SELF else Provider.CHATGPT
-        }
+        get() = pick<Provider>(store.getString("voice", null)) ?:
+            // Chosen before there were two settings. OpenAI voice did both jobs.
+            if (server.enabled && !store.getBoolean("live", false)) Provider.SELF else Provider.CHATGPT
         set(value) = store.edit().putString("voice", value.name).apply()
 
     /** Whether anything needs the ChatGPT sign-in. */
