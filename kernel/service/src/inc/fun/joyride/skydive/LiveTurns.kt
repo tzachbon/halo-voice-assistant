@@ -54,8 +54,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 .replace(Regex("(?<=\\d)(?=\\p{L})|(?<=\\p{L})(?=\\d)"), " ")
         }
 
-        /** Emoji and such. */
-        fun signs(text: String) = text.codePoints().toArray().filter { Character.getType(it) == Character.OTHER_SYMBOL.toInt() }
+        // Emoji, also "1\uFE0F\u20E3" and "\u203C", signs such as "<", and the minus in "-20". A plus is said or belongs to a phone number.
+        private val unsaid = Regex("(?!\\+)[\\p{So}\\p{Sm}\\p{Me}\\x{FE0F}\\x{203C}\\x{2049}]")
+        // "5 - 6 people" and "050-123" have none.
+        private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2013}\\x{2212}]\\s?\\p{Sc}?\\s?\\d")
+        /** Whether a voice could leave something out of [text] that changes what it means. */
+        fun silent(text: String) = unsaid.containsMatchIn(text) || minus.containsMatchIn(text)
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
@@ -88,6 +92,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     "|$SAID)")
             }
             if (words.isEmpty()) return false
+            // Words are compared without signs, so one that the voice added has to be looked for.
+            if (minus.containsMatchIn(said) && !minus.containsMatchIn(line)) return false
             val whole = Regex("(?:(?:$BEFORE) )*" + words.joinToString(" ") + "(?: (?:$AFTER))?")
             val heard = even(said)
             // It can still be finishing another sentence when it begins with this one.

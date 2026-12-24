@@ -320,6 +320,7 @@ class MainActivity : ComponentActivity() {
         if (!switching && login.signedIn) return advance()
         awaitingLogin = true
         if (signing) {
+            dropped = false
             try {
                 browserUrl?.let { openSignIn(it) }
             } catch (_: ActivityNotFoundException) {
@@ -345,6 +346,7 @@ class MainActivity : ComponentActivity() {
                 auth.login(switching = switching, openBrowser = { uri, cancel ->
                     withContext(Dispatchers.Main) {
                         val activity = awaitActivity()
+                        if (dropped) throw ChatLogin.Denied()
                         activity.startForegroundService(service)
                         cancelCallback = cancel
                         browserUrl = uri
@@ -579,7 +581,8 @@ class MainActivity : ComponentActivity() {
         if (look.chatGpt) return
         awaitingLogin = false
         signInError = null
-        dropped = cancelCallback != null
+        // It can still be on its way to the browser.
+        dropped = signing
         cancelCallback?.invoke()
     }
 

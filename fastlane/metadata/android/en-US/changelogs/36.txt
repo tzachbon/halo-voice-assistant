@@ -1,0 +1,5 @@
+- Changed: Halo no longer presses Send or Post in other apps. It gets everything ready, circles the button and leaves the tap to you.
+- Calls, texts and WhatsApp messages still go out by themselves after your yes.
+- Safer: Halo knows many more buttons to leave to you.
+- Safer: a message with a minus or any emoji needs a tap.
+- Fixed: going back from a ChatGPT sign-in could keep Halo from starting.

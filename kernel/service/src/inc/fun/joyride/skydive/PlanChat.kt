@@ -105,7 +105,7 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
                     "response.output_item.done" -> event.getJSONObject("item").let { item ->
                         when (item.optString("type")) {
                             // Why it will not do something is an answer too.
-                            "message" -> item.getJSONArray("content").objects().forEach { text.append(it.optString("text").ifEmpty { it.optString("refusal") }) }
+                            "message" -> { if (text.isNotEmpty()) text.append("\n"); item.getJSONArray("content").objects().forEach { text.append(it.optString("text").ifEmpty { it.optString("refusal") }) } }
                             "function_call" -> calls.put(JSONObject().put("id", item.getString("call_id")).put("type", "function")
                                 .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}"))))
                         }

@@ -40,15 +40,9 @@ internal object Consent {
     private const val IT = "(?: (?:it|that|this|for it))?"
     private const val PRESS = "(?:tap|press|confirm|approve)$IT|approved|looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תאשר|תאשרי|לאשר)(?: (?:את זה|על זה))?"
     private const val KEEP = "(?:save|remember|keep)$IT|(?:תשמור|תשמרי|שמור|שמרי|לשמור|תזכור|תזכרי|לזכור)(?: את זה)?"
-    // Only the verbs of what Halo asked about. "Delete it" is no yes to sending.
-    private val deeds = mapOf(
-        Critical.SEND to "send$IT|(?:תשלח|תשלחי|שלח|שלחי|לשלוח)(?: את זה)?",
-        Critical.POST to "(?:post|publish)$IT|(?:תפרסם|תפרסמי|לפרסם)(?: את זה)?",
-        Critical.DELETE to "(?:delete|remove)$IT|(?:תמחק|תמחקי|למחוק)(?: את זה)?")
-
-    /** Whether [speech] is only a yes to what [kind] does. */
-    fun approves(speech: String, kind: Critical) =
-        agreement(listOfNotNull(PRESS, deeds[kind]).joinToString("|")).matches(Names.words(speech).joinToString(" "))
+    private val toDelete = agreement("$PRESS|(?:delete|remove)$IT|(?:תמחק|תמחקי|למחוק)(?: את זה)?")
+    /** Whether [speech] is only a yes to deleting something of Halo's own. "Keep it" and "send it" are none. */
+    fun deletes(speech: String) = toDelete.matches(Names.words(speech).joinToString(" "))
 
     private val toKeep = agreement(KEEP)
     private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")

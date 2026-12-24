@@ -20,8 +20,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** Answers with a ChatGPT model or the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
@@ -466,7 +464,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one. */
     private suspend fun same(seen: Picture, x: Int, y: Int): Boolean {
         owner.observe()
-        if (owner.generation != seen.epoch || owner.panels != seen.panels || !Texts.alike(owner.row(seen.texts, x, y), owner.row(withContext(Dispatchers.Default) { ax.texts() }, x, y), SystemClock.uptimeMillis() - seen.at)) return false
+        if (owner.generation != seen.epoch || owner.panels != seen.panels) return false
+        val texts = withContext(Dispatchers.Default) { ax.texts() }
+        // Two readings that both stopped early can differ on the same page. Then only the picture can tell.
+        if (!partly(seen, texts) && !Texts.alike(owner.row(seen.texts, x, y), owner.row(texts, x, y), SystemClock.uptimeMillis() - seen.at)) return false
         // Android refuses pictures that come too close together.
         val shot = shoot() ?: run { delay(350); shoot() } ?: return false
         return withContext(Dispatchers.Default) {
@@ -476,6 +477,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 changed(seen.image, now, 0 until now.width step 9, 0 until now.height step 9) <= .15f
         }.also { mark(if (it) "still the same there" else "changed there") }
     }
+
+    /** Whether Halo could not read all of the page, then or now. */
+    private fun partly(seen: Picture, now: List<Texts>) = (seen.texts + now).any { it.cut }
 
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
     private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("row_at", seen.at) } }
@@ -492,9 +496,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Walking through a long page takes a while, so it is not done on the main thread.
         val now = if (method in setOf("click", "drag", "draw")) withContext(Dispatchers.Default) { ax.texts() } else null
         // Also before the first tap. Only a clock beside it may run on.
-        if (method != "click") counting = null else {
+        if (method != "click") counting = null
+        else if (partly(seen, now!!)) {
+            if (!same(seen, params.getInt("x"), params.getInt("y"))) return "skipped"
+        } else {
             val was = params.getString("row")
-            val row = owner.row(now!!, params.getInt("x"), params.getInt("y"))
+            val row = owner.row(now, params.getInt("x"), params.getInt("y"))
             if (!Texts.alike(was, row, SystemClock.uptimeMillis() - seen.at)) {
                 val words = was.filterNot(Char::isDigit)
                 val counts = words == row.filterNot(Char::isDigit)
@@ -515,7 +522,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         } == true
         // The next point needs a new picture. Typing can move things too, such as search results.
         if (moving) moves++
-        // The rest waits for the answer. After a yes, Halo presses it itself, and what it handed over is the user's.
+        // The rest waits for the answer, and what Halo handed over is the user's.
         return if (ok) "done" else if (owner.carding || owner.handed) "stopped" else "failed"
     }
 

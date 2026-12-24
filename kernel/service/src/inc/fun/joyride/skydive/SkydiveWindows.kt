@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import android.os.SystemClock
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
@@ -17,6 +18,12 @@ import inc.`fun`.joyride.StartWidget
 
 class SkydiveWindows : AccessibilityService() {
     companion object {
+        // The most that Halo reads of one window.
+        private const val NODES = 800
+        // An app that is busy answers slowly, once for every node. What Halo can't read in this time belongs to the user.
+        private const val READ_MS = 3_000L
+        // On the main thread.
+        private const val BUTTON_MS = 2_000L
         var instance: SkydiveWindows? = null
             private set
         private const val NO_FOCUS = "nothing has the focus"
@@ -110,58 +117,50 @@ class SkydiveWindows : AccessibilityService() {
         it and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 && it and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
     } == true
 
-    /** One field to type in. [id] tells it from the others, also when it is empty. */
-    internal data class Field(val id: String, val text: String)
-
-    /** The fields on the screen, such as who gets a mail, its subject and its text. */
-    internal fun fields(): List<Field> {
-        val open = ArrayDeque(listOfNotNull(windows.firstOrNull { it.isFocused }?.root))
-        val found = mutableListOf<Field>()
-        var left = 500
-        while (open.isNotEmpty() && left-- > 0) {
+    /** Goes through a window from the top of its tree. [visit] says whether to look inside. False when there was more than fits in the limits. */
+    private fun walk(root: AccessibilityNodeInfo?, end: Long = SystemClock.uptimeMillis() + READ_MS, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
+        val open = ArrayDeque(listOfNotNull(root))
+        var left = NODES
+        while (open.isNotEmpty()) {
+            if (left-- == 0) return false
             val node = open.removeFirst()
-            if (!node.isVisibleToUser) continue
-            if (node.isEditable && !node.isPassword && !SkydiveEditor.sensitive(node.inputType))
-                found.add(Field("${node.viewIdResourceName} ${node.hintText}", if (node.isShowingHintText) "" else node.text?.toString().orEmpty()))
-            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+            if (visit(node)) for (i in 0 until node.childCount) {
+                if (SystemClock.uptimeMillis() > end) return false
+                node.getChild(i)?.let(open::add)
+            }
         }
-        return found
+        return true
     }
 
-    /** Everything typed there, as the user reads it. */
-    internal fun typed(all: List<Field> = fields()) = all.map { it.text.trim() }.filter(String::isNotEmpty).joinToString("\n")
+    /** Everything typed on the screen, as the user reads it. */
+    internal fun typed(): String {
+        val found = mutableListOf<String>()
+        walk(windows.firstOrNull { it.isFocused }?.root) { node ->
+            node.isVisibleToUser.also { if (it && node.isEditable && !node.isPassword && !node.isShowingHintText && !SkydiveEditor.sensitive(node.inputType)) found.add(node.text?.toString()?.trim().orEmpty()) }
+        }
+        return found.filter(String::isNotEmpty).joinToString("\n")
+    }
 
     /** All text on the screen with its place, from the top window down. Never logged. */
-    internal fun texts(): List<Texts> = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
-        val open = ArrayDeque(listOfNotNull(window.root))
-        val found = mutableListOf<Pair<Rect, String>>()
-        var left = 800
-        while (open.isNotEmpty() && left-- > 0) {
-            val node = open.removeFirst()
-            if (!node.isVisibleToUser) continue
-            if (!node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { Rect().also(node::getBoundsInScreen) to it.toString() }
-            // What is ticked or chosen belongs to the page as well, such as the card to pay with.
-            @Suppress("DEPRECATION")
-            val state = if (node.isCheckable) if (node.isChecked) "\u2611" else "\u2610" else if (node.isSelected) "\u25c9" else null
-            state?.let { found.add(Rect().also(node::getBoundsInScreen) to it) }
-            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+    internal fun texts(): List<Texts> {
+        val end = SystemClock.uptimeMillis() + READ_MS
+        return windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
+            val found = mutableListOf<Pair<Rect, String>>()
+            val all = walk(window.root, end) { node ->
+                node.isVisibleToUser.also { if (it && !node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { text -> Rect().also(node::getBoundsInScreen) to text.toString() } }
+            }
+            Texts(Rect().also(window::getBoundsInScreen), found, cut = !all)
         }
-        Texts(Rect().also(window::getBoundsInScreen), window.type == AccessibilityWindowInfo.TYPE_APPLICATION, found)
     }
 
-    /** Whether [name] is the highest text in the focused window, as in a chat. A pinned message or someone in a group stands below that. */
-    internal fun headed(name: String, height: Int): Boolean {
-        val open = ArrayDeque(listOfNotNull(windows.firstOrNull { it.isFocused }?.root))
+    /** The highest text in the focused window above [height], such as who a chat is with. A pinned message or someone in a group stands below that. */
+    internal fun heading(height: Int): String? {
         val found = mutableListOf<Pair<Rect, String>>()
-        var left = 500
-        while (open.isNotEmpty() && left-- > 0) {
-            val node = open.removeFirst()
+        walk(windows.firstOrNull { it.isFocused }?.root) { node ->
             val at = Rect().also(node::getBoundsInScreen)
-            if (!node.isVisibleToUser || at.top > height) continue
-            if (!node.isEditable) node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let { found.add(at to it) }
-            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+            (node.isVisibleToUser && at.top <= height).also { if (it && !node.isEditable) node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let { text -> found.add(at to text) } }
         }
-        return found.minByOrNull { it.first.top }?.second == name
+        return found.minByOrNull { it.first.top }?.second
     }
 
     /** The button that a touch at this point would press. */
@@ -178,20 +177,24 @@ class SkydiveWindows : AccessibilityService() {
         var size = Long.MAX_VALUE
         var labelled: AccessibilityNodeInfo? = null
         val open = ArrayDeque(listOfNotNull(window.root))
-        var left = 500
-        while (open.isNotEmpty() && left-- > 0) {
+        val end = SystemClock.uptimeMillis() + BUTTON_MS
+        while (open.isNotEmpty()) {
             val node = open.removeLast()
             node.getBoundsInScreen(at)
             if (!at.contains(x, y) || !node.isVisibleToUser) continue
             val area = at.width().toLong() * at.height()
             if (node.isClickable && area <= size) { found = node; size = area }
             if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) labelled = node
-            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+            for (i in 0 until node.childCount) {
+                // It can be any button.
+                if (SystemClock.uptimeMillis() > end) return Button("", Rect(), window.id, known = false)
+                node.getChild(i)?.let(open::add)
+            }
         }
         val button = found ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
-        return Button(label(button), at)
+        return Button(label(button), at, window.id)
     }
 
     private fun label(node: AccessibilityNodeInfo): String {

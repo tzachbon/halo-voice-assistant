@@ -37,6 +37,11 @@ class PlanChatTest {
             assertThrows(IOException::class.java) { PlanChat.answer(sequenceOf(tap) + end) }
     }
 
+    @Test fun twoMessagesDoNotRunTogether() {
+        val both = PlanChat.answer(sequenceOf("One.", "Two.").map { item("""{"type":"message","content":[{"type":"output_text","text":"$it"}]}""") } + """data: {"type":"response.completed"}""")
+        assertEquals("One.\nTwo.", ServerChat("", "", "m", "").read(both).single().text("text"))
+    }
+
     /** Why a model will not do something is an answer, not a broken server. */
     @Test fun aRefusalIsAnAnswer() {
         val no = PlanChat.answer(sequenceOf(

@@ -52,6 +52,13 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     class Refused(val status: Int) : IOException()
 
     companion object {
+        // WebRTC sets itself up once for the whole app.
+        private var initialized = false
+        @Synchronized private fun initialize(context: android.content.Context) {
+            if (initialized) return
+            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).setEnableInternalTracer(false).createInitializationOptions())
+            initialized = true
+        }
         private const val URL_ = "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas"
         private const val MODEL = "gpt-live-1.1-codex"
         private const val PROMPT = "You are the voice of Halo, an assistant on the user's Android phone. The user is not looking at the screen. " +
@@ -61,7 +68,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
             "When you hand something over, say no more than okay or one moment, never that you are doing it. " +
-            "Halo itself decides when to ask before it calls, sends, submits, pays or deletes, and gives you the question to read. Never ask for that yes on your own. " +
+            "Halo itself decides when to ask before it calls or sends, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. " +
             "When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. " +
             "Never turn a message around: \"I'm late\" stays \"I'm late\". After a question, wait for the user, and do not ask it again."
 
@@ -109,8 +116,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
 
     override suspend fun open() {
         withContext(worker) {
-            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(owner.applicationContext)
-                .setEnableInternalTracer(false).createInitializationOptions())
+            initialize(owner.applicationContext)
             val device = JavaAudioDeviceModule.builder(owner.applicationContext).setSamplesReadyCallback(::loud).createAudioDeviceModule()
             this@LiveCall.device = device
             device.setSpeakerMute(true)

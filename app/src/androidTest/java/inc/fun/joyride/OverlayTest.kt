@@ -248,36 +248,6 @@ class OverlayTest {
         }
     }
 
-    @Test fun penAndCaptionShareDesktopColorsAndPreserveHex() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val ink = SkydiveInk(activity)
-                ink.layout(0, 0, 540, 960)
-                val bitmap = Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                val pixels = IntArray(bitmap.width * bitmap.height)
-                for ((name, hex) in listOf("OrAnGe" to "#FF8D28", "PINK" to "#FF2D55",
-                        "primaryFill" to "#E6E6E6", "#FFA500" to "#FFA500")) {
-                    val expected = Color.parseColor(hex)
-                    val mark = JSONObject("""{"xy":[200,480],"size":32}""").put("color", name)
-                    assertTrue(ink.add(mark, bitmap.width, bitmap.height))
-                    ink.draw(canvas)
-                    assertEquals(name, expected, bitmap.getPixel(200, 480))
-                    ink.clear()
-                    bitmap.eraseColor(Color.TRANSPARENT)
-
-                    assertTrue(ink.add(mark.put("text", "Hello"), bitmap.width, bitmap.height))
-                    ink.draw(canvas)
-                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                    assertTrue("Caption color $name", expected in pixels)
-                    ink.clear()
-                    bitmap.eraseColor(Color.TRANSPARENT)
-                }
-                bitmap.recycle()
-            }
-        }
-    }
-
     @Test fun inkUsesTheEntireCapturedFrameIncludingSystemBars() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -291,57 +261,13 @@ class OverlayTest {
                 val canvas = Canvas(bitmap)
                 val points = listOf(25 to pictureHeight/4, 270 to pictureHeight/2, 514 to pictureHeight-16)
                 for ((x, y) in points) {
-                    assertTrue(ink.add(JSONObject("""{"xy":[$x,$y],"size":4,"color":"blue"}"""), 540, pictureHeight))
+                    assertTrue(ink.add(JSONObject("""{"xy":[$x,$y,$x,$y],"size":4}"""), 540, pictureHeight))
                 }
                 ink.draw(canvas)
                 for ((x, y) in points) {
-                    assertEquals(0xff0088ff.toInt(), bitmap.getPixel(x * w / 540, y * h / pictureHeight))
+                    assertEquals(SkydiveInk.RED, bitmap.getPixel(x * w / 540, y * h / pictureHeight))
                 }
                 ink.clear()
-                bitmap.recycle()
-            }
-        }
-    }
-
-    @Test fun inkCaptionsPersistAloneAndExpireOlderBubbleWhenSuperseded() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                var now = 1_000L
-                val ink = SkydiveInk(activity, supersededMs = 2_500L) { now }
-                ink.layout(0, 0, 540, 1200)
-                val bitmap = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                fun caption(text: String, y: Int) = JSONObject(
-                    """{"xy":[120,$y],"size":24,"color":"white","text":"$text"}"""
-                )
-                assertTrue(ink.add(caption("First", 250), 540, 1200))
-                // A sole caption stays visible until cleared or superseded.
-                now = 60_000L
-                ink.prune()
-                bitmap.eraseColor(Color.TRANSPARENT)
-                ink.draw(canvas)
-                assertTrue(Color.alpha(bitmap.getPixel(120, 250)) > 0)
-
-                // A second caption starts the first bubble's expiry timer while the second persists.
-                assertTrue(ink.add(caption("Second", 600), 540, 1200))
-                now = 62_500L
-                ink.prune()
-                bitmap.eraseColor(Color.TRANSPARENT)
-                ink.draw(canvas)
-                assertEquals(0, Color.alpha(bitmap.getPixel(120, 250)))
-                assertTrue(Color.alpha(bitmap.getPixel(120, 600)) > 0)
-
-                // The remaining second bubble stays visible until explicitly cleared.
-                now = 120_000L
-                ink.prune()
-                bitmap.eraseColor(Color.TRANSPARENT)
-                ink.draw(canvas)
-                assertTrue(Color.alpha(bitmap.getPixel(120, 600)) > 0)
-
-                ink.clear()
-                bitmap.eraseColor(Color.TRANSPARENT)
-                ink.draw(canvas)
-                assertEquals(0, Color.alpha(bitmap.getPixel(120, 600)))
                 bitmap.recycle()
             }
         }

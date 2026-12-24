@@ -1,7 +1,6 @@
 package inc.`fun`.joyride.skydive
 
 import android.text.InputType.*
-import android.view.inputmethod.EditorInfo.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -32,18 +31,5 @@ class EditorBindingTest {
         assertEquals(target, target.copy())
         assertNotEquals(target, target.copy(input = SkydiveWindows.Binding(7, "example.mail")))
         assertNotEquals(target, target.copy(input = null))
-    }
-
-    @Test fun navigateOnlyWhenTheEditorOffersFieldNavigation() {
-        assertEquals(IME_ACTION_NEXT, SkydiveEditor.navigation("Tab", IME_ACTION_NEXT))
-        assertEquals(IME_ACTION_NEXT, SkydiveEditor.navigation("tab", IME_FLAG_NAVIGATE_NEXT or IME_ACTION_DONE))
-        assertEquals(IME_ACTION_NEXT, SkydiveEditor.navigation("Return", IME_ACTION_NEXT))
-        assertEquals(IME_ACTION_PREVIOUS, SkydiveEditor.navigation("Enter", IME_ACTION_PREVIOUS))
-        assertNull(SkydiveEditor.navigation("Enter", IME_ACTION_NEXT or IME_FLAG_NO_ENTER_ACTION))
-        assertNull(SkydiveEditor.navigation("ctrl+Tab", IME_ACTION_NEXT))
-        for (action in listOf(IME_ACTION_SEND, IME_ACTION_GO, IME_ACTION_DONE, IME_ACTION_SEARCH, IME_ACTION_NONE)) {
-            assertNull(SkydiveEditor.navigation("Tab", action))
-            assertNull(SkydiveEditor.navigation("Enter", action))
-        }
     }
 }

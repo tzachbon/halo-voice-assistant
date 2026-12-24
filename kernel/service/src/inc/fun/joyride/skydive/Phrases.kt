@@ -132,25 +132,13 @@ internal object Phrases {
     val tapOrTalk = Line("Tap, or just answer out loud", "אפשר ללחוץ או פשוט לענות בקול")
     val tapToAnswer = Line("Tap to answer", "צריך ללחוץ כדי לענות")
     val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
-    val screenChanged = Line("The screen changed, so I didn't do it. Want me to try again?", "המסך השתנה, אז זה לא בוצע. לנסות שוב?")
-    fun yes(kind: Critical) = when (kind) {
-        Critical.POST -> Line("Post", "לפרסם")
-        Critical.DELETE -> Line("Delete", "למחוק")
-        else -> Line("Send", "לשלוח")
-    }
-    fun press(kind: Critical) = if (kind == Critical.POST) Line("Post this?", "לפרסם את זה?") else Line("Send this message?", "לשלוח את ההודעה?")
+    val send = Line("Send", "לשלוח")
+    val delete = Line("Delete", "למחוק")
     /** For a button that Halo never presses. [label] comes from the app, never from a model. */
     fun yours(label: String) = if (label.isEmpty()) Line("The last tap is yours. I circled the button.", "הלחיצה האחרונה שלך. הכפתור מסומן בעיגול.")
         else Line("The last tap is yours: $label.", "הלחיצה האחרונה שלך: $label.")
-    /** The whole card as one sentence. [label] is the button, when the title does not say all of what it does. */
-    fun aloud(title: Line, app: String, text: String, label: String = "") = (if (text.isEmpty()) "" else ": $text").let {
-        Line("In $app${if (label.isEmpty()) "" else ", the button $label"}$it. ${title.english}",
-            "ב-$app${if (label.isEmpty()) "" else ", הכפתור $label"}$it. ${title.hebrew}")
-    }
     val yourSlider = Line("Only you should move that slider. Please slide it yourself.", "את המחוון הזה רק לך כדאי להזיז. אפשר להחליק אותו עכשיו.")
-    val notPressed = Line("I couldn't press it. Want me to try again?", "לא הצלחתי ללחוץ על זה. לנסות שוב?")
     val workflowNotDeleted = Line("I couldn't delete that workflow.", "לא הצלחתי למחוק את התהליך.")
-    fun pressed(label: Line) = Line("${label.english} tapped", "נלחץ: ${label.hebrew}")
     fun contactTitle(verb: String, name: String) = when (verb) {
         "call" -> Line("Call $name?", "להתקשר אל $name?")
         else -> Line("Send this to $name?", "לשלוח אל $name?")

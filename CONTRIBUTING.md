@@ -4,7 +4,7 @@ Halo is a small experiment. Bug reports and focused pull requests are welcome. F
 
 ## Set up
 
-Use JDK 21, Android SDK 37, Build Tools 37.0.0 or 36.0.0, and Node 24 or later. Set `JAVA_HOME` and `ANDROID_HOME`.
+Use JDK 21, Android SDK 37, and Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```sh
 ./gradlew assembleDebug

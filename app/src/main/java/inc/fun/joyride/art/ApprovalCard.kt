@@ -100,36 +100,3 @@ internal class ApprovalCard(context: Context, card: Card, language: String, hint
             super.onMeasure(width, MeasureSpec.makeMeasureSpec(resources.displayMetrics.heightPixels * 3 / 10, MeasureSpec.AT_MOST))
     }
 }
-
-/** Dims the screen around the button that Halo asks about. */
-internal class Spotlight(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val clear = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-    private var hole = RectF()
-
-    init { visibility = GONE }
-
-    /** [spot] is in screen pixels. */
-    fun show(shown: Boolean, spot: Rect?) {
-        hole = RectF(spot ?: Rect()).apply { if (!isEmpty) inset(-context.dp(4).toFloat(), -context.dp(4).toFloat()) }
-        visibility = if (shown) VISIBLE else GONE
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val saved = canvas.saveLayer(null, null)
-        canvas.drawColor(0x80080810.toInt())
-        if (!hole.isEmpty) {
-            val round = minOf(hole.height() / 2, context.dp(16).toFloat())
-            paint.style = Paint.Style.FILL
-            paint.xfermode = clear
-            canvas.drawRoundRect(hole, round, round, paint)
-            paint.xfermode = null
-            paint.style = Paint.Style.STROKE
-            paint.color = context.getColor(R.color.halo_violet)
-            paint.strokeWidth = context.dp(3).toFloat()
-            canvas.drawRoundRect(hole, round, round, paint)
-        }
-        canvas.restoreToCount(saved)
-    }
-}

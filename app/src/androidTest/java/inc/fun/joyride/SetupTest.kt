@@ -318,6 +318,35 @@ class SetupTest {
         }
     } }
 
+    /** Going back right after "Sign in" must not open the browser any more, and leaves no error. */
+    @Test fun goingBackDropsASignIn() = withSetup(true, false, true) { withoutProviders {
+        ServerSettings(context).save("https://example.invalid/v1", "some-model", null)
+        setup.edit().putBoolean("providers", true).commit()
+        Look(context).run { brain = Provider.SELF; voice = Provider.SELF }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun row(text: String) = scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+            }
+            scenario.awaitText("Settings")
+            row("Settings")
+            scenario.awaitText(context.getString(R.string.providers))
+            row(context.getString(R.string.providers))
+            scenario.awaitText(context.getString(R.string.providers_who))
+            scenario.choose(R.string.voice, Provider.CHATGPT)
+            scenario.awaitText("Sign in with ChatGPT")
+            scenario.onActivity { a ->
+                a.button("Sign in with ChatGPT").performClick()
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+            }
+            SystemClock.sleep(3_000)
+            assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+            assertEquals(Provider.SELF, Look(context).voice)
+            scenario.choose(R.string.voice, Provider.CHATGPT)
+            scenario.awaitText("Sign in with ChatGPT")
+            scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().none { "didn" in it.text }) }
+        }
+    } }
+
     /** Signing out starts the choice again, so half of a new one never counts. */
     @Test fun signingOutForgetsThatTheChoiceWasMade() = withSetup(true, true, true) { withoutProviders {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

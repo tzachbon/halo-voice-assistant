@@ -2,6 +2,18 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.13.0
+
+- Changed: Halo no longer presses Send or Post in other apps. It gets the message ready, circles the button and leaves the tap to you. Halo can't be sure there who gets a message, or whether the button sends money. Calls, texts and WhatsApp messages still go out by themselves after your yes.
+- Safer: in WhatsApp, Halo presses only a plain “Send”, and only in the chat with that name and that message.
+- Safer: Halo knows many more buttons to leave to you, such as “Agree and pay”, “Go to checkout”, “Post comment”, “Book appointment”, “Close account” and “המשך לתשלום”.
+- Safer: a line break at the end of a text can no longer send it in apps that send on Enter.
+- Safer: the circle goes away when another item moves into its place, also when only its number is different.
+- Safer: a message with a minus, a sign such as “<”, or any emoji needs a tap, and so does one where ChatGPT's voice adds a minus.
+- Fixed: going back from a ChatGPT sign-in right after starting it could keep Halo from starting.
+- Fixed: a very long page or a slow app could keep Halo busy for minutes. It now stops reading after 3 seconds, and leaves Send and any button it couldn't read to you.
+- Fixed: the card no longer says “answer out loud” after Halo missed your answer.
+
 ## 0.12.0
 
 - Changed: Halo no longer presses buttons that pay, delete, order or book, nor similar ones such as Submit, Confirm or Call, also not after a yes. It gets everything ready, circles the button and leaves the last tap to you.

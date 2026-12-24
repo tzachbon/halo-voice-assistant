@@ -8,7 +8,6 @@ import android.widget.*
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.art.ApprovalCard
 import inc.`fun`.joyride.art.SettingsPanel
-import inc.`fun`.joyride.art.Spotlight
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -32,11 +31,12 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     private val aura = AuraView(ax).apply { state = Aura.CONNECTING }
     private val ink = SkydiveInk(ax)
     private val pointer = SkydivePointer(ax)
-    private val spotlight = Spotlight(ax)
+    // Behind a question.
+    private val dim = View(ax).apply { setBackgroundColor(0x80080810.toInt()); visibility = View.GONE }
     private val layer = FrameLayout(ax).apply {
         clipChildren = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        addView(spotlight, MATCH_PARENT, MATCH_PARENT)
+        addView(dim, MATCH_PARENT, MATCH_PARENT)
         addView(aura, MATCH_PARENT, MATCH_PARENT)
         addView(ink, MATCH_PARENT, MATCH_PARENT)
         addView(pointer, MATCH_PARENT, MATCH_PARENT)
@@ -102,19 +102,17 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     fun ask(card: Card?, language: String, hint: Line, mine: () -> Boolean, answer: (Boolean) -> Unit) {
         asked?.let(wm::removeViewImmediate)
         asked = null
-        spotlight.show(card != null, card?.spot)
+        dim.visibility = if (card != null) View.VISIBLE else View.GONE
         if (card == null) return
         pointer.dismissGreeting()
         banner.dismiss()
         val metrics = wm.currentWindowMetrics
         val safe = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val room = metrics.bounds.width() - safe.left - safe.right - dp(24)
-        // Never over the button it asks about.
-        val above = card.spot != null && card.spot.centerY() > metrics.bounds.height() / 2
         asked = ApprovalCard(ContextThemeWrapper(ax, R.style.App), card, language, hint, mine, answer).also { view ->
             wm.addView(view, layout(minOf(room, dp(400)), WRAP_CONTENT, 0).apply {
-                gravity = (if (above) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
-                y = (if (above) safe.top else safe.bottom) + dp(12)
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = safe.bottom + dp(12)
                 title = "Halo question"
             })
         }
@@ -140,11 +138,6 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     fun draw(params: JSONObject, width: Int, height: Int): Boolean {
         if (!layer.isAttachedToWindow) return false
-        if (params.optBoolean("clear")) {
-            ink.clear()
-            banner.dismiss()
-            return true
-        }
         return ink.add(params, width, height).also { if (it) pointer.dismissGreeting() }
     }
 

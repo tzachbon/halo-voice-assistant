@@ -24,7 +24,7 @@
 | AC19 | A setting changed by voice or by touch applies at once. | `LookTest`, `HaloTest` |
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
-| AC23 | Halo asks before it sends or posts, and never presses a button that pays, deletes, orders or books | `CriticalTest`, `ConversationTest` |
+| AC23 | Halo never presses a button that sends, posts, pays, deletes, orders or books, except Send for a WhatsApp message after a yes to it | `CriticalTest`, `ConversationTest` |
 
 ## Android facts
 

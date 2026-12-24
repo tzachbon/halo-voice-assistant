@@ -99,6 +99,7 @@ class ConversationTest {
         }
     }
 
+    @Volatile private var tooOften = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
         override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
@@ -106,7 +107,8 @@ class ConversationTest {
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             asked.add(last.getJSONObject(0).getString("text"))
             assertEquals("A request without a picture", 2, last.length())
-            return (answers.poll() ?: throw AssertionError("The server was asked too often: $asked"))()
+            // Any other error here would end the whole run, and not only this test.
+            return (answers.poll() ?: run { tooOften = true; throw java.io.IOException() })()
         }
     }
 
@@ -196,6 +198,7 @@ class ConversationTest {
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
+        assertFalse("The server was asked too often: $asked", tooOften)
     }
 
     private fun answer(vararg calls: Pair<String, String>) = JSONObject().put("choices", JSONArray().put(JSONObject().put("message",
@@ -531,36 +534,16 @@ class ConversationTest {
         }
     }
 
-    @Test fun aSendButtonWaitsForAYesOnTheCard() {
+    /** Also when the model sees it as an ordinary button. Halo cannot know who gets it. */
+    @Test fun aSendButtonIsTheUsers() {
         page()
-        // The server did not even say that this one matters.
         next(tap("Send"))
         say("send it")
-        shows()
-        picture("card-send")
-        assertTrue("$said", said.any { "Ten minutes late" in it && "Send this message?" in it })
-        assertTrue("$pressed", pressed.isEmpty())
-        next("done" to "{}")
-        touch("Send")
-        waitFor("the button") { pressed.toList() == listOf("Send") }
-        gone()
-        waitFor("the rest of the request") { asked.size == 2 }
-        assertTrue(asked.last(), "said yes" in asked.last() && "send it" in asked.last())
+        waitFor("the handover") { handed("Send") }
+        waitFor("the circle") { inked() }
         settled()
-        assertEquals(listOf("Send"), pressed.toList())
-    }
-
-    @Test fun aSpokenYesPressesItToo() {
-        page()
-        next(tap("Send"))
-        say("send it")
-        hears("In ${context.applicationInfo.loadLabel(context.packageManager)}: Ten minutes late. Send this message?")
-        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
-        shows()
-        next("done" to "{}")
-        say("yes, send it")
-        waitFor("the button") { pressed.toList() == listOf("Send") }
-        gone()
+        assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     private fun handed(label: String) = said.any { it.equals(Phrases.yours(label).english, true) }
@@ -617,17 +600,48 @@ class ConversationTest {
         assertFalse(inked())
     }
 
-    /** "Send" in a wallet sends money. */
-    @Test fun aSendWithAPriceIsTheUsers() {
+    /** Another Delete with the same name can move into its place. */
+    @Test fun theCircleGoesAwayWithTheItem() {
         page()
-        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Balance \u20aa1,240" }, 0) }
+        lateinit var name: android.widget.TextView
+        driver.runOnMainSync {
+            page.addView(LinearLayout(page.context).apply {
+                addView(android.widget.TextView(context).apply { text = "Dana"; minWidth = 200; name = this })
+                addView(Button(context).apply { text = "Delete" })
+            })
+        }
         SystemClock.sleep(500)
-        next(tap("Send"))
-        say("send it")
-        waitFor("the handover") { handed("Send") }
-        assertNull(card())
-        settled()
-        assertTrue("$pressed", pressed.isEmpty())
+        next(tap("Delete"))
+        say("delete Dana")
+        waitFor("the circle") { inked() }
+        driver.runOnMainSync { name.text = "Robert" }
+        SystemClock.sleep(3_000)
+        assertFalse(inked())
+    }
+
+    /** What is typed in the focused window says nothing about a Send button in another one. */
+    @Test fun aSendInAnotherWindowIsTheUsers() {
+        page()
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        lateinit var other: Button
+        driver.runOnMainSync {
+            other = Button(page.context).apply { text = "Send"; setOnClickListener { pressed.add("other Send") } }
+            windows.addView(other, android.view.WindowManager.LayoutParams(400, 160, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.CENTER })
+        }
+        SystemClock.sleep(800)
+        try {
+            val spot = IntArray(2)
+            driver.runOnMainSync { other.getLocationOnScreen(spot) }
+            val screen = windows.maximumWindowMetrics.bounds
+            val (width, height) = captureSize(screen.width(), screen.height())
+            next("tap" to """{"x":${(spot[0] + other.width / 2) * width / screen.width()},"y":${(spot[1] + other.height / 2) * height / screen.height()}}""")
+            say("send it")
+            waitFor("the handover") { handed("Send") }
+            assertNull(card())
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { driver.runOnMainSync { windows.removeViewImmediate(other) } }
     }
 
     /** A countdown beside the button never stops, and Halo only circles it. */
@@ -650,23 +664,6 @@ class ConversationTest {
         }
         say("pay for it")
         waitFor("the handover") { handed("Pay now") }
-        assertTrue("$pressed", pressed.isEmpty())
-    }
-
-    /** Who gets it stands far from the button that sends it. */
-    @Test fun aNameThatChangedGetsNothing() {
-        page()
-        lateinit var name: android.widget.TextView
-        driver.runOnMainSync { name = android.widget.TextView(page.context).apply { text = "Dana Levi" }; page.addView(name, 0) }
-        SystemClock.sleep(500)
-        next(tap("Send"))
-        say("send it")
-        shows()
-        driver.runOnMainSync { name.text = "Robert" }
-        SystemClock.sleep(500)
-        touch("Send")
-        hears(Phrases.screenChanged.english)
-        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
@@ -762,23 +759,6 @@ class ConversationTest {
         gone()
         assertTrue(SystemClock.uptimeMillis() - from < 34_000)
         assertTrue(acts.isEmpty())
-    }
-
-    /** The words stay the same, and still something else would be sent. */
-    @Test fun aBoxThatWasTickedSendsNothing() {
-        page()
-        lateinit var box: android.widget.CheckBox
-        driver.runOnMainSync { box = android.widget.CheckBox(page.context).apply { text = "Send to everyone" }; page.addView(box, 0) }
-        SystemClock.sleep(500)
-        next(tap("Send"))
-        say("send it")
-        shows()
-        driver.runOnMainSync { box.isChecked = true }
-        SystemClock.sleep(500)
-        touch("Send")
-        hears(Phrases.screenChanged.english)
-        settled()
-        assertTrue("$pressed", pressed.isEmpty())
     }
 
     @Test fun anEmojiNeedsATap() {
@@ -918,22 +898,6 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
-    /** A dialog that comes and goes can have changed what the button does. */
-    @Test fun aWindowInBetweenEndsTheQuestion() {
-        page()
-        next(tap("Send"))
-        say("send it")
-        shows()
-        lateinit var dialog: android.app.AlertDialog
-        driver.runOnMainSync { dialog = android.app.AlertDialog.Builder(page.context).setMessage("New group").show() }
-        SystemClock.sleep(400)
-        driver.runOnMainSync { dialog.dismiss() }
-        hears(Phrases.screenChanged.english)
-        gone()
-        settled()
-        assertTrue("$pressed", pressed.isEmpty())
-    }
-
     /** The user corrects who to call, without a no. */
     @Test fun liveAnotherNameStopsTheCall() {
         next("call" to """{"who":"Dana"}""")
@@ -950,7 +914,7 @@ class ConversationTest {
     }
 
     /** Says yes to a WhatsApp message to Dana. The chat that opens belongs to [name]. */
-    private fun whatsapp(name: String, before: () -> Unit = {}) {
+    private fun whatsapp(name: String, button: String = "Send", before: () -> Unit = {}) {
         page()
         lateinit var title: android.widget.TextView
         driver.runOnMainSync {
@@ -960,6 +924,7 @@ class ConversationTest {
         }
         chat = {
             title.text = name
+            page.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }.text = button
             page.all().filterIsInstance<EditText>().single().setText("I'm late")
         }
         SystemClock.sleep(500)
@@ -970,7 +935,7 @@ class ConversationTest {
         answers.add {
             before()
             SystemClock.sleep(500)
-            answer(tap("Send"))
+            answer(tap(button))
         }
         user("yes")
     }
@@ -983,16 +948,40 @@ class ConversationTest {
         assertEquals(listOf("whatsapp 0501111111 I'm late"), acts.toList())
     }
 
+    /** The yes was for a message, and this button sends something else. */
+    @Test fun liveAWhatsappYesSendsNoMoney() {
+        whatsapp("Dana Levi", "Send money")
+        waitFor("the handover") { handed("Send money") }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     @Test fun liveAnotherChatNeedsItsOwnYes() {
         whatsapp("Family")
-        shows()
+        waitFor("the handover") { handed("Send") }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Nobody knows what the part says that Halo could not read. */
+    @Test fun liveAWhatsappPageThatIsTooLongIsTheUsers() {
+        whatsapp("Dana Levi") {
+            driver.runOnMainSync { page.addView(LinearLayout(page.context).apply {
+                orientation = LinearLayout.VERTICAL
+                repeat(850) { addView(android.widget.TextView(context).apply { text = "Line" }) }
+            }) }
+            SystemClock.sleep(1_500)
+        }
+        waitFor("the handover") { handed("Send") }
+        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
     /** The user began to say something, and nobody knows yet what. */
     @Test fun liveTalkingTakesBackAWhatsappYes() {
         whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
-        shows()
+        waitFor("the handover") { handed("Send") }
+        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
@@ -1058,6 +1047,60 @@ class ConversationTest {
         assertTrue("$acts", acts.isEmpty())
     }
 
+    /** The voice model said more after the question. That closes the spoken answer, and gives the card no new time. */
+    @Test fun liveLateWordsGiveACardNoMoreTime() {
+        liveTextDana()
+        val from = SystemClock.uptimeMillis()
+        shows()
+        SystemClock.sleep(12_000)
+        driver.runOnMainSync { talk("Or should I say ten minutes?") }
+        hears(Phrases.needsTap.english)
+        waitFor("the card to last") { SystemClock.uptimeMillis() - from > 25_000 }
+        assertNotNull(card())
+        gone()
+        assertTrue(SystemClock.uptimeMillis() - from < 34_000)
+        assertTrue(acts.isEmpty())
+    }
+
+    /** The keyboard's own Send key sends as well. */
+    @Test fun theSendKeyOfTheKeyboardIsTheUsers() {
+        page()
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().single().apply {
+                setSingleLine(true)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                setOnEditorActionListener { _, _, _ -> sent.add("key"); true }
+            }
+        }
+        val field = Rect()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().getGlobalVisibleRect(field) }
+        shell("input tap ${field.centerX()} ${field.centerY()}")
+        SystemClock.sleep(3_000)
+        val keys = Rect()
+        SkydiveWindows.instance!!.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.getBoundsInScreen(keys)
+        assumeTrue("No keyboard on this phone: $keys ${SkydiveWindows.instance!!.sends}", !keys.isEmpty && SkydiveWindows.instance!!.sends)
+        val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        next("tap" to """{"x":${(keys.right - keys.width() / 12) * width / screen.width()},"y":${(keys.bottom - keys.height() / 5) * height / screen.height()}}""")
+        say("send it")
+        waitFor("the handover") { handed("Send") }
+        settled()
+        assertTrue("$sent", sent.isEmpty())
+    }
+
+    /** An app can send when a line break is typed. */
+    @Test fun aLineBreakAtTheEndIsNotTyped() {
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().apply { setSingleLine(false); requestFocus(); setSelection(text.length) } }
+        SystemClock.sleep(800)
+        next("type_text" to """{"text":" again\n\n"}""")
+        next("done" to "{}")
+        say("add again")
+        waitFor("the typing") { asked.size == 2 }
+        driver.runOnMainSync { assertEquals("Ten minutes late again", page.all().filterIsInstance<EditText>().single().text.toString()) }
+    }
+
     /** Words that nobody understood end the spoken answer. The card can still be tapped. */
     @Test fun liveAMissedAnswerNeedsATap() {
         liveTextDana()
@@ -1065,6 +1108,7 @@ class ConversationTest {
         hears(Phrases.needsTap.english)
         assertFalse(SkydiveForeground.active!!.asking)
         shows()
+        assertTrue(card!!.all().filterIsInstance<android.widget.TextView>().any { it.text.toString() == Phrases.tapToAnswer.english })
         touch("Send")
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
@@ -1090,27 +1134,6 @@ class ConversationTest {
         waitFor("the second refusal") { asked.size == 4 }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
-    }
-
-    @Test fun cancelAndNoPressNothing() {
-        page()
-        next(tap("Send"))
-        say("send it")
-        shows()
-        touch("Cancel")
-        hears("Cancelled.")
-        gone()
-        next(tap("Send"))
-        say("send it")
-        shows()
-        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
-        said.clear()
-        say("no, don't send it")
-        hears("Cancelled.")
-        gone()
-        settled()
-        assertTrue("$pressed", pressed.isEmpty())
-        assertEquals(2, asked.size)
     }
 
     /** A big app has no window for seconds after it was opened, and that is not a hidden screen. */
@@ -1357,35 +1380,8 @@ class ConversationTest {
         assertNull(card())
     }
 
-    /** What the user agreed to is gone, so a yes must not press what is there now. */
-    @Test fun anotherScreenEndsTheQuestion() {
-        page()
-        next(tap("Send"))
-        say("send it")
-        shows()
-        shell("am start -W -a android.settings.SETTINGS")
-        hears(Phrases.screenChanged.english)
-        gone()
-        assertTrue("$pressed", pressed.isEmpty())
-    }
-
-    /** The text changed after Halo read it. */
-    @Test fun anotherMessageIsNotSent() {
-        page()
-        next(tap("Send"))
-        say("send it")
-        shows()
-        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("Something else") }
-        SystemClock.sleep(500)
-        touch("Send")
-        hears(Phrases.screenChanged.english)
-        assertTrue("$pressed", pressed.isEmpty())
-    }
-
     @Test fun haloCannotAnswerItsOwnCard() {
-        page()
-        next(tap("Send"))
-        say("send it")
+        textDana()
         shows()
         val session = SkydiveForeground.active!!
         val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
@@ -1399,20 +1395,18 @@ class ConversationTest {
         }
         waitFor("a refusal") { done == false }
         assertNotNull(card())
-        assertTrue("$pressed", pressed.isEmpty())
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** The card follows the language that the user speaks. */
     @Test fun aHebrewRequestGetsAHebrewCard() {
-        page()
-        next(tap("Send"))
-        next("done" to "{}")
-        say("\u05ea\u05e9\u05dc\u05d7 \u05d0\u05ea \u05d6\u05d4 \u05d1\u05d1\u05e7\u05e9\u05d4")
+        next("sms" to """{"who":"שירה","message":"אני מאחר"}""")
+        say("תשלח לשירה הודעה שאני מאחר")
         shows()
         picture("card-hebrew")
-        assertTrue("$pressed", pressed.isEmpty())
-        touch("\u05dc\u05e9\u05dc\u05d5\u05d7")
-        waitFor("the button") { pressed.toList() == listOf("Send") }
+        assertTrue("$acts", acts.isEmpty())
+        touch("לשלוח")
+        waitFor("the text") { acts.toList() == listOf("sms 0503333333 אני מאחר") }
     }
 
     @Test fun keepGoingIsAButtonToo() {

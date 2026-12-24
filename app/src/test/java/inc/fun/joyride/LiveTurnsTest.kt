@@ -228,7 +228,9 @@ class LiveTurnsTest {
         val began = System.nanoTime()
         assertFalse(heard(many, "Codes " + "six seven ".repeat(60) + "no."))
         assertTrue(System.nanoTime() - began < 1_000_000_000)
-        assertEquals(1, LiveTurns.signs("A text to Dana: \ud83d\udc4d. Should I send it?").size)
+        for (text in listOf("\ud83d\udc4d", "1\ufe0f\u20e3", "\u203c\ufe0f", "\u2764", "Store at -20 C", "Store at - 20 C", "-$20", "-\u20aa20", "$-20", "It is < 5", "2 \u2212 1")) assertTrue(text, LiveTurns.silent("A text to Dana: $text. Should I send it?"))
+        for (text in listOf("I'm late!", "050-123-4567", "+972 50 123", "a 10-year plan", "$5", "\u05d1-10 \u05d3\u05e7\u05d5\u05ea", "5 - 6 people")) assertFalse(text, LiveTurns.silent("A text to Dana: $text. Should I send it?"))
+        assertFalse(heard("A text to Dana: Store at 20 C. Should I send it?", "A text to Dana: Store at -20 C. Should I send it?"))
         // "And" is no number.
         val two = "A text to Dana: Buy 2 and call me. Should I send it?"
         assertFalse(heard(two, two.replace("2 ", "")))
@@ -239,8 +241,7 @@ class LiveTurnsTest {
         assertFalse(heard("Calling 0501234567", "Okay, one moment."))
         assertTrue(heard("Calling 0501234567", "Okay, calling zero five zero one two three four five six seven."))
         assertFalse(heard("Should I call 0501234567?", "Okay. Should I call?"))
-        for ((line, other) in listOf(Phrases.aloud(Phrases.press(Critical.SEND), "Wolt", "") to "Should I open Wolt?",
-            Phrases.deleteWorkflow("Lunch") to "Should I keep Lunch?", Phrases.confirm("sms", "Dana", "I'm late") to "Dana, I'm late.")) {
+        for ((line, other) in listOf(Phrases.deleteWorkflow("Lunch") to "Should I keep Lunch?", Phrases.confirm("sms", "Dana", "I'm late") to "Dana, I'm late.")) {
             assertFalse(other, heard(line.english, other))
             assertTrue(line.english, heard(line.english, "Got it. ${line.english}"))
         }
