@@ -1,0 +1,95 @@
+package inc.`fun`.joyride
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+/** What follows a Halo user to another phone. Nothing else ever leaves for Halo's cloud. */
+internal data class Synced(val name: String, val notes: List<String>, val look: Map<String, String>) {
+    /** Too much for one phone's memory, so the user has to shorten it first. */
+    val tooLong get() = notes.sumOf(String::length) > Memory.MAX_CHARS
+
+    fun fields(): JSONObject = JSONObject().put("version", JSONObject().put("integerValue", "1")).put("name", string(name))
+        // A note is always one line.
+        .put("notes", string(notes.joinToString("\n")))
+        .put("look", JSONObject().put("mapValue", JSONObject().put("fields", JSONObject().apply { for ((key, value) in look) put(key, string(value)) })))
+
+    companion object {
+        val LOOK = listOf("pointer", "glow", "speed", "close_button")
+        val EMPTY = Synced("", emptyList(), emptyMap())
+
+        private fun string(value: String) = JSONObject().put("stringValue", value)
+
+        fun read(fields: JSONObject): Synced {
+            fun JSONObject?.text(field: String) = this?.optJSONObject(field)?.optString("stringValue").orEmpty()
+            val look = fields.optJSONObject("look")?.optJSONObject("mapValue")?.optJSONObject("fields")
+            return Synced(fields.text("name"), fields.text("notes").lines().filter(String::isNotBlank),
+                LOOK.associateWith { look.text(it) }.filterValues(String::isNotEmpty))
+        }
+
+        /**
+         * What [phone] and [cloud] have together, when both were [last] the same. Without a last time nothing counts as deleted.
+         * ponytail: when both changed the same setting, the phone that syncs last wins. Keep the time of each change if people notice.
+         */
+        fun merge(last: Synced?, phone: Synced, cloud: Synced): Synced {
+            val before = last ?: EMPTY
+            // On a phone that is new to this user, the cloud decides and the phone only fills what is missing there.
+            fun pick(old: String, mine: String, theirs: String) = when {
+                last == null -> theirs.ifEmpty { mine }
+                mine != old -> mine
+                else -> theirs
+            }
+            val notes = Memory.merge(before.notes, cloud.notes, phone.notes).distinctBy(String::lowercase)
+            return Synced(pick(before.name, phone.name, cloud.name), notes,
+                LOOK.associateWith { pick(before.look[it].orEmpty(), phone.look[it].orEmpty(), cloud.look[it].orEmpty()) }.filterValues(String::isNotEmpty))
+        }
+    }
+}
+
+/** One person's document in Firestore. [renew] gets a new login, or tells that this user does not exist any more. [post] sends a body to a path below the database's documents and returns the status and the answer. */
+internal class CloudCopy(private val project: String, private val uid: String, private val renew: () -> Boolean, private val post: (path: String, body: JSONObject) -> Pair<Int, String>) {
+    enum class Outcome { DONE, TOO_LONG, GONE, BUSY }
+    class Result(val outcome: Outcome, val copy: Synced? = null)
+    class Refused(val status: Int) : IOException()
+
+    private val place = "projects/$project/databases/(default)/documents/users/$uid"
+
+    /** The document and when it last changed, or null when there is none. */
+    private fun get(): Pair<Synced, String>? {
+        val (status, text) = post(":batchGet", JSONObject().put("documents", JSONArray().put(place)))
+        if (status != 200) throw Refused(status)
+        val found = JSONArray(text).let { all -> List(all.length(), all::getJSONObject) }.firstNotNullOfOrNull { it.optJSONObject("found") } ?: return null
+        return Synced.read(found.optJSONObject("fields") ?: JSONObject()) to found.getString("updateTime")
+    }
+
+    /** False when it changed since [seen]. */
+    private fun commit(write: JSONObject): Boolean {
+        val (status, text) = post(":commit", JSONObject().put("writes", JSONArray().put(write)))
+        if (status == 200) return true
+        val reason = runCatching { JSONObject(text).getJSONObject("error").optString("status") }.getOrNull()
+        if (status == 409 || reason in listOf("FAILED_PRECONDITION", "ALREADY_EXISTS", "ABORTED")) return false
+        throw Refused(status)
+    }
+
+    /**
+     * Blocks. Brings [phone] and the cloud together and returns what both should hold. [last] is what both held after the last sync,
+     * or null on a phone where this user has just logged in.
+     */
+    fun sync(last: Synced?, phone: Synced): Result {
+        repeat(2) {
+            val cloud = get()
+            // Deleted from another phone. Only a new login may start again. The database accepts an old one for up to an hour, so ask Firebase.
+            if (cloud == null && (last != null || !renew())) return Result(Outcome.GONE)
+            val both = Synced.merge(last, phone, cloud?.first ?: Synced.EMPTY)
+            if (both.tooLong) return Result(Outcome.TOO_LONG)
+            if (both == cloud?.first) return Result(Outcome.DONE, both)
+            val unchanged = JSONObject().apply { if (cloud == null) put("exists", false) else put("updateTime", cloud.second) }
+            if (commit(JSONObject().put("update", JSONObject().put("name", place).put("fields", both.fields())).put("currentDocument", unchanged)))
+                return Result(Outcome.DONE, both)
+        }
+        return Result(Outcome.BUSY)
+    }
+
+    /** Blocks. Also fine when there is nothing to delete. */
+    fun delete() { if (!commit(JSONObject().put("delete", place))) throw Refused(409) }
+}

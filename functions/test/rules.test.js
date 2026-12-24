@@ -1,0 +1,102 @@
+import { after, before, beforeEach, test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
+import { setLogLevel } from 'firebase/app'
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore'
+
+// Refusals are what these tests want, so they aren't worth a line each.
+setLogLevel('silent')
+let env
+const good = { version: 1, name: 'Sam', notes: 'likes tea\nאוהב קפה', look: { pointer: 'HALO' } }
+const google = { firebase: { sign_in_provider: 'google.com' }, email_verified: true }
+const password = verified => ({ firebase: { sign_in_provider: 'password' }, email_verified: verified })
+const now = () => Math.floor(Date.now() / 1000)
+const as = (uid, token = google, iat = now()) => env.authenticatedContext(uid, { iat, ...token }).firestore()
+const mine = (db, uid = 'sam') => doc(db, 'users', uid)
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-halo',
+    firestore: { rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8') },
+  })
+})
+beforeEach(() => env.clearFirestore())
+after(() => env.cleanup())
+const exists = (path, data = good) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), path), data))
+
+test('people read, change and delete their own document', async () => {
+  const db = as('sam')
+  await assertSucceeds(getDoc(mine(db)))
+  await assertSucceeds(setDoc(mine(db), good))
+  await assertSucceeds(updateDoc(mine(db), { name: '', notes: '' }))
+  await assertSucceeds(getDoc(mine(db)))
+  await assertSucceeds(deleteDoc(mine(db)))
+})
+
+test('nobody reaches the document of someone else', async () => {
+  await exists('users/sam')
+  for (const db of [as('robin'), env.unauthenticatedContext().firestore()]) {
+    await assertFails(getDoc(mine(db)))
+    await assertFails(setDoc(mine(db), good))
+    await assertFails(updateDoc(mine(db), { name: 'x' }))
+    await assertFails(deleteDoc(mine(db)))
+  }
+})
+
+test('nobody can list the users, not even one with a document', async () => {
+  await exists('users/sam')
+  await assertFails(getDocs(collection(as('sam'), 'users')))
+})
+
+test('a password login works only with a confirmed email', async () => {
+  await exists('users/sam')
+  for (const token of [password(false), { firebase: { sign_in_provider: 'password' } }]) {
+    const db = as('sam', token)
+    await assertFails(getDoc(mine(db)))
+    await assertFails(setDoc(mine(db), good))
+    await assertFails(deleteDoc(mine(db)))
+  }
+  await assertSucceeds(getDoc(mine(as('sam', password(true)))))
+})
+
+test('only the listed fields are accepted, with their types and sizes', async () => {
+  const db = as('sam')
+  const { notes, ...missing } = good
+  const bad = [
+    { ...good, token: 'secret' }, { ...good, look: { ...good.look, key: 'secret' } }, missing,
+    { ...good, version: 2 }, { ...good, name: 'x'.repeat(41) }, { ...good, name: 5 },
+    { ...good, notes: 'x'.repeat(6001) }, { ...good, notes: ['x'] },
+    { ...good, look: 'HALO' }, ...['pointer', 'glow', 'speed', 'close_button'].flatMap(key =>
+      [{ ...good, look: { [key]: 'x'.repeat(21) } }, { ...good, look: { [key]: { a: 1 } } }]),
+  ]
+  for (const data of bad) await assertFails(setDoc(mine(db), data))
+  await assertSucceeds(setDoc(mine(db), good))
+  for (const data of bad.filter(d => d !== missing)) await assertFails(setDoc(mine(db), data))
+  // Halo counts characters, and a Hebrew letter must not count twice.
+  for (const letter of ['x', 'א']) {
+    await assertSucceeds(setDoc(mine(db), { ...good, name: letter.repeat(40), notes: letter.repeat(3000), look: {} }))
+    await assertSucceeds(setDoc(mine(db), { ...good, notes: Array(3000).fill(letter).join('\n') }))
+    await assertFails(setDoc(mine(db), { ...good, notes: letter.repeat(3001) }))
+    await assertFails(setDoc(mine(db), { ...good, notes: Array(3001).fill(letter).join('\n') }))
+  }
+})
+
+test('no app reaches anything else, such as its own connections or what lies below its document', async () => {
+  for (const path of ['connections/sam', 'shared/calls', 'users/sam/more/one']) {
+    await exists(path, { a: 1 })
+    const place = doc(as('sam'), path)
+    await assertFails(getDoc(place))
+    await assertFails(setDoc(place, good))
+    await assertFails(deleteDoc(place))
+  }
+})
+
+test('an old login changes what is there, but starts nothing new', async () => {
+  // Firebase gives no new login to a deleted user, and accepts the old one for up to an hour.
+  const old = as('sam', google, now() - 360)
+  await assertFails(setDoc(mine(old), good))
+  await assertSucceeds(setDoc(mine(as('sam')), good))
+  await assertSucceeds(updateDoc(mine(old), { name: 'x' }))
+  await assertSucceeds(deleteDoc(mine(old)))
+  await assertFails(setDoc(mine(old), good))
+})

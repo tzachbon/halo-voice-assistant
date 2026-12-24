@@ -16,6 +16,8 @@ cd halo-voice-assistant/android
 
 Install `android/app/build/outputs/apk/debug/app-debug.apk`. Look for **Halo Dev** and **Halo Controls (Dev)**. The debug app has its own sign-in and can sit next to a release install.
 
+The Halo user (login and sync) needs a Firebase project of your own. Set `HALO_FIREBASE_PROJECT`, `HALO_FIREBASE_APP`, `HALO_FIREBASE_KEY` and `HALO_GOOGLE_CLIENT` before you build. Without them, Halo works and leaves the login out.
+
 ## Check your change
 
 Run every `./gradlew` command in `android/`. CI runs these on every pull request:
@@ -23,6 +25,8 @@ Run every `./gradlew` command in `android/`. CI runs these on every pull request
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 ```
+
+If you changed `firestore.rules` or the sync, also run `npm ci && npm test && npm run sync` in `functions/`. CI does. It needs Node 24 and starts Firebase's emulator, never a real project.
 
 One test class: `./gradlew testDebugUnitTest --tests '*CriticalTest'`.
 

@@ -98,7 +98,7 @@ class PictureTest {
         val account = context.getSharedPreferences("account", android.content.Context.MODE_PRIVATE)
         org.junit.Assume.assumeFalse(account.contains("session"))
         try {
-            setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).commit()
+            setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
             account.edit().putString("session", "test-only").commit()
             androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 Thread.sleep(2_000)

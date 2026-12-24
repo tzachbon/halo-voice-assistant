@@ -3,6 +3,7 @@ plugins { id("com.android.application") }
 android {
     namespace = "inc.fun.joyride"
     compileSdk = 37
+    buildFeatures.resValues = true
     // F-Droid requires the APK signature block to omit Play dependency metadata.
     dependenciesInfo { includeInApk = false }
     // Package native libraries unchanged so builds match with or without the NDK.
@@ -15,6 +16,10 @@ android {
         versionName = "0.13.3"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The public IDs of a Firebase project, for the login. Without them Halo works and leaves the login out.
+        for ((name, variable) in listOf("firebase_project" to "HALO_FIREBASE_PROJECT", "firebase_app" to "HALO_FIREBASE_APP",
+            "firebase_key" to "HALO_FIREBASE_KEY", "google_login_client" to "HALO_GOOGLE_CLIENT"))
+            resValue("string", name, providers.environmentVariable(variable).getOrElse(""))
     }
     sourceSets.named("main") {
         java.directories.add("../kernel/service/src")
@@ -51,6 +56,9 @@ android {
 dependencies {
     implementation("androidx.activity:activity:1.13.0")
     implementation("androidx.browser:browser:1.10.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
+    implementation("com.google.firebase:firebase-auth:25.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
     androidTestImplementation("androidx.test:runner:1.7.0")

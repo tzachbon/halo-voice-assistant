@@ -12,6 +12,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Toast
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.HaloUser
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.Memory
 import inc.`fun`.joyride.Names
@@ -93,7 +94,8 @@ class SkydiveForeground : android.app.Service() {
         }
         if (active != null) return START_NOT_STICKY
         val access = SkydiveWindows.instance
-        if (access?.canCapture != true) { stopSelf(); return START_NOT_STICKY }
+        // Also never with the data of someone who just left.
+        if (access?.canCapture != true || HaloUser.working || HaloUser(this).unfinished) { stopSelf(); return START_NOT_STICKY }
         Diary.open(this)
         Diary.watch(true)
         ax = access
@@ -897,5 +899,10 @@ class SkydiveForeground : android.app.Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
-    override fun onDestroy() { end(); super.onDestroy() }
+    override fun onDestroy() {
+        end()
+        // What the user asked Halo to remember or change.
+        HaloUser.syncSoon(this)
+        super.onDestroy()
+    }
 }

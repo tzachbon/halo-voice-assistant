@@ -101,6 +101,11 @@ class ConversationTest {
         }
     }
 
+    /** Halo's own, but the clock app never opens. */
+    private inner class TestActions(context: Context) : QuickActions(object : android.content.ContextWrapper(context) {
+        override fun startActivity(intent: Intent) { acts.add("${intent.action} ${intent.extras?.run { keySet().sorted().joinToString { "${it.substringAfterLast('.')}=${get(it)}" } }}") }
+    })
+
     @Volatile private var tooOften = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
@@ -175,7 +180,7 @@ class ConversationTest {
                 override fun shutdown() {}
             } },
             plan = { _, briefing -> fake("", "", PlanChat.MODEL, briefing) }, chat = ::fake,
-            phone = { TestPhone(it) }, whatsapp = context.packageName)
+            phone = { TestPhone(it) }, quick = { TestActions(it) }, whatsapp = context.packageName)
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
         context.startForegroundService(Intent(context, SkydiveForeground::class.java))
@@ -240,6 +245,35 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
         // The server had no say after the question.
         assertEquals(1, asked.size)
+    }
+
+    @Test fun aTimerStartsAtOnce() {
+        next("set_timer" to """{"seconds":600}""", "done" to "{}")
+        say("set a timer for ten minutes")
+        hears("Setting a timer for 10 minutes.")
+        assertTrue("$acts", acts.single().startsWith("android.intent.action.SET_TIMER") && "LENGTH=600" in acts.single())
+        SystemClock.sleep(1_500)
+        assertEquals("Nothing was left to do", 1, asked.size)
+    }
+
+    @Test fun whatFollowsATimerStillHappens() {
+        next("set_timer" to """{"seconds":600}""")
+        next("reply" to """{"text":"And now the rest."}""")
+        say("set a timer for ten minutes and tell me the rest")
+        hears("Setting a timer for 10 minutes.")
+        hears("And now the rest.")
+        assertTrue(results, "done. Halo told the user: Setting a timer for 10 minutes." in results)
+    }
+
+    /** The user was clear, so they never have to say it again. */
+    @Test fun aWrongAlarmIsCorrectedWithoutTheUser() {
+        next("set_alarm" to """{"hour":7,"minute":0,"days":["weekdays"]}""")
+        next("set_alarm" to """{"hour":7,"minute":0,"days":["monday","tuesday","wednesday","thursday","friday"]}""", "done" to "{}")
+        say("wake me every weekday at seven")
+        hears("Setting an alarm for 7:00 AM every Monday, Tuesday, Wednesday, Thursday and Friday.")
+        assertEquals("$said", 1, said.size)
+        assertEquals("$acts", 1, acts.size)
+        assertTrue(results, "days is a list of full English names" in results)
     }
 
     @Test fun aNoSendsNothing() {

@@ -41,7 +41,8 @@ internal object Diary {
     }
 
     fun note(what: String) {
-        Log.i("HaloTiming", what)
+        // Not Log.i, which releases leave out. See proguard-rules.pro.
+        Log.println(Log.INFO, "HaloTiming", what)
         val at = LocalDateTime.now()
         runCatching { worker.execute { runCatching { write(what, at) } } }
     }

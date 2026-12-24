@@ -33,12 +33,21 @@ jobs:
           cache: gradle
       # The runner image already has the Android SDK.
       - run: ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
+      # The database rules, and the app's own sync, against Firebase's emulator.
+      - run: npm ci && npm test && npm run sync
+        working-directory: functions
 
   # Slow, so it runs once each time a maintainer adds the label "device tests". Later pushes were not looked at yet, so they need it again.
   device:
     if: github.event.action == 'labeled' && github.event.label.name == 'device tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      # Made up, so the login screens are there to test. The other job builds Halo without a login, as contributors do.
+      HALO_FIREBASE_PROJECT: demo-halo
+      HALO_FIREBASE_APP: 1:1:android:1
+      HALO_FIREBASE_KEY: made-up
+      HALO_GOOGLE_CLIENT: made-up
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

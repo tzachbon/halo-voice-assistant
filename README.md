@@ -10,13 +10,13 @@ Halo is a modified copy of [Joyride](https://github.com/fundotinc/joyride), itse
 
 You need all of these:
 
-- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need no sign-in.
+- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need only your Halo user.
 - **Android 13 or later** on an ARM phone, 32-bit or 64-bit.
 - **To be fine with an experiment.** Halo has been tried on one phone so far. It can misunderstand you or tap the wrong thing. OpenAI doesn't document the ways Halo uses a ChatGPT plan, so it can change or block them at any time.
 
 ## What it shares
 
-Read this before you install. What goes where depends on your two [providers](#providers). Your voice, screen, memory and day go out only during a session.
+Read this before you install. What goes where depends on your two [providers](#providers). Your voice, screen, workflows and day go out only during a session. Your name, memory and look are also synced outside one, if you have a Halo user.
 
 | | Gets |
 |---|---|
@@ -25,19 +25,21 @@ Read this before you install. What goes where depends on your two [providers](#p
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
-- **Outside a session**, Halo contacts OpenAI when you sign in, and your server when you check it or list its models. When you try an online voice, its provider gets the sample sentence.
+- **Outside a session**, Halo contacts Google Firebase when you log in, and to sync your Halo user when you open or leave Halo and after a session. It contacts OpenAI when you sign in, and your server when you check it or list its models. When you try an online voice, its provider gets the sample sentence.
 - **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. The calendar needs your permission.
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
 
 When the phone reads aloud, Halo prefers an online voice if there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **Settings → Phone's voice** for each language you use, and for English, which Halo falls back to. If you set up a voice server, it still gets the English text until you choose **Use my phone's voice** under **Settings → Providers**.
 
-Memory, your ChatGPT sign-in and your servers' API keys are stored only in the app. The sign-in and the keys are encrypted. Signing out deletes the sign-in from the phone, but doesn't end it at OpenAI. Halo has no server, ads or analytics. It keeps a small log on the phone with times, states and error names, never what you say or see. When you ask Halo about itself, such as “why did you stop?”, your provider for vision and intelligence gets the last lines of that log and Halo's settings, without addresses or keys.
+Your **Halo user** is a login with Google or an email address. Halo's Google Firebase project in the USA stores your name, what you asked Halo to remember, and how it looks, so they follow you to another phone. Firebase also keeps your login: your email address, a scrambled password or your Google profile name and picture, and when you logged in. The project's owner can technically read them. Nothing is synced before your email address is confirmed. **Settings → Halo user** logs you out or deletes all of it.
+
+Your ChatGPT sign-in, your servers' API keys and your workflows are stored only in the app. The sign-in and the keys are encrypted. Signing out deletes the sign-in from the phone, but doesn't end it at OpenAI. Halo has no ads or analytics. It keeps a small log on the phone with times, states and error names, never what you say or see. When you ask Halo about itself, such as “why did you stop?”, your provider for vision and intelligence gets the last lines of that log and Halo's settings, without addresses or keys.
 
 ## Install
 
 1. Download `halo-<version>.apk` from the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and open it on your phone.
-2. Open Halo and choose your [providers](#providers). Halo then asks only for what they need: the ChatGPT sign-in, your server, or both.
+2. Open Halo and log in with Google or an email address. If you update from an older version, you can tap **Not now**. Then choose your [providers](#providers). Halo then asks only for what they need: the ChatGPT sign-in, your server, or both.
 3. Tap **Enable app access**, then turn on **Halo Controls** in Accessibility. If Android blocks it, open App info → ⋮ → **Allow restricted settings**, then try again.
 4. On **Make Halo your assistant**, tap **Open assistant settings**, choose Halo and go back. Halo starts and tells you what to say.
 5. If holding the power button still opens the power menu, search Android Settings for **Press & hold power button** and choose **Digital assistant**.
@@ -86,7 +88,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Questions about Halo.** Ask “what can you do?” or “what was the problem?”. Halo looks at its own guide, settings and log, and tells you why it stopped and what you can do.
 - **Memory.** Say “remember…” or “forget…”, or open **Settings → Memory** in Halo. Halo saves at once only what you said yourself after “remember”. Before it saves anything else or deletes a note, it asks you. You can add your name there.
 - **Workflows.** Lead Halo through a task, then say “save this as a workflow called Lunch”. Next time, say “do Lunch”. Until you have your first workflow, Halo offers this itself when a task looks worth keeping. It saves nothing without your yes. Change them under **Settings → Workflows**, or paste an [Agent Skill](https://agentskills.io). Your provider for vision and intelligence gets the names and descriptions in every session, and the steps when they are needed.
-- **Settings.** Say “open your settings” or “make your pointer Comet”, or open Halo and tap **Settings**. Halo can change them for you too, except the ones only you should: sign-in, reset, phone permissions, the default assistant, your memory, your workflows and your providers. Those are locked during a session.
+- **Settings.** Say “open your settings” or “make your pointer Comet”, or open Halo and tap **Settings**. Halo can change them for you too, except the ones only you should: your Halo user, sign-in, reset, phone permissions, the default assistant, your memory, your workflows and your providers. Those are locked during a session.
 - **Start over.** **Settings → Reset Halo** runs setup again or erases everything.
 - **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. With a self-hosted voice, choose the phone's voices and speaking speed under **Settings**. ChatGPT's voice has neither setting.
 - **Screen capture.** Halo needs Halo Controls to take screenshots. If it can't, turn Halo Controls off and on.

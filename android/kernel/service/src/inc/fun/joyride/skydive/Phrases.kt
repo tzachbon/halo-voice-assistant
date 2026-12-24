@@ -53,6 +53,33 @@ internal object Phrases {
     fun opening(app: String) = Line("Opening $app", "פותחים את $app")
     fun noApp(name: String) = Line("I couldn't find an app called $name.", "לא מצאתי אפליקציה בשם $name.")
 
+    val noClock = Line("Your clock app didn't take that.", "אפליקציית השעון לא קיבלה את זה.")
+    fun flashlight(on: Boolean) = if (on) Line("Flashlight on.", "הפנס דולק.") else Line("Flashlight off.", "הפנס כבוי.")
+    val noVolume = Line("Your phone won't let me change the volume right now.", "הטלפון לא נותן לי לשנות את עוצמת הקול כרגע.")
+    val noFlashlight = Line("I can't use the flashlight right now.", "אין לי גישה לפנס כרגע.")
+    private val englishDays = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+    private val hebrewDays = listOf("ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת")
+    /** [days] are Android's, from 1 for Sunday. The time is said as it was set, so a wrong one is noticed. */
+    fun settingAlarm(hour: Int, minute: Int, days: List<Int>): Line {
+        val hebrew = "%d:%02d".format(java.util.Locale.US, hour, minute)
+        val english = "%d:%02d %s".format(java.util.Locale.US, (hour + 11) % 12 + 1, minute, if (hour < 12) "AM" else "PM")
+        fun every(names: List<String>, and: String) = days.map { names[it - 1] }.let { if (it.size < 2) it.joinToString("") else it.dropLast(1).joinToString(", ") + and + it.last() }
+        return when (days.size) {
+            0 -> Line("Setting an alarm for $english.", "מכוונים את השעון המעורר ל-$hebrew.")
+            7 -> Line("Setting an alarm for $english every day.", "מכוונים את השעון המעורר ל-$hebrew בכל יום.")
+            else -> Line("Setting an alarm for $english every ${every(englishDays, " and ")}.", "מכוונים את השעון המעורר ל-$hebrew בכל יום ${every(hebrewDays, " ו")}.")
+        }
+    }
+    fun settingTimer(seconds: Int): Line {
+        val parts = listOf(seconds / 3600, seconds / 60 % 60, seconds % 60)
+        fun time(one: List<String>, many: List<String>, and: String, order: (Int, String) -> String) = parts.indices.filter { parts[it] > 0 }
+            .map { if (parts[it] == 1) one[it] else order(parts[it], many[it]) }
+            .let { if (it.size < 2) it.joinToString("") else it.dropLast(1).joinToString(", ") + and + it.last() }
+        val number = { count: Int, unit: String -> "$count $unit" }
+        return Line("Setting a timer for ${time(listOf("1 hour", "1 minute", "1 second"), listOf("hours", "minutes", "seconds"), " and ", number)}.",
+            "מכוונים טיימר ל${time(listOf("שעה", "דקה", "שנייה"), listOf("שעות", "דקות", "שניות"), " ו", number)}.")
+    }
+
     fun remembered(note: String) = Line("Got it, I'll remember: $note", "הבנתי, אזכור: $note")
     val memoryFull = Line("My memory is full. Ask me to forget something first.",
         "הזיכרון שלי מלא. צריך קודם לבקש ממני לשכוח משהו.")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.PhoneActions
+import inc.`fun`.joyride.QuickActions
 
 /** Turns speech into text. */
 internal interface Ears : AutoCloseable {
@@ -33,6 +34,7 @@ internal class Outside(
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,
     val plan: ((Boolean) -> ChatCredentials, String) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions,
+    val quick: (Context) -> QuickActions = ::QuickActions,
     val whatsapp: String = "com.whatsapp"
 ) {
     companion object { var now = Outside() }

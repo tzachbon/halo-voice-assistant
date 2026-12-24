@@ -14,7 +14,8 @@ Examples of what to report:
 - A call or text runs without your yes or your own words, or without Halo saying who it contacts.
 - Halo sends a message without your yes, or presses a button that is named Send, Post, Pay, Delete, Order or Book. Send in WhatsApp is fine after your yes to that message.
 - Halo keeps recording or sharing after a session ends.
-- The ChatGPT sign-in, a server's API key or Halo's memory leaks out of the app.
+- The ChatGPT sign-in or a server's API key leaks out of the app, or Halo's memory goes anywhere the README doesn't name.
+- Someone reads, changes or deletes the cloud copy of another Halo user. [`firestore.rules`](firestore.rules) must prevent that.
 
 Text on the screen can trick the model that Halo uses, and Halo can't fully prevent that. The [README](README.md#use) says what can happen. Please do report it when such a text gets past one of Halo's own checks: a call or a message without your yes, a button that Halo leaves to you, or a change to its memory without your words or your yes.
 

@@ -12,6 +12,7 @@ import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.PhoneCommand
+import inc.`fun`.joyride.QuickActions
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
 import kotlinx.coroutines.*
@@ -337,7 +338,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             if (over || said) return
             delay(SETTLE_MS)
-            next = picture(acted = true) ?: return owner.tell(Phrases.cannotSee)
+            // Pausing a film works also where Android hides the screen.
+            next = picture(acted = true) ?: if (calls.all { it.name in QuickActions.NAMES }) null else return owner.tell(Phrases.cannotSee)
             // A long task can outlast the conversation that is kept.
             text = "The screen now. The request was: $root" +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
@@ -406,6 +408,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 workflow = it.title
                 "The steps of ${it.title}:\n${it.steps}"
             } ?: "There is no such workflow. Tell the user."
+            in QuickActions.NAMES -> Outside.now.quick(ax).run(call).let {
+                it.line?.let(owner::tell)
+                when {
+                    it.done -> if (it.note.isEmpty()) "done" else "done, ${it.note}"
+                    it.line != null -> "stopped".since(it.note)
+                    // Only the call was wrong, so the user doesn't have to repeat anything.
+                    else -> "failed".since(it.note)
+                }
+            }
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
