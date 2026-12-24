@@ -110,6 +110,77 @@ class LiveTurnsTest {
         assertEquals(listOf("Go back" to "", "Go back and tell me the time" to ""), work)
     }
 
+    /** A repeat can come after another request began the same way. */
+    @Test fun everyEarlyRequestIsRemembered() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        fire(5_000)
+        turn("turn.created", "t2")
+        handover("d2", "t2", "Go home")
+        fire(5_000)
+        assertEquals(listOf("Go back" to "", "Go home" to ""), work)
+        handover("d3", "t1", "Go back")
+        handover("d4", "t2", "Go home")
+        assertEquals(2, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d3"), closed("d4")))
+        handover("d5", "t1", "Go back and tell me the time")
+        assertEquals("Go back and tell me the time" to "", work.last())
+    }
+
+    /** The time of the last sentence must not run out on this one, also when neither has an ID. */
+    @Test fun everySentenceGetsItsOwnFiveSeconds() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "")
+        handover("d1", "", "Go back")
+        turn("turn.done", "", "go back")
+        turn("turn.created", "")
+        handover("d2", "", "Go home")
+        val (first, second) = timers.filter { it.first == 5_000L }
+        first.second()
+        assertEquals(listOf("go back" to "go back"), work)
+        second.second()
+        assertEquals("Go home" to "", work.last())
+        assertEquals(2, work.size)
+    }
+
+    /** The words of "go home" are not those of the mail, and Halo would go home once more. */
+    @Test fun aLateRequestDoesNotGetOtherWords() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        handover("d1", "t2", "Return to the start page of the phone")
+        turn("turn.done", "t2", "go home")
+        handover("d2", "t1", "Read the mail")
+        assertEquals(listOf("Return to the start page of the phone" to "", "Read the mail" to ""), work)
+    }
+
+    /** The model did it in other words, and the voice hands it over once more. */
+    @Test fun aSimpleSentenceThatTheModelDidIsNotRepeated() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back to the previous screen")
+        turn("turn.done", "t1", "go back")
+        handover("d2", "t1", "Go back to the previous screen")
+        turn("turn.created", "t2")
+        handover("d3", "t1", "Go back")
+        assertEquals(listOf("Go back to the previous screen" to ""), work)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+    }
+
+    @Test fun aRequestInTwoPartsStaysWhole() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        handover("d2", "t1", "Tell the time")
+        assertTrue(work.isEmpty())
+        turn("turn.done", "t1", "go back and tell me the time")
+        assertEquals(listOf("go back and tell me the time\n(The voice model understood: Go back\nTell the time)" to "go back and tell me the time"), work)
+        turns.done()
+        assertEquals(listOf(1, 1), listOf(closed("d1"), closed("d2")))
+    }
+
     /** The simple one still waits for its own sentence. */
     @Test fun aSimpleRequestSurvivesALateOne() {
         turns.simple = { Instant.read(it) != null }
