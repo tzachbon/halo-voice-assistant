@@ -558,6 +558,10 @@ class SkydiveForeground : android.app.Service() {
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false
+        if ((button.app ?: window.app) !in Look(this).sendApps) {
+            why = "Halo presses Send only in the apps that the user chose, and this app is not one of them. The user can add it in the Halo app under Settings, Send after your yes"
+            return false
+        }
         // A button without a clear name could belong to a form, such as one with a card number.
         if (!Critical.writes(label) && chat.fields != 1) return false
         if (now.texts.any { it.id == chat.window && (it.cut || it.priced) } || Critical.money(chat.typed) || Critical.numbered(chat.typed)) return false

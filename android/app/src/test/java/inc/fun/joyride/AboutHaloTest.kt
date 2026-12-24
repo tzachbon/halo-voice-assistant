@@ -11,7 +11,7 @@ class AboutHaloTest {
     @Test fun theGuideIsASkillAndNamesEverySetting() {
         val guide = AboutHalo.guide(File(root, "android/app/src/main/assets/skills/about-halo/SKILL.md").readText())
         val names = Regex("<string name=\"([^\"]+)\"[^>]*>(.*)</string>").findAll(File(root, "android/app/src/main/res/values/strings.xml").readText()).associate { it.groupValues[1] to it.groupValues[2] }
-        for (setting in listOf("providers", "memory", "workflows", "phone_voice", "setting_speed", "setting_pointer", "setting_glow", "setting_button", "phone_access", "default_assistant", "sign_out", "reset")) {
+        for (setting in listOf("providers", "memory", "workflows", "phone_voice", "setting_speed", "setting_pointer", "setting_glow", "setting_button", "phone_access", "send_apps", "default_assistant", "sign_out", "reset")) {
             val name = names.getValue(setting).replace('\u2019', '\'')
             assertTrue(name, name in guide)
         }

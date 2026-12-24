@@ -93,7 +93,7 @@ internal object Critical {
     // These are also "the time", "which" and "the device", so they only count at the start.
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
-    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
+    private val phrases = ("check out now|check out with|go to checkout|proceed to checkout|tap to pay|continue to pay|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
         "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
@@ -114,20 +114,23 @@ internal object Critical {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
         texts.singleOrNull()?.takeIf { '?' in it && ", " in it }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
         // A price or a number beside the name doesn't make it a row.
-        fun amount(text: String) = Names.words(text).filter { it.any(Char::isLetter) }.let { if (it.take(2) == listOf("order", "total")) it.drop(1) else it }.all { it in amounts || code(it) }
+        fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
+            .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
         val named = texts.filterNot(::amount)
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) } ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".
-            texts.any { amount(it) && money(it) } && named.any(::of) || named.any(::pays)
+            // "12.30" beside a chat is a time.
+            texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any(::of) || named.any(::pays)
     }
 
     private val opening = words("agree confirm accept continue review proceed finish אישור אשר המשך סיים סיום")
     private val paid = words("pay שלם שלמי שלמו לשלם")
-    /** "Save and pay" is a button wherever it stands. "Go and buy milk" is what someone wrote, and "Continue and buy" is not. */
+    /** "Save and pay" is a button wherever it stands. "Go and pay rent" is what someone wrote, and "Continue and buy" is not. */
     private fun pays(text: String) = Names.words(text.replace("&", " and ")).let { all ->
-        fun counts(word: String) = word in paid || all[0] in opening && (word in joined || word in plain)
-        all.size <= LONGEST && all.firstOrNull() !in asking && (1 until all.size).any { i -> all[i - 1] == "and" && counts(all[i]) || and(all[i]).let { it != all[i] && counts(it) } }
+        // "בריא ושלם" is "safe and sound".
+        fun counts(i: Int, word: String) = all[0] in opening && (word in joined || word in plain) || word in paid && i == all.lastIndex && all[i - 1] !in setOf("בריא", "בריאה")
+        all.size <= LONGEST && all.firstOrNull() !in asking && (1 until all.size).any { i -> all[i - 1] == "and" && counts(i, all[i]) || and(all[i]).let { it != all[i] && counts(i, it) } }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
@@ -187,8 +190,11 @@ internal object Critical {
     private val pieces = Regex("\\p{L}+|\\d+")
     private val cents = Regex("\\d[\\d,.\\s]*[.,]\\d{2}")
     private val date = Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{2}")
+    private val time = Regex("\\d{1,2}\\.\\d{2}")
     /** Whether [word] is a currency, also in small letters. */
     private fun code(word: String) = word.uppercase().let { it in codes && it !in doubled }
+    /** The same for every way to write one beside a number. */
+    private fun currency(word: String) = code(word) || word in doubled || word in local || word.lowercase().let { it in spoken || it in coins }
 
     /**
      * Whether [text] names an amount of money, also inside a sentence such as "You send $50". A page that shows one may send that, and not only a message.
@@ -201,16 +207,16 @@ internal object Critical {
         val all = pieces.findAll(plain).map { it.value }.toList()
         // What stands right before or after a number.
         val beside = all.filterIndexed { i, _ -> all.getOrNull(i - 1)?.first()?.isDigit() == true || all.getOrNull(i + 1)?.first()?.isDigit() == true }
-        return all.any { it.lowercase() in coins || it.lowercase() in sums } || beside.any { code(it) || it in doubled || it in local || it.lowercase() in spoken } ||
+        return all.any { it.lowercase() in coins || it.lowercase() in sums } || beside.any(::currency) ||
             cents.matches(plain) && !date.matches(plain)
     }
 
     /** Whether one of the fields in [typed] holds only a number, which can be an amount. */
     fun numbered(typed: String) = typed.lines().any { line -> line.any(Char::isDigit) && line.none(Char::isLetter) }
 
-    private val paying = words("money cash payment payments funds tip gift")
-    /** Whether what an app calls a button inside, such as "compose send", says no more than that it sends. */
-    fun hidden(name: String) = Names.words(name).filterNot { it in sending }.let { rest -> rest.none { it in paying } && !of(rest.joinToString(" ")) }
+    private val neutral = words("compose composer chat conversation message messages msg text input entry prompt arrow up view container layout wrapper bar box ic img")
+    /** Whether what an app calls a button inside, such as "compose send", says no more than that it sends. Anything unknown, such as "send crypto", is the user's. */
+    fun hidden(name: String) = Names.words(name).all { it in sending || it in neutral }
 
     /** Whether this is the whole name of the button that sends a message in WhatsApp. "Send money" and "Send $" are not. */
     fun sends(label: String) = label.trim().lowercase() in setOf("send", "שלח", "שליחה", "לשלוח")

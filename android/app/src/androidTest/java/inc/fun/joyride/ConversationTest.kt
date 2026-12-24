@@ -134,6 +134,8 @@ class ConversationTest {
         Look(context).run {
             voice = if (live) Provider.CHATGPT else Provider.SELF
             if (name.methodName.startsWith("plan")) brain = Provider.CHATGPT
+            // The page of these tests plays a messaging app.
+            sendApps = setOf(context.packageName)
         }
         val direct = Outside().live
         Outside.now = Outside(
@@ -197,7 +199,7 @@ class ConversationTest {
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
-        look.edit().putString("voice", voiceBefore).commit()
+        look.edit().putString("voice", voiceBefore).remove("send_apps").commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
@@ -607,6 +609,25 @@ class ConversationTest {
         hears(Phrases.screenChanged.english)
         settled()
         assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Any app can call a button Send, also one that sends money. */
+    @Test fun aSendInAnAppThatNobodyChoseIsTheUsers() {
+        Look(context).sendApps = emptySet()
+        page()
+        val (x, y) = at("")
+        for ((label, call) in listOf("Send" to tap("Send"), "" to ("tap_critical" to """{"x":$x,"y":$y}"""))) {
+            said.clear()
+            next(call)
+            say("send it")
+            waitFor("the handover") { handed(label) }
+            settled()
+            assertNull(card())
+            assertTrue("$pressed", pressed.isEmpty())
+        }
+        next("done" to "{}")
+        say("why")
+        waitFor("the reason") { "Send after your yes" in results }
     }
 
     /** That Send may send the money and not only the text. */

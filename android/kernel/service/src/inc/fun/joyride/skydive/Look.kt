@@ -55,6 +55,11 @@ internal class Look(private val context: Context) {
         get() = pick<CloseButton>(store.getString("close_button", null)) ?: if (chip) CloseButton.OFF else CloseButton.ON
         set(value) = store.edit().putString("close_button", value.name).apply()
 
+    /** The apps where Halo may press Send after a yes. In any other, such as one that sends money, that tap is the user's. */
+    var sendApps: Set<String>
+        get() = store.getStringSet("send_apps", null)?.toSet() ?: MESSENGERS
+        set(value) = store.edit().putStringSet("send_apps", value).apply()
+
     /** Stays on ChatGPT until the user's server has an address and a model. */
     var brain: Provider
         get() = if (server.enabled) Provider.SELF else Provider.CHATGPT
@@ -110,6 +115,12 @@ internal class Look(private val context: Context) {
     }
 
     companion object {
+        // Messages, mail and assistants. No browsers, because any page can call a button Send.
+        private val MESSENGERS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram",
+            "org.thoughtcrime.securesms", "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.google.android.apps.dynamite", "com.facebook.orca",
+            "com.instagram.android", "com.discord", "com.Slack", "com.microsoft.teams", "com.viber.voip", "jp.naver.line.android", "com.google.android.gm", "com.microsoft.office.outlook",
+            "com.openai.chatgpt", "com.anthropic.claude", "com.google.android.apps.bard")
+
         inline fun <reified E : Enum<E>> pick(value: String?): E? =
             enumValues<E>().firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
     }
