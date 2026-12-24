@@ -100,6 +100,16 @@ class LiveTurnsTest {
         assertEquals(1, closed("d2"))
     }
 
+    /** After five seconds the first part began, and then the user still said more. */
+    @Test fun theRestOfALongSentenceStillCounts() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        fire(5_000)
+        handover("d2", "t1", "Go back and tell me the time")
+        assertEquals(listOf("Go back" to "", "Go back and tell me the time" to ""), work)
+    }
+
     /** The simple one still waits for its own sentence. */
     @Test fun aSimpleRequestSurvivesALateOne() {
         turns.simple = { Instant.read(it) != null }
@@ -142,8 +152,15 @@ class LiveTurnsTest {
         turn("turn.created", "t1")
         handover("d1", "t1", "Go home")
         assertTrue(work.isEmpty())
+        // Another one in its place waits no longer than the first would have.
+        handover("d1b", "t1", "Go home")
+        assertEquals(1, timers.count { it.first == 5_000L })
         fire(5_000)
         assertEquals(listOf("Go home" to ""), work)
+        // The same again is a repeat, and more than that is not.
+        handover("d1c", "t1", "Go home, please")
+        assertEquals(1, work.size)
+        assertEquals(1, closed("d1c"))
         // The model already did it.
         turn("turn.done", "t1", "Go home")
         assertEquals(1, work.size)

@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.Names
 import org.json.JSONArray
 import org.json.JSONObject
@@ -140,6 +141,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private var turn = ""
     // Turns that Halo dealt with as a whole sentence. The voice model can hand them over again, also much later.
     private val dealt = mutableSetOf<String>()
+    // A turn whose simple request began before its sentence ended, and that request.
+    private var released: Pair<String, Instant?>? = null
 
     private var said = ""
     private var waiting: Pair<String, String>? = null
@@ -233,6 +236,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 greeted = true
                 // Without an ID, it stands only for the last turn.
                 dealt.remove("")
+                if (released?.first == "") released = null
                 talking = true
                 turn = event.optJSONObject("turn")!!.optString("id")
                 talks(true)
@@ -267,13 +271,15 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 // It can come 15 seconds after its sentence, when the user has already said something else.
                 val late = from != turn
                 when {
-                    handled || from in dealt -> drop(id)
+                    // The sentence can still go on, so only the same request again is a repeat.
+                    handled || from in dealt || released != null && released == from to Instant.read(text) -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
                     asking() || pending() -> { hold(id, text); early = false }
                     talking && !started && !late && simple(text) -> {
                         hold(id, text)
+                        // Another one in its place does not get more time.
+                        if (!early) later(END_MS) { if (early && turn == from) release() }
                         early = true
-                        later(END_MS) { if (early && waiting?.first == id) release() }
                     }
                     else -> {
                         // This one says more about the same sentence.
@@ -336,6 +342,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         early = false
         val (id, request) = waiting ?: return
         waiting = null
+        released = turn to Instant.read(request)
         start(id, text ?: request)
     }
 

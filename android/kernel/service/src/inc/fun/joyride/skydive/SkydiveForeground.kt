@@ -714,9 +714,11 @@ class SkydiveForeground : android.app.Service() {
         wish.taught(app, Memory(this).notes + Skills(this).all().flatMap { listOf(it.title, it.description) }) ||
             page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
 
-    /** The user asked for this key in their own words, so it needs no picture first. */
+    /** The user asked for this key in their own words, so it needs no picture first. False on a screen that Halo leaves to the user, such as a password. */
     internal fun press(key: String): Boolean {
         if (active !== this) return false
+        observe()
+        if (target == null) return false
         controls?.work()
         unmark.run()
         controls?.dismissGreeting()
