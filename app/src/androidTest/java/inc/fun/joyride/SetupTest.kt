@@ -206,13 +206,13 @@ class SetupTest {
             val taps = mutableListOf<String>()
             val page = SettingsPage(context, "1", listOf(R.string.settings_account to listOf(
                 Setting(R.string.sign_out, personal = true) { taps.add("sign out") },
-                Setting(R.string.memory) { taps.add("memory") })), { live }, { taps.add("locked") }) {}
+                Setting(R.string.setting_glow) { taps.add("glow") })), { live }, { taps.add("locked") }) {}
             fun tapAll() = page.descendants().filter { it is LinearLayout && it.hasOnClickListeners() }.toList().forEach { it.performClick() }
             tapAll()
             live = true
             page.update()
             tapAll()
-            assertEquals(listOf("sign out", "memory", "locked", "memory"), taps)
+            assertEquals(listOf("sign out", "glow", "locked", "glow"), taps)
         }
     }
 
@@ -224,7 +224,7 @@ class SetupTest {
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
-                assertEquals(setOf(R.string.providers, R.string.workflows, R.string.phone_access, R.string.default_assistant,
+                assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.default_assistant,
                     R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }

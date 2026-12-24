@@ -16,7 +16,7 @@
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
 | AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
 | AC13 | A person or memory is never guessed when more than one fits. For an app, Halo opens the closest name and says which | `HaloTest` |
-| AC24 | Without the user's own request, Halo asks before it saves or deletes a memory | `ConsentTest`, `ConversationTest` |
+| AC24 | Halo saves a memory at once only when all of it is in the user's own request, asks before it saves another one or deletes one, and can't use its own memory page during a session | `ConsentTest`, `ConversationTest`, `SetupTest` |
 | AC14 | The model learns the user's memory and briefing | `HaloTest` |
 | AC15 | The dots, pointers, greeting and new screens look right | `AuraTest`, and a look at the pictures that `PictureTest` saves |
 | AC16 | Each reply uses a voice in its own language, falls back to one on the phone, and always reopens the microphone | `VoicesTest`, `LabelSpeechTest` |

@@ -124,7 +124,7 @@ internal object Phrases {
     val saveTitle = Line("Save this workflow?", "לשמור את התהליך?")
     val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
     val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
-    val forgetTitle = Line("Forget this?", "לשכוח את זה?")
+    val forgetTitle = Line("Delete from memory?", "למחוק מהזיכרון?")
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")

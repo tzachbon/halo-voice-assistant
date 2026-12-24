@@ -73,6 +73,8 @@ internal object Critical {
         "הזמן" to "שלי שלך שנותר הנותר עבר שעבר", "הזמיני" to "", "הסר" to "", "הסרה" to "", "הסרת" to "", "להסיר" to "", "איפוס" to "", "אשר" to "", "אשרי" to "", "שריין" to "",
         "התקשר" to "", "התקשרי" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
+    // Such as "Total ₪89", "89 ש״ח" or "3 items".
+    private val amounts = words("total nis ils usd eur gbp dollar dollars shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
     private val belongs = words("a an the this your my all")
     // In front of such a word these make it a noun.
     private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio speed כל מה זה")
@@ -102,12 +104,12 @@ internal object Critical {
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
         // A price or a number beside the name doesn't make it a row.
-        val named = texts.filter { it.any(Char::isLetter) }
+        val named = texts.filterNot { text -> Names.words(text).filter { it.any(Char::isLetter) }.all(amounts::contains) }
         return named.size == 1 && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
-    private val granting = words("allow activate אישור לאשר לאפשר הפעלה")
+    private val granting = words("allow activate אישור לאשר לאפשר")
     /** Whether a button in Android's settings lets an app do more. */
     fun grants(label: String) = Names.words(label).firstOrNull() in granting
 
@@ -116,8 +118,8 @@ internal object Critical {
         val all = Names.words(label).filter { it.any(Char::isLetter) }
         // "Slide to pay" pays.
         val slider = all.firstOrNull() in sliding
-        // "Yes, delete" deletes.
-        val words = if (slider) all.drop(1).dropWhile(ways::contains) else all.dropWhile { it == "yes" || it == "כן" }
+        // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.
+        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (anywhere) all.dropWhile { it == "yes" || it == "כן" } else all
         if (words.isEmpty()) return false
         val short = words.size <= LONGEST
         // "Place my order" is "place order".

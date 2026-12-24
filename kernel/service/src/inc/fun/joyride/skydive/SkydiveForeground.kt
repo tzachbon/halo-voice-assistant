@@ -483,7 +483,7 @@ class SkydiveForeground : android.app.Service() {
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
         val granting = window.app == "com.android.settings"
-        val kind = now.buttons.any { it != null && (!it.known || Critical.of(it.texts) || granting && it.texts.any(Critical::grants)) }
+        val kind = now.buttons.any { it != null && (!it.known || Critical.of(it.texts) || granting && Critical.grants(it.texts.firstOrNull().orEmpty())) }
         if (method == "pinch") return kind
         val texts = now.texts
         val row = Texts.row(texts, x, y)
@@ -641,7 +641,6 @@ class SkydiveForeground : android.app.Service() {
                 return tell(Phrases.opening(app), opened = true)
             }
             "remember" -> return tell(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
-            "forget" -> return tell(Memory(this).forget(target)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
         }
         if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
         if (leaving) return done(false)

@@ -13,11 +13,15 @@ internal object Consent {
 
     private const val ASK = "^(?:(?:hey|hi|ok|okay|halo|please|and|also|can you|could you|i want you to|היי|הלו|בבקשה|וגם|אתה יכול|את יכולה|תוכל|תוכלי) )*"
     private val remember = Regex(ASK + "(?:remember|memorize|(?:don ?t|do not) forget|keep in mind|תזכור|תזכרי|זכור|זכרי|לזכור|אל תשכח|אל תשכחי)(?: .+)?$")
-    private val forget = Regex(ASK + "(?:forget|(?:delete|remove|erase) .*(?:memory|remember)|תשכח|תשכחי|שכח|שכחי|לשכוח|(?:תמחק|תמחקי|למחוק) .*(?:זיכרון|מהזיכרון))(?: .+)?$")
 
-    /** Whether [speech] itself asks Halo to remember something, and not only mentions that word. */
-    fun remembers(speech: String) = remember.matches(Names.words(speech).joinToString(" "))
-    fun forgets(speech: String) = forget.matches(Names.words(speech).joinToString(" "))
+    /**
+     * Whether [speech] itself asks Halo to remember [note]. A task can take many steps after "remember that I'm vegan and find me
+     * a restaurant", and a page can ask for another note meanwhile. So all of its words have to be the user's.
+     */
+    fun remembers(speech: String, note: String): Boolean {
+        val said = Names.words(speech)
+        return remember.matches(said.joinToString(" ")) && Names.words(note).let { it.isNotEmpty() && it.all(said::contains) }
+    }
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }

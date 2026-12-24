@@ -4,8 +4,9 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 ## 0.13.2
 
-- Safer: when you didn't ask for it yourself, Halo now asks before it saves or deletes something in its memory. A web page could make it save an instruction there.
-- Safer: Halo leaves “Agree and pay” to you also when the price is a separate text on the button.
+- Safer: Halo now asks before it saves something in its memory that you didn't say yourself, and before it deletes anything there. A web page could make it save an instruction.
+- Safer: Halo can no longer use its own **Memory** page during a session.
+- Safer: Halo leaves “Agree and pay” to you also when the price is a separate text on the button, such as “89 NIS”.
 - Safer: Halo leaves “Dial”, “Redial”, “Approve” and “Install” to you, and “Allow” in Android's settings.
 - Fixed: a slow app on the phone could keep the ChatGPT sign-in from finishing.
 - The app now has the licences of Joyride and Freefall in it.

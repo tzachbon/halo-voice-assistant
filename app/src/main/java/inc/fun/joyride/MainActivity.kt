@@ -725,10 +725,10 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.providers, { if (look.brain == look.voice) look.brain.label else "${look.brain.label} + ${look.voice.label}" }, personal = true) {
                     openProviders()
                 },
-                Setting(R.string.memory, { memory.notes.size.let { if (it == 0) getString(R.string.empty) else resources.getQuantityString(R.plurals.notes, it, it) } }) {
+                // Halo asks before it saves one of these two, so it must not write one here by itself.
+                Setting(R.string.memory, { memory.notes.size.let { if (it == 0) getString(R.string.empty) else resources.getQuantityString(R.plurals.notes, it, it) } }, personal = true) {
                     editMemory()
                 },
-                // Halo asks before it saves one, so it must not write one here by itself.
                 Setting(R.string.workflows, { Skills(this).all().size.let { if (it == 0) getString(R.string.none) else it.toString() } }, personal = true) {
                     showWorkflows()
                 }),

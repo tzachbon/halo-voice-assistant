@@ -173,13 +173,13 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("call", "Call a contact or number", "who" to "string"),
             tool("sms", "Send a text message to a contact or number", "who" to "string", "message" to "string"),
             tool("whatsapp", "Write to a contact on WhatsApp. After the user says yes, Halo opens the chat with the message in it", "who" to "string", "message" to "string"),
-            tool("remember", "Remember something, or how to behave, when the user asks", "note" to "string"),
+            tool("remember", "Remember something, or how to behave, when the user asks. note: only words that the user said. Call it after the rest of the request", "note" to "string"),
             tool("offer_to_remember", "Offer to remember something the user mentioned. note: a few words without I or the user, such as: allergic to peanuts", "note" to "string"),
             tool("use_workflow", "Load the steps of a workflow or skill", "name" to "string"),
             tool("save_workflow", "Save a task as a workflow. title: a short name in the user's language. description: one sentence on what it does and when to use it. " +
                 "asked: whether the user asked for this", "title" to "string", "description" to "string", "steps" to "string", "asked" to "boolean"),
             tool("delete_workflow", "Delete a workflow, only when the user asks", "name" to "string"),
-            tool("forget", "Forget something the user takes back", "words" to "string"),
+            tool("forget", "Forget something the user takes back. Halo asks the user first. Call it after the rest of the request", "words" to "string"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
                 "glow: calm, normal or vivid. speed: slow, normal or fast. close button, a small × at the edge: on or off.", "setting" to "string", "value" to "string"),
             tool("reply", "Say one short sentence to the user: an answer, a question or the result", "text" to "string"),
