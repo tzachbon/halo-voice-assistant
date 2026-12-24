@@ -46,6 +46,7 @@ class SkydiveForeground : android.app.Service() {
         private val current = MutableStateFlow<SkydiveForeground?>(null)
         val session = current.asStateFlow()
         val active get() = current.value
+        private const val UNHEARD_MS = 10_000L
     }
     private val main = Handler(Looper.getMainLooper())
     private val timing by lazy { JSONObject(assets.open("skydive/timing.json").bufferedReader()
@@ -185,8 +186,8 @@ class SkydiveForeground : android.app.Service() {
         // The card stays, and can still be tapped.
         if (value) {
             confirmation.drop()
-            // The question may never be read now.
-            if (card != null) again(late, Confirmation.ANSWER_MS)
+            // The question may never be read now. Another mute gives no more time. While it is being read, the time starts after that.
+            if (card != null && reading == null) expire(minOf(lateAt, SystemClock.uptimeMillis() + Confirmation.ANSWER_MS))
         }
         microphone?.mute(value)
         getSystemService(NotificationManager::class.java)!!.notify(1, notification(true))
@@ -246,13 +247,19 @@ class SkydiveForeground : android.app.Service() {
     /** Whether that is a call. */
     internal val calling get() = (spoken.next as? PhoneCommand)?.verb == "call"
     // Nothing came of what the user began to say, such as after a mute. It could have been a no.
-    private val unheard = Runnable { if (spoken.pending) cancel(); spoken.talking(false) }
+    // Whatever is announced later still waits, until it is known that they are done.
+    private val unheard = object : Runnable {
+        override fun run() {
+            if (spoken.pending) cancel()
+            main.postDelayed(this, UNHEARD_MS)
+        }
+    }
     /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
     internal fun spoke() {
         agreed = ""
         spoken.talking(true)
         main.removeCallbacks(unheard)
-        main.postDelayed(unheard, 10_000)
+        main.postDelayed(unheard, UNHEARD_MS)
     }
     internal fun rested() {
         main.removeCallbacks(unheard)
@@ -285,9 +292,11 @@ class SkydiveForeground : android.app.Service() {
         if ((card == null || spoke) && confirmation.drop() && active === this) say(if (card == null) Phrases.noAnswer else Phrases.needsTap)
     }
 
-    private fun again(run: Runnable, ms: Long) {
-        main.removeCallbacks(run)
-        main.postDelayed(run, ms)
+    private var lateAt = 0L
+    private fun expire(at: Long) {
+        lateAt = at
+        main.removeCallbacks(late)
+        main.postAtTime(late, at)
     }
 
     private var card: Card? = null
@@ -328,7 +337,7 @@ class SkydiveForeground : android.app.Service() {
         }
         moved()
         // Longer than it takes to read it. Once it was read, the time starts again.
-        main.postDelayed(late, Confirmation.ANSWER_MS + (next.text.length + next.title.english.length + next.place.length) * 100L)
+        expire(shownAt + Confirmation.ANSWER_MS + (next.text.length + next.title.english.length + next.place.length) * 100L)
     }
 
     private val hearing get() = peer?.hears == true && muted == false
@@ -381,7 +390,7 @@ class SkydiveForeground : android.app.Service() {
             if (asked.current) read(line) { read ->
                 if (reading === line) reading = null
                 // Also when only a tap counts, such as after a mute.
-                if (active === this && card === mine) again(late, Confirmation.ANSWER_MS)
+                if (active === this && card === mine) expire(SystemClock.uptimeMillis() + Confirmation.ANSWER_MS)
                 if (active === this && asked.current) {
                     if (read) asked.read() else asked.unread()
                     if (!read) say(Phrases.needsTap)
@@ -491,7 +500,9 @@ class SkydiveForeground : android.app.Service() {
             // A swipe can start on such a button. One that ends on it presses it, however long it is, and so does one that ends just beside it.
             val beside = ViewConfiguration.get(this).scaledTouchSlop * 3
             return kind != null && (phase == "down" ||
-                Rect(button!!.spot).apply { inset(-beside, -beside) }.contains(onScreen(p.optInt("to_x"), w, screen.width()), onScreen(p.optInt("to_y"), h, screen.height())))
+                Rect(button!!.spot).apply { inset(-beside, -beside) }
+                    // Where the finger really lifts. It never leaves the screen.
+                    .contains(onScreen(p.optInt("to_x"), w, screen.width()).coerceIn(0, screen.width() - 1), onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1)))
         }
         if (kind == null && wanted.isEmpty()) return false
         flagged = null
@@ -507,12 +518,16 @@ class SkydiveForeground : android.app.Service() {
         }
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(window.app, 0)).toString() }.getOrDefault(window.app)
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
-        // What a model writes never names another amount than the button does.
-        fun fits(text: String, numbers: Set<String>) = Critical.amounts(label).let { it.isEmpty() || it.containsAll(numbers) } &&
-            LiveTurns.currencies(label).let { it.isEmpty() || it.containsAll(LiveTurns.currencies(text)) }
+        // What a model writes never names another amount than the button does, or than the page when the button has none.
+        val page = Texts.page(texts)
+        val named = Critical.amounts(label)
+        val amounts = named.ifEmpty { page.flatMap { Critical.amounts(it) }.toSet() }
+        val coins = LiveTurns.currencies(label).ifEmpty { page.flatMap { LiveTurns.currencies(it) }.toSet() }
+        fun fits(text: String, numbers: Set<String>) = Critical.within(amounts, numbers) && (coins.isEmpty() || coins.containsAll(LiveTurns.currencies(text)))
         val details = p.optString("details").ifBlank { flag?.text.orEmpty() }.trim().takeIf { fits(it, Critical.prices(it)) }.orEmpty()
         // When Android knows what this button does, Halo asks in its own words. A model's question is then only a detail.
-        val honest = fits(wanted, Critical.amounts(wanted))
+        // "Book a table for 2?" names no amount, and "Pay 900?" does.
+        val honest = fits(wanted, if (named.isNotEmpty() || Critical.asks(wanted) == Critical.PAY) Critical.amounts(wanted) else Critical.prices(wanted))
         val shown = if (kind == null && honest) Line(wanted, wanted) else Phrases.press(kind, label)
         val deed = kind ?: Critical.asks(wanted)
         val extra = wanted.takeIf { kind != null && honest }.orEmpty()
@@ -521,10 +536,10 @@ class SkydiveForeground : android.app.Service() {
         // The card shows everything typed, except for a payment or a deletion. There it can be a whole form with a card number, and it is only compared.
         val text = text(message || deed != Critical.PAY && deed != Critical.DELETE)
         val yes = Phrases.yes(kind, label)
-        val tap = Tap(method, JSONObject(p.toString()), window, button, fields, Texts.page(texts), row, SystemClock.uptimeMillis())
+        val tap = Tap(method, JSONObject(p.toString()), window, button, fields, page, row, SystemClock.uptimeMillis())
         if (touch) controls?.point(x.toFloat(), y.toFloat(), false)
         Diary.note("critical ${kind?.name?.lowercase() ?: "flagged"}")
-        ask(Phrases.aloud(shown, app, text(message), if (kind == null || Names.words(label).size > 1) label else ""),
+        ask(Phrases.aloud(shown, app, text(message), if (kind == null || !Critical.says(shown.english, label)) label else ""),
             Question(false, null, "The user said yes, and Halo pressed the button${if (label.isEmpty()) "" else " \"$label\""}.",
                 { Consent.approves(it, deed, if (kind == null) wanted else label) }) { done -> press(tap, yes, done) },
             // The app and the button come from Android, so the user can check what the model wrote.

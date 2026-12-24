@@ -2,6 +2,21 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.5
+
+- Safer: a swipe that ends beyond the edge of the screen can no longer press a button like Pay there.
+- Safer: Halo asks again when two amounts on the page changed places, or when the time of a booking changed.
+- Safer: with ChatGPT's voice, a message with an emoji needs a tap, because the voice skips it.
+- Safer: Halo now reads the button's name for “Subscribe” and “Buy” too, and leaves out a model's “$.50” for a button that says “$50”.
+- Safer: a question also closes when ChatGPT's voice says something else after words of yours that were no answer.
+- Safer: Halo leaves out an amount from the model that isn't on the page, and also asks before long buttons such as “Confirm and pay with Google Pay”.
+- Safer: an announced call or text also waits when you talk for more than 10 seconds.
+- Fixed: Halo couldn't tap beside a number that keeps changing, such as the progress of a download.
+- Fixed: muting while a question was read could close its card too early.
+- Fixed: a ChatGPT sign-in that was left open in the browser could keep Halo from starting for almost three minutes, also with your own server for both.
+- Fixed: muting again and again kept a card open.
+- A voice server that answers with `audio/L16` is no longer used, because its sound would be noise. Halo asks for `pcm`.
+
 ## 0.11.4
 
 - Safer: while you talk, an announced call or text waits. “Stop” counts even when you finish saying it after the 2.5 seconds are over.

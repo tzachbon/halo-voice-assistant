@@ -58,6 +58,18 @@ class CriticalTest {
         assertFalse(Texts.alike("Order 123", "Order 456", 60_000))
         assertFalse(Texts.alike("Alarm 07:00", "Alarm 08:00", 10_000))
         assertTrue(Texts.alike("Now 10:29", "Now 10:30", 1_000))
+        // The same amounts in other places, a booking that moved, and a shop that only sounds like a status.
+        assertFalse(Texts.still(listOf("Subtotal", "$100", "Total", "$20", "Pay"), listOf("Subtotal", "$20", "Total", "$100", "Pay"), 5_000))
+        assertFalse(Texts.alike("Dinner at 19:00", "Dinner at 19:15", 13_000))
+        assertFalse(Texts.alike("19:00", "18:45", 20_000))
+        assertTrue(Texts.alike("Time left\n04:59\nPay", "Time left\n04:46\nPay", 13_000))
+        assertFalse(Texts.still(listOf("Online Pharmacy", "Pay"), listOf("Another Pharmacy", "Pay"), 5_000))
+        assertTrue(Texts.still(listOf("Dana", "last seen today at 10:30", "Send"), listOf("Dana", "Dana is typing\u2026", "Send"), 5_000))
+    }
+
+    @Test fun theLabelIsReadUnlessTheQuestionSaysIt() {
+        for ((question, label) in listOf("Pay now?" to "Subscribe", "Pay now?" to "Buy", "Pay now?" to "Pay $20 now")) assertFalse(label, Critical.says(question, label))
+        for ((question, label) in listOf("Pay now?" to "Pay", "Send this message?" to "\u05e9\u05dc\u05d7", "Should I press Submit?" to "Submit")) assertTrue(label, Critical.says(question, label))
     }
 
     @Test fun twoButtonsNeverSayTheSame() {
@@ -66,12 +78,23 @@ class CriticalTest {
         assertEquals(setOf(" euros "), LiveTurns.currencies("Pay \u20ac100"))
     }
 
+    @Test fun longButtonsAreFoundToo() {
+        for (label in listOf("Confirm and pay with Google Pay", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd")) assertEquals(label, Critical.PAY, Critical.of(label))
+        assertTrue(Critical.slides("Slide to pay \u20aa89 to Wolt Enterprises Israel Ltd"))
+        for (label in listOf("Send me the photos when you are home", "Buy 3 pizzas and get one for free")) assertNull(label, Critical.of(label))
+    }
+
     @Test fun anAmountIsAWhole() {
         assertEquals(setOf("1250", "2"), Critical.amounts("2 pizzas, 1,250 shekels."))
         assertEquals(setOf("1250.00"), Critical.amounts("Pay \u20ac1,250.00"))
         assertFalse("250" in Critical.amounts("Pay 1,250"))
         assertEquals(setOf("90", "12.50", "7"), Critical.prices("2 pizzas, 90 shekels, 12.50 and $7 for 3"))
         assertTrue(Critical.prices("2 pizzas at 20:00").isEmpty())
+        assertEquals(setOf("0.50"), Critical.amounts("Pay $.50?"))
+        assertEquals(setOf("900"), Critical.prices("Total: 900"))
+        assertTrue(Critical.within(setOf("1900.00", "2"), setOf("1900")))
+        assertFalse(Critical.within(setOf("1900"), setOf("900")))
+        assertEquals(setOf("0.50"), Critical.prices("only .50 dollars"))
     }
 
     /** A model's question counts only when it is about what the button does. */

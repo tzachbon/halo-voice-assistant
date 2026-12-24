@@ -2,7 +2,6 @@ package inc.`fun`.joyride.skydive
 
 import android.graphics.Rect
 import inc.`fun`.joyride.Names
-import kotlin.math.abs
 
 /** What the app says about the thing under a touch. [label] is empty when it says nothing. */
 internal data class Button(val label: String, val spot: Rect)
@@ -11,30 +10,43 @@ internal data class Button(val label: String, val spot: Rect)
 internal class Texts(private val window: Rect, private val app: Boolean, private val all: List<Pair<Rect, String>>) {
     companion object {
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
-        // What a chat shows about the other person comes and goes by itself.
-        private val status = Regex("(?i).*(?:typing|online|last seen|recording audio|מקליד|מחובר|נראה לאחרונה).*")
+        // What a chat shows about the other person comes and goes by itself. "Online Pharmacy" is a name.
+        private val status = Regex("(?i)(?:(?:.+ is )?typing|online|recording audio|מחובר|מחוברת|מקליד|מקלידה)[.… ]*|(?:last seen|נראה לאחרונה|נראתה לאחרונה) .*")
+        private val runsOut = Regex("(?i)\\b(?:left|remaining|ends?|expires?|expiring|closes)\\b|נותר|נשאר|מסתיים|יפוג")
         private fun money(text: String) = text.any(Char::isDigit) && (LiveTurns.currencies(text).isNotEmpty() || Regex("\\d[.,]\\d{2}(?!\\d)").containsMatchIn(text))
 
-        /** Whether two texts say the same. A clock or a countdown may have run on in the [ms] between them. */
+        /**
+         * Whether two texts say the same after [ms]. A clock may have run on by a minute, and a countdown down.
+         * ponytail: a countdown is known by a word beside it, such as "left". Any other time could be a booking.
+         */
         fun alike(a: String, b: String, ms: Long): Boolean {
             if (a == b) return true
             if (a.replace(time, "#") != b.replace(time, "#")) return false
-            fun value(text: String) = text.split(':').fold(0L) { all, part -> all * 60 + part.toLong() }
-            return time.findAll(a).zip(time.findAll(b)).all { (x, y) -> abs(value(x.value) - value(y.value)) <= ms / 1_000 + 2 }
+            return time.findAll(a).zip(time.findAll(b)).all { (x, y) ->
+                fun value(text: String) = text.split(':').fold(0L) { all, part -> all * 60 + part.toLong() }
+                val on = value(y.value) - value(x.value)
+                on == 0L || on in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1) || runsOut.containsMatchIn(a) && -on in 0..ms / 1_000 + 2
+            }
         }
 
         /**
-         * Whether everything that stood on a page still does, and no other amount. A total or a name can stand far from its button.
+         * Whether everything that stood on a page still does, in the same order, and no other amount. A total or a name can stand far from
+         * its button, and two amounts can change places.
          * ponytail: a page that moves by itself, such as one with a carousel, always counts as changed. Then Halo asks again.
          */
         fun still(before: List<String>, now: List<String>, ms: Long): Boolean {
-            val left = now.toMutableList()
-            val gone = before.filter { !left.remove(it) }
-            return gone.all { text -> status.matches(text) || left.indexOfFirst { alike(text, it, ms) }.let { if (it >= 0) left.removeAt(it); it >= 0 } } && left.none(::money)
+            var at = 0
+            for (text in before) {
+                if (status.matches(text)) continue
+                while (at < now.size && !alike(text, now[at], ms)) if (money(now[at++])) return false
+                if (at++ >= now.size) return false
+            }
+            return now.drop(at).none(::money)
         }
 
-        /** The texts of the apps on the screen, without the keyboard and the status bar. */
-        fun page(windows: List<Texts>) = windows.filter { it.app }.flatMap { window -> window.all.map { it.second } }
+        /** The texts of the apps on the screen from top to bottom, without the keyboard and the status bar. */
+        fun page(windows: List<Texts>) = windows.filter { it.app }.flatMap { window ->
+            window.all.sortedWith(compareBy({ it.first.top }, { it.first.left })).map { it.second } }
 
         /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. */
         fun row(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.all.orEmpty()
@@ -85,11 +97,18 @@ internal enum class Critical {
         fun slides(label: String) = Names.words(label).firstOrNull() in sliding && (of(label) != null || Names.words(label).any { it in setOf("confirm", "accept", "approve", "לאישור", "לאשר") })
 
         /** The numbers in a text, each as a whole. "250" is not "1,250". */
-        fun amounts(text: String) = Regex("\\d+(?:[.,:/]\\d+)*").findAll(text).map { it.value.replace(Regex(",(?=\\d{3}(?!\\d))"), "") }.toSet()
+        fun amounts(text: String) = Regex("(?<![\\p{L}\\d])[.,]\\d+|\\d+(?:[.,:/]\\d+)*").findAll(text)
+            .map { if (it.value[0].isDigit()) it.value.replace(Regex(",(?=\\d{3}(?!\\d))"), "") else "0." + it.value.drop(1) }.toSet()
 
-        private const val NUMBER = "\\d+(?:[.,]\\d+)*"
+        /** Whether [all] has each of [some]. "1900.00" is "1900". */
+        fun within(all: Set<String>, some: Set<String>): Boolean {
+            fun plain(numbers: Set<String>) = numbers.map { it.removeSuffix(".00").removeSuffix(",00") }
+            return plain(all).containsAll(plain(some))
+        }
+
+        private const val NUMBER = "[.,]?\\d+(?:[.,]\\d+)*"
         private const val COIN = "[$€£₪]|dollars?|usd|euros?|eur|pounds?|gbp|shekels?|nis|ils|שקל|ש[\"״]ח|דולר|אירו|יורו"
-        private val prices = Regex("(?:$COIN)\\s*($NUMBER)|($NUMBER)\\s*(?:$COIN)|(\\d[\\d,]*[.,]\\d{2})(?!\\d)", RegexOption.IGNORE_CASE)
+        private val prices = Regex("(?:$COIN)\\s*($NUMBER)|($NUMBER)\\s*(?:$COIN)|(\\d[\\d,]*[.,]\\d{2})(?!\\d)|(?:total|amount|price|sum|סה[\"״]כ|סך הכל|מחיר|סכום)\\D{0,4}($NUMBER)", RegexOption.IGNORE_CASE)
         /** Only the numbers that are money. "2 pizzas" is none. */
         fun prices(text: String) = prices.findAll(text).flatMap { amounts(it.value) }.toSet()
 
@@ -98,10 +117,16 @@ internal enum class Critical {
             val all = Names.words(label).filter { it.any(Char::isLetter) }
             // "Slide to pay" pays.
             val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile { it in setOf("to", "the", "right", "left", "up", "down", "כדי", "ימינה", "שמאלה", "למעלה", "למטה") } else all
-            if (words.isEmpty() || words.size > LONGEST) return null
-            return first[words[0]] ?: whole[words.joinToString(" ")] ?: (2..words.size).firstNotNullOfOrNull { starts[words.take(it).joinToString(" ")] }
-                ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }
+            if (words.isEmpty()) return null
+            (2..words.size).firstNotNullOfOrNull { starts[words.take(it).joinToString(" ")] }?.let { return it }
+            val kind = first[words[0]] ?: whole[words.joinToString(" ")] ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }
+            // "Pay $89 to" and a long name is still a button.
+            return kind.takeIf { words.size <= LONGEST || it == PAY && (words.size < all.size || prices(label).isNotEmpty()) }
         }
+
+        private val plain = "send post publish pay delete erase שלח שלחי שליחה לשלוח פרסם פרסמי פרסום לפרסם שלם שלמי לשלם לתשלום מחק מחקי מחיקה למחוק".split(' ').toSet()
+        /** Whether [question] already says all that [label] does. "Pay now?" does not for "Subscribe". */
+        fun says(question: String, label: String) = Names.words(label).let { it.size == 1 && (it[0] in plain || it[0] in Names.words(question)) }
 
         /** What a model's own [question] is about, by the verb it begins with. */
         fun asks(question: String): Critical? = Names.words(question).let { if (it.isEmpty()) null else first[it[0]] ?: whole[it.joinToString(" ")] ?: whole[it[0]] }

@@ -599,6 +599,11 @@ class MainActivity : ComponentActivity() {
                 look.brain = brain
                 look.voice = voice
                 setup.edit().putBoolean("providers", true).apply()
+                // A sign-in that is still open in the browser is not needed any more, and would keep Halo from starting.
+                if (!look.chatGpt) {
+                    awaitingLogin = false
+                    cancelCallback?.invoke()
+                }
                 if (choosing && !firstSetup) Page.PROVIDERS else Page.ACCESS
             }
         })

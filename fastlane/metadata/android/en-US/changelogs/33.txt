@@ -1,0 +1,4 @@
+- Safer: a swipe beyond the edge of the screen can no longer press a button there.
+- Safer: Halo asks again when amounts changed places or a booking time changed.
+- Safer: a message with an emoji needs a tap with ChatGPT's voice.
+- Fixed: an open ChatGPT sign-in could keep Halo from starting.

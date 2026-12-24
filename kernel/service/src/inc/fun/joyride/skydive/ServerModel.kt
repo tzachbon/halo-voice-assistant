@@ -128,13 +128,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         spoke = true
         owner.spoke()
     }
-    override fun rested() = owner.rested()
+    override fun rested() {
+        spoke = false
+        owner.rested()
+    }
     /** The microphone closed while the user talked, so nobody will know what it was. It could have been a no. */
     private fun interrupted() {
-        if (ears.steady || !spoke) return
-        spoke = false
+        if (!spoke) return
         if (owner.pending) owner.cancelPending()
-        owner.rested()
+        rested()
     }
     override fun ended() {
         mark("speech ended")
@@ -187,11 +189,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun cut() = ears.cut()
     override fun note(text: String) = ears.note(text)
     override val hears get() = true
-    override fun approved(question: Question) {
-        mark("approved by touch")
-        // What the user was saying is over with the tap.
+    /** The user answered by touch, so what they were saying is over. */
+    private fun tapped() {
         spoke = false
         if (!ears.steady) { ears.cancel(); owner.rested() }
+    }
+    override fun approved(question: Question) {
+        mark("approved by touch")
+        tapped()
         turn { go(question) }
     }
 
@@ -284,6 +289,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request) {
         doing = root
         workflow = ""
+        counting = ""
         var text = request
         var next = first?.await() ?: picture()
         repeat(STEPS) {
@@ -331,10 +337,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         owner.show(Card(Phrases.tooManySteps, "", "", Phrases.keepGoing, Phrases.stopHere) { how ->
             if (how == Card.Answer.YES) {
                 paused = ""
-                if (!ears.steady) ears.cancel()
+                tapped()
                 turn { work("The user wants you to keep going with this task: $root", null, root) }
             } else if (how == Card.Answer.NO) {
                 paused = ""
+                rested()
                 owner.tell(Phrases.stopped)
             }
         })
@@ -467,6 +474,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
     private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("row_at", seen.at) } }
 
+    // The row where only a number had changed when the last tap was skipped.
+    private var counting = ""
+
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed"
@@ -476,8 +486,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Walking through a long page takes a while, so it is not done on the main thread.
         val now = if (method in setOf("click", "drag", "draw")) withContext(Dispatchers.Default) { ax.texts() } else null
         // Also before the first tap. Only a clock beside it may run on.
-        if (method == "click" && !Texts.alike(params.getString("row"), owner.row(now!!, params.getInt("x"), params.getInt("y")), SystemClock.uptimeMillis() - seen.at))
-            return "skipped".also { mark("changed there") }
+        if (method == "click") {
+            val was = params.getString("row")
+            val row = owner.row(now!!, params.getInt("x"), params.getInt("y"))
+            if (!Texts.alike(was, row, SystemClock.uptimeMillis() - seen.at)) {
+                val words = was.filterNot(Char::isDigit)
+                val counts = words == row.filterNot(Char::isDigit)
+                // A download can count on forever, so the second try goes through. A critical button still needs the exact row.
+                if (!counts || words != counting) return "skipped".also { counting = if (counts) words else ""; mark("changed there") }
+            }
+            counting = ""
+        }
         val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.

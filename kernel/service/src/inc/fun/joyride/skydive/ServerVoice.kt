@@ -23,9 +23,10 @@ internal class ServerVoice(private val settings: ServerSettings, private val att
             .put("input", text).put("speed", speed.coerceIn(.25f, 4f).toDouble()).put("response_format", "pcm").toString()
 
         /** An error page, or a format that was not asked for, would play as noise and count as read aloud. */
+        // audio/L16 is not here, because its bytes come in the other order.
         fun isSound(type: String?): Boolean {
             val parts = type.orEmpty().lowercase().split(';').map(String::trim)
-            return parts[0] in setOf("audio/pcm", "audio/x-pcm", "audio/l16", "audio/raw", "application/octet-stream", "binary/octet-stream") &&
+            return parts[0] in setOf("audio/pcm", "audio/x-pcm", "audio/raw", "application/octet-stream", "binary/octet-stream") &&
                 parts.none { it.startsWith("rate=") && it != "rate=$RATE" || it.startsWith("channels=") && it != "channels=1" }
         }
 

@@ -661,6 +661,98 @@ class ConversationTest {
         assertNull(card())
     }
 
+    /** The button names no amount, but the page does. */
+    @Test fun anAmountThatIsNotOnThePageIsLeftOut() {
+        page()
+        driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Total \u20aa1,900" }, 0) }
+        SystemClock.sleep(500)
+        val (x, y) = at("Pay now")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 900 shekels?","details":"Total 900"}""")
+        say("pay for it")
+        shows()
+        assertTrue("$said", said.any { "Pay now?" in it } && said.none { "900" in it })
+        touch("Cancel")
+        gone()
+    }
+
+    /** The first try is skipped, because the number changed. It always will. */
+    @Test fun aNumberThatCountsDoesNotBlockAnOrdinaryButton() {
+        page()
+        lateinit var progress: android.widget.TextView
+        driver.runOnMainSync {
+            page.removeAllViews()
+            page.addView(LinearLayout(page.context).apply {
+                addView(android.widget.TextView(context).apply { text = "45%"; minWidth = 300; progress = this })
+                addView(Button(context).apply { text = "Pause"; setOnClickListener { pressed.add("Pause") } })
+            })
+        }
+        SystemClock.sleep(800)
+        val pause = tap("Pause")
+        for (now in listOf("52%", "61%")) answers.add {
+            driver.runOnMainSync { progress.text = now }
+            SystemClock.sleep(500)
+            answer(pause)
+        }
+        next("done" to "{}")
+        say("pause the download")
+        waitFor("the last picture") { asked.size == 3 }
+        assertEquals(listOf("Pause"), pressed.toList())
+    }
+
+    /** Android can report a window only when it is already gone again. */
+    @Test fun aWindowThatCameAndWentRetiresThePicture() {
+        page()
+        driver.runOnMainSync {
+            val session = SkydiveForeground.active!!
+            val before = session.generation
+            session.appeared(-7, context.packageName, 0)
+            assertEquals(before, session.generation)
+            session.appeared(-7, context.packageName, SystemClock.uptimeMillis() + 1)
+            assertNotEquals(before, session.generation)
+        }
+    }
+
+    /** The tap ends what the user was saying, so it must not count as a no to what they just agreed to. */
+    @Test fun aTapWhileTalkingStillSends() {
+        textDana()
+        shows()
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync { hearing!!.began() }
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** Nobody will know what the user was saying when they muted, and it could have been a no. */
+    @Test fun aMuteWhileTalkingStopsTheCall() {
+        next("call" to """{"who":"Dana"}""")
+        say("call Dana")
+        hears("Calling Dana Levi")
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync {
+            hearing!!.began()
+            SkydiveForeground.active!!.setMicrophoneMuted(true)
+        }
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun mutingAgainGivesACardNoMoreTime() {
+        textDana()
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        val from = SystemClock.uptimeMillis()
+        for (muted in listOf(true, false, true)) {
+            SystemClock.sleep(8_000)
+            driver.runOnMainSync { SkydiveForeground.active!!.setMicrophoneMuted(muted) }
+        }
+        assertNotNull(card())
+        gone()
+        assertTrue(SystemClock.uptimeMillis() - from < 34_000)
+        assertTrue(acts.isEmpty())
+    }
+
     /** Off the screen, Android refuses the last part of a swipe. */
     @Test fun aSwipeOffTheScreenEndsNothing() {
         page()
@@ -668,6 +760,20 @@ class ConversationTest {
         next("reply" to """{"text":"Still here."}""")
         say("scroll down")
         hears("Still here.")
+    }
+
+    /** The finger never leaves the screen, so it lifts at the edge, where this button still is. */
+    @Test fun aSwipeOffTheEdgeDoesNotPay() {
+        page()
+        driver.runOnMainSync { page.setPadding(40, 160, 0, 0) }
+        SystemClock.sleep(500)
+        val (_, y) = at("Pay now")
+        next("swipe" to """{"x1":400,"y1":$y,"x2":900,"y2":$y}""")
+        next("done" to "{}")
+        say("swipe right")
+        waitFor("the refusal") { asked.size == 2 }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     @Test fun aSliderIsLeftToTheUser() {

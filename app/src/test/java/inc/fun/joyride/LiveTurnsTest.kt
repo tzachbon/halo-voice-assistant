@@ -228,6 +228,9 @@ class LiveTurnsTest {
         val began = System.nanoTime()
         assertFalse(heard(many, "Codes " + "six seven ".repeat(60) + "no."))
         assertTrue(System.nanoTime() - began < 1_000_000_000)
+        val thumb = "A text to Dana: \ud83d\udc4d. Should I send it?"
+        for (other in listOf(thumb.replace("\ud83d\udc4d", "\ud83d\udc4e"), thumb.replace("\ud83d\udc4d", ""))) assertFalse(other, heard(thumb, other))
+        assertTrue(heard("Calling Mom \u2764", "Calling Mom."))
         // A name that is only a number still has to be said.
         assertFalse(heard("Calling 0501234567", "Okay, one moment."))
         assertTrue(heard("Calling 0501234567", "Okay, calling zero five zero one two three four five six seven."))
@@ -273,6 +276,19 @@ class LiveTurnsTest {
         talk(question)
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
         talk("Or should I cancel instead?")
+        assertEquals(listOf(true, false), told)
+    }
+
+    /** The user began before the question was over, so their words are no answer. Then the voice model asks something else. */
+    @Test fun anotherQuestionAfterWordsThatWereNoAnswerClosesIt() {
+        ask()
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        talk(question)
+        assertEquals(listOf(true), told)
+        asking = true
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"make it ten minutes"}}"""))
+        assertTrue(work.isEmpty())
+        talk("Should I say ten minutes instead?")
         assertEquals(listOf(true, false), told)
     }
 

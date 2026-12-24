@@ -8,7 +8,8 @@
 | AC2 | No screen sharing prompt | Start from the assistant, tile and widget. `adb shell dumpsys activity activities \| grep -c MediaProjectionPermission` prints 0 each time |
 | AC3 | Without screenshots, Halo says what to do instead of starting | Turn off screenshots for Halo Controls and tap Start |
 | AC11 | Another app or a locked phone cannot start a session from the assistant | `AssistantTest` |
-| AC4 | Replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
+| AC4 | With a self-hosted voice, replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
+| AC22 | With ChatGPT's voice, the user can interrupt Halo while it talks | `LiveTurnsTest`, `ConversationTest` |
 | AC5 | "Open the Clock app and tell me the time" works | Clock is in front within 30 seconds and the time is spoken, three times out of three |
 | AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |

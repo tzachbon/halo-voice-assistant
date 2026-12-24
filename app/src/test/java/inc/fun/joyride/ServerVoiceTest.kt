@@ -38,8 +38,8 @@ class ServerVoiceTest {
     }
 
     @Test fun onlySoundIsPlayed() {
-        for (type in listOf("audio/pcm", "audio/pcm;rate=24000", "audio/L16", "application/octet-stream")) assertTrue(type, ServerVoice.isSound(type))
-        for (type in listOf(null, "text/html; charset=utf-8", "application/json", "audio/mpeg", "audio/wav", "audio/adpcm", "audio/pcm;rate=16000", "audio/L16;channels=2")) assertFalse(ServerVoice.isSound(type))
+        for (type in listOf("audio/pcm", "audio/pcm;rate=24000", "application/octet-stream")) assertTrue(type, ServerVoice.isSound(type))
+        for (type in listOf(null, "text/html; charset=utf-8", "application/json", "audio/mpeg", "audio/wav", "audio/adpcm", "audio/pcm;rate=16000", "audio/L16", "audio/L16;rate=24000")) assertFalse(ServerVoice.isSound(type))
     }
 
     @Test fun nothingPlaysAfterAStop() {

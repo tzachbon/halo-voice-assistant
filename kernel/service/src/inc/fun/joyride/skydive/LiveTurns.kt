@@ -52,6 +52,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 .replace(Regex("(?<=\\d)(?=\\p{L})|(?<=\\p{L})(?=\\d)"), " ")
         }
 
+        private fun signs(text: String) = text.codePoints().toArray().filter { Character.getType(it) == Character.OTHER_SYMBOL.toInt() }
+
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
             val words = Names.words(part)
@@ -83,6 +85,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     "|(?:$NUMBER)(?= |$)(?: (?:$NUMBER)(?= |$))*+)")
             }
             if (words.isEmpty()) return false
+            // A voice skips a \uD83D\uDC4D or a \uD83D\uDC4E, so a message with one needs a tap. In an announcement it is only part of a name.
+            if (line.endsWith("?") && signs(line) != signs(said)) return false
             val whole = Regex("(?:(?:$BEFORE) )*" + words.joinToString(" ") + "(?: (?:$AFTER))?")
             val heard = even(said)
             // It can still be finishing another sentence when it begins with this one.
@@ -207,7 +211,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     reading?.let(::expire)
                     heard(it.optString("transcript").trim())
                     // Until here, late words of the question could still turn it around.
-                    last = null
+                    // A question that is still open stays guarded, because what the voice model says next can turn it around too.
+                    if (!asking()) last = null
                     talks(false)
                 } else heardModel("turn.done", "")
             }
