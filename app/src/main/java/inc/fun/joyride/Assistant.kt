@@ -10,7 +10,10 @@ import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 import inc.`fun`.joyride.skydive.SkydiveForeground
 
-/** Any visible app can ask Android to show the assistant. Only the user's own gesture may start sharing. */
+/**
+ * Any visible app can ask Android to show the assistant. Only the user's own gesture may start sharing.
+ * Android's hidden launchAssist sets the same flag, so an app that works around Android's limits can probably still start a visible session.
+ */
 internal fun startsSession(showFlags: Int, locked: Boolean) =
     !locked && showFlags and VoiceInteractionSession.SHOW_SOURCE_ASSIST_GESTURE != 0
 

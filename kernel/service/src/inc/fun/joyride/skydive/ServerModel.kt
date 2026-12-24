@@ -383,8 +383,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
                 "stopped"
             }
-            "remember" -> "said".also { run(command("remember", "note")) }
-            "forget" -> "said".also { run(command("forget", "words")) }
+            // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
+            "remember" -> if (Consent.remembers(heard)) "said".also { run(command("remember", "note")) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            "forget" -> if (Consent.forgets(heard)) "said".also { run(command("forget", "words")) } else "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
             "save_workflow" -> if (owner.saveWorkflow(call.text("title"), call.text("description"), call.text("steps"), a.optBoolean("asked"))) "stopped" else NOT_OFFERED

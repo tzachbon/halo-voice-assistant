@@ -417,14 +417,24 @@ class SkydiveForeground : android.app.Service() {
         }, Phrases.deleteTitle, old.title, old.steps, Phrases.delete)
     }
 
-    internal fun offerMemory(note: String): Boolean {
-        if (!offer(asked = false)) return false
+    /** [asked]: the model says that the user wants it, but the user's own words don't. A text on the screen can make it say so. */
+    internal fun offerMemory(note: String, asked: Boolean = false): Boolean {
+        if (!offer(asked)) return false
         val clean = Memory.clean(note)
         ask(Phrases.offerMemory(clean), Question(false, null, yes = { Consent.keeps(it) }) { done ->
             say(if (Memory(this).remember(clean)) Phrases.remembered(clean) else Phrases.memoryFull)
             done(false)
         }, Phrases.rememberTitle, "", clean, Phrases.save)
         return true
+    }
+
+    internal fun offerForgetting(words: String) {
+        if (active !== this) return
+        val note = Memory.match(Memory(this).notes, words) ?: return say(Phrases.notRemembered)
+        ask(Phrases.offerForgetting(note), Question(false, null, yes = { Consent.deletes(it) }) { done ->
+            say(Memory(this).forget(note)?.let(Phrases::forgotten) ?: Phrases.notRemembered)
+            done(false)
+        }, Phrases.forgetTitle, "", note, Phrases.delete)
     }
 
     // The user already agreed to this WhatsApp message, so its Send button is not a second question.
@@ -472,7 +482,8 @@ class SkydiveForeground : android.app.Service() {
         if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
-        val kind = now.buttons.any { it != null && (!it.known || Critical.of(it.texts)) }
+        val granting = window.app == "com.android.settings"
+        val kind = now.buttons.any { it != null && (!it.known || Critical.of(it.texts) || granting && it.texts.any(Critical::grants)) }
         if (method == "pinch") return kind
         val texts = now.texts
         val row = Texts.row(texts, x, y)

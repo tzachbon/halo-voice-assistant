@@ -7,7 +7,7 @@
 | AC1 | Android accepts the app as the assistant | `adb shell cmd role add-role-holder android.app.role.ASSISTANT $pkg`, then `adb shell cmd role get-role-holders android.app.role.ASSISTANT` prints `$pkg` and `adb shell settings get secure voice_interaction_service` ends in `.AssistantService` |
 | AC2 | No screen sharing prompt | Start from the assistant, tile and widget. `adb shell dumpsys activity activities \| grep -c MediaProjectionPermission` prints 0 each time |
 | AC3 | Without screenshots, Halo says what to do instead of starting | Turn off screenshots for Halo Controls and tap Start |
-| AC11 | Another app or a locked phone cannot start a session from the assistant | `AssistantTest` |
+| AC11 | A locked phone cannot start a session from the assistant, and neither can another app through Android's public calls. Android's hidden `launchAssist` probably can, and the session is then visible | `AssistantTest` |
 | AC4 | With a self-hosted voice, replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
 | AC22 | With ChatGPT's voice, the user can interrupt Halo while it talks | `LiveTurnsTest`, `ConversationTest` |
 | AC5 | "Open the Clock app and tell me the time" works | Clock is in front within 30 seconds and the time is spoken, three times out of three |
@@ -15,7 +15,8 @@
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
 | AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
-| AC13 | A person, app or memory is never guessed when more than one fits | `HaloTest` |
+| AC13 | A person or memory is never guessed when more than one fits. For an app, Halo opens the closest name and says which | `HaloTest` |
+| AC24 | Without the user's own request, Halo asks before it saves or deletes a memory | `ConsentTest`, `ConversationTest` |
 | AC14 | The model learns the user's memory and briefing | `HaloTest` |
 | AC15 | The dots, pointers, greeting and new screens look right | `AuraTest`, and a look at the pictures that `PictureTest` saves |
 | AC16 | Each reply uses a voice in its own language, falls back to one on the phone, and always reopens the microphone | `VoicesTest`, `LabelSpeechTest` |
@@ -24,7 +25,7 @@
 | AC19 | A setting changed by voice or by touch applies at once. | `LookTest`, `HaloTest` |
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
-| AC23 | Halo never presses a button that sends, posts, pays, deletes, orders or books, except Send for a WhatsApp message after a yes to it | `CriticalTest`, `ConversationTest` |
+| AC23 | Halo never presses a button that sends, posts, pays, deletes, orders, books, approves or installs, except Send for a WhatsApp message after a yes to it | `CriticalTest`, `ConversationTest` |
 
 ## Android facts
 

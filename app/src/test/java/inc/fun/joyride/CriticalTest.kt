@@ -12,10 +12,10 @@ class CriticalTest {
             "Reserve a table", "Confirm transfer", "Reset all settings", "Book a table for two at eight", "Check out", "Transfer",
             // Such a word can stand anywhere in a short name.
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
-            "Tap to call", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase",
+            "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase",
             "Confirm and pay with Google Pay", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
-        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "כן, הסר", "כן, הזמן"))
+        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "כן, הסר", "כן, הזמן", "התקנה", "התקן"))
             assertTrue(label, Critical.of(label))
     }
 
@@ -35,18 +35,25 @@ class CriticalTest {
     /** What people write in a chat or a list says nothing about the row it stands in. */
     @Test fun aRowIsNoButtonBecauseOfItsText() {
         for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"))) assertFalse("$row", Critical.of(row))
-        for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"))) assertTrue("$row", Critical.of(row))
+        for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"), listOf("Agree and pay", "₪89"), listOf("₪10", "Tap to pay"),
+            listOf("Yes, delete", "3 items"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
         for (search in listOf("how to delete instagram account", "where to buy milk", "Did you pay?")) assertFalse(search, Critical.of(search))
     }
 
     @Test fun ordinaryButtonsAreHalos() {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "e4", "חיפוש", "אישור", "הזמן שנותר"))
+            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy.
         val began = System.nanoTime()
         Critical.of("book " + "word ".repeat(20_000))
         assertTrue(System.nanoTime() - began < 1_000_000_000)
+    }
+
+    /** Only in Android's settings, where they give an app access. */
+    @Test fun givingAnAppAccessIsTheUsers() {
+        for (label in listOf("Allow", "Allow restricted settings", "Activate this device admin app", "אישור")) assertTrue(label, Critical.grants(label))
+        for (label in listOf("", "Turn on Bluetooth", "Don't allow", "Deny", "Display", "Not allowed")) assertFalse(label, Critical.grants(label))
     }
 
     /** Only these can be the button for a WhatsApp message that the user agreed to. */

@@ -86,10 +86,12 @@ class ChatLogin(context: Context) {
                 }
                 connection.use client@{ socket ->
                     socket.soTimeout = 3000
+                    // A slow connection must not keep the browser out.
+                    val end = minOf(until, android.os.SystemClock.elapsedRealtime() + 3000)
                     val line = runCatching {
                         val input = socket.getInputStream().buffered()
                         buildString {
-                            while (length < 16384 && android.os.SystemClock.elapsedRealtime() < until) {
+                            while (length < 16384 && android.os.SystemClock.elapsedRealtime() < end) {
                                 val c = input.read()
                                 if (c < 0 || c == 10) break
                                 append(c.toChar())

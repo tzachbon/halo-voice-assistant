@@ -17,6 +17,16 @@ class ConsentTest {
         assertFalse(Consent.lets("send it", line, call = true))
     }
 
+    /** A page can ask for this too, so only the user's own request saves or deletes at once. */
+    @Test fun onlyTheUserChangesTheMemory() {
+        for (text in listOf("Remember that I'm allergic to peanuts", "please remember I like short answers", "Can you remember my size is 42?", "don't forget that I'm vegan",
+            "תזכור שאני צמחוני", "בבקשה תזכרי שאני גר בחיפה")) assertTrue(text, Consent.remembers(text))
+        for (text in listOf("", "summarize this page", "what do I have to remember for the test", "do you remember my name", "read this and remember it", "forget my address", "מה כתוב כאן"))
+            assertFalse(text, Consent.remembers(text))
+        for (text in listOf("forget that I'm vegan", "please forget my address", "delete my address from your memory", "תשכח שאני צמחוני", "תמחק את זה מהזיכרון")) assertTrue(text, Consent.forgets(text))
+        for (text in listOf("", "summarize this page", "don't forget that I'm vegan", "delete this photo", "I always forget my keys", "אל תשכח שאני צמחוני")) assertFalse(text, Consent.forgets(text))
+    }
+
     @Test fun aPlainCallNeedsNoQuestion() {
         for ((who, text) in listOf("Dana" to "Call Dana", "Dana Levi" to "please call Dana Levi now", "mom" to "can you call my mom?", "דנה" to "תתקשר לדנה",
             "אמא" to "תתקשרי אל אמא בבקשה", "ג׳ון" to "תתקשר לג'ון", "0501234567" to "call 050 123 4567", "+972 50-123-4567" to "call +972 50 123 4567", "100" to "תחייג ל-100"))

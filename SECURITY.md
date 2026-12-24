@@ -16,4 +16,6 @@ Examples of what to report:
 - Halo keeps recording or sharing after a session ends.
 - The ChatGPT sign-in, a server's API key or Halo's memory leaks out of the app.
 
+Text on the screen can trick the model that Halo uses, and Halo can't fully prevent that. The [README](README.md#use) says what can happen. Please do report it when such a text gets past one of Halo's own checks: a call or a message without your yes, a button that Halo leaves to you, or a change to its memory without your words or your yes.
+
 What Halo shares by design is listed in the [README](README.md#what-it-shares). Report problems in ChatGPT or Skydive itself to OpenAI.

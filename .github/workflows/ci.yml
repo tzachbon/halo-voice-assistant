@@ -29,9 +29,9 @@ jobs:
       # The runner image already has the Android SDK.
       - run: ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 
-  # Slow, so only for pull requests that a maintainer gave the label "device tests".
+  # Slow, so it runs once each time a maintainer adds the label "device tests". Later pushes were not looked at yet, so they need it again.
   device:
-    if: contains(github.event.pull_request.labels.*.name, 'device tests')
+    if: github.event.action == 'labeled' && github.event.label.name == 'device tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

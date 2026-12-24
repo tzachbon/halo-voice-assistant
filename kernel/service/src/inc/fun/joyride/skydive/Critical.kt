@@ -51,7 +51,7 @@ internal class Card(val title: Line, val place: String, val text: String, val ye
 }
 
 /**
- * Buttons that send, submit, post, pay, order, book, call or delete. Halo never presses them. The only exception is Send in WhatsApp,
+ * Buttons that send, submit, post, pay, order, book, call, approve, install or delete. Halo never presses them. The only exception is Send in WhatsApp,
  * for a message that the user already agreed to.
  */
 internal object Critical {
@@ -62,28 +62,28 @@ internal object Critical {
     // A message can begin with these: "Send me the photos when you are home".
     private val chatty = words("send resend publish tweet שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסום לפרסם")
     // Anywhere in a short label, such as "Agree and pay", or at the start of a long one.
-    private val verbs = chatty + words("pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate " +
-        "שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך")
+    private val verbs = chatty + words("pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate approve install " +
+        "שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך התקנה להתקין התקיני")
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
         "order" to "history details status number summary id tracking of by total updates",
         "book" to "club clubs store shop review reviews of title series cover list lists",
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
-        "discard" to "", "subscribe" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
+        "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
         "הזמן" to "שלי שלך שנותר הנותר עבר שעבר", "הזמיני" to "", "הסר" to "", "הסרה" to "", "הסרת" to "", "להסיר" to "", "איפוס" to "", "אשר" to "", "אשרי" to "", "שריין" to "",
-        "התקשר" to "", "התקשרי" to "", "חייג" to "", "חייגי" to ""
+        "התקשר" to "", "התקשרי" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     private val belongs = words("a an the this your my all")
     // In front of such a word these make it a noun.
-    private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio כל מה זה")
+    private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio speed כל מה זה")
     // A text that begins with one of these is a question or a search, such as "How to delete an account".
     private val asking = words("how what why when where who which did does do can could should is are איך מה למה מתי איפה מי האם")
     // At the start these count at any length, such as "Transfer $500 to Dana Levi from my checking account".
     private val always = words("purchase transfer subscribe")
-    // These two are also "the time" and "which", so they only count at the start or after a yes.
-    private val doubtful = words("הזמן אשר")
+    // These are also "the time", "which" and "the device", so they only count at the start.
+    private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
-    private val phrases = ("check out now|check out with|approve payment|approve purchase|approve transfer|approve transaction|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
+    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
         "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
@@ -100,13 +100,24 @@ internal object Critical {
     fun of(label: String) = of(label, anywhere = true)
 
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
-    fun of(texts: List<String>) = if (texts.size < 2) of(texts.firstOrNull().orEmpty()) else (texts + texts.joinToString(" ")).any { of(it, anywhere = false) }
+    fun of(texts: List<String>): Boolean {
+        // A price or a number beside the name doesn't make it a row.
+        val named = texts.filter { it.any(Char::isLetter) }
+        return named.size == 1 && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) }
+    }
+
+    // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
+    private val granting = words("allow activate אישור לאשר לאפשר הפעלה")
+    /** Whether a button in Android's settings lets an app do more. */
+    fun grants(label: String) = Names.words(label).firstOrNull() in granting
 
     private fun of(label: String, anywhere: Boolean): Boolean {
         // An amount says nothing about what the button does.
         val all = Names.words(label).filter { it.any(Char::isLetter) }
         // "Slide to pay" pays.
-        val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile(ways::contains) else all
+        val slider = all.firstOrNull() in sliding
+        // "Yes, delete" deletes.
+        val words = if (slider) all.drop(1).dropWhile(ways::contains) else all.dropWhile { it == "yes" || it == "כן" }
         if (words.isEmpty()) return false
         val short = words.size <= LONGEST
         // "Place my order" is "place order".
@@ -114,13 +125,13 @@ internal object Critical {
         fun does(i: Int) = loose[words[i]]?.contains(words.getOrNull(i + 1)) == false
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
-        return words[0] in verbs && (words[0] !in chatty || short || words.size < all.size) ||
+        return words[0] in verbs && (words[0] !in chatty || short || slider) ||
             // "Check out our menu" is something else.
             begin == "check out" || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
             does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
             anywhere && short && words[0] !in asking && (words.any(verbs::contains) ||
-                (1 until words.size).any { i -> does(i) && if (words[i] in doubtful) words[i - 1] in setOf("כן", "yes") else words[i - 1] !in naming })
+                (1 until words.size).any { i -> does(i) && words[i] !in doubtful && words[i - 1] !in naming })
     }
 
     /** Whether this is the whole name of the button that sends a message in WhatsApp. "Send money" and "Send $" are not. */

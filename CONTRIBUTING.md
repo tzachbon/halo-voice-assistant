@@ -35,7 +35,7 @@ If you changed a session, a screen, the overlay or the glow, also run the device
 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest
 ```
 
-`FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them.
+`FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
 
 [docs/assistant-checks.md](docs/assistant-checks.md) lists what the assistant must do and how to check it.
 
