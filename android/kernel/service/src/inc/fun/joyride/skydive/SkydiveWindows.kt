@@ -6,9 +6,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.PowerManager
 import android.text.InputType
+import android.text.Spanned
+import android.text.style.URLSpan
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.*
@@ -22,8 +25,13 @@ class SkydiveWindows : AccessibilityService() {
         private const val NODES = 800
         // An app that is busy answers slowly, once for every node. What Halo can't read in this time belongs to the user.
         private const val READ_MS = 3_000L
+        // The most that a model gets of one page.
+        private const val LONGEST = 8_000
+        // Where Chrome and web views put the address of a link.
+        private const val ADDRESS = "AccessibilityNodeInfo.targetUrl"
         var instance: SkydiveWindows? = null
             private set
+        private fun web(address: String) = address.length < 1_000 && (address.startsWith("https://") || address.startsWith("http://"))
         private const val NO_FOCUS = "nothing has the focus"
         private const val NO_CONTENT = "app without content"
     }
@@ -197,6 +205,80 @@ class SkydiveWindows : AccessibilityService() {
             }
             Texts(window.id, Rect().also(window::getBoundsInScreen), found, cut = !all)
         }
+    }
+
+    private class Part(val node: AccessibilityNodeInfo, val inside: Part?) {
+        val address = node.extras.getCharSequence(ADDRESS)?.toString()?.takeIf(::web)
+        /** Whether there is a password field in it. Then its own text can repeat what stands there. */
+        var secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
+        val around get() = generateSequence(this) { it.inside }
+    }
+
+    /**
+     * The exact text of the focused window with the addresses of its links, from top to bottom. [shot] is that window, or the [whole] screen.
+     * Left out is what the user can't see there, such as white text on white, and with it everything on a page that Android protects.
+     * It can take [READ_MS], so it does not belong on the main thread. Never logged.
+     */
+    internal fun page(shot: Bitmap, whole: Boolean): String {
+        val end = SystemClock.uptimeMillis() + READ_MS
+        val window = windows.firstOrNull { it.isFocused } ?: return ""
+        val frame = if (whole) getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds else Rect().also(window::getBoundsInScreen)
+        if (frame.isEmpty) return ""
+        /** Whether there is more than one colour. */
+        fun shows(spot: Rect): Boolean {
+            fun across(x: Int) = ((x - frame.left).toLong() * shot.width / frame.width()).toInt().coerceIn(0, shot.width)
+            fun down(y: Int) = ((y - frame.top).toLong() * shot.height / frame.height()).toInt().coerceIn(0, shot.height)
+            val (left, top) = across(spot.left) to down(spot.top)
+            val (width, height) = across(spot.right) - left to down(spot.bottom) - top
+            if (width <= 0 || height <= 0) return false
+            val pixels = IntArray(width * height).also { shot.getPixels(it, 0, width, left, top, width, height) }
+            return listOf(16, 8, 0).any { shift -> pixels.minOf { it shr shift and 255 } + 40 < pixels.maxOf { it shr shift and 255 } }
+        }
+        // On a protected page only the colours of Halo's own dots are left, at the edge.
+        if (whole && !shows(Rect(frame).apply { inset(width() / 10, height() / 8) })) return ""
+        val parts = mutableListOf<Part>()
+        val open = ArrayDeque(listOfNotNull(window.root?.let { Part(it, null) }))
+        while (open.isNotEmpty() && parts.size < NODES && SystemClock.uptimeMillis() < end) {
+            val part = open.removeFirst()
+            if (!part.node.isVisibleToUser) continue
+            parts.add(part)
+            if (part.secret) part.around.forEach { it.secret = true }
+            else for (i in 0 until part.node.childCount) part.node.getChild(i)?.let { open.add(Part(it, part)) }
+        }
+        val used = mutableSetOf<Part>()
+        val lines = parts.filterNot { it.secret || it.node.isShowingHintText }.mapNotNull { part ->
+            val spot = Rect().also(part.node::getBoundsInScreen)
+            val text = (part.node.text?.takeIf(CharSequence::isNotBlank)?.let(::linked) ?: part.node.contentDescription?.toString()).orEmpty().trim()
+            if (text.isEmpty() || !shows(spot)) return@mapNotNull null
+            // A link can have its words in another node.
+            val link = part.around.firstOrNull { it.address != null }?.takeIf(used::add)?.address?.takeIf { it !in text }
+            spot to if (link == null) text else "$text <$link>"
+        }.sortedWith(compareBy({ it.first.top }, { it.first.left })).map { it.second }
+        // A row often repeats its own words as its name. The same words further down belong to something else.
+        val all = lines.filterIndexed { i, line -> i == 0 || line != lines[i - 1] }.joinToString("\n")
+        return if (all.length <= LONGEST && open.isEmpty()) all else all.take(LONGEST) + "\n(There is more on this page than Halo could read.)"
+    }
+
+    /** [text] with the address of each link behind its words. */
+    private fun linked(text: CharSequence): String {
+        if (text !is Spanned) return text.toString()
+        val out = StringBuilder(text)
+        for (span in text.getSpans(0, text.length, URLSpan::class.java).sortedByDescending(text::getSpanEnd)) {
+            val address = span.url.orEmpty()
+            if (web(address) && address != text.substring(text.getSpanStart(span), text.getSpanEnd(span))) out.insert(text.getSpanEnd(span), " <$address>")
+        }
+        return out.toString()
+    }
+
+    /** The field under this point of the focused window. */
+    internal fun field(x: Int, y: Int): AccessibilityNodeInfo? {
+        val at = Rect()
+        var found: AccessibilityNodeInfo? = null
+        walk(windows.firstOrNull { it.isFocused }?.root, SystemClock.uptimeMillis() + READ_MS) { node ->
+            node.getBoundsInScreen(at)
+            (at.contains(x, y) && node.isVisibleToUser).also { if (it && node.isEditable) found = node }
+        }
+        return found
     }
 
     /** The button that a touch at this point would press. */

@@ -15,7 +15,9 @@ class LiveTurnsTest {
     private var began = 0
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
-    private val turns = LiveTurns({ asking }, { pending }, Consent::closes, { request, said -> work.add(request to said); asking = false; pending = false }, sent::add, { ms, run -> timers.add(ms to run) }, { if (it) began++ }) { idle++ }
+    // Halo works on something, so a no in what the user says has to reach it at once.
+    private var busy = false
+    private val turns = LiveTurns({ asking }, { pending }, { Consent.closes(it) || busy && Consent.objects(it) }, { request, said -> work.add(request to said); asking = false; pending = false }, sent::add, { ms, run -> timers.add(ms to run) }, { if (it) began++ }) { idle++ }
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     private fun user(text: String) {
@@ -137,11 +139,54 @@ class LiveTurnsTest {
         assertEquals("Call Robert" to "", work.last())
     }
 
+    private val begins = JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")
+    private fun ends(text: String) = turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
+
+    /** The handover often comes just before the end of the sentence. Any "not" in it then looked like something new, and took the place of the request. */
+    @Test fun aSentenceThatIsHandedOverBeforeItsEndStartsOnce() {
+        turns.event(begins)
+        model("d1", "Copy the oven times from the recipes and write them in my notes")
+        busy = work.isNotEmpty()
+        ends("but do not take the soup")
+        assertEquals(listOf("Copy the oven times from the recipes and write them in my notes" to "but do not take the soup"), work)
+    }
+
+    /** Someone explains for half a minute, and the voice model hands the first part over long before the end. */
+    @Test fun theRestOfALongSentenceIsNotLost() {
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Copy the oven times")
+        fire(5_000)
+        assertEquals(listOf("Copy the oven times" to ""), work)
+        turn("turn.done", "t1", "copy the oven times and then write them in my notes")
+        assertEquals(2, work.size)
+        assertEquals("copy the oven times and then write them in my notes", work.last().second)
+        handover("d2", "t1", "Write them in the notes")
+        assertEquals(2, work.size)
+    }
+
+    @Test fun aSentenceThatIsHandedOverAgainStartsOnce() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "copy the oven times")
+        handover("d1", "t1", "Copy the oven times")
+        handover("d2", "t1", "Copy all of the oven times")
+        // Also while the user already says the next thing.
+        turn("turn.created", "t2")
+        handover("d3", "t1", "Copy the oven times")
+        assertEquals(1, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+        turn("turn.done", "t2", "and write them in my notes")
+        handover("d4", "t2", "Write them in the notes")
+        assertEquals("Write them in the notes" to "and write them in my notes", work.last())
+    }
+
     /** Words that led to no work must not count for what comes after them. */
     @Test fun wordsFromAnEarlierTurnAreForgotten() {
         user("call Dana")
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
         model("d1", "Call Dana")
+        // It waits for the end of this sentence, and that never comes.
+        assertTrue(work.isEmpty())
+        fire(5_000)
         assertEquals("Call Dana" to "", work.last())
     }
 

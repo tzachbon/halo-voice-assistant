@@ -130,13 +130,15 @@ internal class LiveTurns(private val asking: () -> Boolean,
     // What it says now, and the last line it was given to read.
     private var voiced = ""
     private var own = ""
-    // Whether [waiting] is a simple request. It usually arrives a second before the user's sentence ends, and that can go on with "and tell me the time".
+    // Whether [waiting] is a request that waits for the end of its sentence. It usually arrives a second before that, and the user can go on with "and tell me the time".
     private var early = false
     private var talking = false
     // Whether work for this turn began already.
     private var started = false
     private var turn = ""
-    // Turns that Halo dealt with as a whole sentence. The voice model can hand them over again, also much later.
+    // Whether that work began in the middle of a long sentence, so the rest of it is still missing.
+    private var half = false
+    // Turns that Halo dealt with. The voice model can hand them over again, also much later.
     private val dealt = mutableSetOf<String>()
 
     private var said = ""
@@ -228,6 +230,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 if (early) release()
                 handled = false
                 started = false
+                half = false
                 talking = true
                 turn = event.optJSONObject("turn")!!.optString("id")
                 talks(true)
@@ -262,16 +265,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     handled || from in dealt -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
                     asking() || pending() -> { hold(id, text); early = false }
-                    talking && !started && (from.isEmpty() || from == turn) && simple(text) -> {
+                    talking && !started && (from.isEmpty() || from == turn) -> {
                         hold(id, text)
                         early = true
-                        later(END_MS) { if (early && waiting?.first == id) release() }
+                        later(END_MS) { if (early && waiting?.first == id) { half = true; release() } }
                     }
-                    else -> {
-                        // This one says more about the same sentence.
-                        if (early) { waiting?.let { drop(it.first) }; waiting = null; early = false }
-                        start(id, text)
-                    }
+                    else -> start(id, text, from)
                 }
             }
         }
@@ -283,9 +282,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
             if (text.isEmpty()) return release()
             // The voice model had heard only the beginning, so the whole sentence goes to work, and the rest it hands over is a repeat.
             handled = true
-            if (turn.isNotEmpty()) dealt.add(turn)
             said = text
-            return release("$text\n(The voice model understood: ${waiting?.second})")
+            return release(waiting?.second?.let { if (simple(it)) "$text\n(The voice model understood: $it)" else it })
         }
         early = false
         // Something was said that nobody understood, so a later yes could be about that.
@@ -299,12 +297,15 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // An announced call or text hears it also when the user began before that, such as "actually, call Robert".
         val answer = open && begun || pending()
         val held = waiting.also { waiting = null }
-        if (answer || closes(text) || alone) {
+        val rest = half && !simple(text)
+        if (answer || closes(text) || alone || rest) {
             handled = true
-            if (alone && turn.isNotEmpty()) dealt.add(turn)
+            if (turn.isNotEmpty()) dealt.add(turn)
             said = ""
+            current?.takeIf { it != held?.first }?.let(::drop)
             current = held?.first
-            return work(text, text)
+            // What the voice model hands over can hold more than this sentence. An answer counts only in the user's own words.
+            return work(if (answer || alone) text else held?.second.orEmpty().ifEmpty { text }, text)
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text
@@ -321,7 +322,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         waiting = id to text
     }
 
-    /** Starts the simple request that waited for the end of its sentence. */
+    /** Starts the request that waited for the end of its sentence. */
     private fun release(text: String? = null) {
         early = false
         val (id, request) = waiting ?: return
@@ -329,12 +330,15 @@ internal class LiveTurns(private val asking: () -> Boolean,
         start(id, text ?: request)
     }
 
-    private fun start(id: String, text: String) {
-        started = true
+    /** [from] is the sentence that it came from. The voice model can hand an earlier one over while the user already says the next. */
+    private fun start(id: String, text: String, from: String = turn) {
+        if (from.isNotEmpty()) dealt.add(from)
+        val mine = from.isEmpty() || from == turn
+        val words = if (mine) said else ""
+        if (mine) { started = true; said = "" }
         current?.let(::drop)
         current = id
-        work(text.ifEmpty { said }, said)
-        said = ""
+        work(text.ifEmpty { words }, words)
     }
 
     private fun drop(id: String) = append(id, SILENT, "Halo already took care of this. Say nothing about it.")

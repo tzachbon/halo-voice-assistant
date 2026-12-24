@@ -28,6 +28,19 @@ class ServerChatTest {
         assertFalse(body.contains("secret-key"))
     }
 
+    /** What was kept goes out with each picture, so the conversation holds it once and not once for each round. */
+    @Test fun onlyTheNewestRequestIsWhole() {
+        val chat = chat()
+        chat.ask("The request was: copy the oven times. Kept: one", "A", "The screen then.")
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "keep", """{"text":"two"}""")}]}""")).forEach { chat.result(it, "done") }
+        val body = chat.ask("The request was: copy the oven times. Kept: one, two", "B").toString()
+        assertFalse("Kept: one\"" in body)
+        assertTrue("The screen then." in body && "Kept: one, two" in body)
+    }
+
+    /** Some models leave out what comes after a reply. The user still hears it. */
+    @Test fun aReplyWithoutWhatComesNextIsAnAnswer() = assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).complete)
+
     @Test fun aPlainAnswerIsAReplyButNotesNextToActionsAreNot() {
         assertEquals("It is ten.", chat().read(answer("""{"content":"It is ten."}""")).single().let { assertEquals("reply", it.name); it.arguments.getString("text") })
         assertEquals(listOf("go_back"), chat().read(answer("""{"content":"Going back","tool_calls":[${call("a", "go_back", "")}]}""")).map { it.name })

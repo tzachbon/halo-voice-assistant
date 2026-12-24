@@ -68,6 +68,8 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "how it works, why it stopped or didn't do something, what went wrong. You don't know the reason, so never make one up. That includes look at this, what do you see, " +
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
+            "Hand over a long request whole: every part, app, name, condition and exception that the user mentioned, in their order, also what they said in the sentences before. " +
+            "Never shorten it. Wait until they finished explaining. When they add to it or correct it while Halo works, hand that over too. " +
             "When you hand something over, say no more than okay or one moment, never that you are doing it. " +
             "Halo itself decides when to ask before it calls, sends or presses Send, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. " +
             "When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. " +

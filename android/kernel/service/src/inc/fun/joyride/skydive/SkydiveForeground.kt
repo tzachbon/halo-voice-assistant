@@ -10,6 +10,7 @@ import android.os.*
 import android.util.Log
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
@@ -82,6 +83,10 @@ class SkydiveForeground : android.app.Service() {
     private var count = 0
     @Volatile var generation = -1L
         private set
+    // The oldest generation since when only the focus moved, inside one window.
+    private var placed = 0L
+    /** The field that Halo's last action tapped, or null when that was something else. */
+    internal var tapped: AccessibilityNodeInfo? = null
     private val locked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = end("Screen locked")
     }
@@ -846,12 +851,17 @@ class SkydiveForeground : android.app.Service() {
         controls?.targetChanged(next != null)
         // Without a usable window, such as on a password field, every action is refused.
         if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window: ${ax.hidden}" else "window ready")
+        val before = target
         target = next
         targetAt = SystemClock.uptimeMillis()
-        interruptInput()
+        if (!resized && before != null && next != null && before.id == next.id && before.app == next.app) renew() else interruptInput()
     }
 
     fun interruptInput() {
+        renew()
+        placed = generation
+    }
+    private fun renew() {
         generation = if (target == null) -1L else ++serial
         gesture?.cancel()
     }
@@ -894,7 +904,10 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return done(false)
         observe()
         val window = target ?: return refuse("Android gives Halo no access to the window that is open", done)
-        if (p.optLong("input_window", -1) != generation || w == 0) return refuse("another window opened or the user touched the screen after the picture", done)
+        val epoch = p.optLong("input_window", -1)
+        // The tap just before it moved the focus into exactly the field that it hit. Anything else that changed still counts.
+        val focused = method == "type_text" && epoch >= 0 && epoch >= placed && tapped != null && tapped == window.editor
+        if (epoch != generation && !focused || w == 0) return refuse("another window opened or the user touched the screen after the picture", done)
         // The panel changed on this thread while the tap was on its way.
         if (missesPanel(method, p, panels)) return refuse("Halo's settings panel appeared or went away after the picture", done)
         if (critical(method, p, window)) return refuse(why.ifEmpty { "a button is there that Halo always leaves to the user" }, done)
