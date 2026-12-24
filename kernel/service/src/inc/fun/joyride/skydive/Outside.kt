@@ -32,7 +32,8 @@ internal class Outside(
     val voice: (Context, Handler, VoiceSettings, (String) -> Unit, (String) -> Unit, (String) -> Unit, () -> Unit) -> LabelSpeech.Speaker = ::SystemVoice,
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,
     val plan: ((Boolean) -> ChatCredentials, String) -> ServerChat = ::PlanChat,
-    val phone: (Context) -> PhoneActions = ::PhoneActions
+    val phone: (Context) -> PhoneActions = ::PhoneActions,
+    val whatsapp: String = "com.whatsapp"
 ) {
     companion object { var now = Outside() }
 }

@@ -61,10 +61,10 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private val opened = CompletableDeferred<Unit>()
     private var spectrum: VoiceSpectrum? = null
 
-    private val turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, { request, said ->
+    private val turns = LiveTurns({ owner.asking }, { owner.pending }, Consent::closes, { request, said ->
         if (request.isEmpty()) events.nothing() else events.heard(request, said)
         update()
-    }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }) {
+    }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, events::began) {
         update()
         owner.silent()
     }

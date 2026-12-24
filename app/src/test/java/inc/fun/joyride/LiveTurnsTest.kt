@@ -7,12 +7,14 @@ import org.junit.Test
 
 class LiveTurnsTest {
     private var asking = false
+    private var pending = false
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private val told = mutableListOf<Boolean>()
     private var idle = 0
+    private var began = 0
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
-    private val turns = LiveTurns({ asking }, Consent::closes, { request, said -> work.add(request to said); asking = false }, sent::add, { ms, run -> timers.add(ms to run) }) { idle++ }
+    private val turns = LiveTurns({ asking }, { pending }, Consent::closes, { request, said -> work.add(request to said); asking = false; pending = false }, sent::add, { ms, run -> timers.add(ms to run) }, { began++ }) { idle++ }
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     private fun user(text: String) {
@@ -64,6 +66,20 @@ class LiveTurnsTest {
         assertTrue(work.isEmpty())
         user("yes")
         assertEquals(listOf("yes" to "yes"), work)
+    }
+
+    /** The call was announced while the user was already saying something else. */
+    @Test fun anAnnouncedCallHearsWordsThatBeganBeforeIt() {
+        for (words in listOf("actually, call Robert instead", "")) {
+            work.clear()
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            pending = true
+            turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", words)))
+            assertEquals(listOf(words to words), work)
+            // The voice model's own request for the same words is a repeat.
+            model("d1", "Call Robert")
+            assertEquals(1, work.size)
+        }
     }
 
     @Test fun theModelsOwnTurnsAreNotTheUsers() {
@@ -195,11 +211,21 @@ class LiveTurnsTest {
         assertTrue(heard(pay, "In Wolt: two pizzas, 148.50 shekels. Pay now?"))
         assertTrue(heard(pay, "In Wolt: two pizzas, one hundred forty eight point five shekels. Pay now?"))
         for (other in listOf("In Wolt: two pizzas, 184.50 shekels. Pay now?", "In Wolt: two pizzas, 48.50 shekels. Pay now?", "In Wolt: two pizzas, some shekels. Pay now?")) assertFalse(other, heard(pay, other))
-        assertFalse(heard("Pay 100?", "Pay 10?"))
+        for ((line, other) in listOf("Pay 100?" to "Pay 10?", "Pay $100?" to "Pay $1.00?", "Pay $1.00?" to "Pay $100?", "Pay $100?" to "Pay \u20ac100?", "Pay 100?" to "Pay 10 0?", "Pay $1,234.50?" to "Pay $12,345.0?"))
+            assertFalse("$line $other", heard(line, other))
+        for ((line, same) in listOf("Pay $100?" to "Pay one hundred dollars?", "Pay \u20aa1,234.50?" to "Pay 1234.50 shekels?", "At 10:30?" to "At ten thirty?", "At 2:30pm?" to "At 2:30 PM?", "Pay 10%?" to "Pay 10 percent?"))
+            assertTrue("$line $same", heard(line, same))
         assertTrue(heard("Should I call 050-123-4567?", "Should I call 050 1234567?"))
         val hebrew = "\u05d4\u05d5\u05d3\u05e2\u05d4 \u05d0\u05dc \u05d3\u05e0\u05d4 \u05dc\u05d5\u05d9: \u05d0\u05e0\u05d9 \u05de\u05d0\u05d7\u05e8 \u05d1-10 \u05d3\u05e7\u05d5\u05ea. \u05dc\u05e9\u05dc\u05d5\u05d7?"
         assertTrue(heard(hebrew, "\u05d1\u05e1\u05d3\u05e8. " + hebrew.replace("\u05d1-10", "\u05d1\u05e2\u05e9\u05e8")))
         assertFalse(heard(hebrew, hebrew.replace("\u05de\u05d0\u05d7\u05e8", "\u05dc\u05d0 \u05de\u05d0\u05d7\u05e8")))
+        assertTrue(heard("Buy 2 and 3 tickets?", "Buy two and three tickets?"))
+        assertTrue(heard("At 16 or 6?", "At sixteen or six?"))
+        // Many numbers must not keep the phone busy.
+        val many = "Codes " + (1..40).joinToString(" ") { "$it" } + " okay?"
+        val began = System.nanoTime()
+        assertFalse(heard(many, "Codes " + "six seven ".repeat(60) + "no."))
+        assertTrue(System.nanoTime() - began < 1_000_000_000)
         // A name that is only a number still has to be said.
         assertFalse(heard("Calling 0501234567", "Okay, one moment."))
         assertTrue(heard("Calling 0501234567", "Okay, calling zero five zero one two three four five six seven."))
@@ -221,6 +247,33 @@ class LiveTurnsTest {
         model("turn.done")
         fire(3_000)
         assertEquals(listOf(false), told)
+    }
+
+    /** A yes would be about the last thing that was said. */
+    @Test fun moreWordsAfterAQuestionCloseIt() {
+        ask()
+        talk(question)
+        assertEquals(listOf(true), told)
+        model("turn.done")
+        talk("Or should I cancel instead?")
+        assertEquals(listOf(true, false), told)
+        // Halo's own next line is no part of the question.
+        ask()
+        talk(question)
+        turns.read("I need your okay on the screen.")
+        talk("I need your okay on the screen.")
+        assertEquals(listOf(true, false, true), told)
+    }
+
+    @Test fun workFromAnAnswerThatNobodyUnderstoodIsForgotten() {
+        asking = true
+        model("d1", "yes, send it")
+        user("")
+        assertEquals(listOf("" to ""), work)
+        assertEquals("d1", sent.last().getString("delegation_item_id"))
+        assertEquals(1, began)
+        user("what time is it")
+        assertEquals(1, work.size)
     }
 
     @Test fun anAnswerThatNobodyUnderstoodIsReported() {

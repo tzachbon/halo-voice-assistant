@@ -109,20 +109,26 @@ class SkydiveWindows : AccessibilityService() {
         it and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 && it and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
     } == true
 
-    /** Everything typed in the fields on the screen, such as who gets a mail, its subject and its text. */
-    internal fun typed(): String {
+    /** One field to type in. [id] tells it from the others, also when it is empty. */
+    internal data class Field(val id: String, val text: String)
+
+    /** The fields on the screen, such as who gets a mail, its subject and its text. */
+    internal fun fields(): List<Field> {
         val open = ArrayDeque(listOfNotNull(windows.firstOrNull { it.isFocused }?.root))
-        val found = mutableListOf<String>()
+        val found = mutableListOf<Field>()
         var left = 500
         while (open.isNotEmpty() && left-- > 0) {
             val node = open.removeFirst()
             if (!node.isVisibleToUser) continue
-            if (node.isEditable && !node.isPassword && !node.isShowingHintText && !SkydiveEditor.sensitive(node.inputType))
-                node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let(found::add)
+            if (node.isEditable && !node.isPassword && !SkydiveEditor.sensitive(node.inputType))
+                found.add(Field("${node.viewIdResourceName} ${node.hintText}", if (node.isShowingHintText) "" else node.text?.toString().orEmpty()))
             for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
         }
-        return found.joinToString("\n")
+        return found
     }
+
+    /** Everything typed there, as the user reads it. */
+    internal fun typed(all: List<Field> = fields()) = all.map { it.text.trim() }.filter(String::isNotEmpty).joinToString("\n")
 
     /** All text on the screen with its place, from the top window down. Never logged. */
     internal fun texts(): List<Texts> = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
@@ -138,19 +144,19 @@ class SkydiveWindows : AccessibilityService() {
         Texts(Rect().also(window::getBoundsInScreen), found)
     }
 
-    /** Whether the focused window has exactly [name] in its first [height] pixels, as a chat does. */
+    /** Whether [name] is the highest text in the focused window, as in a chat. A pinned message or someone in a group stands below that. */
     internal fun headed(name: String, height: Int): Boolean {
-        val at = Rect()
         val open = ArrayDeque(listOfNotNull(windows.firstOrNull { it.isFocused }?.root))
+        val found = mutableListOf<Pair<Rect, String>>()
         var left = 500
         while (open.isNotEmpty() && left-- > 0) {
             val node = open.removeFirst()
-            node.getBoundsInScreen(at)
+            val at = Rect().also(node::getBoundsInScreen)
             if (!node.isVisibleToUser || at.top > height) continue
-            if (at.bottom <= height && !node.isEditable && node.text?.toString()?.trim() == name) return true
+            if (!node.isEditable) node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let { found.add(at to it) }
             for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
         }
-        return false
+        return found.minByOrNull { it.first.top }?.second == name
     }
 
     /** The button that a touch at this point would press. */

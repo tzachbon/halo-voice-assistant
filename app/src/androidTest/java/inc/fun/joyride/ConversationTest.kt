@@ -80,6 +80,8 @@ class ConversationTest {
     private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
 
+    /** What WhatsApp shows once Halo opened a chat there. The page of these tests plays that part. */
+    @Volatile private var chat: () -> Unit = {}
     private inner class TestPhone(context: Context) : PhoneActions(context) {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true),
             PhoneRow(3, "\u05e9\u05d9\u05e8\u05d4", "0503333333", false, true))
@@ -90,7 +92,7 @@ class ConversationTest {
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
         }
         override fun call(number: String) = acts.add("call $number")
-        override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); return true }
+        override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
             acts.add("sms $number $text")
             main.postDelayed({ sent(textArrives) }, 300)
@@ -131,7 +133,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking || owner.pending }, Consent::closes, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, owner::silent) }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, Consent::closes, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, events::began, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -168,7 +170,7 @@ class ConversationTest {
                 override fun shutdown() {}
             } },
             plan = { _, briefing -> fake("", "", PlanChat.MODEL, briefing) }, chat = ::fake,
-            phone = { TestPhone(it) })
+            phone = { TestPhone(it) }, whatsapp = context.packageName)
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
         context.startForegroundService(Intent(context, SkydiveForeground::class.java).putExtra("task", ""))
@@ -584,15 +586,15 @@ class ConversationTest {
     /** A question about the same thing can still name another amount. */
     @Test fun theLabelIsReadWhenTheModelNamesAnotherAmount() {
         page()
-        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.text = "Pay 900" }
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Pay now" }.text = "Continue to payment with Mastercard 1,900.00" }
         SystemClock.sleep(500)
-        val (x, y) = at("Pay 900")
-        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 90 shekels?","details":""}""")
+        val (x, y) = at("Continue to payment with Mastercard 1,900.00")
+        next("tap_critical" to """{"x":$x,"y":$y,"question":"Pay 900 shekels?","details":"Only 19 shekels"}""")
         say("pay for it")
         shows()
         // Android draws the letters of a button as capitals.
-        assertTrue("$said", said.any { it.contains("Pay 900", true) && "Pay now?" in it })
-        assertTrue("$said", said.none { "90 shekels" in it })
+        assertTrue("$said", said.any { it.contains("Mastercard 1,900.00", true) && "Pay now?" in it })
+        assertTrue("$said", said.none { "shekels" in it })
         touch("Cancel")
         gone()
     }
@@ -671,6 +673,31 @@ class ConversationTest {
         assertEquals(listOf("Milk"), pressed.toList())
     }
 
+    /** The model saw Milk beside the button, and Beer stands there now. */
+    @Test fun aCriticalButtonInAChangedRowIsNotAskedAbout() {
+        page()
+        driver.runOnMainSync {
+            page.removeAllViews()
+            page.addView(LinearLayout(page.context).apply {
+                addView(android.widget.TextView(context).apply { text = "Milk"; minWidth = 300 })
+                addView(Button(context).apply { text = "Delete"; setOnClickListener { pressed.add("Delete") } })
+            })
+        }
+        SystemClock.sleep(800)
+        val (x, y) = at("Delete")
+        answers.add {
+            driver.runOnMainSync { page.all().filterIsInstance<android.widget.TextView>().first { it.text.toString() == "Milk" }.text = "Beer" }
+            SystemClock.sleep(500)
+            answer("tap_critical" to """{"x":$x,"y":$y,"question":"Delete Milk?","details":""}""")
+        }
+        next("done" to "{}")
+        say("delete the milk")
+        waitFor("a new picture") { asked.size == 2 }
+        settled()
+        assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** A dialog that comes and goes can have changed what the button does. */
     @Test fun aWindowInBetweenEndsTheQuestion() {
         page()
@@ -700,6 +727,69 @@ class ConversationTest {
         settled()
         assertTrue("$acts", acts.isEmpty())
         assertTrue(asked.last(), "already cancelled" in asked.last())
+    }
+
+    /** Says yes to a WhatsApp message to Dana. The chat that opens belongs to [name]. */
+    private fun whatsapp(name: String, before: () -> Unit = {}) {
+        page()
+        lateinit var title: android.widget.TextView
+        driver.runOnMainSync {
+            title = android.widget.TextView(page.context).apply { text = "Chats" }
+            page.addView(title, 0)
+            page.all().filterIsInstance<EditText>().single().setText("")
+        }
+        chat = {
+            title.text = name
+            page.all().filterIsInstance<EditText>().single().setText("I'm late")
+        }
+        SystemClock.sleep(500)
+        next("whatsapp" to """{"who":"Dana","message":"I'm late"}""")
+        user("send Dana a WhatsApp that I'm late")
+        model("d1", "Send Dana a WhatsApp that the user is late")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        answers.add {
+            before()
+            SystemClock.sleep(500)
+            answer(tap("Send"))
+        }
+        user("yes")
+    }
+
+    @Test fun liveAWhatsappYesIsNotAskedTwice() {
+        whatsapp("Dana Levi")
+        next("done" to "{}")
+        waitFor("the message to be sent") { pressed.toList() == listOf("Send") }
+        assertNull(card())
+        assertEquals(listOf("whatsapp 0501111111 I'm late"), acts.toList())
+    }
+
+    @Test fun liveAnotherChatNeedsItsOwnYes() {
+        whatsapp("Family")
+        shows()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The user began to say something, and nobody knows yet what. */
+    @Test fun liveTalkingTakesBackAWhatsappYes() {
+        whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
+        shows()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The first request after the announcement leaves the call alone, and a server can take long to end it. */
+    @Test fun liveStopHaloDoesNotWaitForAnotherRequest() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        hears("Calling Dana Levi")
+        answers.add { SystemClock.sleep(6_000); answer("done" to "{}") }
+        user("thanks")
+        model("d2", "The user says thanks")
+        SystemClock.sleep(300)
+        user("stop Halo")
+        hears("Cancelled.")
+        SystemClock.sleep(3_500)
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** A server's request can still be running when the user says no to a call. */

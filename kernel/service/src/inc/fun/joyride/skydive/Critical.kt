@@ -53,9 +53,18 @@ internal enum class Critical {
         private val calls = setOf("call", "התקשר", "התקשרי", "חייג", "חייגי")
         private val aboutCalls = "log logs history settings forwarding waiting recording recordings details list of".split(' ').toSet()
 
+        private val sliding = "slide swipe drag החלק החליקי החליקו גרור גררו".split(' ').toSet()
+        /** A slider that does something critical. Halo never moves one, because the slide itself is the user's yes. */
+        fun slides(label: String) = Names.words(label).firstOrNull() in sliding && (of(label) != null || Names.words(label).any { it in setOf("confirm", "accept", "approve", "לאישור", "לאשר") })
+
+        /** The numbers in a text, each as a whole. "250" is not "1,250". */
+        fun amounts(text: String) = Regex("\\d+(?:[.,:/]\\d+)*").findAll(text).map { it.value.replace(Regex(",(?=\\d{3}(?!\\d))"), "") }.toSet()
+
         fun of(label: String): Critical? {
             // An amount says nothing about what the button does.
-            val words = Names.words(label).filter { it.any(Char::isLetter) }
+            val all = Names.words(label).filter { it.any(Char::isLetter) }
+            // "Slide to pay" pays.
+            val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile { it in setOf("to", "right", "left", "כדי", "ימינה", "שמאלה") } else all
             if (words.isEmpty() || words.size > LONGEST) return null
             return first[words[0]] ?: whole[words.joinToString(" ")] ?: (2..words.size).firstNotNullOfOrNull { starts[words.take(it).joinToString(" ")] }
                 ?: OTHER.takeIf { words[0] in calls && words.getOrNull(1) !in aboutCalls }

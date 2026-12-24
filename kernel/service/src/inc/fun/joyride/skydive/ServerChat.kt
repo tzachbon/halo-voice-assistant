@@ -158,7 +158,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("tap", "Tap a point", "x" to "integer", "y" to "integer"),
             tool("tap_critical", "Tap a button that sends, submits, posts, pays, orders, books, calls or deletes, once Halo asked the user. question: a very short one in the user's language, " +
                 "such as Pay 269 shekels? details: who gets it, or what it holds, in a few words", "x" to "integer", "y" to "integer", "question" to "string", "details" to "string"),
-            tool("swipe", "Swipe from one point to another. Swipe up to scroll down. The page moves as far as the swipe", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
+            tool("swipe", "Swipe from one point to another. Swipe up to scroll down. The page moves as far as the swipe. Never use it on a slider that pays, sends or confirms, only the user moves those", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
             tool("draw", "Draw on a canvas with one finger. strokes: all the lines of the drawing at once, each a list of points the finger follows without lifting. " +
                 "Use many points close together for curves. Never use it to press or scroll", "strokes" to "array").apply {
                 fun list(of: JSONObject) = JSONObject().put("type", "array").put("items", of)

@@ -8,8 +8,13 @@ class ConsentTest {
     @Test fun anythingNewStopsWhatIsAboutToRun() {
         val line = "Calling Dana Levi"
         for (other in listOf("No, don't call Dana", "cancel the call", "hold on", "no, call Robert", "call Robert instead", "I meant Robert", "actually, make it ten minutes",
-            "what time is it", "yes, but call Robert", "", "\u05dc\u05d0, \u05d0\u05dc \u05ea\u05ea\u05e7\u05e9\u05e8 \u05dc\u05d3\u05e0\u05d4")) assertFalse(other, Consent.lets(other, line))
-        for (fine in listOf("yes", "okay, thanks", "great", "yes, call her", "go ahead", "Calling Dana Levi", "Dana Levi", "\u05db\u05df, \u05ea\u05d5\u05d3\u05d4")) assertTrue(fine, Consent.lets(fine, line))
+            "what time is it", "yes, but call Robert", "", "\u05dc\u05d0, \u05d0\u05dc \u05ea\u05ea\u05e7\u05e9\u05e8 \u05dc\u05d3\u05e0\u05d4")) assertFalse(other, Consent.lets(other, line, call = true))
+        for (fine in listOf("yes", "okay, thanks", "great", "yes, call her", "go ahead", "Calling Dana Levi", "Calling Dana", "\u05db\u05df, \u05ea\u05d5\u05d3\u05d4")) assertTrue(fine, Consent.lets(fine, line, call = true))
+        // The words of the message are not the user's answer.
+        val text = "Texting Dana: Cancel the booking, call Robert instead"
+        for (other in listOf("cancel", "cancel the booking", "call Robert instead", "call her")) assertFalse(other, Consent.lets(other, text, call = false))
+        for (fine in listOf("send it", "Texting Dana cancel")) assertTrue(fine, Consent.lets(fine, text, call = false))
+        assertFalse(Consent.lets("send it", line, call = true))
     }
 
     @Test fun aPlainCallNeedsNoQuestion() {

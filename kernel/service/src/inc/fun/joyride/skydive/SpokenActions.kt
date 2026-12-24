@@ -30,6 +30,8 @@ internal class SpokenActions(
 
     /** Nothing else may talk over an announcement. */
     val pending get() = queue.isNotEmpty()
+    /** What is announced now. */
+    val next get() = queue.firstOrNull()?.key
 
     /** A repeat of the same request is ignored, so one instruction never sends twice. */
     fun add(key: Any, line: Line, action: () -> Unit) {

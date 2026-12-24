@@ -30,6 +30,8 @@ internal class Confirmation(private val now: () -> Long) {
             open = question
             since = now()
         }
+        /** More was said after it, so a yes could be about that. */
+        fun unread() { if (current) open = null }
     }
 
     fun ask(question: Question): Asked {

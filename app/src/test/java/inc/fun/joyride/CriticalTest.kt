@@ -41,6 +41,18 @@ class CriticalTest {
         for (yes in listOf("delete it", "pay", "send it")) assertFalse(yes, Consent.keeps(yes))
     }
 
+    @Test fun aSliderThatPaysIsTheUsers() {
+        for (label in listOf("Slide to pay", "Swipe to confirm order", "Swipe right to pay \u20aa89", "Slide to confirm", "\u05d4\u05d7\u05dc\u05e7 \u05dc\u05ea\u05e9\u05dc\u05d5\u05dd")) assertTrue(label, Critical.slides(label))
+        for (label in listOf("Slide to unlock", "Swipe for more", "Pay", "Drag to reorder", "")) assertFalse(label, Critical.slides(label))
+        assertEquals(Critical.PAY, Critical.of("Slide to pay"))
+    }
+
+    @Test fun anAmountIsAWhole() {
+        assertEquals(setOf("1250", "2"), Critical.amounts("2 pizzas, 1,250 shekels."))
+        assertEquals(setOf("1250.00"), Critical.amounts("Pay \u20ac1,250.00"))
+        assertFalse("250" in Critical.amounts("Pay 1,250"))
+    }
+
     /** A model's question counts only when it is about what the button does. */
     @Test fun aQuestionTellsWhatItIsAbout() {
         for ((question, kind) in listOf("Pay 269 shekels?" to Critical.PAY, "Order the pizza?" to Critical.PAY, "Delete this photo?" to Critical.DELETE,

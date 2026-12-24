@@ -8,10 +8,14 @@ import org.json.JSONObject
  * Decides what a GPT-Live event means for Halo. The voice model hands over work in its own words, so those never count as
  * the user's. Only the transcript of the user's turn can answer a question from Halo.
  */
-internal class LiveTurns(private val asking: () -> Boolean, private val closes: (String) -> Boolean,
+internal class LiveTurns(private val asking: () -> Boolean,
+    /** Whether a call or text was announced and is about to run. */
+    private val pending: () -> Boolean, private val closes: (String) -> Boolean,
     /** Work to do, with what the user really said, or an empty text when that is not known. Both are empty when an answer was not understood. */
     private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit,
     private val later: (Long, () -> Unit) -> Unit,
+    /** Runs as soon as the user begins to talk. */
+    private val began: () -> Unit,
     /** Runs when a line from [read] is over. */
     private val idle: () -> Unit) {
     companion object {
@@ -32,20 +36,49 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
             "[ובלהמכש]{0,2}(?:אפס|אחד|אחת|שתיים|שניים|שתי|שני|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|" +
             "שישים|שבעים|שמונים|תשעים|מאה|מאתיים|מאות|אלף|אלפיים|אלפים|נקודה|חצי|רבע)"
 
+        private val number = Regex(NUMBER)
+        private val coins = listOf("dollars" to "\\$|dollars?|usd|דולרים|דולר", "shekels" to "₪|shekels?|nis|ils|שקלים|שקל|ש[\"״]ח", "euros" to "€|euros?|eur|אירו|יורו", "pounds" to "£|pounds?|gbp")
+            .map { (word, all) -> Regex("(?<!\\p{L})(?:$all)(?!\\p{L})", RegexOption.IGNORE_CASE) to " $word " }
+
+        /** Writes amounts in one way. The point stays, because "1.00" is not "100". */
+        private fun even(text: String): String {
+            var next = text.replace(Regex("([\\$€£₪])\\s*(\\d(?:[\\d.,]*\\d)?)")) { "${it.groupValues[2]} ${it.groupValues[1]}" }
+            for ((coin, word) in coins) next = next.replace(coin, word)
+            return next.replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "").replace(Regex("(?<=\\d)[.,](?=\\d)"), " point ").replace("%", " percent ")
+        }
+
+        /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
+        private fun digits(part: String): String {
+            val words = Names.words(part)
+            val all = words.joinToString("")
+            if (all.length >= 7 && all.all(Char::isDigit)) return all.toList().joinToString(" ?")
+            return words.joinToString(" ") { word -> Regex("\\d+|\\D+").findAll(word).joinToString(" ?") { Regex.escape(it.value) } }
+                // "ב-10" is also written as one word.
+                .replace(Regex("(?<=\\p{L}\\\\E) (?=\\\\Q\\d)"), " ?")
+        }
+
         /**
          * Whether [said] ends with [line], word for word.
          * ponytail: a number that is said in words only has to be a number. The card shows the right one.
          */
         fun covers(line: String, said: String): Boolean {
-            val words = line.split(Regex("\\s+")).flatMap { part ->
-                if (part.none(Char::isDigit)) Names.words(part).map(Regex::escape)
-                else listOf("(?:" + Names.words(part).joinToString("").map { Regex.escape(it.toString()) }.joinToString(" ?") + "|(?:$NUMBER)(?: (?:$NUMBER))*)")
+            val parts = even(line).split(Regex("\\s+")).flatMap { if (it.any(Char::isDigit)) listOf(it) else Names.words(it) }
+            val words = mutableListOf<String>()
+            var at = 0
+            while (at < parts.size) {
+                if (parts[at].none(Char::isDigit)) { words.add(Regex.escape(parts[at++])); continue }
+                // Numbers in a row are one group. Said as words they never end inside it, so nothing has to be tried twice.
+                val run = parts.drop(at).takeWhile { it.any(Char::isDigit) || number.matches(it) }
+                at += run.size
+                words.add("(?:" + run.joinToString(" ") { if (it.any(Char::isDigit)) digits(it) else if (it == "point") "(?:point|נקודה)" else Regex.escape(it) } +
+                    "|(?:$NUMBER)(?= |$)(?: (?:$NUMBER)(?= |$))*+)")
             }
             if (words.isEmpty()) return false
             val whole = Regex("(?:(?:$BEFORE) )*" + words.joinToString(" ") + "(?: (?:$AFTER))?")
+            val heard = even(said)
             // It can still be finishing another sentence when it begins with this one.
-            val starts = listOf(0) + Regex("[.!?][\"”’]*\\s+").findAll(said).map { it.range.last + 1 }
-            return starts.any { whole.matches(Names.words(said.substring(it)).joinToString(" ")) }
+            val starts = listOf(0) + Regex("[.!?][\"”’]*\\s+").findAll(heard).map { it.range.last + 1 }
+            return starts.any { whole.matches(Names.words(heard.substring(it)).joinToString(" ")) }
         }
 
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
@@ -85,6 +118,8 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         val covered get() = covers(line, said)
     }
     private var reading: Reading? = null
+    // The line that was just read. More words after it can turn it around, such as "or should I cancel?".
+    private var last: Reading? = null
     // What to say once the voice model has finished a line that nobody needs any more.
     private val held = mutableListOf<() -> Unit>()
 
@@ -96,6 +131,7 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     /** Reads one of Halo's own [line]s aloud. [told] learns whether the user really heard it. */
     fun read(line: String, told: ((Boolean) -> Unit)? = null) {
         if (quiet) { held.add { read(line, told) }; return }
+        last = null
         if (told != null) {
             val before = reading
             val mine = Reading(line, told).also { reading = it }
@@ -113,12 +149,18 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         if (reading !== mine) return
         reading = null
         if (!mine.cut) mine.told(ok)
+        if (ok && !mine.cut && reading == null) last = mine
         held.toList().also { held.clear() }.forEach { it() }
         idle()
     }
 
     private fun heardModel(kind: String, text: String) {
-        val mine = reading ?: return
+        val mine = reading ?: return last?.let {
+            it.said += text
+            if (!it.covered) { last = null; it.told(false) }
+            // Only a question stays open after its sentence.
+            else if (kind == "turn.done" && !it.line.endsWith("?")) last = null
+        } ?: Unit
         if (kind == "text") {
             mine.said += text
             if (mine.cut || !mine.covered) return
@@ -141,6 +183,11 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
         when (event.optString("type")) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 handled = false
+                last = null
+                began()
+                // Work that waited for words from an earlier turn has nothing to do with this one.
+                waiting?.let { drop(it.first) }
+                waiting = null
                 // Words from an earlier turn are not what the user says now.
                 said = ""
                 begun = asking()
@@ -162,7 +209,7 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
                 when {
                     handled -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
-                    asking() -> { waiting?.let { drop(it.first) }; waiting = id to text }
+                    asking() || pending() -> { waiting?.let { drop(it.first) }; waiting = id to text }
                     else -> start(id, text)
                 }
             }
@@ -171,9 +218,15 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
 
     private fun heard(text: String) {
         // Something was said that nobody understood, so a later yes could be about that.
-        if (text.isEmpty()) { if (asking() && begun) work("", ""); return }
+        if (text.isEmpty()) {
+            waiting?.let { drop(it.first) }
+            waiting = null
+            if (pending() || asking() && begun) { handled = true; work("", "") }
+            return
+        }
         val open = asking()
-        val answer = open && begun
+        // An announced call or text hears it also when the user began before that, such as "actually, call Robert".
+        val answer = open && begun || pending()
         val held = waiting.also { waiting = null }
         if (answer || closes(text)) {
             handled = true
@@ -204,7 +257,7 @@ internal class LiveTurns(private val asking: () -> Boolean, private val closes: 
     }
 
     /** An answer to what the user asked, in the model's own voice and words. */
-    fun speak(text: String) { if (quiet) held.add { speak(text) } else append(current, SPOKEN, text) }
+    fun speak(text: String) { if (quiet) held.add { speak(text) } else { last = null; append(current, SPOKEN, text) } }
 
     /** Something the model should know but not say. */
     fun note(text: String) = append(null, SILENT, text)

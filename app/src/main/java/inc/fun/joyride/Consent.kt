@@ -93,17 +93,19 @@ internal object Consent {
     /** The same for a no. */
     fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
 
-    private val fine = agreement("$CALL|$SEND")
+    private val callOn = agreement(CALL)
+    private val sendOn = agreement(SEND)
     private val glad = "yes yeah yep ok okay sure thanks thank you great good perfect nice cool please go ahead mm hmm mhm uh huh כן תודה רבה אוקיי אוקי מעולה יופי סבבה טוב בסדר".split(' ').toSet()
 
     /**
      * Whether a call or text that was just announced may still run after [speech]. Anything new stops it, such as "call Robert instead",
-     * because stopping it by mistake is better than the other way around. [line] is what Halo said, which the microphone can pick up.
+     * because stopping it by mistake is better than the other way around. [line] is what Halo
+     * said, and the microphone can pick up its beginning. The rest of it can be a message with any words in it.
      */
-    fun lets(speech: String, line: String): Boolean {
+    fun lets(speech: String, line: String, call: Boolean): Boolean {
         val said = Names.words(speech)
         if (said.isEmpty()) return false
-        return fine.matches(said.joinToString(" ")) || said.all(glad::contains) || " ${said.joinToString(" ")} " in " ${Names.words(line).joinToString(" ")} "
+        return (if (call) callOn else sendOn).matches(said.joinToString(" ")) || said.all(glad::contains) || said.size > 1 && Names.words(line).take(said.size) == said
     }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */

@@ -152,6 +152,7 @@ internal object Phrases {
         Line("In $app${if (label.isEmpty()) "" else ", the button $label"}$it. ${title.english}",
             "ב-$app${if (label.isEmpty()) "" else ", הכפתור $label"}$it. ${title.hebrew}")
     }
+    val yourSlider = Line("Only you should move that slider. Please slide it yourself.", "את המחוון הזה רק לך כדאי להזיז. אפשר להחליק אותו עכשיו.")
     val notPressed = Line("I couldn't press it. Want me to try again?", "לא הצלחתי ללחוץ על זה. לנסות שוב?")
     val workflowNotDeleted = Line("I couldn't delete that workflow.", "לא הצלחתי למחוק את התהליך.")
     fun pressed(label: Line) = Line("${label.english} tapped", "נלחץ: ${label.hebrew}")

@@ -19,6 +19,8 @@ internal class Listener(private val context: Context, private val events: Events
     interface Events {
         /** From 0 to 1. */
         fun loud(level: Float)
+        /** The user begins to talk. */
+        fun began()
         fun ended()
         /** [said] is what the user really said, when [text] is someone else's summary of it. */
         fun heard(text: String, said: String = text)
@@ -89,7 +91,7 @@ internal class Listener(private val context: Context, private val events: Events
                 else events.failed(code)
             }
             override fun onReadyForSpeech(params: Bundle?) { if (mine == turn) main.removeCallbacksAndMessages(null) }
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { if (mine == turn) events.began() }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onPartialResults(results: Bundle?) {}
             override fun onEvent(type: Int, params: Bundle?) {}

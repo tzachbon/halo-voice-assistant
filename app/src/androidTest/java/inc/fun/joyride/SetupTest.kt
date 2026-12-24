@@ -48,14 +48,14 @@ class SetupTest {
         assumeFalse(account.contains("session"))
         val saved = setup.all
         try {
-            setup.edit().putBoolean("welcomed", welcomed).putBoolean("finished", finished)
+            setup.edit().putBoolean("welcomed", welcomed).putBoolean("finished", finished).putBoolean("providers", signedIn)
                 .putBoolean("asked_assistant", true).commit()
             if (signedIn) account.edit().putString("session", "test-only").commit()
             body()
         } finally {
             if (account.getString("session", null) == "test-only") account.edit().remove("session").commit()
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "widget_offer", "asked_assistant", "first_call")) {
+            for (key in listOf("welcomed", "finished", "providers", "widget_offer", "asked_assistant", "first_call")) {
                 editor.remove(key)
                 (saved[key] as? Boolean)?.let { editor.putBoolean(key, it) }
             }
@@ -305,6 +305,16 @@ class SetupTest {
             scenario.choose(R.string.brain, Provider.SELF)
             assertEquals(Provider.SELF to Provider.CHATGPT, Look(context).run { brain to voice })
             picture("providers-mixed")
+        }
+    } }
+
+    /** They picked their own server, signed in for the voice and closed Halo before the server was set up. */
+    @Test fun aSetupThatWasLeftHalfwayAsksAgain() = withSetup(true, true) { withoutProviders {
+        setup.edit().remove("providers").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.providers_first))
+            scenario.onActivity { assertTrue(StartWidget.views(it).apply(it, FrameLayout(it)).performClick()) }
+            scenario.awaitText(context.getString(R.string.providers_first))
         }
     } }
 

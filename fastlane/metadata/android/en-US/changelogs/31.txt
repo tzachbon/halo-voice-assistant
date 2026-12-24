@@ -1,0 +1,5 @@
+- Safer: Halo shows and reads the whole label of a button, with its full amount.
+- Safer: "$1.00" no longer counts for "$100" when ChatGPT's voice reads a question.
+- Safer: "stop Halo" cancels an announced call or text at once.
+- Fixed: a first setup that was closed halfway could go on with ChatGPT.
+- Providers now always shows what goes to whom.

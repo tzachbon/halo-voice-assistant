@@ -2,6 +2,18 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.3
+
+- Safer: Halo shows and reads the whole label of a button. Long ones were cut off, so an amount at the end could look smaller than it was.
+- Safer: with ChatGPT's voice, “$1.00” no longer counts for “$100”, and a question no longer counts when more words follow it.
+- Safer: “stop Halo” now cancels an announced call or text at once, and “cancel” does so also when the text itself contains that word.
+- Safer: as soon as you talk, your earlier yes to a WhatsApp message no longer counts.
+- Safer: Halo doesn't ask about, or press, a button in a list that changed since it looked, and it notices when a recipient moved to another field.
+- Safer: with ChatGPT's voice, “actually, call Robert” also stops the call to Dana when you began to say it before Halo announced the call. So does speech that Halo didn't understand.
+- Safer: Halo leaves out what the model says about a button when it names another amount than the button does, and it never moves a slider such as “Slide to pay”.
+- Fixed: a first setup that was closed halfway could go on with ChatGPT, although you had picked your own server. It now asks again.
+- **Settings → Providers** now always shows what goes to whom.
+
 ## 0.11.2
 
 - Safer: with ChatGPT's voice, a question counts only when it was read word for word. “Should I call Dana Smith?” no longer counts for “Should I call Dana?”, nor “10” for “100”.

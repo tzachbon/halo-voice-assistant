@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
     private val blocked get() = accessDenied
     private val look by lazy { Look(this) }
     private val finished get() = setup.getBoolean("finished", false)
+    // Without this, a setup that was left halfway would go on with ChatGPT, also for someone who had picked their own server.
+    private val chosen get() = finished || setup.getBoolean("providers", false)
     private val needsLogin get() = look.chatGpt && !login.signedIn
     // What the user picked. It counts once everything it needs is there, so going back keeps the old choice.
     private var brain = Provider.CHATGPT
@@ -126,7 +128,7 @@ class MainActivity : ComponentActivity() {
             saved != null -> saved
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
             needsLogin -> if (finished) Page.SIGN_IN else Page.PROVIDERS
-            !finished -> Page.ACCESS
+            !finished -> if (chosen) Page.ACCESS else Page.PROVIDERS
             // People who finished setup before this step existed see it once.
             !widgetStart && !isAssistant && offerAssistant -> Page.ASSISTANT
             else -> Page.HOME
@@ -596,6 +598,7 @@ class MainActivity : ComponentActivity() {
             else -> {
                 look.brain = brain
                 look.voice = voice
+                setup.edit().putBoolean("providers", true).apply()
                 if (choosing && !firstSetup) Page.PROVIDERS else Page.ACCESS
             }
         })
@@ -614,14 +617,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun providersNote(): String {
-        if (voice == Provider.SELF && !firstSetup) return getString(
-            if (ServerSettings(this, ServerSettings.SPEECH).enabled) R.string.self_voice_note else R.string.phone_voice_note)
-        if (!firstSetup) return ""
+        // Someone who is signed in already can change who gets the screen with one tap, so it says who gets what.
+        val shared = listOfNotNull(getString(R.string.sharing_self).takeIf { brain == Provider.SELF },
+            sharing().takeIf { brain == Provider.CHATGPT || voice == Provider.CHATGPT },
+            getString(if (ServerSettings(this, ServerSettings.SPEECH).enabled) R.string.self_voice_note else R.string.phone_voice_note).takeIf { voice == Provider.SELF })
+            .joinToString("\n\n")
+        if (!firstSetup) return shared
         val steps = listOfNotNull(
             getString(R.string.step_sign_in).takeIf { (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn },
             getString(R.string.step_server).takeIf { brain == Provider.SELF && ServerSettings(this).model.isEmpty() },
             getString(R.string.step_voice).takeIf { voice == Provider.SELF && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() })
-        return if (steps.isEmpty()) "" else getString(R.string.next_steps, steps.joinToString(", "))
+        return listOf(if (steps.isEmpty()) "" else getString(R.string.next_steps, steps.joinToString(", ")), shared).filter(String::isNotEmpty).joinToString("\n\n")
     }
 
     /** What ChatGPT gets with these choices. */
@@ -754,6 +760,7 @@ class MainActivity : ComponentActivity() {
         if (page != Page.HOME || blocked || signing || live || pendingStart) return
         offerWidget = false
         message = ""
+        if (!chosen) return show(Page.PROVIDERS)
         if (needsLogin) return show(Page.SIGN_IN)
         pendingStart = true
         controlsWait.begin(SystemClock.uptimeMillis())
