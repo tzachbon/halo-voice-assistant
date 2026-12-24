@@ -51,6 +51,8 @@ internal class SkydiveInk @JvmOverloads constructor(
     private val safeTop = 44 * d
     private val expiry = Runnable { prune() }
 
+    internal val marked get() = marks.size > 0
+
     fun clear() {
         removeCallbacks(expiry)
         if (!marks.clear()) return

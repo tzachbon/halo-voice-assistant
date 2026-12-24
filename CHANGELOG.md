@@ -2,6 +2,12 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.11.0
+
+- New: Halo can **draw** a whole picture in one go, **zoom** with two fingers, **circle** something on the screen for you, and go straight to the home screen.
+- Faster: Halo can tap several buttons from one look at the screen, if nothing changed in between. In a test with 13 requests it needed about half as many steps and a third less time.
+- When nothing visibly changed after an action, Halo looks more closely before it says that it worked.
+
 ## 0.10.0
 
 - New: **Settings → Providers**. Choose **ChatGPT** or **Self-hosted** twice: who sees your screen and does the work, and who listens and talks. Your current choices carry over.

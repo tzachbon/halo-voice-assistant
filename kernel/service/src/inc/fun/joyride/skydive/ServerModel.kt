@@ -14,10 +14,14 @@ import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.coroutines.resume
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Answers with a ChatGPT model or the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
@@ -29,13 +33,21 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         const val SETTLE_MS = 450L
         // A tap can open something else. Give the window time to change before the next action checks it.
         const val BETWEEN_MS = 250L
+        // How far around a point the screen must look the same for a later action to be safe.
+        const val NEAR = 16
+        // A drawing takes as long as it takes, but not forever.
+        const val STROKES = 80
+        // For one stroke. The longest one takes 10 seconds.
+        const val DRAW_MS = 15_000L
+        // How long a mark stays, unless Halo touches something first.
+        const val MARK_MS = 12_000L
         const val ANSWER_MS = 45_000L
         const val ACTION_MS = 5_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         const val OPENING_MS = 8_000L
     }
 
-    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String)
+    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val live = Look(owner).voice == Provider.CHATGPT
@@ -251,7 +263,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (outcome == "finished" || outcome == "stopped") over = true
                 said = outcome == "said"
                 // The screen is not what the model saw, so the rest was aimed at something else.
-                if (outcome in listOf("failed", "stopped", "skipped")) dropped = true
+                if (outcome.startsWith("failed") || outcome == "stopped" || outcome == "skipped") dropped = true
                 chat.result(call, if (owner.told == before) outcome else "$outcome. Halo told the user: ${owner.told}")
                 told++
             } } finally {
@@ -264,6 +276,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // A long task can outlast the conversation that is kept.
             text = "The screen now. The request was: $root" +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
+            // Marks, workflows and typing do not count as moves, and may change little.
+            if (seen != null && seen.moves != moves && idle(seen, next!!)) {
+                mark("nothing changed")
+                text += "\n\n(Your actions changed nothing that Halo can see. Look closely before you say that it worked.)"
+            }
         }
         mark("step limit")
         paused = root
@@ -331,6 +348,20 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "swipe" -> input("drag", seen, true) {
                 put("from_x", a.getInt("x1")).put("from_y", a.getInt("y1")).put("to_x", a.getInt("x2")).put("to_y", a.getInt("y2"))
             }
+            // The list can be anything that a server made up.
+            "draw" -> try { draw(a.getJSONArray("strokes"), seen) } catch (_: org.json.JSONException) { "failed, each stroke is a list of [x, y] points" }
+            // It changes nothing in the app, so what follows is still aimed right.
+            "highlight" -> input("skydive_ink", seen, false, moving = false) {
+                val (x1, y1, x2, y2) = listOf("x1", "y1", "x2", "y2").map(a::getInt)
+                val round = JSONArray()
+                for (i in 0..36) (i * Math.PI / 18).let {
+                    round.put(((x1 + x2) / 2 + (x2 - x1) * .6 * cos(it)).toInt().coerceIn(0, seen!!.image.width - 1))
+                        .put(((y1 + y2) / 2 + (y2 - y1) * .6 * sin(it)).toInt().coerceIn(0, seen.image.height - 1))
+                }
+                put("xy", round).put("size", 5).put("color", "red").put("ms", MARK_MS)
+            }
+            "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
+            "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
             "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
             else -> "failed"
@@ -342,16 +373,66 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         owner.run(command, request) { if (done.isActive) done.resume(it) }
     }
 
-    /** The session refuses it when the window is no longer the one in the picture. */
-    private suspend fun input(method: String, seen: Picture?, aimed: Boolean, fill: JSONObject.() -> Unit): String {
+    /** Every stroke is checked like a touch of its own, so the drawing stops when the window changes or the user touches it. */
+    private suspend fun draw(strokes: JSONArray, seen: Picture?): String {
         if (seen == null) return "failed"
-        if (aimed && seen.moves != moves) return "skipped"
+        if (seen.moves != moves) return "skipped"
+        if (strokes.length() !in 1..STROKES) return "failed, at most $STROKES strokes"
+        for (i in 0 until strokes.length()) {
+            val points = strokes.getJSONArray(i)
+            val first = points.getJSONArray(0)
+            val outcome = input("draw", seen, false, moving = false) { put("x", first.getInt(0)).put("y", first.getInt(1)).put("points", points) }
+            if (outcome != "done") return (if (outcome == "stopped") outcome else "failed").also { moves++; mark("drew $i of ${strokes.length()}") }
+        }
+        moves++
+        mark("drew ${strokes.length()}")
+        return "done"
+    }
+
+    /** Which part of the pixels is clearly different, from 0 to 1. */
+    private fun changed(before: Bitmap, now: Bitmap, across: IntProgression, down: IntProgression): Float {
+        var all = 0
+        var other = 0
+        for (i in across) for (j in down) {
+            val a = now.getPixel(i, j)
+            val b = before.getPixel(i, j)
+            all++
+            if (listOf(16, 8, 0).any { abs((a shr it and 255) - (b shr it and 255)) > 40 }) other++
+        }
+        return if (all == 0) 1f else other.toFloat() / all
+    }
+
+    /** Whether the app looks as it did before. Halo's border, banner and pointer move by themselves. */
+    private suspend fun idle(before: Picture?, now: Picture): Boolean = before != null && before.size == now.size && withContext(Dispatchers.Default) {
+        val image = now.image
+        changed(before.image, image, image.width / 10 until image.width * 9 / 10 step 4, image.height / 5 until image.height * 19 / 20 step 4) < .008f
+    }
+
+    /** Whether nothing changed around ([x], [y]) since [seen], so an action that was planned with it can still follow another one. */
+    private suspend fun same(seen: Picture, x: Int, y: Int): Boolean {
+        owner.observe()
+        if (owner.generation != seen.epoch || owner.panels != seen.panels) return false
+        // Android refuses pictures that come too close together.
+        val shot = shoot() ?: run { delay(350); shoot() } ?: return false
+        return withContext(Dispatchers.Default) {
+            val now = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), seen.image.width, seen.image.height, true)
+            // An empty spot looks the same on another page, so most of the screen has to be the same as well.
+            changed(seen.image, now, maxOf(0, x - NEAR)..minOf(now.width - 1, x + NEAR), maxOf(0, y - NEAR)..minOf(now.height - 1, y + NEAR)) <= .2f &&
+                changed(seen.image, now, 0 until now.width step 9, 0 until now.height step 9) <= .3f
+        }.also { mark(if (it) "still the same there" else "changed there") }
+    }
+
+    /** The session refuses it when the window is no longer the one in the picture. */
+    private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
+        if (seen == null) return "failed"
         val params = try { JSONObject().put("input_window", seen.epoch).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
-        val ok = withTimeoutOrNull(ACTION_MS) {
+        // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
+        if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped"
+        val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done -> owner.dispatch(method, params) { if (done.isActive) done.resume(it) } }
         } == true
         // The next point needs a new picture. Typing goes to the focused field, so it can follow.
-        if (method != "type_text") moves++
+        if (moving && method != "type_text") moves++
         // The rest waits for the answer. After a yes, Halo presses it itself.
         return if (ok) "done" else if (owner.carding) "stopped" else "failed"
     }
@@ -371,15 +452,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 continue
             }
             val before = moves
+            val panels = owner.panels
             val shot = if (epoch < 0) null else shoot()
             if (shot != null) {
                 val (width, height) = SkydiveVideo.captureSize(shot.width, shot.height)
-                val data = withContext(Dispatchers.Default) {
+                val (small, data) = withContext(Dispatchers.Default) {
                     val small = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), width, height, true)
-                    ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
+                    small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height")
+                if (epoch >= 0 && owner.frame(epoch, 0, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small)
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)

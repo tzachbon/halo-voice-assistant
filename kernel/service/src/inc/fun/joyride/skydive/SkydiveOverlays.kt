@@ -134,6 +134,8 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
 
     fun announce(value: String) = banner.show(value).also { if (it) pointer.dismissGreeting() }
 
+    fun unmark() = ink.clear()
+
     fun draw(params: JSONObject, width: Int, height: Int): Boolean {
         if (!layer.isAttachedToWindow) return false
         if (params.optBoolean("clear")) {

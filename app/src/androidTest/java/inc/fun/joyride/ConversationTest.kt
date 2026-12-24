@@ -685,6 +685,118 @@ class ConversationTest {
         assertEquals(listOf("Open"), pressed.toList())
     }
 
+    /** A mark must not stay on a page that moved on, and nonsense in it ends nothing. */
+    @Test fun aHighlightGoesAwayWithTheNextTouch() {
+        page()
+        val (x, y) = at("Open")
+        next("highlight" to """{"x1":${x - 40},"y1":${y - 20},"x2":${x + 40},"y2":${y + 20}}""", "done" to "{}")
+        say("circle the open button")
+        waitFor("the mark") { inked() }
+        assertTrue("$pressed", pressed.isEmpty())
+        next(tap("Open"), "done" to "{}")
+        say("open it")
+        waitFor("the button") { pressed.toList() == listOf("Open") }
+        assertFalse(inked())
+        next("highlight" to """{"x1":"left","y1":1,"x2":2,"y2":3}""")
+        next("reply" to """{"text":"I couldn't."}""")
+        say("circle something")
+        hears("I couldn't.")
+    }
+    private fun inked(): Boolean {
+        var marked = false
+        driver.runOnMainSync { marked = WindowInspector.getGlobalWindowViews().flatMap { it.all() }.filterIsInstance<SkydiveInk>().any { it.marked } }
+        return marked
+    }
+
+    /** The second tap was planned with the same picture, so it only runs while the screen is still the one in it. */
+    @Test fun aSecondTapRunsOnlyWhenTheScreenIsTheSame() {
+        page()
+        next(tap("Open"), tap("Open"))
+        next("done" to "{}")
+        say("open it twice")
+        waitFor("both taps") { pressed.toList() == listOf("Open", "Open") }
+        waitFor("the end of the turn") { asked.size == 2 }
+        driver.runOnMainSync {
+            page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.setOnClickListener {
+                pressed.add("Open")
+                (page.context as MainActivity).window.decorView.foreground = android.graphics.drawable.ColorDrawable(0xffff8800.toInt())
+            }
+        }
+        next(tap("Open"), tap("Open"))
+        next("done" to "{}")
+        say("again")
+        waitFor("the end of the second turn") { asked.size == 4 }
+        assertEquals(listOf("Open", "Open", "Open"), pressed.toList())
+    }
+
+    @Test fun zoomUsesTwoFingers() {
+        page()
+        // Not across a button that needs a yes.
+        next("zoom" to at("Send").let { (x, y) -> """{"x":$x,"y":$y,"in":true}""" })
+        next("done" to "{}")
+        say("zoom in on that")
+        waitFor("the refusal") { asked.size == 2 }
+        assertTrue("$pressed", pressed.isEmpty())
+        var fingers = 0
+        val gaps = CopyOnWriteArrayList<Float>()
+        driver.runOnMainSync {
+            page.context.let { it as MainActivity }.setContentView(View(page.context).apply {
+                setOnTouchListener { _, event ->
+                    fingers = maxOf(fingers, event.pointerCount)
+                    if (event.pointerCount == 2) gaps.add(kotlin.math.abs(event.getX(0) - event.getX(1)))
+                    true
+                }
+            })
+        }
+        SystemClock.sleep(800)
+        next("zoom" to """{"x":530,"y":600,"in":true}""")
+        next("done" to "{}")
+        say("zoom in")
+        waitFor("the end of the turn") { asked.size == 4 }
+        assertEquals(2, fingers)
+        assertTrue("$gaps", gaps.last() > gaps.first() * 2)
+    }
+
+    /** All strokes of one answer, each without lifting the finger. */
+    @Test fun aDrawingIsOneAction() {
+        page()
+        val strokes = CopyOnWriteArrayList<Int>()
+        val path = CopyOnWriteArrayList<Pair<Float, Float>>()
+        var points = 0
+        driver.runOnMainSync {
+            page.context.let { it as MainActivity }.setContentView(View(page.context).apply {
+                setOnTouchListener { _, event ->
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) points = 0
+                    points += 1 + event.historySize
+                    // With the points between two frames, so a slow test device sees them all.
+                    val at = IntArray(2).also(::getLocationOnScreen)
+                    if (strokes.isEmpty()) {
+                        for (i in 0 until event.historySize) path.add(event.getHistoricalX(i) + at[0] to event.getHistoricalY(i) + at[1])
+                        path.add(event.x + at[0] to event.y + at[1])
+                    }
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) strokes.add(points)
+                    true
+                }
+            })
+        }
+        SystemClock.sleep(800)
+        next("draw" to """{"strokes":[[[100,400],[200,300],[300,400],[200,500],[100,400]],[[100,700],[400,700]],[[250,600],[250,620]]]}""", "done" to "{}")
+        say("draw it")
+        waitFor("three strokes") { strokes.size == 3 }
+        // The finger went close to every corner.
+        val bounds = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val scale = bounds.width() / SkydiveVideo.captureSize(bounds.width(), bounds.height()).first.toFloat()
+        for ((x, y) in listOf(100 to 400, 200 to 300, 300 to 400, 200 to 500))
+            assertTrue("$x $y in $path", path.any { kotlin.math.hypot(it.first - x * scale, it.second - y * scale) < 30 })
+        assertEquals(1, asked.size)
+        // Nonsense from a server ends nothing.
+        next("draw" to """{"strokes":[5,"x"]}""")
+        next("done" to "{}")
+        say("draw something")
+        waitFor("the next round") { asked.size == 3 }
+        assertEquals(3, strokes.size)
+    }
+
     @Test fun ordinaryButtonsNeedNoCard() {
         page()
         next(tap("Open"))

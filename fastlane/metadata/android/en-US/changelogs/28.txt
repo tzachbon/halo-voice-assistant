@@ -1,0 +1,3 @@
+- New: Halo can draw a whole picture in one go, zoom with two fingers, circle something on the screen for you, and go straight to the home screen.
+- Faster: Halo can tap several buttons from one look at the screen, if nothing changed in between. In a test with 13 requests it needed about half as many steps and a third less time.
+- When nothing visibly changed after an action, Halo looks more closely before it says that it worked.

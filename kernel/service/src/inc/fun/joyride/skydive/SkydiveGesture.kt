@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /** A continued stroke keeps one Android pointer down across separate commands. Main thread only. */
 internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen: Rect,
@@ -19,6 +20,9 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         // About 50 pixels a second. Android throws a page from 50 dp a second.
         const val CREEP_PX = 8f
         const val CREEP_MS = 150L
+        // Some drawing apps read one point per frame, so a fast finger would cut the corners.
+        const val DRAW_PX_PER_MS = 1.5f
+        const val DRAW_POINT_MS = 34L
     }
     private val main = Handler(Looper.getMainLooper())
     private var held: Touch? = null
@@ -90,6 +94,37 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
             "skydive_cursor" -> done(true)
             "click" -> dispatch(StrokeDescription(at(x, y), 0,
                 if (p.optString("mouse_button") == "right") 600 else 45), done)
+            "pinch" -> {
+                // Both fingers stay on the screen, clear of its edges, where Android has gestures of its own.
+                val edge = screen.width() * .08f
+                val most = screen.width() * .3f
+                val middle = x.coerceIn(edge + most, screen.width() - edge - most)
+                val near = screen.width() * .06f
+                val (from, to) = if (p.getBoolean("in")) near to most else most to near
+                if (overlay.covers(middle - from, y) || overlay.covers(middle + from, y)) return done(false)
+                dispatch(done, *listOf(-1, 1).map { side ->
+                    StrokeDescription(at(middle + side * from, y).apply { lineTo(middle + side * to, y) }, 0, 400)
+                }.toTypedArray())
+            }
+            "draw" -> {
+                val points = p.getJSONArray("points")
+                val path = at(x, y)
+                var fromX = x
+                var fromY = y
+                var length = 0f
+                for (i in 1 until points.length()) {
+                    val point = points.getJSONArray(i)
+                    val nextX = (point.getInt(0) * sx).coerceIn(0f, screen.width() - 1f)
+                    val nextY = (point.getInt(1) * sy).coerceIn(0f, screen.height() - 1f)
+                    path.lineTo(nextX, nextY)
+                    length += hypot(nextX - fromX, nextY - fromY)
+                    fromX = nextX
+                    fromY = nextY
+                }
+                val time = maxOf((length / DRAW_PX_PER_MS).toLong(), points.length() * DRAW_POINT_MS).coerceIn(45, 10_000)
+                overlay.point(fromX, fromY, false, time)
+                dispatch(StrokeDescription(path, 0, time), done)
+            }
             "drag" -> when (phase) {
                 "down" -> {
                     lastId = id
@@ -134,8 +169,10 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         }
     }
 
-    private fun dispatch(stroke: StrokeDescription, done: (Boolean) -> Unit) {
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+    private fun dispatch(stroke: StrokeDescription, done: (Boolean) -> Unit) = dispatch(done, stroke)
+
+    private fun dispatch(done: (Boolean) -> Unit, vararg strokes: StrokeDescription) {
+        val gesture = GestureDescription.Builder().apply { strokes.forEach(::addStroke) }.build()
         flying++
         fun land(ok: Boolean) {
             flying--

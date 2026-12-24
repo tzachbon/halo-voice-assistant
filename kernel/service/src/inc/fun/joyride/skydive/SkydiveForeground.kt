@@ -34,7 +34,7 @@ internal fun outdated(seen: Long?, now: Long) = seen != now || now < 0
 
 /** A touch aimed before Halo's panel appeared or went away could hit something else. */
 internal fun missesPanel(method: String, p: JSONObject, panels: Int) =
-    (method == "click" || method == "drag") && p.optInt("panel", panels) != panels
+    (method == "click" || method == "drag" || method == "draw" || method == "pinch") && p.optInt("panel", panels) != panels
 
 class SkydiveForeground : android.app.Service() {
     companion object {
@@ -382,12 +382,17 @@ class SkydiveForeground : android.app.Service() {
     /** Whether this has to wait for the user. Then Halo asked, or refuses it. */
     private fun critical(method: String, p: JSONObject, window: SkydiveWindows.Target): Boolean {
         val phase = p.optString("phase")
-        val touch = method == "click" || method == "drag" && (phase.isEmpty() || phase == "down")
+        val touch = method == "click" || method == "draw" || method == "drag" && (phase.isEmpty() || phase == "down")
         val enter = method == "press_key" && p.optString("key").substringAfterLast('+').lowercase() in setOf("enter", "return")
         // While Halo asks, nothing else happens on the screen.
-        if (card != null) return method == "click" || method == "drag" || method == "press_key" || method == "type_text"
+        if (card != null) return method == "click" || method == "drag" || method == "draw" || method == "pinch" || method == "press_key" || method == "type_text"
         // The message or the chat may now be another one.
         if (method == "type_text" || method == "press_key") agreed = ""
+        if (method == "pinch") {
+            // On a wide button, a finger that slides and lifts still presses it. The fingers can be anywhere along this line.
+            val row = p.optInt("y", -1) * screen.height() / h
+            return (1..9).any { i -> ax.button(screen.width() * i / 10, row)?.let { Critical.of(it.label) } != null }
+        }
         if (!touch && !enter) return false
         val x = p.optInt("x", p.optInt("from_x", -1)) * screen.width() / w
         val y = p.optInt("y", p.optInt("from_y", -1)) * screen.height() / h
@@ -400,6 +405,8 @@ class SkydiveForeground : android.app.Service() {
         val kind = button?.let { Critical.of(it.label) }
         val flag = flagged?.takeIf { SystemClock.uptimeMillis() - flaggedAt < 15_000L }
         val title = p.optString("question").ifBlank { flag?.target.orEmpty() }.trim()
+        // A short stroke presses what is under it, and a drawing has no business on such a button.
+        if (method == "draw") return kind != null
         if (method == "drag") {
             // A swipe can start on such a button. One that stays there is a tap in disguise.
             val near = phase == "down" || abs(p.optInt("to_x") - p.optInt("from_x")) + abs(p.optInt("to_y") - p.optInt("from_y")) < 24
@@ -667,6 +674,8 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
+    private val unmark = Runnable { controls?.unmark() }
+
     private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
         if (active !== this) return done(false)
         if (method == "drag" && p.optString("phase") == "cancel") {
@@ -691,7 +700,10 @@ class SkydiveForeground : android.app.Service() {
         // The panel changed on this thread while the tap was on its way.
         if (missesPanel(method, p, panels)) return done(false)
         if (critical(method, p, window)) return done(false)
-        if (method != "skydive_label" && method != "skydive_ink") controls?.work()
+        if (method != "skydive_label" && method != "skydive_ink") {
+            controls?.work()
+            unmark.run()
+        }
         // Shortcuts and typing can start an action without moving the pointer.
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
@@ -707,6 +719,9 @@ class SkydiveForeground : android.app.Service() {
                         run(it)
                         return done(true)
                     }
+                    // The user can scroll away from it, and Halo would not know.
+                    main.removeCallbacks(unmark)
+                    if (p.has("ms")) main.postDelayed(unmark, p.getLong("ms"))
                     // Written ink is how Skydive answers the user.
                     spoken.reply(text) { speech?.reply(text) }
                     // Spoken is enough. A refusal here would make it speak twice.
@@ -716,6 +731,7 @@ class SkydiveForeground : android.app.Service() {
                 "press_key" -> done(when (p.getString("key").lowercase()) {
                     "back","esc","escape","browser_back","browserback","alt+left" ->
                         ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    "home_screen" -> ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                     "spotlight" -> {
                         val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
                         val pkg = home?.activityInfo?.packageName ?: return done(false)
