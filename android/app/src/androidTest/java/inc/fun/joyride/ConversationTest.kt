@@ -1765,23 +1765,23 @@ class ConversationTest {
         assertTrue("no list for a canvas", listed().contains("button \"Open\"", true))
     }
 
+    /** A part of the page that Android names but doesn't hand over. */
+    private fun LinearLayout.broken() = object : View(context) {
+        override fun getAccessibilityNodeProvider() = object : AccessibilityNodeProvider() {
+            override fun createAccessibilityNodeInfo(id: Int) = if (id == HOST_VIEW_ID) own() else null
+        }
+        private fun own() = AccessibilityNodeInfo(this).also { onInitializeAccessibilityNodeInfo(it); it.addChild(this, 7) }
+    }.also { addView(it, 200, 200) }
+
     /** Something else with the same name could be in the part that is missing. */
     @Test fun aPageThatIsNotReadCompletelyHasNoList() {
-        val broken: LinearLayout.() -> Unit = {
-            addView(object : View(context) {
-                override fun getAccessibilityNodeProvider() = object : AccessibilityNodeProvider() {
-                    override fun createAccessibilityNodeInfo(id: Int) = if (id == HOST_VIEW_ID) own() else null
-                }
-                private fun own() = AccessibilityNodeInfo(this).also { onInitializeAccessibilityNodeInfo(it); it.addChild(this, 7) }
-            }, 200, 200)
-        }
         val long: LinearLayout.() -> Unit = {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 repeat(850) { words("Line") }
             })
         }
-        for (more in listOf(broken, long)) {
+        for (more in listOf<LinearLayout.() -> Unit>({ broken() }, long)) {
             fill { button("Open") }
             assertTrue("no list for a small page", listed().contains("button \"Open\"", true))
             onMain { page.more() }
@@ -1859,6 +1859,28 @@ class ConversationTest {
         sweep("skipped at step 2 of 2: $unseen", { question.text = "Share your place?" }) {
             onMain { question.text = "Keep the light on?" }
             plan { listOf(find("Open"), find("Continue")) }
+        }
+    }
+
+    @Test fun aPartThatGoesMissingDuringAnyReadingStopsThePlan() {
+        lateinit var broken: View
+        fill {
+            button("Open") { arm() }
+            button("Next")
+            broken = broken().apply { visibility = View.INVISIBLE }
+        }
+        sweep("skipped at step 2 of 2: Halo could not read all of the page", { broken.visibility = View.VISIBLE }) {
+            onMain { broken.visibility = View.INVISIBLE }
+            plan { listOf(find("Open"), find("Next")) }
+        }
+    }
+
+    @Test fun aButtonThatIsDisabledDuringAnyReadingStopsThePlan() {
+        lateinit var next: Button
+        fill { button("Open") { arm() }; next = button("Next") }
+        sweep("skipped at step 2 of 2: it can't be used right now", { next.isEnabled = false }) {
+            onMain { next.isEnabled = true }
+            plan { listOf(find("Open"), find("Next")) }
         }
     }
 
