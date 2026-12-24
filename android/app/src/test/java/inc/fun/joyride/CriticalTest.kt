@@ -1,52 +1,41 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class CriticalTest {
-    @Test fun buttonsThatCannotBeTakenBackAreFound() {
-        for (label in listOf("Send", "SEND", "Send message", "Send money", "Send me 50 dollars", "Pay \u20aa269", "Buy now", "Place your order", "Delete", "Delete 3 items", "Post", "Submit", "Book now", "Call", "Call Dana Levi",
-            "Pay \u20aa1,234.50 with Visa", "Confirm & pay", "Place order \u00b7 $23.40", "Order now \u20aa89", "Order for $20", "Book now for tonight", "Buy 3 pizzas and get one for free",
-            "Post comment", "Post your reply", "Book appointment", "Book a table", "Confirm reservation", "Order again", "Remove account", "Order 2 items", "Subscribe now", "Complete purchase",
-            "Reserve a table", "Confirm transfer", "Reset all settings", "Book a table for two at eight", "Check out", "Transfer",
-            // Such a word can stand anywhere in a short name.
-            "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
-            "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase",
-            "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
-            assertTrue(label, Critical.of(label))
-        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "המשך ושלם", "סיים ושלם", "אישור ותשלום", "תשלום", "לביצוע תשלום", "לסיום הזמנה", "להתקשר", "כן, הסר", "כן, הזמן", "התקנה", "התקן"))
-            assertTrue(label, Critical.of(label))
+    private class Case(val rule: String, val texts: List<String>, val expect: Boolean)
+
+    /** The iPhone app is tested with the same file, so both leave the same buttons to the user. */
+    private val cases = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "shared/cases/critical.json") }.first(File::exists).let { file ->
+        JSONArray(file.readText()).let { all -> List(all.length()) { all.getJSONObject(it) } }.map { c ->
+            Case(c.getString("rule"), c.getJSONArray("texts").let { texts -> List(texts.length(), texts::getString) }, c.getBoolean("expect"))
+        }
     }
 
-    /** Every label that 0.12.0 left to the user, and long ones that a later version missed. */
-    @Test fun whatWasFoundBeforeIsStillFound() {
-        val before = ("send resend publish tweet pay buy purchase donate checkout delete erase submit transfer unsubscribe order subscribe post remove discard reset book reserve confirm call " +
-            "שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסום לפרסם שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק " +
-            "הגש הגשה להגיש העבר הזמן הזמיני להזמין להזמנה הסר הסרה להסיר איפוס אשר אשרי שריין התקשר חייג").split(' ') +
-            ("check out|proceed to checkout|place order|place your order|order now|confirm order|confirm payment|confirm purchase|confirm pay|confirm and pay|continue to payment|" +
-            "הזמן עכשיו|בצע הזמנה|ביצוע הזמנה|שליחת הזמנה|למעבר לתשלום|מעבר לתשלום|post now|post all|share now|empty trash|empty bin|factory reset|erase all data|" +
-            "book now|book it|reserve now|confirm booking|place bid|apply now|call now|voice call|video call|audio call|הזמן מקום|שיחה קולית|שיחת וידאו|" +
-            "Transfer $500 to Dana Levi from my checking account|Purchase Premium for 12 months at $59.99 per year|Subscribe for $9.99 per month after free trial|" +
-            "Order now ₪89 and get it delivered by tomorrow|Book for $120 per night with free cancellation|Complete your purchase|Check out now|Check out with PayPal|Approve payment").split('|')
-        for (label in before) assertTrue(label, Critical.of(label))
+    @Test fun everyNameIsJudgedAsInTheSharedCases() {
+        // Fewer means that some got lost.
+        assertTrue("${cases.size} cases", cases.size >= 374)
+        for (c in cases) assertEquals("${c.rule} ${c.texts}", c.expect, when (c.rule) {
+            "of" -> Critical.of(c.texts.single())
+            // Several texts on one button, or a row of a list
+            "row" -> Critical.of(c.texts)
+            // Only in Android's settings, where they give an app access
+            "grants" -> Critical.grants(c.texts.single())
+            // Only these can be the button for a WhatsApp message that the user agreed to.
+            "sends" -> Critical.sends(c.texts.single())
+            // Halo asks before it presses these. Every other critical button stays the user's.
+            "writes" -> Critical.writes(c.texts.single())
+            "money" -> Critical.money(c.texts.single())
+            "slides" -> Critical.slides(c.texts.single())
+            else -> error("unknown rule ${c.rule}")
+        })
     }
 
-    /** What people write in a chat or a list says nothing about the row it stands in. */
-    @Test fun aRowIsNoButtonBecauseOfItsText() {
-        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"))) assertFalse("$row", Critical.of(row))
-        for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"), listOf("Agree and pay", "₪89"), listOf("₪10", "Tap to pay"),
-            listOf("Yes, delete", "3 items"), listOf("Permanently delete", "3 items"), listOf("Agree and pay", "89 ש״ח"), listOf("Agree and pay", "89 NIS"), listOf("Agree and pay", "89 euros"), listOf("Agree and pay", "₪89 / month"), listOf("Agree and pay", "CHF 89 incl. VAT"),
-            listOf("Agree and pay", "$9.99 per month"), listOf("Agree and pay", "$9.99/week"), listOf("Agree and pay", "89 ₪ לחודש"), listOf("Agree and pay", "AED 89"), listOf("Agree and pay", "Visa 1234"), listOf("Tap to pay", "Visa 1234"),
-            listOf("Pay now?, Visa 1234"), listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
-        for (search in listOf("how to delete instagram account", "where to buy milk", "Did you pay?")) assertFalse(search, Critical.of(search))
-    }
-
-    @Test fun ordinaryButtonsAreHalos() {
-        for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו"))
-            assertFalse(label, Critical.of(label))
-        // A very long text must not keep the phone busy.
+    @Test fun aVeryLongTextDoesNotKeepThePhoneBusy() {
         val began = System.nanoTime()
         Critical.of("book " + "word ".repeat(20_000))
         assertTrue(System.nanoTime() - began < 1_000_000_000)
@@ -54,25 +43,9 @@ class CriticalTest {
 
     /** Only in Android's settings, where they give an app access. */
     @Test fun givingAnAppAccessIsTheUsers() {
-        for (label in listOf("Allow", "Allow restricted settings", "Activate this device admin app", "אישור")) assertTrue(label, Critical.grants(label))
-        for (label in listOf("", "Turn on Bluetooth", "Don't allow", "Deny", "Display", "Not allowed")) assertFalse(label, Critical.grants(label))
         for (app in listOf("com.android.settings", "com.samsung.accessibility")) assertTrue(app, Critical.users(listOf("Allow", "Halo Controls"), app))
         for (app in listOf("com.example.browser", null)) assertFalse("$app", Critical.users(listOf("Allow"), app))
         assertTrue(Critical.users(listOf("Pay"), null))
-    }
-
-    /** Only these can be the button for a WhatsApp message that the user agreed to. */
-    @Test fun onlyAPlainSendSendsAMessage() {
-        for (label in listOf("Send", "SEND", " Send ", "שליחה", "שלח")) assertTrue(label, Critical.sends(label))
-        for (label in listOf("", "Send message", "Send $", "Send!", "Send money", "Send and pay", "Send 50", "Send payment", "Send to all", "Resend", "Voice message")) assertFalse(label, Critical.sends(label))
-    }
-
-    /** Halo asks before it presses these. Every other critical button stays the user's. */
-    @Test fun onlyAButtonThatSendsTextIsAskedAbout() {
-        for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
-        for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message")) assertFalse(label, Critical.writes(label))
-        for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח")) assertTrue(text, Critical.money(text))
-        for (text in listOf("", "50", "I owe you ₪50", "Dana Levi", "12:30", "3 items", "₪", "2 months")) assertFalse(text, Critical.money(text))
     }
 
     /** A yes to deleting a workflow of Halo's own. */
@@ -85,12 +58,6 @@ class CriticalTest {
         for (no in listOf("no", "don't pay", "no, don't send it", "cancel", "\u05dc\u05d0", "\u05d0\u05dc \u05ea\u05e9\u05dc\u05dd")) assertTrue(no, Consent.declines(no))
         for (other in listOf("no, use the other card", "pay")) assertFalse(other, Consent.declines(other))
         for (yes in listOf("delete it", "pay", "send it")) assertFalse(yes, Consent.keeps(yes))
-    }
-
-    @Test fun aSliderThatPaysIsTheUsers() {
-        for (label in listOf("Slide to pay", "Swipe to confirm order", "Swipe right to pay \u20aa89", "Slide to confirm", "Swipe up to confirm", "Swipe up to submit", "Slide down to pay", "Slide to accept", "\u05d4\u05d7\u05dc\u05e7 \u05dc\u05ea\u05e9\u05dc\u05d5\u05dd",
-            "Slide to pay \u20aa89 to Wolt Enterprises Israel Ltd", "Slide to send money to Dana Levi now", "Slide to remove account")) assertTrue(label, Critical.slides(label))
-        for (label in listOf("Slide to unlock", "Swipe for more", "Swipe up for more", "Pay", "Drag to reorder", "")) assertFalse(label, Critical.slides(label))
     }
 
     /** Beside a button, only a clock may have run on since the picture. */

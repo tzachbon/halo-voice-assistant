@@ -58,3 +58,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
+// The tests read these files, so a change there has to run them again.
+tasks.withType<Test>().configureEach { inputs.dir(rootDir.resolve("../shared")).withPathSensitivity(PathSensitivity.RELATIVE) }

@@ -48,6 +48,7 @@ For `ios/` you need a Mac with Xcode 27.3, Rust and XcodeGen, and `make test` in
 | `android/app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
 | `android/kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `android/app/` |
 | `ios/` | The start of the iPhone app, in Swift and Rust. See [its README](ios/README.md) |
+| `shared/cases/` | Test cases that both apps have to pass, such as which buttons are left to the user |
 | `docs/` | The website (`index.html`) and developer notes |
 
 [GLOSSARY.md](GLOSSARY.md) explains the words that the code and the docs use.
@@ -59,7 +60,7 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 | `SkydiveForeground.kt` | The session itself: starting, stopping, taps, questions and handing the last tap over |
 | `ServerModel.kt`, `ServerChat.kt`, `PlanChat.kt` | Vision and intelligence: one request with a picture, then its actions |
 | `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
-| `Critical.kt` | Which buttons are left to the user |
+| `Critical.kt` | Which buttons are left to the user. `ios/iOS/App/Halo/ButtonWords.swift` has the same rules. Change both, and add cases to `shared/cases/critical.json` |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
 | `SpokenActions.kt`, `Confirmation.kt` | Calls and texts: read aloud, ask, wait, run once |
 
