@@ -2,6 +2,7 @@ package inc.`fun`.joyride.skydive
 
 import android.content.Context
 import android.os.Handler
+import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.PhoneActions
 
 /** Turns speech into text. */
@@ -30,6 +31,7 @@ internal class Outside(
     val live: (SkydiveForeground, Listener.Events) -> Ears = ::LiveCall,
     val voice: (Context, Handler, VoiceSettings, (String) -> Unit, (String) -> Unit, (String) -> Unit, () -> Unit) -> LabelSpeech.Speaker = ::SystemVoice,
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,
+    val plan: ((Boolean) -> ChatCredentials, String) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions
 ) {
     companion object { var now = Outside() }

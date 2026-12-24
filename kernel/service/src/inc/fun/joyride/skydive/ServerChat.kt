@@ -72,7 +72,7 @@ internal open class ServerChat(private val address: String, private val key: Str
         if (call.id.isNotEmpty()) messages.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", outcome))
     }
 
-    @Volatile private var active: HttpsURLConnection? = null
+    @Volatile protected var active: HttpsURLConnection? = null
     /** Ends a running [send] from another thread. */
     fun abort() { active?.disconnect() }
 
@@ -172,7 +172,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("delete_workflow", "Delete a workflow, only when the user asks", "name" to "string"),
             tool("forget", "Forget something the user takes back", "words" to "string"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
-                "glow: calm, normal or vivid. speed: slow, normal or fast. english voice, what reads English aloud: phone or server. close button, a small × at the edge: on or off. model, what answers: openai, server or live, which is GPT-Live", "setting" to "string", "value" to "string"),
+                "glow: calm, normal or vivid. speed: slow, normal or fast. close button, a small × at the edge: on or off.", "setting" to "string", "value" to "string"),
             tool("reply", "Say one short sentence to the user: an answer, a question or the result", "text" to "string"),
             tool("close", "End the session, only when the user says goodbye or asks to close or stop Halo"),
             tool("done", "The task is finished and there is nothing to say")))

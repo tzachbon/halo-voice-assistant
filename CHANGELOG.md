@@ -2,6 +2,15 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.10.0
+
+- New: **Settings → Providers**. Choose **ChatGPT** or **Self-hosted** twice: who sees your screen and does the work, and who listens and talks. Your current choices carry over.
+- New: with ChatGPT for both, one sign-in is enough. ChatGPT talks to you in its natural voice, and a ChatGPT model uses the screen. This replaces **OpenAI voice**.
+- With Self-hosted for both, Halo no longer asks for a ChatGPT sign-in.
+- The first setup asks for these two choices, then shows only the steps they need.
+- Halo reads the list of models from your server, so you no longer have to type the name.
+- Providers replaces **Model**, **My server**, **Voice server** and **English is read by**. Halo can't change it by voice.
+
 ## 0.9.0
 
 - New: **workflows**. Teach Halo a task once, give it a name, and next time just ask for it. Lead Halo through the steps and say “save this as a workflow”. Until you have your first one, Halo offers this itself when a task looks worth keeping.

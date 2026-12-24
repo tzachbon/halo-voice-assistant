@@ -16,8 +16,6 @@ import kotlin.math.roundToInt
 internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: Long,
     /** Runs when the user closes the settings panel by touch. */
     private val closed: () -> Unit = {},
-    /** Runs when the user wants to edit the server, which happens in the app. */
-    private val details: () -> Unit = {},
     /** Runs when the user taps the close button. */
     private val stop: () -> Unit = {}) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
@@ -163,7 +161,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val room = metrics.bounds.width() - safe.left - safe.right - dp(24)
         settings = ScrollView(ax).apply {
-            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App), details) {
+            addView(SettingsPanel(ContextThemeWrapper(ax, R.style.App)) {
                 settings(false)
                 closed()
             })

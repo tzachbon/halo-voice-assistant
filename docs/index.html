@@ -161,16 +161,15 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
   <section id="shares" aria-labelledby="shares-title">
     <div class="wrap">
       <div class="side">
-        <h2 id="shares-title">What it shares with OpenAI</h2>
-        <p>Only during a session. Halo has no server, ads or analytics.</p>
+        <h2 id="shares-title">What it shares</h2>
+        <p>Only during a session, with the providers you choose: ChatGPT or your own server. Halo has no server, ads or analytics.</p>
       </div>
       <dl class="rows">
-        <div><dt>Your microphone</dt><dd>Except while it is muted or Halo is speaking.</dd></div>
-        <div><dt>Your screen</dt><dd>About three pictures a second, with messages and anything else on it. This continues while the microphone is muted.</dd></div>
-        <div><dt>Halo's memory</dt><dd>Your name, if you saved one, and everything you asked it to remember.</dd></div>
+        <div><dt>Your microphone</dt><dd>With ChatGPT as the voice, it hears you all through the session unless you mute it, and gets everything Halo says. With a self-hosted voice, your phone's speech recognition listens and can send the sound to its provider.</dd></div>
+        <div><dt>Your screen</dt><dd>A picture for each step, with messages and anything else on it. It goes to your provider for vision and intelligence, with your words as text and what Halo says.</dd></div>
+        <div><dt>Halo's memory</dt><dd>Your name, if you saved one, everything you asked it to remember, and your workflows. The same provider gets these.</dd></div>
         <div><dt>Facts about your day</dt><dd>Time and time zone, battery, next alarm, and calendar for the next 24 hours if you allow it.</dd></div>
-        <div><dt>Your own server</dt><dd>An early test you can turn on. Your words as text, pictures of your screen and the rest then go to the server you choose instead of OpenAI. So does what Halo says itself, which can include contact names.</dd></div>
-        <div><dt>Speech providers</dt><dd>Halo prefers an online voice when it sounds better. That voice's provider gets the text it reads. So does your own voice server, if you set one up. With GPT-Live, OpenAI hears your microphone all through the session unless you mute it, and gets what Halo says. You can choose a voice on the phone instead. With your own server, the phone's speech recognition can send the sound to its provider.</dd></div>
+        <div><dt>Speech providers</dt><dd>When the phone reads aloud, Halo prefers an online voice that sounds better, and its provider gets the text. You can choose a voice on the phone instead. A voice server of your own gets the English text.</dd></div>
       </dl>
     </div>
   </section>
@@ -179,13 +178,13 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
     <div class="wrap">
       <div class="side">
         <h2 id="control">What it can do to your phone</h2>
-        <p>It is an experiment. It can misunderstand you or tap the wrong thing. It isn't an official Skydive client, so OpenAI can change or block its access.</p>
+        <p>It is an experiment. It can misunderstand you or tap the wrong thing. OpenAI doesn't document the ways Halo uses a ChatGPT plan, so it can change or block them.</p>
       </div>
       <dl class="rows">
         <div><dt>Use the screen</dt><dd>Halo uses Android's Accessibility service to see the screen, tap, swipe and type. Before buttons such as Send, Submit, Pay or Delete, it asks you on a card. It finds them by their name in English or Hebrew and with the model's help, so it can miss one that has only a picture.</dd></div>
         <div><dt>Call and text</dt><dd>Needs your permission. A text waits for your yes. Hold the power button to cancel while Halo reads it aloud or waits. If it can't read it aloud, it doesn't run.</dd></div>
         <div><dt>Send on WhatsApp</dt><dd>Halo fills in the message and asks you before it presses Send.</dd></div>
-        <div><dt>Read answers aloud</dt><dd>Your phone's text-to-speech app does this, or your own voice server for English if you set one up. An online voice sends the text to its provider.</dd></div>
+        <div><dt>Read answers aloud</dt><dd>ChatGPT does this, or with a self-hosted voice your phone's text-to-speech app, with your own voice server for English if you set one up.</dd></div>
         <div><dt>Stop</dt><dd>Say “close”, tap the Halo chip in the status bar, or hold the power button again. Phones without the chip show a small × at the edge. A session also ends when the screen locks, and after 10 minutes.</dd></div>
       </dl>
     </div>
@@ -197,7 +196,7 @@ footer .wrap { padding-block: 2rem 3rem; display: grid; gap: .5rem; }
       <div>
         <ol class="steps">
           <li>Download the APK from the <a href="https://github.com/tzachbon/halo-voice-assistant/releases/latest">latest release</a> and open it on your phone.</li>
-          <li>Open Halo and sign in with ChatGPT.</li>
+          <li>Open Halo and choose ChatGPT or your own server for vision and for voice. Halo then asks only for what they need.</li>
           <li>Tap <b>Enable app access</b> and turn on <b>Halo Controls</b>. If Android blocks it, open App info, tap the three-dot menu, then <b>Allow restricted settings</b>.</li>
           <li>Choose Halo as your digital assistant when setup asks, then go back. Halo starts and tells you what to say.</li>
           <li>Allow the microphone when asked. Contacts, calls, texts and calendar are optional.</li>

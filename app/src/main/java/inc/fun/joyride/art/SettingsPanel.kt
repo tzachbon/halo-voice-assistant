@@ -20,9 +20,8 @@ import inc.`fun`.joyride.skydive.*
 
 /**
  * Halo's own settings, shown over any app during a session. Each tap applies at once.
- * [details] opens the server form, which needs a keyboard.
  */
-internal class SettingsPanel(context: Context, details: () -> Unit, done: () -> Unit) : LinearLayout(context) {
+internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(context) {
     private val look = Look(context)
     private val marks = mutableListOf<() -> Unit>()
 
@@ -48,13 +47,6 @@ internal class SettingsPanel(context: Context, details: () -> Unit, done: () -> 
         row(Speed.entries, { look.speed }) { look.speed = it }
         heading(R.string.setting_button)
         row(CloseButton.entries, { look.closeButton }) { look.closeButton = it }
-        heading(R.string.setting_model)
-        row(Source.entries, { look.source }) {
-            look.source = it
-            // It stays off until it has an address and a model.
-            if (look.source != it) details()
-        }
-        addView(link(R.string.server_details, details), WRAP_CONTENT, WRAP_CONTENT)
         addView(words(R.string.settings_hint, 14f, 0xffb4b4ba.toInt()), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = context.dp(4)
         })

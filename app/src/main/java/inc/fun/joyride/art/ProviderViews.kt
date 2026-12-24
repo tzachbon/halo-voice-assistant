@@ -1,0 +1,224 @@
+package inc.`fun`.joyride.art
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ListPopupWindow
+import android.widget.TextView
+import inc.`fun`.joyride.R
+import inc.`fun`.joyride.skydive.Provider
+
+private const val GREY = 0xffb4b4ba.toInt()
+
+private fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+    text = words
+    textSize = size
+    setTextColor(color)
+    typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+}
+
+private fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
+    setColor(color)
+    cornerRadius = dp(round).toFloat()
+    if (line != 0) setStroke(dp(1), line)
+}
+
+private fun LinearLayout.head(back: () -> Unit) {
+    orientation = LinearLayout.VERTICAL
+    setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(24))
+    addView(ImageButton(context).apply {
+        setImageResource(R.drawable.back)
+        contentDescription = context.getString(R.string.back)
+        background = null
+        setOnClickListener { back() }
+    }, context.dp(48), context.dp(48))
+}
+
+/** A list that drops down from the view. */
+private fun View.drop(options: List<CharSequence>, use: (Int) -> Unit) {
+    ListPopupWindow(context).apply {
+        anchorView = this@drop
+        isModal = true
+        setBackgroundDrawable(context.box(0xff33333b.toInt(), 14))
+        setAdapter(ArrayAdapter(context, android.R.layout.simple_list_item_1, options))
+        setOnItemClickListener { _, _, index, _ -> dismiss(); use(index) }
+        show()
+    }
+}
+
+/** What Halo is connected to. [open] changes it. */
+internal class Connection(val name: Int, val detail: String, val status: Int, val open: (() -> Unit)? = null)
+
+/** Who does what, in two lists with the same choices. In the first setup it ends with a button. */
+internal class ProvidersView(context: Context, private val brain: () -> Provider, private val voice: () -> Provider,
+    private val connections: () -> List<Connection>, private val note: () -> String, first: Boolean,
+    pick: (brain: Provider, voice: Provider) -> Unit, next: () -> Unit, back: () -> Unit) : LinearLayout(context) {
+    private val updates = mutableListOf<() -> Unit>()
+    private val links = LinearLayout(context).apply {
+        orientation = VERTICAL
+        background = context.box(0xff1b1b20.toInt(), 20)
+        clipToOutline = true
+    }
+    private val linksTitle = heading(R.string.connections)
+    private val hint = context.text("", 14f, GREY).apply { setPadding(context.dp(8), context.dp(14), context.dp(8), 0) }
+
+    init {
+        head(back)
+        addView(context.text(context.getString(if (first) R.string.providers_first else R.string.providers), 28f).apply {
+            isAccessibilityHeading = true
+            setPadding(context.dp(8), context.dp(4), context.dp(8), 0)
+        })
+        addView(if (first) context.text(context.getString(R.string.providers_mix), 15f, GREY).apply { setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(20)) }
+            else heading(R.string.providers_who))
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = context.box(0xff1b1b20.toInt(), 20)
+            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(16))
+            choice(R.string.brain, R.string.brain_help, brain) { pick(it, voice()) }
+            choice(R.string.voice, R.string.voice_help, voice) { pick(brain(), it) }
+        }, MATCH_PARENT, WRAP_CONTENT)
+        if (!first) {
+            addView(linksTitle)
+            addView(links, MATCH_PARENT, WRAP_CONTENT)
+        }
+        addView(hint)
+        if (first) {
+            addView(View(context), LayoutParams(MATCH_PARENT, context.dp(24), 1f))
+            addView(context.pill(context.getString(R.string.next_step), tap = next), MATCH_PARENT, WRAP_CONTENT)
+        }
+        update()
+    }
+
+    private fun heading(words: Int) = context.text(context.getString(words), 14f, context.getColor(R.color.halo_violet)).apply {
+        isAccessibilityHeading = true
+        setPadding(context.dp(8), context.dp(24), context.dp(8), context.dp(8))
+    }
+
+    private fun LinearLayout.choice(name: Int, help: Int, now: () -> Provider, use: (Provider) -> Unit) {
+        addView(context.text(context.getString(name), 17f).apply { setPadding(0, context.dp(14), 0, 0) })
+        addView(context.text(context.getString(help), 14f, GREY).apply { setPadding(0, context.dp(2), 0, context.dp(10)) })
+        val field = Button(context).apply {
+            isAllCaps = false
+            textSize = 16f
+            stateListAnimator = null
+            setTextColor(Color.WHITE)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(52)
+            setPadding(context.dp(16), 0, context.dp(16), 0)
+            background = context.box(0xff26262c.toInt(), 14, 0x33ffffff)
+            filterTouchesWhenObscured = true
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.expand, 0)
+            setOnClickListener { view ->
+                view.drop(Provider.entries.map { option(it, it == now()) }) { index -> Provider.entries[index].let { if (it != now()) use(it) } }
+            }
+        }
+        addView(field, MATCH_PARENT, WRAP_CONTENT)
+        updates.add {
+            field.text = now().title
+            field.contentDescription = "${context.getString(name)}: ${now().title}"
+        }
+    }
+
+    private fun option(which: Provider, chosen: Boolean) = SpannableStringBuilder(which.title + if (chosen) "  \u2713" else "").apply {
+        val start = length
+        append("\n").append(context.getString(if (which == Provider.CHATGPT) R.string.chatgpt_help else R.string.self_help))
+        setSpan(RelativeSizeSpan(.8f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(GREY), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    fun update() {
+        updates.forEach { it() }
+        hint.text = note()
+        hint.visibility = if (hint.text.isEmpty()) GONE else VISIBLE
+        val all = connections()
+        links.removeAllViews()
+        for (link in all) links.addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = context.dp(60)
+            setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(context.text(context.getString(link.name), 17f))
+                if (link.detail.isNotEmpty()) addView(context.text(link.detail, 14f, GREY))
+            }, LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(context.text(context.getString(link.status), 15f, GREY))
+            filterTouchesWhenObscured = true
+            link.open?.let { open -> setOnClickListener { open() } }
+        }, MATCH_PARENT, WRAP_CONTENT)
+        linksTitle.visibility = if (all.isEmpty()) GONE else VISIBLE
+        links.visibility = linksTitle.visibility
+    }
+}
+
+/** What the user typed about a server. [key] is empty when they typed none. */
+internal class ServerForm(val address: String, val key: String, val model: String, val voice: String)
+
+/** One of the user's own servers. [list] reads its models, which also shows whether it can be reached. */
+internal class ServerView(context: Context, speech: Boolean, now: ServerForm, hasKey: Boolean,
+    private val list: (ServerForm, (Result<List<String>>) -> Unit) -> Unit, save: (ServerForm) -> Unit, usePhone: () -> Unit, back: () -> Unit) : LinearLayout(context) {
+    private val address = field(R.string.server_address, now.address, InputType.TYPE_TEXT_VARIATION_URI)
+    private val key = field(if (hasKey) R.string.server_key_saved else if (speech) R.string.server_key_optional else R.string.server_key, "",
+        InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    private val model = field(R.string.server_model, now.model, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+    private val voice = field(R.string.server_voice, now.voice, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+    private val status = context.text("", 14f, GREY).apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
+    private val form get() = ServerForm(address.text.toString(), key.text.toString().trim(), model.text.toString().trim(), voice.text.toString().trim())
+
+    init {
+        head(back)
+        addView(context.text(context.getString(if (speech) R.string.voice_server_title else R.string.server_title), 28f).apply {
+            isAccessibilityHeading = true
+            setPadding(context.dp(8), context.dp(4), context.dp(8), 0)
+        })
+        addView(context.text(context.getString(if (speech) R.string.voice_server_notice else R.string.server_notice), 15f, GREY).apply {
+            setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(12))
+        })
+        for (view in listOf(address, key, model)) addView(view, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        addView(context.pill(context.getString(R.string.choose_model), false, ::choose), LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        addView(status, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(context.dp(8), context.dp(10), context.dp(8), 0) })
+        if (speech) addView(voice, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        addView(View(context), LayoutParams(MATCH_PARENT, context.dp(24), 1f))
+        addView(context.pill(context.getString(R.string.server_save)) { save(form) }, MATCH_PARENT, WRAP_CONTENT)
+        if (speech) addView(context.pill(context.getString(R.string.use_phone_voice), false, usePhone),
+            LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+    }
+
+    private fun field(hint: Int, text: String, type: Int) = EditText(context).apply {
+        setHint(hint)
+        contentDescription = context.getString(hint)
+        inputType = InputType.TYPE_CLASS_TEXT or type
+        setText(text)
+        setPadding(context.dp(16), 0, context.dp(16), 0)
+        minimumHeight = context.dp(52)
+        background = context.box(0xff26262c.toInt(), 14, 0x33ffffff)
+    }
+
+    private fun choose() {
+        status.setText(R.string.server_checking)
+        list(form) { found ->
+            if (!isAttachedToWindow) return@list
+            val names = found.getOrNull().orEmpty()
+            status.text = when {
+                found.isFailure -> context.getString(R.string.server_unreachable, found.exceptionOrNull()?.message ?: "")
+                names.isEmpty() -> context.getString(R.string.server_no_models)
+                else -> resources.getQuantityString(R.plurals.server_models, names.size, names.size)
+            }
+            if (names.isNotEmpty()) model.drop(names) { model.setText(names[it]) }
+        }
+    }
+}

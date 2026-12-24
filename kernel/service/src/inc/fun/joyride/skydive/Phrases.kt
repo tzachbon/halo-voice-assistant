@@ -48,14 +48,6 @@ internal object Phrases {
     private val settings = mapOf("pointer" to "הסמן", "glow" to "הזוהר", "speed" to "קצב הדיבור", "close button" to "כפתור הסגירה")
     fun changed(setting: String, value: String) =
         Line("Okay, my $setting is $value now.", "סבבה, ${settings.getValue(setting)} עכשיו $value.")
-    fun modelChanged(name: String) = Line("Okay, I'll use $name from the next time you start me.",
-        "סבבה, מהפעם הבאה אשתמש ב-$name.")
-    fun voiceChanged(voice: EnglishVoice) = if (voice == EnglishVoice.SERVER) Line("Okay, your voice server reads English now.", "סבבה, שרת הקול שלך מקריא עכשיו אנגלית.")
-        else Line("Okay, I'm back to the phone's voice.", "סבבה, חזרתי לקול של הטלפון.")
-    val noVoiceServer = Line("Your voice server isn't set up yet. Close me, then open Halo, Settings, Voice server.",
-        "שרת הקול שלך עדיין לא מוגדר. אפשר לסגור אותי ולפתוח את Halo, Settings, Voice server.")
-    val noServer = Line("Your server isn't set up yet. Open my settings and tap Server details.",
-        "השרת שלך עדיין לא מוגדר. אפשר לפתוח את ההגדרות שלי וללחוץ על Server details.")
     val noSetting = Line("I don't have that option. Say open your settings to see them all.",
         "אין לי אפשרות כזאת. אפשר לבקש ממני לפתוח את ההגדרות שלי ולראות הכול.")
 
@@ -86,10 +78,17 @@ internal object Phrases {
     val cancelled = Line("Cancelled.", "בוטל.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
-    val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then My server.",
-        "השרת שלך דחה את המפתח. צריך לפתוח את Halo ולבדוק את My server ב-Settings.")
-    fun serverError(status: Int) = Line("Your server answered with error $status. Open Halo, then Settings, then My server.",
-        "השרת שלך החזיר שגיאה $status. צריך לפתוח את Halo ולבדוק את My server ב-Settings.")
+    val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then Providers.",
+        "השרת שלך דחה את המפתח. צריך לפתוח את Halo ולבדוק את Providers ב-Settings.")
+    fun serverError(status: Int) = Line("Your server answered with error $status. Open Halo, then Settings, then Providers.",
+        "השרת שלך החזיר שגיאה $status. צריך לפתוח את Halo ולבדוק את Providers ב-Settings.")
+    fun planFailed(status: Int?) = when (status) {
+        null -> Line("ChatGPT didn't answer. Please try again.", "ChatGPT לא ענה. אפשר לנסות שוב.")
+        401, 403 -> Line("ChatGPT didn't accept your sign-in. Open Halo, then Settings, then Switch account.",
+            "ChatGPT לא קיבל את החיבור שלך. צריך לפתוח את Halo ולבחור ב-Settings את Switch account.")
+        429 -> Line("Your ChatGPT plan has reached its limit for now.", "הגעת למגבלה של תוכנית ChatGPT שלך כרגע.")
+        else -> Line("ChatGPT answered with error $status. Please try again later.", "ChatGPT החזיר שגיאה $status. אפשר לנסות שוב מאוחר יותר.")
+    }
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")

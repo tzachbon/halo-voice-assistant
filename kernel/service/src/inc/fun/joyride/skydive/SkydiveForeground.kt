@@ -121,7 +121,7 @@ class SkydiveForeground : android.app.Service() {
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"), ::interruptInput, ::editServer) { end() }
+            controls = SkydiveOverlays(ax, timing.getJSONObject("overlay").getLong("announcementMs"), ::interruptInput) { end() }
             gesture = SkydiveGesture(ax, screen, controls!!, timing.getJSONObject("input").getLong("skydiveHoldMs"))
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
@@ -130,8 +130,8 @@ class SkydiveForeground : android.app.Service() {
             Thread(actions::prepare).start()
             val server = ServerSettings(this)
             val version = packageManager.getPackageInfo(packageName, 0).versionName
-            Diary.note("session $version ${if (server.enabled) "server" else "openai"} ${if (projection == null) "screenshots" else "sharing"}")
-            peer = (if (task.isEmpty() && server.enabled) ServerModel(this, ax, server) { voiceSettings.language }
+            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name}".lowercase() }} ${if (projection == null) "screenshots" else "sharing"}")
+            peer = (if (task.isEmpty()) ServerModel(this, ax, server) { voiceSettings.language }
                 else SkydivePeer(this, task, projection, captureSize())).also { it.start() }
             main.postDelayed(deadline, handshake.toLong())
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
@@ -486,12 +486,6 @@ class SkydiveForeground : android.app.Service() {
     /** Shows or hides the settings panel for a spoken request. The rest of the same request still runs. */
     private fun panel(open: Boolean) {
         if (controls?.settings(open) == true) moved()
-    }
-
-    /** The form holds a key, so the session ends before it appears. */
-    private fun editServer() {
-        end()
-        ax.startActivity(Intent(ax, MainActivity::class.java).putExtra(MainActivity.MODEL, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** An answer in the model's own words. */

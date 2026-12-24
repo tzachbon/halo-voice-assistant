@@ -97,6 +97,17 @@ class ConversationTest {
         }
     }
 
+    /** What the server or the ChatGPT plan would answer. */
+    private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
+        override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+            val messages = body.getJSONArray("messages")
+            val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
+            asked.add(last.getJSONObject(0).getString("text"))
+            assertEquals("A request without a picture", 2, last.length())
+            return (answers.poll() ?: throw AssertionError("The server was asked too often: $asked"))()
+        }
+    }
+
     @Before fun begin() {
         assumeTrue(ServerSettings(context).model.isEmpty())
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
@@ -109,7 +120,10 @@ class ConversationTest {
             save("https://example.invalid/v1", "test", null)
             enabled = true
         }
-        if (live) Look(context).source = Source.LIVE
+        Look(context).run {
+            voice = if (live) Provider.CHATGPT else Provider.SELF
+            if (name.methodName.startsWith("plan")) brain = Provider.CHATGPT
+        }
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
@@ -149,15 +163,7 @@ class ConversationTest {
                 override fun stop() {}
                 override fun shutdown() {}
             } },
-            chat = { address, key, model, briefing -> object : ServerChat(address, key, model, briefing) {
-                override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
-                    val messages = body.getJSONArray("messages")
-                    val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
-                    asked.add(last.getJSONObject(0).getString("text"))
-                    assertEquals("A request without a picture", 2, last.length())
-                    return (answers.poll() ?: throw AssertionError("The server was asked too often: $asked"))()
-                }
-            } },
+            plan = { _, briefing -> fake("", "", PlanChat.MODEL, briefing) }, chat = ::fake,
             phone = { TestPhone(it) })
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
@@ -174,7 +180,7 @@ class ConversationTest {
     @After fun end() {
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
-        Look(context).source = Source.OPENAI
+        context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().remove("voice").commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
@@ -667,6 +673,16 @@ class ConversationTest {
             hears("Okay, I deleted Lunch.")
             assertTrue(skills.all().isEmpty())
         } finally { skills.all().forEach(skills::delete) }
+    }
+
+    /** Without a server, the user's ChatGPT plan sees the screen and does the work. */
+    @Test fun planNeedsNoServer() {
+        page()
+        next(tap("Open"))
+        next("reply" to """{"text":"There it is."}""")
+        say("open it")
+        hears("There it is.")
+        assertEquals(listOf("Open"), pressed.toList())
     }
 
     @Test fun ordinaryButtonsNeedNoCard() {

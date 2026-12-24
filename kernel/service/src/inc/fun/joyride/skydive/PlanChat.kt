@@ -1,0 +1,125 @@
+package inc.`fun`.joyride.skydive
+
+import inc.`fun`.joyride.ChatCredentials
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+/**
+ * The same conversation with a ChatGPT model, through the user's own ChatGPT plan instead of a server.
+ * OpenAI's plan endpoint speaks the Responses format and always streams, so both directions are translated here.
+ */
+internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials, briefing: String) : ServerChat("", "", MODEL, briefing) {
+    override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+        val request = request(body).toString().toByteArray()
+        return try { post(request, login(false), wanted) }
+        catch (e: Refused) { if (e.status == 401) post(request, login(true), wanted) else throw e }
+    }
+
+    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+        if (!wanted()) throw IOException()
+        val request = URL(ADDRESS).openConnection() as HttpsURLConnection
+        active = request
+        // A redirect could carry the sign-in and the screen to another host.
+        request.instanceFollowRedirects = false
+        request.connectTimeout = 10_000
+        request.readTimeout = 30_000
+        request.requestMethod = "POST"
+        request.doOutput = true
+        request.setRequestProperty("Content-Type", "application/json")
+        request.setRequestProperty("Accept", "text/event-stream")
+        request.setRequestProperty("originator", "halo")
+        SkydiveSignaling.authorize(request, credentials)
+        request.setFixedLengthStreamingMode(body.size)
+        request.outputStream.use {
+            if (!wanted()) throw IOException()
+            it.write(body)
+        }
+        val status = request.responseCode
+        if (status != 200) {
+            // It can echo the request, so it is never logged.
+            request.errorStream?.use { it.readNBytes(LIMIT) }
+            throw Refused(status)
+        }
+        return request.inputStream.bufferedReader().use { answer(it.lineSequence()) }
+    }
+
+    companion object {
+        private const val ADDRESS = "https://chatgpt.com/backend-api/codex/responses"
+        // ponytail: one fixed model. Read the plan's own list when OpenAI retires it.
+        const val MODEL = "gpt-6.1-sol"
+        private const val LIMIT = 262_144
+
+        private fun JSONArray.objects() = List(length(), ::getJSONObject)
+        private fun message(role: String, content: JSONArray) = JSONObject().put("type", "message").put("role", role).put("content", content)
+
+        /** The Responses request for a chat completions [body]. */
+        fun request(body: JSONObject): JSONObject {
+            val input = JSONArray()
+            var instructions = ""
+            for (message in body.getJSONArray("messages").objects()) when (val role = message.getString("role")) {
+                "system" -> instructions = message.getString("content")
+                "user" -> input.put(message(role, JSONArray(message.getJSONArray("content").objects().map { part ->
+                    if (part.getString("type") == "text") JSONObject().put("type", "input_text").put("text", part.getString("text"))
+                    else JSONObject().put("type", "input_image").put("image_url", part.getJSONObject("image_url").getString("url"))
+                })))
+                "assistant" -> {
+                    val text = message.optString("content")
+                    if (text.isNotEmpty()) input.put(message(role, JSONArray().put(JSONObject().put("type", "output_text").put("text", text))))
+                    for (call in message.optJSONArray("tool_calls")?.objects().orEmpty()) input.put(JSONObject().put("type", "function_call")
+                        .put("call_id", call.getString("id")).put("name", call.getJSONObject("function").getString("name"))
+                        .put("arguments", call.getJSONObject("function").optString("arguments", "{}")))
+                }
+                "tool" -> input.put(JSONObject().put("type", "function_call_output").put("call_id", message.getString("tool_call_id"))
+                    .put("output", message.getString("content")))
+            }
+            val tools = JSONArray(body.getJSONArray("tools").objects().map { tool ->
+                val function = tool.getJSONObject("function")
+                JSONObject().put("type", "function").put("name", function.getString("name")).put("description", function.getString("description"))
+                    .put("parameters", function.getJSONObject("parameters")).put("strict", false)
+            })
+            // The plan keeps nothing, so every request holds the whole conversation. It refuses a limit on the answer.
+            return JSONObject().put("model", body.getString("model")).put("stream", true).put("store", false).put("instructions", instructions)
+                .put("input", input).put("tools", tools).put("tool_choice", "auto").put("parallel_tool_calls", true)
+                .put("reasoning", JSONObject().put("effort", "low"))
+        }
+
+        /** The finished answer from a stream of events, in the chat completions format. */
+        fun answer(lines: Sequence<String>): JSONObject {
+            val text = StringBuilder()
+            val calls = JSONArray()
+            var size = 0
+            for (line in lines) {
+                size += line.length
+                // Every piece of text comes more than once, so this is more than any answer needs.
+                if (size > 4 * LIMIT) throw IOException("Oversized answer")
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data.isEmpty() || data == "[DONE]") continue
+                // A piece that can't be read could be an action, so the rest must not run without it.
+                val event = try { JSONObject(data) } catch (_: JSONException) { throw IOException("Unreadable answer") }
+                when (event.optString("type")) {
+                    "response.output_item.done" -> event.getJSONObject("item").let { item ->
+                        when (item.optString("type")) {
+                            "message" -> item.getJSONArray("content").objects().filter { it.optString("type") == "output_text" }
+                                .forEach { text.append(it.getString("text")) }
+                            "function_call" -> calls.put(JSONObject().put("id", item.getString("call_id")).put("type", "function")
+                                .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}"))))
+                        }
+                    }
+                    "response.completed" -> {
+                        val message = JSONObject().put("role", "assistant").put("content", text.toString())
+                        if (calls.length() > 0) message.put("tool_calls", calls)
+                        return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message)))
+                    }
+                    "response.failed", "response.incomplete", "error" -> throw IOException("No full answer")
+                }
+            }
+            // Half an answer must not run.
+            throw IOException("The answer ended early")
+        }
+    }
+}

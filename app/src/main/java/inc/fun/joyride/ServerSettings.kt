@@ -2,7 +2,11 @@ package inc.`fun`.joyride
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONObject
+import java.io.IOException
 import java.net.URI
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 /** One of the user's own OpenAI-compatible servers. Off until the user turns it on. */
 internal class ServerSettings(context: Context, name: String = ANSWERS) {
@@ -29,7 +33,28 @@ internal class ServerSettings(context: Context, name: String = ANSWERS) {
         if (key != null) putString("key", vault.seal(key)) else if (moved) remove("key")
     }.apply()
 
+    /** The key to use for [address]: the one just typed, or the saved one if it belongs to that server. */
+    fun keyFor(address: String, typed: String) = typed.ifEmpty { if (host(address) == host(this.address)) key() else "" }
+
     companion object {
+        /** The names of the models that a server offers. Blocks, and throws when it can't be reached or refuses. */
+        fun models(address: String, key: String): List<String> {
+            val request = URL("$address/models").openConnection() as HttpsURLConnection
+            try {
+                // A redirect could carry the key to another host.
+                request.instanceFollowRedirects = false
+                request.connectTimeout = 8_000
+                request.readTimeout = 8_000
+                if (key.isNotEmpty()) request.setRequestProperty("Authorization", "Bearer $key")
+                if (request.responseCode != 200) throw IOException("HTTP ${request.responseCode}")
+                return names(String(request.inputStream.use { it.readNBytes(1_048_576) }))
+            } finally { request.disconnect() }
+        }
+
+        fun names(list: String): List<String> = JSONObject(list).getJSONArray("data").let { all ->
+            List(all.length()) { all.getJSONObject(it).optString("id") }.filter(String::isNotEmpty).distinct().sorted()
+        }
+
         const val ANSWERS = "server"
         const val SPEECH = "voice_server"
 

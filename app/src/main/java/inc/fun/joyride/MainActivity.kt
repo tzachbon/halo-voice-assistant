@@ -10,8 +10,6 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.Icon
-import android.media.projection.MediaProjectionConfig
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -43,7 +41,7 @@ class MainActivity : ComponentActivity() {
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, SIGN_IN, ACCESS, ASSISTANT, HOME, SETTINGS }
+    private enum class Page { WELCOME, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, ACCESS, ASSISTANT, HOME, SETTINGS }
     private val login by lazy { ChatLogin(applicationContext) }
     private val memory by lazy { Memory(this) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
@@ -72,12 +70,20 @@ class MainActivity : ComponentActivity() {
             field = step
         }
     private var accessDenied = false
-    // Only OpenAI voice needs Skydive access.
-    private val blocked get() = accessDenied && !ServerSettings(this).enabled
+    private val blocked get() = accessDenied
+    private val look by lazy { Look(this) }
+    private val finished get() = setup.getBoolean("finished", false)
+    private val needsLogin get() = look.chatGpt && !login.signedIn
+    // What the user picked. It counts once everything it needs is there, so going back keeps the old choice.
+    private var brain = Provider.CHATGPT
+    private var voice = Provider.CHATGPT
+    // The user came from the Providers page and goes back there.
+    private var choosing = false
+    // They have a voice of their own, or said that the phone should read.
+    private var voiceSettled = false
     // The user was asked to choose the assistant. Halo starts when they come back with it chosen.
     private var awaitingAssistant = false
     private var widgetStart = false
-    private var openModel = false
     private var offerWidget = false
     private var pendingStart = false
     private var dialog: AlertDialog? = null
@@ -106,14 +112,17 @@ class MainActivity : ComponentActivity() {
         accessDenied = state?.getBoolean("accessDenied") == true
         awaitingAssistant = state?.getBoolean("awaitingAssistant") == true
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
-        openModel = state == null && wantsModel(intent)
+        brain = state?.getString("brain")?.let(Provider::valueOf) ?: look.brain
+        voice = state?.getString("voice")?.let(Provider::valueOf) ?: look.voice
+        choosing = state?.getBoolean("choosing") == true
+        voiceSettled = state?.getBoolean("voiceSettled") == true
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
             live -> if (saved == Page.SETTINGS) saved else Page.HOME
             saved != null -> saved
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
-            !login.signedIn -> Page.SIGN_IN
-            !setup.getBoolean("finished", false) -> Page.ACCESS
+            needsLogin -> if (finished) Page.SIGN_IN else Page.PROVIDERS
+            !finished -> Page.ACCESS
             // People who finished setup before this step existed see it once.
             !widgetStart && !isAssistant && offerAssistant -> Page.ASSISTANT
             else -> Page.HOME
@@ -124,6 +133,10 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(out)
         out.putString("page", page.name)
         out.putBoolean("awaitingLogin", awaitingLogin)
+        out.putString("brain", brain.name)
+        out.putString("voice", voice.name)
+        out.putBoolean("choosing", choosing)
+        out.putBoolean("voiceSettled", voiceSettled)
         out.putString("accessStep", accessStep.name)
         out.putBoolean("accessDenied", accessDenied)
         out.putBoolean("awaitingAssistant", awaitingAssistant)
@@ -138,14 +151,21 @@ class MainActivity : ComponentActivity() {
         if (next != Page.ASSISTANT) awaitingAssistant = false
         page = next
         val intro = (current as? WelcomeView)?.takeIf {
-            next == Page.SIGN_IN && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
+            next == Page.PROVIDERS && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
         }
         if (intro == null) pages.removeAllViews()
         val screen = when (next) {
             Page.WELCOME -> WelcomeView(this, memory.name) {
                 setup.edit().putBoolean("welcomed", true).apply()
-                show(Page.SIGN_IN)
+                show(Page.PROVIDERS)
             }
+            Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = !finished, pick = { nextBrain, nextVoice ->
+                brain = nextBrain
+                voice = nextVoice
+                if (finished) advance() else refresh()
+            }, next = ::advance, back = ::goBack)
+            Page.SERVER -> serverPage(speech = false)
+            Page.VOICE_SERVER -> serverPage(speech = true)
             Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
             Page.ASSISTANT -> SetupView(this, true, ::finishAssistant, {
@@ -166,14 +186,15 @@ class MainActivity : ComponentActivity() {
         }
         container.scrollTo(0, 0)
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-        if (next == Page.SIGN_IN || next == Page.ACCESS || next == Page.ASSISTANT || next == Page.SETTINGS)
+        if (next != Page.WELCOME && next != Page.HOME)
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
         refresh()
     }
 
     private fun goBack() {
         when (page) {
-            Page.SIGN_IN -> show(Page.WELCOME)
+            Page.PROVIDERS -> show(if (finished) Page.SETTINGS else Page.WELCOME)
+            Page.SIGN_IN, Page.SERVER, Page.VOICE_SERVER -> openProviders()
             Page.ACCESS -> {
                 if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
                 when (accessStep) {
@@ -182,7 +203,7 @@ class MainActivity : ComponentActivity() {
                         accessStep = AccessStep.INTRO
                         show(Page.ACCESS, rebuild = true)
                     }
-                    AccessStep.INTRO -> if (pendingStart) skip() else show(Page.SIGN_IN)
+                    AccessStep.INTRO -> if (pendingStart) skip() else openProviders()
                 }
             }
             Page.ASSISTANT -> finishAssistant()
@@ -207,11 +228,13 @@ class MainActivity : ComponentActivity() {
             signInError = null
             offerWidget = false
         }
+        // Halo could change these itself, and the form can hold a key.
+        if (live && page in setOf(Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER)) return show(Page.HOME)
         if (page == Page.SIGN_IN && awaitingLogin && login.signedIn) {
             awaitingLogin = false
-            return show(Page.ACCESS)
+            return advance()
         }
-        if ((page == Page.ACCESS || page == Page.HOME) && !login.signedIn && !live) {
+        if ((page == Page.ACCESS || page == Page.HOME) && needsLogin && !live) {
             pendingStart = false
             controlsWait.deadline = 0L
             return show(Page.SIGN_IN)
@@ -220,11 +243,11 @@ class MainActivity : ComponentActivity() {
         when (val view = current) {
             is SetupView -> if (page == Page.SIGN_IN) {
                 val title = "I'm powered by ChatGPT"
-                if (finishingLogin) view.show(title, getString(R.string.sharing_notice), "Finishing sign-in…", busy = true)
+                if (finishingLogin) view.show(title, sharing(), "Finishing sign-in…", busy = true)
                 else if (signing) view.show(title, "Finish sign-in in your browser, then return here.",
                     if (browserUrl == null) "Opening sign-in…" else "Continue sign-in", busy = browserUrl == null)
                 else view.show(title,
-                    signInError ?: getString(R.string.sharing_notice),
+                    signInError ?: sharing(),
                     if (login.signedIn) "Continue" else "Sign in with ChatGPT")
             } else if (page == Page.ASSISTANT) {
                 if (isAssistant) view.show(getString(R.string.assistant_done_title), getString(R.string.assistant_done_help),
@@ -251,6 +274,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is SettingsPage -> view.update()
+            is ProvidersView -> view.update()
             is HomeView -> {
                 if ((blocked || awaitingLogin) && !live) {
                     if (signing || (blocked && (!awaitingLogin || signInError != null))) {
@@ -258,7 +282,7 @@ class MainActivity : ComponentActivity() {
                     }
                     message = signInError.orEmpty()
                     awaitingLogin = false
-                    if (signInError == null || !ServerSettings(this).enabled) accessDenied = false
+                    if (signInError == null) accessDenied = false
                 }
                 if (controlsWait.deadline != 0L && visible.value === this) {
                     main.removeCallbacks(reconnectTimeout)
@@ -300,7 +324,7 @@ class MainActivity : ComponentActivity() {
 
     private fun signIn() {
         val switching = page == Page.HOME
-        if (!switching && login.signedIn) return show(Page.ACCESS)
+        if (!switching && login.signedIn) return advance()
         awaitingLogin = true
         if (signing) {
             try {
@@ -539,43 +563,88 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // ponytail: one plain dialog until this has proved fast enough to keep.
-    /** The form for one of the user's own servers. Saving it also starts using it. [speech] is the one that reads aloud. */
-    private fun editServer(speech: Boolean = false) {
-        val server = ServerSettings(this, if (speech) ServerSettings.SPEECH else ServerSettings.ANSWERS)
-        fun field(hint: Int, text: String, type: Int) = EditText(this).apply {
-            setHint(hint)
-            contentDescription = getString(hint)
-            inputType = InputType.TYPE_CLASS_TEXT or type
-            setText(text)
+    private fun openProviders() {
+        // During the first setup nothing counts yet, so what was picked stays.
+        if (finished) {
+            brain = look.brain
+            voice = look.voice
         }
-        val address = field(R.string.server_address, server.address, InputType.TYPE_TEXT_VARIATION_URI)
-        val model = field(R.string.server_model, server.model, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val voice = field(R.string.server_voice, server.voice, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val key = field(if (server.hasKey) R.string.server_key_saved else if (speech) R.string.server_key_optional else R.string.server_key, "",
-            InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(TextView(context).apply { setText(if (speech) R.string.voice_server_notice else R.string.server_notice) })
-            for (view in listOfNotNull(address, model, voice.takeIf { speech }, key)) addView(view)
+        choosing = true
+        // Changing the other choice must not ask again who reads aloud.
+        voiceSettled = finished && look.voice == Provider.SELF
+        show(Page.PROVIDERS)
+    }
+
+    /** Goes to the next thing that the two choices need. Once nothing is missing, they count. */
+    private fun advance() {
+        show(when {
+            (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn -> Page.SIGN_IN
+            brain == Provider.SELF && ServerSettings(this).model.isEmpty() -> Page.SERVER
+            voice == Provider.SELF && !voiceSettled && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() -> Page.VOICE_SERVER
+            else -> {
+                look.brain = brain
+                look.voice = voice
+                if (choosing && finished) Page.PROVIDERS else Page.ACCESS
+            }
+        })
+        refresh()
+    }
+
+    private fun connections(): List<Connection> {
+        val server = ServerSettings(this)
+        val speech = ServerSettings(this, ServerSettings.SPEECH)
+        return buildList {
+            if (brain == Provider.SELF) add(Connection(R.string.your_server, server.model, if (server.enabled) R.string.ready else R.string.not_set_up) { show(Page.SERVER) })
+            if (voice == Provider.SELF) add(Connection(R.string.voice_server, if (speech.enabled) speech.voice else getString(R.string.phone_reads),
+                if (speech.enabled) R.string.ready else R.string.off) { show(Page.VOICE_SERVER) })
+            if (brain == Provider.CHATGPT || voice == Provider.CHATGPT) add(Connection(R.string.chatgpt, "", if (login.signedIn) R.string.signed_in else R.string.not_signed_in))
         }
-        val shown = AlertDialog.Builder(this).setTitle(if (speech) R.string.voice_server else R.string.model_server)
-            .setView(ScrollView(this).apply { addView(form) })
-            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.server_save, null).show()
-        dialog = shown
-        // Set here so a mistake keeps the dialog and its text open.
-        shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val clean = ServerSettings.clean(address.text.toString())
-            if (clean == null || model.text.isBlank() || speech && voice.text.isBlank()) return@setOnClickListener Toast.makeText(this,
+    }
+
+    private fun providersNote(): String {
+        if (voice == Provider.SELF && finished) return getString(R.string.self_voice_note)
+        if (finished) return ""
+        val steps = listOfNotNull(
+            getString(R.string.step_sign_in).takeIf { (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn },
+            getString(R.string.step_server).takeIf { brain == Provider.SELF && ServerSettings(this).model.isEmpty() },
+            getString(R.string.step_voice).takeIf { voice == Provider.SELF && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() })
+        return if (steps.isEmpty()) "" else getString(R.string.next_steps, steps.joinToString(", "))
+    }
+
+    /** What ChatGPT gets with these choices. */
+    private fun sharing() = getString(when {
+        brain == Provider.SELF -> R.string.sharing_voice
+        voice == Provider.SELF -> R.string.sharing_brain
+        else -> R.string.sharing_notice
+    })
+
+    private fun serverPage(speech: Boolean): ServerView {
+        val answers = ServerSettings(this)
+        val server = if (speech) ServerSettings(this, ServerSettings.SPEECH) else answers
+        // One server often does both, so its address and key are offered for the voice too.
+        fun key(address: String, typed: String) = server.keyFor(address, typed).ifEmpty { answers.keyFor(address, typed) }
+        return ServerView(this, speech, ServerForm(server.address.ifEmpty { answers.address }, "", server.model, server.voice), server.hasKey, list = { form, done ->
+            val address = ServerSettings.clean(form.address)
+            if (address == null) done(Result.failure(IllegalArgumentException(getString(R.string.server_https))))
+            else loginScope.launch {
+                val found = runCatching { ServerSettings.models(address, key(address, form.key)) }
+                withContext(Dispatchers.Main) { done(found.recoverCatching { throw java.io.IOException(if (it.message?.startsWith("HTTP ") == true) it.message else getString(R.string.no_answer)) }) }
+            }
+        }, save = save@{ form ->
+            val address = ServerSettings.clean(form.address)
+            if (address == null || form.model.isEmpty() || speech && form.voice.isEmpty()) return@save Toast.makeText(this,
                 if (speech) R.string.voice_server_invalid else R.string.server_invalid, Toast.LENGTH_LONG).show()
             val had = server.hasKey
-            server.save(clean, model.text.toString(), key.text.toString().trim().ifEmpty { null }, voice.text.toString())
+            server.save(address, form.model, form.key.ifEmpty { if (server.keyFor(address, "").isEmpty()) answers.keyFor(address, "").ifEmpty { null } else null }, form.voice)
             if (had && !server.hasKey) Toast.makeText(this, R.string.server_key_removed, Toast.LENGTH_LONG).show()
-            server.enabled = true
-            shown.dismiss()
-            refresh()
-        }
+            if (speech) server.enabled = true
+            voiceSettled = voiceSettled || speech
+            advance()
+        }, usePhone = {
+            server.enabled = false
+            voiceSettled = true
+            advance()
+        }, back = ::goBack)
     }
 
     private fun askReset() {
@@ -605,8 +674,6 @@ class MainActivity : ComponentActivity() {
     private fun stopFirst() = Toast.makeText(this, R.string.stop_first, Toast.LENGTH_LONG).show()
 
     private fun settingsPage(): SettingsPage {
-        val look = Look(this)
-        val server = ServerSettings(this)
         val voices = VoiceSettings(this)
         fun microphone() = SkydiveForeground.active?.muted
         return SettingsPage(this, packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), listOf(
@@ -618,18 +685,9 @@ class MainActivity : ComponentActivity() {
                     refresh()
                 }),
             R.string.voice to listOf(
-                Setting(R.string.voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }) {
+                Setting(R.string.phone_voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }) {
                     // Dismissing the dialog also closes its speech engine.
                     dialog = VoicePicker.show(this)
-                },
-                Setting(R.string.english_voice, { look.englishVoice.label }) {
-                    choose(R.string.english_voice, EnglishVoice.entries, look.englishVoice) {
-                        look.englishVoice = it
-                        if (look.englishVoice != it) if (live) stopFirst() else editServer(speech = true)
-                    }
-                },
-                Setting(R.string.voice_server, { getString(if (ServerSettings(this, ServerSettings.SPEECH).model.isEmpty()) R.string.not_set_up else R.string.ready) }, personal = true) {
-                    editServer(speech = true)
                 },
                 Setting(R.string.setting_speed, { look.speed.label }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
             R.string.settings_look to listOf(
@@ -639,14 +697,9 @@ class MainActivity : ComponentActivity() {
                     choose(R.string.setting_button, CloseButton.entries, look.closeButton) { look.closeButton = it }
                 }),
             R.string.settings_answers to listOf(
-                Setting(R.string.model, { look.source.label }) {
-                    choose(R.string.setting_model, Source.entries, look.source) {
-                        look.source = it
-                        // It stays off until it has an address and a model.
-                        if (look.source != it) if (live) stopFirst() else editServer()
-                    }
+                Setting(R.string.providers, { if (look.brain == look.voice) look.brain.label else "${look.brain.label} + ${look.voice.label}" }, personal = true) {
+                    openProviders()
                 },
-                Setting(R.string.model_server, { getString(if (server.model.isEmpty()) R.string.not_set_up else R.string.ready) }, personal = true) { editServer() },
                 Setting(R.string.memory, { memory.notes.size.let { if (it == 0) getString(R.string.empty) else resources.getQuantityString(R.plurals.notes, it, it) } }) {
                     editMemory()
                 },
@@ -664,17 +717,18 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.add_widget) { addWidget() },
                 Setting(R.string.add_tile) { addTile() }),
             R.string.settings_account to listOf(
-                Setting(R.string.switch_account, personal = true) {
+                Setting(R.string.switch_account, personal = true, shown = { login.signedIn }) {
                     show(Page.HOME)
                     signIn()
                 },
-                Setting(R.string.sign_out, personal = true) {
+                Setting(R.string.sign_out, personal = true, shown = { login.signedIn }) {
                     accessDenied = false
                     awaitingLogin = false
                     login.signOut()
-                    setup.edit().remove("finished").apply()
                     message = ""
-                    show(Page.SIGN_IN)
+                    if (!needsLogin) return@Setting refresh()
+                    setup.edit().remove("finished").apply()
+                    openProviders()
                 },
                 Setting(R.string.reset, personal = true) { askReset() })
         ), { live }, ::stopFirst, ::goBack).also { page -> look.watch(page, page::update) }
@@ -687,7 +741,7 @@ class MainActivity : ComponentActivity() {
         if (page != Page.HOME || blocked || signing || live || pendingStart) return
         offerWidget = false
         message = ""
-        if (!login.signedIn) return show(Page.SIGN_IN)
+        if (needsLogin) return show(Page.SIGN_IN)
         pendingStart = true
         controlsWait.begin(SystemClock.uptimeMillis())
         refresh()
@@ -705,20 +759,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun share() {
-        if (SkydiveWindows.instance?.canCapture == true) return begin(null)
-        if (ServerSettings(this).enabled) {
-            // Android's screen sharing only feeds OpenAI voice.
-            pendingStart = false
-            message = getString(R.string.server_needs_screenshots)
-            return refresh()
-        }
-        val manager = getSystemService(MediaProjectionManager::class.java)!!
-        val prompt = if (Build.VERSION.SDK_INT >= 34) {
-            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-        } else {
-            manager.createScreenCaptureIntent()
-        }
-        startActivityForResult(prompt, SCREEN)
+        if (SkydiveWindows.instance?.canCapture == true) return begin()
+        pendingStart = false
+        message = getString(R.string.needs_screenshots)
+        refresh()
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, grants: IntArray) {
@@ -735,20 +779,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        super.onActivityResult(code, result, data)
-        if (code != SCREEN || !pendingStart) return
-        if (result == RESULT_OK && data != null) return begin(data)
+    private fun begin() {
         pendingStart = false
-        refresh()
-    }
-
-    private fun begin(projection: Intent?) {
-        pendingStart = false
-        if (login.signedIn && !live) {
+        if (!needsLogin && !live) {
             if (!connected) message = getString(R.string.controls_timeout)
             else startForegroundService(Intent(this, SkydiveForeground::class.java)
-                .putExtra("projection", projection).putExtra("task", ""))
+                .putExtra("task", ""))
         }
         refresh()
     }
@@ -757,31 +793,22 @@ class MainActivity : ComponentActivity() {
     private fun isWidgetStart(source: Intent) = source.component?.className == "$packageName.WidgetStart" &&
         source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 
-    private fun wantsModel(source: Intent) = source.getBooleanExtra(MODEL, false) &&
-        source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         widgetStart = isWidgetStart(intent)
-        openModel = wantsModel(intent)
     }
 
     override fun onResume() {
         super.onResume()
         visible.value = this
         refresh()
-        if (openModel) {
-            openModel = false
-            dialog?.dismiss()
-            if ((page == Page.HOME || page == Page.SETTINGS) && !live) editServer()
-        }
         if (widgetStart) {
             widgetStart = false
             // Setup must not swallow a shortcut. Start asks for anything that is still missing.
-            if (page == Page.ASSISTANT && isAssistant && !live && !pendingStart && login.signedIn) {
+            if (page == Page.ASSISTANT && isAssistant && !live && !pendingStart && !needsLogin) {
                 // The page just asked the user to try this, so say what it promised.
                 meetHalo()
-            } else if (page != Page.HOME && !pendingStart && login.signedIn) {
+            } else if (page != Page.HOME && !pendingStart && !needsLogin) {
                 accessStep = AccessStep.INTRO
                 show(Page.HOME)
             }
@@ -811,9 +838,7 @@ class MainActivity : ComponentActivity() {
         }
 
         /** Opens the server form. */
-        internal const val MODEL = "model"
         private const val MICROPHONE = 1
-        private const val SCREEN = 2
         private const val PHONE = 3
         private val visible = MutableStateFlow<MainActivity?>(null)
         private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))

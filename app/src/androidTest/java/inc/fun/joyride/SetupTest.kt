@@ -22,6 +22,8 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import inc.`fun`.joyride.skydive.Provider
+import inc.`fun`.joyride.skydive.Look
 import inc.`fun`.joyride.art.HomeView
 import inc.`fun`.joyride.art.Setting
 import inc.`fun`.joyride.art.SettingsPage
@@ -33,6 +35,7 @@ import inc.`fun`.joyride.skydive.SkydiveWindows
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class SetupTest {
@@ -221,11 +224,102 @@ class SetupTest {
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
-                assertEquals(setOf(R.string.voice_server, R.string.model_server, R.string.workflows, R.string.phone_access, R.string.default_assistant,
+                assertEquals(setOf(R.string.providers, R.string.workflows, R.string.phone_access, R.string.default_assistant,
                     R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }
         }
+    }
+
+    /** Runs [body] without any provider set up, and puts the user's own back. */
+    private fun withoutProviders(body: () -> Unit) {
+        assumeTrue(ServerSettings(context).model.isEmpty() && ServerSettings(context, ServerSettings.SPEECH).model.isEmpty())
+        val look = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)
+        val voice = look.getString("voice", null)
+        look.edit().remove("voice").commit()
+        try { body() } finally {
+            look.edit().apply { if (voice == null) remove("voice") else putString("voice", voice) }.commit()
+            for (name in listOf(ServerSettings.ANSWERS, ServerSettings.SPEECH)) ServerSettings(context, name).store.edit().clear().commit()
+        }
+    }
+    private fun picture(name: String) {
+        SystemClock.sleep(700)
+        java.io.File(context.getExternalFilesDir("pictures"), "$name.png").outputStream().use {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+    private fun ActivityScenario<MainActivity>.choose(name: Int, which: Provider) {
+        onActivity { a -> a.controls().single { it.contentDescription?.startsWith(context.getString(name) + ":") == true }.performClick() }
+        SystemClock.sleep(600)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<android.widget.ListView>().last().let {
+                val index = Provider.entries.indexOf(which)
+                it.performItemClick(it.getChildAt(index), index, index.toLong())
+            }
+        }
+        SystemClock.sleep(300)
+    }
+
+    /** Self-hosted for both asks for the server and never for ChatGPT, and going back keeps the old choice. */
+    @Test fun selfHostedNeedsNoSignIn() = withSetup(true, false) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.providers_first))
+            picture("providers-first")
+            scenario.choose(R.string.brain, Provider.SELF)
+            scenario.choose(R.string.voice, Provider.SELF)
+            scenario.onActivity { it.button(context.getString(R.string.next_step)).performClick() }
+            scenario.awaitText(context.getString(R.string.server_title))
+            picture("providers-server")
+            assertEquals(Provider.CHATGPT, Look(context).brain)
+            scenario.onActivity { a ->
+                fun type(hint: Int, text: String) = a.controls().filterIsInstance<EditText>().single { it.contentDescription == context.getString(hint) }.setText(text)
+                type(R.string.server_address, "https://example.invalid/v1")
+                type(R.string.server_model, "some-model")
+                a.button(context.getString(R.string.server_save)).performClick()
+            }
+            scenario.awaitText(context.getString(R.string.voice_server_title))
+            scenario.onActivity { it.button(context.getString(R.string.use_phone_voice)).performClick() }
+            scenario.awaitText("I can use any app you ask me to")
+            assertEquals(Provider.SELF to Provider.SELF, Look(context).run { brain to voice })
+            assertFalse(Look(context).chatGpt)
+        }
+    } }
+
+    @Test fun aChoiceCountsOnlyOnceItIsComplete() = withSetup(true, true, true) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun row(text: String) = scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+            }
+            scenario.awaitText("Settings")
+            row("Settings")
+            scenario.awaitText(context.getString(R.string.providers))
+            row(context.getString(R.string.providers))
+            scenario.awaitText(context.getString(R.string.providers_who))
+            picture("providers")
+            scenario.choose(R.string.brain, Provider.SELF)
+            scenario.awaitText(context.getString(R.string.server_title))
+            scenario.onActivity { a -> a.controls().single { it.contentDescription == "Back" }.performClick() }
+            scenario.awaitText(context.getString(R.string.providers_who))
+            assertEquals(Provider.CHATGPT to Provider.CHATGPT, Look(context).run { brain to voice })
+            ServerSettings(context).save("https://example.invalid/v1", "some-model", null)
+            scenario.choose(R.string.brain, Provider.SELF)
+            assertEquals(Provider.SELF to Provider.CHATGPT, Look(context).run { brain to voice })
+            picture("providers-mixed")
+        }
+    } }
+
+    /** What people chose before there were two settings. */
+    @Test fun olderChoicesCarryOver() = withoutProviders {
+        val look = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)
+        val server = ServerSettings(context)
+        try {
+            assertEquals(Provider.CHATGPT to Provider.CHATGPT, Look(context).run { brain to voice })
+            server.save("https://example.invalid/v1", "some-model", null)
+            server.enabled = true
+            assertEquals(Provider.SELF to Provider.SELF, Look(context).run { brain to voice })
+            look.edit().putBoolean("live", true).commit()
+            assertEquals(Provider.SELF to Provider.CHATGPT, Look(context).run { brain to voice })
+        } finally { look.edit().remove("live").commit() }
     }
 
     @Test fun welcomeGreetsAndRequiresSignIn() = withSetup(false, false) {
@@ -234,9 +328,13 @@ class SetupTest {
             scenario.awaitText(if (name.isEmpty()) context.getString(R.string.welcome_title_no_name)
                 else context.getString(R.string.welcome_title, name))
             scenario.onActivity { it.button("Next").performClick() }
+            scenario.awaitText(context.getString(R.string.providers_first))
+            scenario.onActivity { it.button(context.getString(R.string.next_step)).performClick() }
             scenario.awaitText("I'm powered by ChatGPT")
             scenario.awaitText(context.getString(R.string.sharing_notice))
             scenario.onActivity { a ->
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+                assertTrue(a.button(context.getString(R.string.next_step)).isShown)
                 a.controls().single { it.contentDescription == "Back" }.performClick()
                 assertTrue(a.button("Next").isShown)
             }

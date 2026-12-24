@@ -26,15 +26,12 @@ internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 /** A small × at the screen edge that ends the session. It is off by default where Android shows Halo's chip in the status bar. */
 internal enum class CloseButton { ON, OFF }
 
-/** What reads English aloud. Every other language uses the phone. */
-internal enum class EnglishVoice(val title: String) { PHONE("Phone"), SERVER("My voice server") }
+/** Who sees the screen and does the work, and who listens and talks. Both have the same two choices. */
+internal enum class Provider(val title: String) { CHATGPT("ChatGPT"), SELF("Self-hosted") }
 
-/** What answers the user. A change counts from the next session. */
-internal enum class Source(val title: String) { OPENAI("OpenAI voice"), SERVER("My server"), LIVE("GPT-Live") }
+internal val Enum<*>.label get() = (this as? Provider)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
-internal val Enum<*>.label get() = (this as? Source)?.title ?: (this as? EnglishVoice)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
-
-/** How Halo looks and sounds. Every change applies at once, also during a session, except [source]. */
+/** How Halo looks and sounds. Every change applies at once, also during a session, except [brain] and [voice]. */
 internal class Look(private val context: Context) {
     private val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private val server = ServerSettings(context)
@@ -58,18 +55,26 @@ internal class Look(private val context: Context) {
         get() = pick<CloseButton>(store.getString("close_button", null)) ?: if (chip) CloseButton.OFF else CloseButton.ON
         set(value) = store.edit().putString("close_button", value.name).apply()
 
-    /** Stays on the phone until the voice server has an address, a model and a voice. */
-    var englishVoice: EnglishVoice
-        get() = if (speech.enabled) EnglishVoice.SERVER else EnglishVoice.PHONE
-        set(value) { speech.enabled = value == EnglishVoice.SERVER }
-
-    /** Stays on OpenAI until the server has an address and a model. GPT-Live only talks, so it needs the server for the screen. */
-    var source: Source
-        get() = if (!server.enabled) Source.OPENAI else if (store.getBoolean("live", false)) Source.LIVE else Source.SERVER
+    /** Stays on ChatGPT until the user's server has an address and a model. */
+    var brain: Provider
+        get() = if (server.enabled) Provider.SELF else Provider.CHATGPT
         set(value) {
-            store.edit().putBoolean("live", value == Source.LIVE).apply()
-            server.enabled = value != Source.OPENAI
+            // The voice was once chosen together with this, so keep what it is now.
+            voice = voice
+            server.enabled = value == Provider.SELF
         }
+
+    /** ChatGPT is GPT-Live. Otherwise the phone listens, and the user's voice server or the phone reads. */
+    var voice: Provider
+        get() = pick<Provider>(store.getString("voice", null)) ?: when {
+            // Chosen before there were two settings.
+            server.enabled -> if (store.getBoolean("live", false)) Provider.CHATGPT else Provider.SELF
+            else -> if (speech.enabled) Provider.SELF else Provider.CHATGPT
+        }
+        set(value) = store.edit().putString("voice", value.name).apply()
+
+    /** Whether anything needs the ChatGPT sign-in. */
+    val chatGpt get() = brain == Provider.CHATGPT || voice == Provider.CHATGPT
 
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f
@@ -86,14 +91,6 @@ internal class Look(private val context: Context) {
             "glow" -> pick<Glow>(value)?.also { glow = it }
             "speed" -> pick<Speed>(value)?.also { speed = it }
             "close button" -> pick<CloseButton>(value)?.also { closeButton = it }
-            "english voice" -> return pick<EnglishVoice>(value)?.let {
-                englishVoice = it
-                if (englishVoice == it) Phrases.voiceChanged(it) else Phrases.noVoiceServer
-            } ?: Phrases.noSetting
-            "model" -> return pick<Source>(value)?.let {
-                source = it
-                if (source == it) Phrases.modelChanged(it.title) else Phrases.noServer
-            } ?: Phrases.noSetting
             else -> null
         }
         return if (now == null) Phrases.noSetting else Phrases.changed(setting, now.label)

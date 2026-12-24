@@ -8,6 +8,7 @@ import android.util.Base64
 import android.util.Log
 import android.view.Display
 import inc.`fun`.joyride.Briefing
+import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
@@ -18,7 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.coroutines.resume
 
-/** Answers with the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
+/** Answers with a ChatGPT model or the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
     private val language: () -> String) : AssistantModel, Listener.Events {
     private companion object {
@@ -37,7 +38,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val live = Look(owner).source == Source.LIVE
+    private val live = Look(owner).voice == Provider.CHATGPT
+    private val plan = Look(owner).brain == Provider.CHATGPT
     private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
     private lateinit var chat: ServerChat
     private var wanted = false
@@ -51,7 +53,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         scope.launch {
             try {
                 check(ax.canCapture)
-                chat = withContext(Dispatchers.IO) { Outside.now.chat(settings.address, settings.key(), settings.model, Briefing.collect(owner)) }
+                chat = withContext(Dispatchers.IO) {
+                    val briefing = Briefing.collect(owner)
+                    if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing) else Outside.now.chat(settings.address, settings.key(), settings.model, briefing)
+                }
                 ears.open()
                 owner.connected(true)
             } catch (e: Exception) {
@@ -59,9 +64,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val status = (e as? LiveCall.Refused)?.status
                 if (status != null) Diary.note("live voice refused: $status")
                 owner.end(when {
-                    !live -> "Could not start your server. Check Settings → My server."
+                    !live -> "Could not start. Check Settings → Providers."
                     status == 429 -> "Your ChatGPT plan has no voice time left right now."
-                    else -> "GPT-Live didn't start" + (status?.let { " (error $it)" } ?: "") + ". Try again, or choose another model in Settings."
+                    else -> "The ChatGPT voice didn't start" + (status?.let { " (error $it)" } ?: "") + ". Try again, or choose another voice under Settings → Providers."
                 })
             }
         }
@@ -208,7 +213,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             catch (e: Exception) {
                 mark("server request failed: " + e.javaClass.simpleName + ((e as? ServerChat.Refused)?.let { " ${it.status}" } ?: ""))
                 val status = (e as? ServerChat.Refused)?.status
-                owner.tell(when (status) {
+                owner.tell(if (plan) Phrases.planFailed(status) else when (status) {
                     null -> Phrases.serverFailed
                     401, 403 -> Phrases.serverRefused
                     else -> Phrases.serverError(status)
