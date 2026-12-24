@@ -70,8 +70,8 @@ class SkydiveForeground : android.app.Service() {
     internal val touching get() = gesture?.touching == true
     private var target: SkydiveWindows.Target? = null
     private var targetAt = 0L
-    /** The texts on the screen just before the next [dispatch], when they were collected already. */
-    internal var glance: List<Texts>? = null
+    /** What stood on the screen just before the next [dispatch], when it was read already. */
+    internal var glance: SkydiveWindows.Glance? = null
     private var serial = 0L
     private var w = 0
     private var h = 0
@@ -431,18 +431,31 @@ class SkydiveForeground : android.app.Service() {
     private var agreed = ""
     private var agreedTo = ""
     private var agreedAt = 0L
-    // The window of that chat, once it shows the message.
-    private var agreedIn: Int? = null
+    // Whether WhatsApp came to the front since then.
+    private var inChat = false
 
-    /** The yes belongs to one window. Any other one, also another chat, needs its own. */
+    /** The yes ends when the user goes from WhatsApp to another app. */
     private fun follow(next: SkydiveWindows.Target?) {
         if (agreed.isEmpty() || next == null) return
-        if (agreedIn != null) { if (next.id != agreedIn) agreed = "" }
-        else if (next.app == Outside.now.whatsapp && ax.typed() == agreed) agreedIn = next.id
+        val there = next.app == Outside.now.whatsapp
+        if (inChat && !there) agreed = ""
+        inChat = there
     }
 
     /** What stands beside a point of the picture. */
     internal fun row(texts: List<Texts>, x: Int, y: Int) = if (w == 0) "" else Texts.row(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
+    /** The window under a point of the picture. */
+    internal fun window(texts: List<Texts>, x: Int, y: Int) = if (w == 0) null else Texts.window(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
+    /** The points of the screen that decide whether a touch may happen. */
+    internal fun points(method: String, p: JSONObject): List<Pair<Int, Int>> {
+        if (w == 0) return emptyList()
+        val x = onScreen(p.optInt("x", p.optInt("from_x", -1)), w, screen.width())
+        val y = onScreen(p.optInt("y", p.optInt("from_y", -1)), h, screen.height())
+        // On a wide button, a finger that slides and lifts still presses it. The fingers can be anywhere along this line.
+        return if (method == "pinch") (1..9).map { screen.width() * it / 10 to y } else listOf(x to y)
+    }
+    /** How far down the title of a chat can stand. */
+    internal val titleHeight get() = screen.height() / 5
     /** Ends a drawing. */
     internal fun lift() { gesture?.cancel() }
 
@@ -453,18 +466,15 @@ class SkydiveForeground : android.app.Service() {
         if (card != null) return method == "click" || method == "drag" || method == "draw" || method == "pinch" || method == "press_key" || method == "type_text"
         // The message or the chat may now be another one.
         if (method == "type_text" || method == "press_key") agreed = ""
-        if (method == "pinch") {
-            // On a wide button, a finger that slides and lifts still presses it. The fingers can be anywhere along this line.
-            val row = onScreen(p.optInt("y", -1), h, screen.height())
-            return (1..9).any { i -> ax.button(screen.width() * i / 10, row)?.let { !it.known || Critical.of(it.label) } == true }
-        }
-        if (!touch) return false
-        val x = p.optInt("x", p.optInt("from_x", -1)).let { onScreen(it, w, screen.width()) }
-        val y = p.optInt("y", p.optInt("from_y", -1)).let { onScreen(it, h, screen.height()) }
-        if (controls?.panel(x.toFloat(), y.toFloat()) == true) return false
-        val button = ax.button(x, y)
-        val kind = button != null && (!button.known || Critical.of(button.label))
-        val texts = glance ?: ax.texts()
+        if (!touch && method != "pinch") return false
+        val points = points(method, p)
+        val (x, y) = points.first()
+        if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
+        val now = glance ?: ax.glance(points, titleHeight)
+        val button = now.buttons.first()
+        val kind = now.buttons.any { it != null && (!it.known || Critical.of(it.texts)) }
+        if (method == "pinch") return kind
+        val texts = now.texts
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
         if ((method == "draw" || method == "drag") && row.lines().any(Critical::slides)) {
@@ -477,18 +487,23 @@ class SkydiveForeground : android.app.Service() {
         if (method == "drag") {
             // A swipe can start on such a button. One that ends on it presses it, however long it is, and so does one that ends just beside it.
             val beside = ViewConfiguration.get(this).scaledTouchSlop * 3
+            val toX = onScreen(p.optInt("to_x"), w, screen.width()).coerceIn(0, screen.width() - 1)
+            val toY = onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1)
+            // When nobody knows how big the button is, only a long swipe surely leaves it.
+            if (button?.known == false) return kotlin.math.hypot((toX - x).toFloat(), (toY - y).toFloat()) < screen.height() / 4
             return kind && Rect(button!!.spot).apply { inset(-beside, -beside) }
                     // Where the finger really lifts. It never leaves the screen.
-                    .contains(onScreen(p.optInt("to_x"), w, screen.width()).coerceIn(0, screen.width() - 1), onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1))
+                    .contains(toX, toY)
         }
         // The model says so for a button that Android doesn't name.
         if (!kind && !p.optBoolean("critical")) return false
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
         val was = p.optString("row", row)
-        // The user already agreed to exactly this message to this person, and Halo opened the chat for it. The same words can wait in
-        // another chat, in the other half of a split screen, or on a page that Halo could not read to its end.
-        if (window.app == Outside.now.whatsapp && Critical.sends(label) && agreed.isNotEmpty() && window.id == agreedIn && (button?.window ?: window.id) == window.id &&
-            texts.none { it.cut } && was == row && ax.typed() == agreed && ax.heading(screen.height() / 5) == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
+        // The user already agreed to exactly this message to this person, and Halo opened the chat for it. One complete reading of the chat
+        // has to show both, and the button has to be in it. A key of the keyboard is not, and nobody knows what it does.
+        val chat = now.chat
+        if (window.app == Outside.now.whatsapp && agreed.isNotEmpty() && Critical.sends(label) && chat != null && chat.window == window.id && button?.window == window.id &&
+            was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             agreed = ""
             return false
         }
@@ -524,14 +539,15 @@ class SkydiveForeground : android.app.Service() {
         fun down(value: Int) = value * h / screen.height()
         mark(ring(across(at.left), down(at.top), across(at.right), down(at.bottom), w, h))
         val mine = ++circle
-        val until = SystemClock.uptimeMillis() + ServerModel.MARK_MS
+        val since = SystemClock.uptimeMillis()
+        val until = since + ServerModel.MARK_MS
         // The page can change without a new window, and then something else would stand in the circle.
         fun watch() {
             main.postDelayed({
                 if (active === this && mine == circle && SystemClock.uptimeMillis() < until) contacts.execute {
                     // A list can put another Delete in the same place, so what stands beside it counts too.
                     val there = runCatching { ax.button(x, y)?.label.orEmpty().replace(Regex("\\s+"), " ").trim() == label &&
-                        ax.texts().let { now -> now.any { it.cut } || Texts.timeless(Texts.row(now, x, y)) == Texts.timeless(row) } }.getOrDefault(false)
+                        Texts.alike(row, Texts.row(ax.texts(), x, y), SystemClock.uptimeMillis() - since, down = true) }.getOrDefault(false)
                     main.post { if (active === this && mine == circle) if (there) watch() else unmark.run() }
                 }
             }, 500)
@@ -644,7 +660,7 @@ class SkydiveForeground : android.app.Service() {
                     agreed = command.text.trim()
                     agreedTo = person.name
                     agreedAt = SystemClock.uptimeMillis()
-                    agreedIn = null
+                    inChat = false
                 }
                 asked(opened)
             }

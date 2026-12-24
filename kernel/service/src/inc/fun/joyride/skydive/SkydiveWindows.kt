@@ -22,8 +22,6 @@ class SkydiveWindows : AccessibilityService() {
         private const val NODES = 800
         // An app that is busy answers slowly, once for every node. What Halo can't read in this time belongs to the user.
         private const val READ_MS = 3_000L
-        // On the main thread.
-        private const val BUTTON_MS = 2_000L
         var instance: SkydiveWindows? = null
             private set
         private const val NO_FOCUS = "nothing has the focus"
@@ -117,54 +115,78 @@ class SkydiveWindows : AccessibilityService() {
         it and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 && it and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
     } == true
 
-    /** Goes through a window from the top of its tree. [visit] says whether to look inside. False when there was more than fits in the limits. */
-    private fun walk(root: AccessibilityNodeInfo?, end: Long = SystemClock.uptimeMillis() + READ_MS, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
+    /**
+     * Goes through a window from the top of its tree. [visit] says whether to look inside. False when there was more than fits in the
+     * limits, and with [strict] also when an app did not hand over a part of it.
+     */
+    private fun walk(root: AccessibilityNodeInfo?, end: Long, strict: Boolean = false, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
         val open = ArrayDeque(listOfNotNull(root))
+        if (strict && root == null) return false
         var left = NODES
         while (open.isNotEmpty()) {
             if (left-- == 0) return false
             val node = open.removeFirst()
             if (visit(node)) for (i in 0 until node.childCount) {
+                val child = node.getChild(i)
+                // An app that hangs hands over nothing, after seconds.
                 if (SystemClock.uptimeMillis() > end) return false
-                node.getChild(i)?.let(open::add)
+                if (child != null) open.add(child) else if (strict) return false
             }
         }
-        return true
+        return SystemClock.uptimeMillis() <= end
     }
 
-    /** Everything typed on the screen, as the user reads it. */
-    internal fun typed(): String {
-        val found = mutableListOf<String>()
-        walk(windows.firstOrNull { it.isFocused }?.root) { node ->
-            node.isVisibleToUser.also { if (it && node.isEditable && !node.isPassword && !node.isShowingHintText && !SkydiveEditor.sensitive(node.inputType)) found.add(node.text?.toString()?.trim().orEmpty()) }
+    /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
+    internal data class Chat(val window: Int, val typed: String, val heading: String?)
+
+    /** Reads both at once from one window. Null when any part of it is missing, because that could be another name or more text. */
+    private fun chat(id: Int, height: Int, end: Long): Chat? {
+        val typed = mutableListOf<String>()
+        var heading: Pair<Int, String>? = null
+        val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
+            node.isVisibleToUser.also { seen ->
+                val text = node.text?.toString()?.trim().orEmpty()
+                if (seen && node.isEditable) { if (!node.isPassword && !node.isShowingHintText && text.isNotEmpty()) typed.add(text) }
+                else if (seen && text.isNotEmpty()) {
+                    // A pinned message or someone in a group stands below the title.
+                    val top = Rect().also(node::getBoundsInScreen).top
+                    if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
+                }
+            }
         }
-        return found.filter(String::isNotEmpty).joinToString("\n")
+        return if (all) Chat(id, typed.joinToString("\n"), heading?.second) else null
+    }
+
+    /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends. */
+    internal class Glance(val texts: List<Texts>, val buttons: List<Button?>, val chat: Chat?)
+
+    /** All of it within [READ_MS]. An app can answer slowly, so this does not belong on the main thread. */
+    internal fun glance(points: List<Pair<Int, Int>>, height: Int): Glance {
+        val end = SystemClock.uptimeMillis() + READ_MS
+        val buttons = points.map { (x, y) -> button(x, y, end) }
+        val chat = buttons.firstOrNull { it != null && Critical.sends(it.label) }?.window?.let { chat(it, height, end) }
+        return Glance(texts(end), buttons, chat)
     }
 
     /** All text on the screen with its place, from the top window down. Never logged. */
-    internal fun texts(): List<Texts> {
-        val end = SystemClock.uptimeMillis() + READ_MS
+    internal fun texts(end: Long = SystemClock.uptimeMillis() + READ_MS): List<Texts> {
         return windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
             val found = mutableListOf<Pair<Rect, String>>()
             val all = walk(window.root, end) { node ->
-                node.isVisibleToUser.also { if (it && !node.isPassword) listOfNotNull(node.text, node.contentDescription).mapTo(found) { text -> Rect().also(node::getBoundsInScreen) to text.toString() } }
+                node.isVisibleToUser.also { seen ->
+                    // What is ticked or chosen is part of a row as well. Another tap would undo it.
+                    @Suppress("DEPRECATION")
+                    val state = if (node.isCheckable) if (node.isChecked) "\u2611" else "\u2610" else if (node.isSelected) "\u25c9" else null
+                    if (seen) (listOfNotNull(node.text, node.contentDescription).filter { !node.isPassword } + listOfNotNull(state))
+                        .mapTo(found) { text -> Rect().also(node::getBoundsInScreen) to text.toString() }
+                }
             }
-            Texts(Rect().also(window::getBoundsInScreen), found, cut = !all)
+            Texts(window.id, Rect().also(window::getBoundsInScreen), found, cut = !all)
         }
-    }
-
-    /** The highest text in the focused window above [height], such as who a chat is with. A pinned message or someone in a group stands below that. */
-    internal fun heading(height: Int): String? {
-        val found = mutableListOf<Pair<Rect, String>>()
-        walk(windows.firstOrNull { it.isFocused }?.root) { node ->
-            val at = Rect().also(node::getBoundsInScreen)
-            (node.isVisibleToUser && at.top <= height).also { if (it && !node.isEditable) node.text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let { text -> found.add(at to text) } }
-        }
-        return found.minByOrNull { it.first.top }?.second
     }
 
     /** The button that a touch at this point would press. */
-    internal fun button(x: Int, y: Int): Button? {
+    internal fun button(x: Int, y: Int, end: Long = SystemClock.uptimeMillis() + READ_MS): Button? {
         val at = Rect()
         val window = windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
             .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) } ?: return null
@@ -177,7 +199,8 @@ class SkydiveWindows : AccessibilityService() {
         var size = Long.MAX_VALUE
         var labelled: AccessibilityNodeInfo? = null
         val open = ArrayDeque(listOfNotNull(window.root))
-        val end = SystemClock.uptimeMillis() + BUTTON_MS
+        // It can be any button.
+        val unknown = Button("", Rect(), window.id, known = false)
         while (open.isNotEmpty()) {
             val node = open.removeLast()
             node.getBoundsInScreen(at)
@@ -186,32 +209,37 @@ class SkydiveWindows : AccessibilityService() {
             if (node.isClickable && area <= size) { found = node; size = area }
             if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) labelled = node
             for (i in 0 until node.childCount) {
-                // It can be any button.
-                if (SystemClock.uptimeMillis() > end) return Button("", Rect(), window.id, known = false)
                 node.getChild(i)?.let(open::add)
+                if (SystemClock.uptimeMillis() > end) return unknown
             }
         }
+        if (SystemClock.uptimeMillis() > end) return unknown
         val button = found ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
-        return Button(label(button), at, window.id)
+        val texts = label(button, end) ?: return unknown
+        return Button(texts.joinToString(" "), at, window.id, texts = texts)
     }
 
-    private fun label(node: AccessibilityNodeInfo): String {
+    /** Null when the app did not say it in time. */
+    private fun label(node: AccessibilityNodeInfo, end: Long): List<String>? {
         fun own(it: AccessibilityNodeInfo) = it.contentDescription?.toString()?.trim().orEmpty().ifEmpty { it.text?.toString()?.trim().orEmpty() }
-        own(node).let { if (it.isNotEmpty()) return it }
+        own(node).let { if (it.isNotEmpty()) return listOf(it) }
         val words = mutableListOf<String>()
         val open = ArrayDeque(listOf(node))
         var left = 16
         while (open.isNotEmpty() && left-- > 0) {
             val next = open.removeFirst()
             own(next).let { if (it.isNotEmpty()) words.add(it) }
-            for (i in 0 until next.childCount) next.getChild(i)?.let(open::add)
+            for (i in 0 until next.childCount) {
+                next.getChild(i)?.let(open::add)
+                if (SystemClock.uptimeMillis() > end) return null
+            }
         }
         // A picture without words often still has a name in the app, such as "send" or "btnSend".
-        return words.joinToString(" ").ifEmpty { node.viewIdResourceName?.substringAfterLast('/').orEmpty()
+        return words.ifEmpty { listOf(node.viewIdResourceName?.substringAfterLast('/').orEmpty()
             .replace(Regex("([a-z])([A-Z])"), "$1 $2").split('_', ' ').filterNot { it.lowercase() in setOf("btn", "button", "ib", "iv", "icon", "image", "fab", "action") }
-            .joinToString(" ") }
+            .joinToString(" ")) }
     }
 
     fun target(): Target? {

@@ -200,7 +200,12 @@ class MainActivity : ComponentActivity() {
     private fun goBack() {
         when (page) {
             Page.PROVIDERS -> show(if (firstSetup) Page.WELCOME else Page.SETTINGS)
-            Page.SIGN_IN, Page.SERVER, Page.VOICE_SERVER -> openProviders()
+            Page.SIGN_IN -> {
+                // Also during the first setup, when nothing counts yet.
+                endSignIn()
+                openProviders()
+            }
+            Page.SERVER, Page.VOICE_SERVER -> openProviders()
             Page.ACCESS -> {
                 if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
                 when (accessStep) {
@@ -364,6 +369,8 @@ class MainActivity : ComponentActivity() {
             }.exceptionOrNull()
             withContext(Dispatchers.Main) {
                 finishCallback()
+                // They went back while OpenAI was still answering, and were not signed in before.
+                if (failure == null && dropped && !switching) auth.signOut()
                 signing = false
                 finishingLogin = false
                 signInError = when (failure) {
@@ -577,8 +584,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** A sign-in that is still open in the browser would keep Halo from starting, also when nothing needs it any more. */
-    private fun dropSignIn() {
-        if (look.chatGpt) return
+    private fun dropSignIn() { if (!look.chatGpt) endSignIn() }
+    private fun endSignIn() {
         awaitingLogin = false
         signInError = null
         // It can still be on its way to the browser.

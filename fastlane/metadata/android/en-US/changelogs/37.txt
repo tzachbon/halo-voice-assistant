@@ -1,0 +1,4 @@
+- Safer: Halo leaves more short buttons to you, such as "Yes, remove it" and "Place my order".
+- Safer: in WhatsApp, Halo presses Send only after one complete look at the name and the message.
+- Safer: words you say while Halo is still asking close the question.
+- Fixed: signing out right after a session could be undone.

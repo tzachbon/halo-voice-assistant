@@ -57,7 +57,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // Emoji, also "1\uFE0F\u20E3" and "\u203C", signs such as "<", and the minus in "-20". A plus is said or belongs to a phone number.
         private val unsaid = Regex("(?!\\+)[\\p{So}\\p{Sm}\\p{Me}\\x{FE0F}\\x{203C}\\x{2049}]")
         // "5 - 6 people" and "050-123" have none.
-        private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2013}\\x{2212}]\\s?\\p{Sc}?\\s?\\d")
+        private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2010}-\\x{2014}\\x{2212}]\\s?\\p{Sc}?\\s?[.,]?\\d")
         /** Whether a voice could leave something out of [text] that changes what it means. */
         fun silent(text: String) = unsaid.containsMatchIn(text) || minus.containsMatchIn(text)
 
@@ -92,8 +92,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     "|$SAID)")
             }
             if (words.isEmpty()) return false
-            // Words are compared without signs, so one that the voice added has to be looked for.
-            if (minus.containsMatchIn(said) && !minus.containsMatchIn(line)) return false
+            // Words are compared without signs, so one that the voice added has to be looked for, such as "<5" for "5".
+            if (silent(said) && !silent(line)) return false
             val whole = Regex("(?:(?:$BEFORE) )*" + words.joinToString(" ") + "(?: (?:$AFTER))?")
             val heard = even(said)
             // It can still be finishing another sentence when it begins with this one.
@@ -244,7 +244,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (text.isEmpty()) {
             waiting?.let { drop(it.first) }
             waiting = null
-            if (pending() || asking() && begun) { handled = true; work("", "") }
+            if (pending() || asking() && begun) { handled = true; work("", "") } else unsettle()
             return
         }
         val open = asking()
@@ -257,9 +257,14 @@ internal class LiveTurns(private val asking: () -> Boolean,
             current = held?.first
             return work(text, text)
         }
-        // Words from before the question say nothing about it.
+        // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text
-        held?.let { start(it.first, it.second) }
+        if (held != null) start(held.first, held.second) else if (open) unsettle()
+    }
+
+    /** A later yes could be about something else than the open question, so that needs a tap now. */
+    private fun unsettle() {
+        if (asking()) last?.let { last = null; it.told(false) }
     }
 
     private fun start(id: String, text: String) {

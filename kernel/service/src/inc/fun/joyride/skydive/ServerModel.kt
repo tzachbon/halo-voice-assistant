@@ -482,7 +482,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun partly(seen: Picture, now: List<Texts>) = (seen.texts + now).any { it.cut }
 
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
-    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("row_at", seen.at) } }
+    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)) } }
 
     // The row where only a number had changed when the last tap was skipped.
     private var counting: String? = null
@@ -494,11 +494,24 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped"
         // Walking through a long page takes a while, so it is not done on the main thread.
-        val now = if (method in setOf("click", "drag", "draw")) withContext(Dispatchers.Default) { ax.texts() } else null
+        val glance = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params).let { points ->
+            val height = owner.titleHeight
+            withContext(Dispatchers.Default) { ax.glance(points, height) }
+        } else null
+        val now = glance?.texts
+        // On a split screen, another app can take the place of the one in the picture while the focus stays where it is.
+        if (now != null) {
+            val x = params.optInt("x", params.optInt("from_x"))
+            val y = params.optInt("y", params.optInt("from_y"))
+            if (owner.window(seen.texts, x, y) != owner.window(now, x, y)) return "skipped".also { mark("another window there") }
+        }
         // Also before the first tap. Only a clock beside it may run on.
         if (method != "click") counting = null
         else if (partly(seen, now!!)) {
-            if (!same(seen, params.getInt("x"), params.getInt("y"))) return "skipped"
+            // A long page with a video in it never looks the same, so there the second try goes through as well.
+            val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
+            if (!same(seen, params.getInt("x"), params.getInt("y")) && place != counting) return "skipped".also { counting = place }
+            counting = null
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))
@@ -516,7 +529,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.
                 if (method == "draw") done.invokeOnCancellation { owner.lift() }
-                owner.glance = now
+                owner.glance = glance
                 owner.dispatch(method, params) { if (done.isActive) done.resume(it) }
             }
         } == true

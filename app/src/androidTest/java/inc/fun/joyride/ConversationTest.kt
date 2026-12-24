@@ -50,7 +50,7 @@ class ConversationTest {
     /** Tests whose name starts with "live" talk through GPT-Live's events. */
     @get:Rule val name = TestName()
     private val live get() = name.methodName.startsWith("live")
-    private val real get() = name.methodName == "liveVoiceWithoutASignInEndsTheSession"
+    private val real get() = name.methodName.startsWith("liveVoiceWithoutASignIn")
     @Volatile private var turns: LiveTurns? = null
     /** GPT-Live says Halo's next question in its own words. */
     @Volatile private var misread = false
@@ -351,6 +351,8 @@ class ConversationTest {
         }
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
         say("text Dana I'm late")
+        // Settings can take a while to open on a slow phone, so that has its own time.
+        waitFor("a new request") { asked.size == 2 }
         hears(question)
         assertEquals(2, asked.size)
         assertTrue(acts.isEmpty())
@@ -460,6 +462,22 @@ class ConversationTest {
 
     /** The real connection code, up to the point where it needs an account. */
     @Test fun liveVoiceWithoutASignInEndsTheSession() {
+        SystemClock.sleep(1_000)
+        over()
+    }
+
+    /** The next voice connection begins while the last one is still being taken apart. */
+    @Test fun liveVoiceWithoutASignInCanStartAgainAtOnce() {
+        fun latest() = File(context.getExternalFilesDir(null), "halo-log.txt").readLines().lastOrNull { " session " in it }
+        waitFor("the first session") { latest() != null }
+        repeat(3) {
+            over()
+            val before = latest()
+            shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+            waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
+            context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+            waitFor("another session") { latest() != before }
+        }
         SystemClock.sleep(1_000)
         over()
     }
@@ -972,7 +990,8 @@ class ConversationTest {
             }) }
             SystemClock.sleep(1_500)
         }
-        waitFor("the handover") { handed("Send") }
+        // A slow app may not even say in time what the button is called.
+        waitFor("the handover") { handed("Send") || handed("") }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
@@ -1077,16 +1096,99 @@ class ConversationTest {
         driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().getGlobalVisibleRect(field) }
         shell("input tap ${field.centerX()} ${field.centerY()}")
         SystemClock.sleep(3_000)
-        val keys = Rect()
-        SkydiveWindows.instance!!.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.getBoundsInScreen(keys)
-        assumeTrue("No keyboard on this phone: $keys ${SkydiveWindows.instance!!.sends}", !keys.isEmpty && SkydiveWindows.instance!!.sends)
+        // The key itself, as the keyboard describes it, and proof that it sends.
+        val key = Rect()
+        val open = ArrayDeque(listOfNotNull(SkydiveWindows.instance!!.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.root))
+        while (open.isNotEmpty()) {
+            val node = open.removeFirst()
+            if (node.contentDescription?.toString().equals("Send", true)) node.getBoundsInScreen(key)
+            for (i in 0 until node.childCount) node.getChild(i)?.let(open::add)
+        }
+        assumeTrue("No keyboard with a Send key on this phone", !key.isEmpty)
+        shell("input tap ${key.centerX()} ${key.centerY()}")
+        waitFor("the key to send") { sent.isNotEmpty() }
+        sent.clear()
         val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val (width, height) = captureSize(screen.width(), screen.height())
-        next("tap" to """{"x":${(keys.right - keys.width() / 12) * width / screen.width()},"y":${(keys.bottom - keys.height() / 5) * height / screen.height()}}""")
+        next("tap" to """{"x":${key.centerX() * width / screen.width()},"y":${key.centerY() * height / screen.height()}}""")
         say("send it")
         waitFor("the handover") { handed("Send") }
         settled()
         assertTrue("$sent", sent.isEmpty())
+    }
+
+    /** The box was ticked while the model was thinking. Another tap would undo it. */
+    @Test fun aBoxThatWasTickedMeanwhileStaysTicked() {
+        page()
+        lateinit var box: android.widget.CheckBox
+        driver.runOnMainSync { box = android.widget.CheckBox(page.context).apply { text = "Milk" }; page.addView(box, 0) }
+        SystemClock.sleep(500)
+        val spot = Rect()
+        driver.runOnMainSync { box.getGlobalVisibleRect(spot) }
+        val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        answers.add {
+            driver.runOnMainSync { box.isChecked = true }
+            SystemClock.sleep(500)
+            answer("tap" to """{"x":${spot.centerX() * width / screen.width()},"y":${spot.centerY() * height / screen.height()}}""")
+        }
+        next("done" to "{}")
+        say("tick the milk")
+        waitFor("a new picture") { asked.size == 2 }
+        settled()
+        driver.runOnMainSync { assertTrue(box.isChecked) }
+    }
+
+    /** "Pay" is what someone wrote, not what the row does. */
+    @Test fun aChatThatMentionsPayingIsOpened() {
+        page()
+        lateinit var row: LinearLayout
+        driver.runOnMainSync {
+            row = LinearLayout(page.context).apply {
+                for (text in listOf("Mom", "Did you pay?", "09:14")) addView(android.widget.TextView(context).apply { this.text = text; setPadding(20, 40, 20, 40) })
+                setOnClickListener { pressed.add("Mom") }
+            }
+            page.addView(row, 0)
+        }
+        SystemClock.sleep(800)
+        val spot = Rect()
+        driver.runOnMainSync { row.getGlobalVisibleRect(spot) }
+        val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        next("tap" to """{"x":${spot.centerX() * width / screen.width()},"y":${spot.centerY() * height / screen.height()}}""")
+        next("done" to "{}")
+        say("open the chat with Mom")
+        waitFor("the row") { pressed.toList() == listOf("Mom") }
+    }
+
+    /** On a split screen, another app with the same words can take the place of the one in the picture. */
+    @Test fun anotherWindowInTheSamePlaceIsNotTouched() {
+        page()
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        fun open(name: String) = Button(page.context).apply { text = "Next"; setOnClickListener { pressed.add(name) } }.also {
+            windows.addView(it, android.view.WindowManager.LayoutParams(400, 160, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.CENTER })
+        }
+        lateinit var there: Button
+        driver.runOnMainSync { there = open("first") }
+        SystemClock.sleep(800)
+        try {
+            val spot = IntArray(2)
+            driver.runOnMainSync { there.getLocationOnScreen(spot) }
+            val screen = windows.maximumWindowMetrics.bounds
+            val (width, height) = captureSize(screen.width(), screen.height())
+            val tap = "tap" to """{"x":${(spot[0] + there.width / 2) * width / screen.width()},"y":${(spot[1] + there.height / 2) * height / screen.height()}}"""
+            answers.add {
+                driver.runOnMainSync { windows.removeViewImmediate(there); there = open("second") }
+                SystemClock.sleep(800)
+                answer(tap)
+            }
+            next("done" to "{}")
+            say("go on")
+            waitFor("a new picture") { asked.size == 2 }
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { driver.runOnMainSync { windows.removeViewImmediate(there) } }
     }
 
     /** An app can send when a line break is typed. */

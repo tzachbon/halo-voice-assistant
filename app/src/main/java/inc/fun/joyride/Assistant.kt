@@ -30,7 +30,7 @@ class AssistantSessionService : VoiceInteractionSessionService() {
     }
 }
 
-/** Android requires one to grant the assistant role. Skydive does its own recognition. */
+/** Android requires one to grant the assistant role. Halo does its own recognition. */
 class AssistantRecognition : RecognitionService() {
     override fun onStartListening(intent: Intent?, listener: Callback?) {
         listener?.error(SpeechRecognizer.ERROR_CLIENT)

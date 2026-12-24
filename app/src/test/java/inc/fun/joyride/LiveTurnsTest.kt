@@ -59,13 +59,20 @@ class LiveTurnsTest {
         assertEquals("Open the Clock app" to "open the clock", work.last())
     }
 
-    @Test fun wordsFromBeforeTheQuestionAreNoAnswer() {
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-        asking = true
-        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
-        assertTrue(work.isEmpty())
-        user("yes")
-        assertEquals(listOf("yes" to "yes"), work)
+    /** They began before Halo was done asking. They can not say yes, and they can change what a later yes is about. */
+    @Test fun wordsFromBeforeTheQuestionCloseIt() {
+        for (words in listOf("yes", "no, make it ten minutes", "")) {
+            told.clear()
+            ask()
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            talk(question)
+            asking = true
+            assertEquals(listOf(true), told)
+            turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user"}}""").apply { getJSONObject("turn").put("transcript", words) })
+            assertEquals(words, listOf(true, false), told)
+            assertTrue(work.isEmpty())
+            asking = false
+        }
     }
 
     /** The call was announced while the user was already saying something else. */
@@ -228,9 +235,10 @@ class LiveTurnsTest {
         val began = System.nanoTime()
         assertFalse(heard(many, "Codes " + "six seven ".repeat(60) + "no."))
         assertTrue(System.nanoTime() - began < 1_000_000_000)
-        for (text in listOf("\ud83d\udc4d", "1\ufe0f\u20e3", "\u203c\ufe0f", "\u2764", "Store at -20 C", "Store at - 20 C", "-$20", "-\u20aa20", "$-20", "It is < 5", "2 \u2212 1")) assertTrue(text, LiveTurns.silent("A text to Dana: $text. Should I send it?"))
+        for (text in listOf("\ud83d\udc4d", "1\ufe0f\u20e3", "\u203c\ufe0f", "\u2764", "Store at -20 C", "Store at - 20 C", "\u201120 C", "\u201420 C", "-.5 C", "-$20", "-\u20aa20", "$-20", "It is < 5", "2 \u2212 1")) assertTrue(text, LiveTurns.silent("A text to Dana: $text. Should I send it?"))
         for (text in listOf("I'm late!", "050-123-4567", "+972 50 123", "a 10-year plan", "$5", "\u05d1-10 \u05d3\u05e7\u05d5\u05ea", "5 - 6 people")) assertFalse(text, LiveTurns.silent("A text to Dana: $text. Should I send it?"))
         assertFalse(heard("A text to Dana: Store at 20 C. Should I send it?", "A text to Dana: Store at -20 C. Should I send it?"))
+        for (added in listOf("<5", ">5", "\u00b15", "5 \ud83d\udc4e")) assertFalse(added, heard("A text to Dana: Limit 5. Should I send it?", "A text to Dana: Limit $added. Should I send it?"))
         // "And" is no number.
         val two = "A text to Dana: Buy 2 and call me. Should I send it?"
         assertFalse(heard(two, two.replace("2 ", "")))
@@ -293,6 +301,8 @@ class LiveTurnsTest {
         asking = true
         turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"make it ten minutes"}}"""))
         assertTrue(work.isEmpty())
+        assertEquals(listOf(true, false), told)
+        asking = false
         talk("Should I say ten minutes instead?")
         assertEquals(listOf(true, false), told)
     }

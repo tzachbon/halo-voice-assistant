@@ -30,7 +30,7 @@ internal class SessionMicrophone(
         else status(if (value) R.string.connecting_muted else R.string.connecting)
     }
 
-    /** Pause while a reply is read aloud, so Skydive never hears itself. Only the latest [ready] runs. */
+    /** Pause while a reply is read aloud, so Halo never hears itself. Only the latest [ready] runs. */
     fun hold(ready: () -> Unit) {
         waiting = ready
         if (!held) {

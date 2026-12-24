@@ -2,6 +2,21 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.13.1
+
+- Safer: Halo leaves more short buttons to you, such as “Yes, remove it”, “Tap to call”, “Continue and post” and “Place my order”.
+- Safer: Halo again leaves long buttons with an amount to you, such as “Transfer $500 to Dana Levi from my checking account”. 0.13.0 missed them.
+- Fixed: Halo stopped at a chat or a list row because of what someone wrote there, such as “Did you pay?”.
+- Fixed: on a very long page with a video, Halo could try the same tap over and over.
+- Safer: in WhatsApp, Halo presses only “Send” in the chat itself, after one complete look at the name and the message. The keyboard's Send key is yours.
+- Safer: words that you say while Halo is still asking, such as “no, make it ten minutes”, close the question. A later yes needs a tap.
+- Safer: a question where ChatGPT's voice adds a sign, such as “<”, needs a tap, and so does every kind of minus.
+- Safer: Halo looks again when another app took a place on a split screen, or when a box was ticked meanwhile.
+- Safer: the circle goes away when the time beside a button became another one.
+- Fixed: a slow app could make Halo miss a tap on Stop for several seconds.
+- Fixed: signing out right after a session could be undone by a late answer from OpenAI.
+- Fixed: going back from the ChatGPT sign-in during the first setup could still open the browser.
+
 ## 0.13.0
 
 - Changed: Halo no longer presses Send or Post in other apps. It gets the message ready, circles the button and leaves the tap to you. Halo can't be sure there who gets a message, or whether the button sends money. Calls, texts and WhatsApp messages still go out by themselves after your yes.

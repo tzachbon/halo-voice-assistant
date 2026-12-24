@@ -12,15 +12,36 @@ class CriticalTest {
             "Reserve a table", "Confirm transfer", "Reset all settings", "Book a table for two at eight", "Check out", "Transfer",
             // Such a word can stand anywhere in a short name.
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
+            "Tap to call", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase",
             "Confirm and pay with Google Pay", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
-        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור"))
+        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "כן, הסר", "כן, הזמן"))
             assertTrue(label, Critical.of(label))
+    }
+
+    /** Every label that 0.12.0 left to the user, and long ones that a later version missed. */
+    @Test fun whatWasFoundBeforeIsStillFound() {
+        val before = ("send resend publish tweet pay buy purchase donate checkout delete erase submit transfer unsubscribe order subscribe post remove discard reset book reserve confirm call " +
+            "שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסום לפרסם שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק " +
+            "הגש הגשה להגיש העבר הזמן הזמיני להזמין להזמנה הסר הסרה להסיר איפוס אשר אשרי שריין התקשר חייג").split(' ') +
+            ("check out|proceed to checkout|place order|place your order|order now|confirm order|confirm payment|confirm purchase|confirm pay|confirm and pay|continue to payment|" +
+            "הזמן עכשיו|בצע הזמנה|ביצוע הזמנה|שליחת הזמנה|למעבר לתשלום|מעבר לתשלום|post now|post all|share now|empty trash|empty bin|factory reset|erase all data|" +
+            "book now|book it|reserve now|confirm booking|place bid|apply now|call now|voice call|video call|audio call|הזמן מקום|שיחה קולית|שיחת וידאו|" +
+            "Transfer $500 to Dana Levi from my checking account|Purchase Premium for 12 months at $59.99 per year|Subscribe for $9.99 per month after free trial|" +
+            "Order now ₪89 and get it delivered by tomorrow|Book for $120 per night with free cancellation|Complete your purchase|Check out now|Check out with PayPal|Approve payment").split('|')
+        for (label in before) assertTrue(label, Critical.of(label))
+    }
+
+    /** What people write in a chat or a list says nothing about the row it stands in. */
+    @Test fun aRowIsNoButtonBecauseOfItsText() {
+        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"))) assertFalse("$row", Critical.of(row))
+        for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"))) assertTrue("$row", Critical.of(row))
+        for (search in listOf("how to delete instagram account", "where to buy milk", "Did you pay?")) assertFalse(search, Critical.of(search))
     }
 
     @Test fun ordinaryButtonsAreHalos() {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "e4", "חיפוש", "אישור", "הזמן שנותר"))
+            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "e4", "חיפוש", "אישור", "הזמן שנותר"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy.
         val began = System.nanoTime()
@@ -30,8 +51,8 @@ class CriticalTest {
 
     /** Only these can be the button for a WhatsApp message that the user agreed to. */
     @Test fun onlyAPlainSendSendsAMessage() {
-        for (label in listOf("Send", "SEND", "Send message", "שליחה", "שלח")) assertTrue(label, Critical.sends(label))
-        for (label in listOf("", "Send money", "Send and pay", "Send 50", "Send payment", "Send to all", "Resend", "Voice message")) assertFalse(label, Critical.sends(label))
+        for (label in listOf("Send", "SEND", " Send ", "שליחה", "שלח")) assertTrue(label, Critical.sends(label))
+        for (label in listOf("", "Send message", "Send $", "Send!", "Send money", "Send and pay", "Send 50", "Send payment", "Send to all", "Resend", "Voice message")) assertFalse(label, Critical.sends(label))
     }
 
     /** A yes to deleting a workflow of Halo's own. */
@@ -57,8 +78,10 @@ class CriticalTest {
         assertTrue(Texts.alike("Now 10:29", "Now 10:30", 1_000))
         for ((before, now) in listOf("Order 123" to "Order 456", "Alarm 07:00" to "Alarm 08:00", "Dinner at 19:00" to "Dinner at 19:15", "19:00" to "18:45", "Meeting #" to "Meeting 19:00",
             "Starts 18:00, ends 19:00" to "Starts 17:45, ends 18:45")) assertFalse(before, Texts.alike(before, now, 15_000))
-        assertEquals(Texts.timeless("Pay\n04:59"), Texts.timeless("Pay\n04:42"))
-        assertNotEquals(Texts.timeless("Order 123"), Texts.timeless("Order 456"))
+        // A countdown runs down beside a button that Halo only circles, but not to any other time.
+        assertTrue(Texts.alike("Pay\n04:59", "Pay\n04:52", 6_000, down = true))
+        for ((before, now) in listOf("Meeting 09:00" to "Meeting 18:00", "Meeting 18:00" to "Meeting 09:00", "Meeting 09:00" to "Meeting #", "Order 123" to "Order 456"))
+            assertFalse(before, Texts.alike(before, now, 6_000, down = true))
     }
 
     @Test fun whatIsCheckedIsWhatIsTouched() {

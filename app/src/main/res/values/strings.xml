@@ -114,7 +114,6 @@
     <string name="speaking">Speaking</string>
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
-    <string name="working">Working</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
     <string name="sharing_notice">While in use, Halo shares your microphone, pictures of your screen, what you asked it to remember, your workflows, your time, battery, alarm and upcoming calendar events, and what Halo says itself, such as matching contact names, with ChatGPT.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>

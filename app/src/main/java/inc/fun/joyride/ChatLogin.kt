@@ -14,6 +14,10 @@ class ChatLogin(context: Context) {
         // Finish before Android's three-minute shortService limit, including the last socket read.
         private const val CALLBACK_TIMEOUT_MS = 170_000L
         const val RETURN_SCHEME = "dev.tzach.joyride.signin"
+        // One refresh at a time, because each one replaces the token that the next one needs.
+        private val renewing = Any()
+        // Never held during a request, so signing out does not wait.
+        private val writing = Any()
     }
 
     private val returnMessage = context.getString(R.string.return_to_finish)
@@ -25,7 +29,7 @@ class ChatLogin(context: Context) {
     private val vault = Vault("joyride.login")
     val signedIn get() = store.contains("session")
 
-    fun signOut() {
+    fun signOut() = synchronized(writing) {
         store.edit().clear().apply()
         vault.clear()
     }
@@ -123,14 +127,18 @@ class ChatLogin(context: Context) {
     }
 
     internal fun access(refresh: Boolean): ChatCredentials {
-        val auth = readSession()
-        val credentials = ChatCredentials.stored(auth)
-        if (!refresh && auth.getLong("expires") > System.currentTimeMillis() + 60_000)
-            return credentials
-        return exchange(mapOf("grant_type" to "refresh_token", "refresh_token" to auth.getString("refresh_token")), credentials)
+        val before = store.getString("session", "").orEmpty()
+        synchronized(renewing) {
+            val sealed = store.getString("session", "").orEmpty()
+            val auth = JSONObject(vault.open(sealed))
+            val credentials = ChatCredentials.stored(auth)
+            // Someone else may just have renewed it.
+            if ((!refresh || sealed != before) && auth.getLong("expires") > System.currentTimeMillis() + 60_000) return credentials
+            return exchange(mapOf("grant_type" to "refresh_token", "refresh_token" to auth.getString("refresh_token")), credentials, sealed)
+        }
     }
 
-    private fun exchange(fields: Map<String, String>, refreshing: ChatCredentials? = null): ChatCredentials {
+    private fun exchange(fields: Map<String, String>, refreshing: ChatCredentials? = null, replacing: String? = null): ChatCredentials {
         val request = URL("$issuer/oauth/token").openConnection() as HttpsURLConnection
         try {
             request.instanceFollowRedirects = false
@@ -149,7 +157,11 @@ class ChatLogin(context: Context) {
                 .put("account_id", access.accountId)
                 .put("refresh_token", result.optString("refresh_token").ifEmpty { fields["refresh_token"] })
                 .put("expires", System.currentTimeMillis() + result.optLong("expires_in", 3600) * 1000)
-            check(store.edit().putString("session", vault.seal(auth.toString())).commit())
+            synchronized(writing) {
+                // The user signed out or switched accounts meanwhile, and a late answer must not undo that.
+                if (replacing != null && store.getString("session", "") != replacing) throw ExchangeFailed(401)
+                check(store.edit().putString("session", vault.seal(auth.toString())).commit())
+            }
             return access
         } finally { request.disconnect() }
     }

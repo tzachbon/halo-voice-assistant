@@ -15,7 +15,7 @@ import inc.`fun`.joyride.ServerSettings
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Skydive answers in text, so read it aloud. All calls run on the main thread. */
+/** The model answers in text, so read it aloud. All calls run on the main thread. */
 internal class LabelSpeech(
     private val speaker: Speaker,
     private val later: (Long, () -> Unit) -> Unit,
@@ -284,7 +284,7 @@ internal class SystemVoice(private val context: Context, private val main: Handl
 
     private fun phone(words: Words, id: String, online: Boolean) = when (ready) {
         null -> { waiting = Triple(words, id, online); true }
-        // The engine rejects longer text. Skydive is asked for one short sentence.
+        // The engine rejects longer text. The model is asked for one short sentence.
         true -> prepare(words, online && context.online())?.let {
             Diary.note("say with ${if (engine.voice?.isNetworkConnectionRequired == true) "an online" else "a local"} voice")
             engine.setSpeechRate(Look(context).rate)

@@ -347,6 +347,22 @@ class SetupTest {
         }
     } }
 
+    /** The same during the first setup, when no choice counts yet. */
+    @Test fun goingBackDropsASignInDuringTheFirstSetup() = withSetup(true, false) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.providers_first))
+            scenario.onActivity { it.button(context.getString(R.string.next_step)).performClick() }
+            scenario.awaitText("Sign in with ChatGPT")
+            scenario.onActivity { a ->
+                a.button("Sign in with ChatGPT").performClick()
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+            }
+            SystemClock.sleep(3_000)
+            assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+            scenario.awaitText(context.getString(R.string.providers_first))
+        }
+    } }
+
     /** Signing out starts the choice again, so half of a new one never counts. */
     @Test fun signingOutForgetsThatTheChoiceWasMade() = withSetup(true, true, true) { withoutProviders {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

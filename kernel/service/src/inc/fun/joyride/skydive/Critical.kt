@@ -8,26 +8,32 @@ internal data class Button(val label: String, val spot: Rect,
     /** The window it is in, or null for a key of the keyboard, which belongs to the focused app. */
     val window: Int? = null,
     /** False when the app answered too slowly to say what stands there. */
-    val known: Boolean = true)
+    val known: Boolean = true,
+    /** The texts that [label] was put together from. */
+    val texts: List<String> = listOf(label))
 
 /** The text of one window. */
-internal class Texts(private val window: Rect, private val all: List<Pair<Rect, String>>,
+internal class Texts(val id: Int, private val window: Rect, private val all: List<Pair<Rect, String>>,
     /** Whether there was more than Halo reads, so nobody knows what the rest says. */
     val cut: Boolean = false) {
     companion object {
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
-        /** Whether two texts say the same after [ms]. Only a clock may have run on, by a minute or by the seconds it shows. */
-        fun alike(a: String, b: String, ms: Long): Boolean {
+        /**
+         * Whether two texts say the same after [ms]. Only a clock may have run on, by a minute or by the seconds it shows.
+         * With [down], a countdown may also have run by that long.
+         */
+        fun alike(a: String, b: String, ms: Long, down: Boolean = false): Boolean {
             if (a == b) return true
             if (a.split(time) != b.split(time)) return false
             return time.findAll(a).zip(time.findAll(b)).all { (x, y) ->
                 fun value(text: String) = text.split(':').fold(0L) { all, part -> all * 60 + part.toLong() }
-                value(y.value) - value(x.value) in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1)
+                val on = value(y.value) - value(x.value)
+                down && -on in 0..ms / 1_000 + 2 || on in 0..(if (x.value.count { it == ':' } == 2) ms / 1_000 + 2 else ms / 60_000 + 1)
             }
         }
 
-        /** What stands beside a button that Halo only circles. A time there may run on. */
-        fun timeless(row: String) = row.replace(time, "#")
+        /** The window that a touch at this point goes to. */
+        fun window(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.id
 
         /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. */
         fun row(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.all.orEmpty()
@@ -58,7 +64,7 @@ internal object Critical {
     // Anywhere in a short label, such as "Agree and pay", or at the start of a long one.
     private val verbs = chatty + words("pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate " +
         "שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך")
-    // At the start, whatever follows, except where the word is a noun as in "Order history".
+    // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
         "order" to "history details status number summary id tracking of by total updates",
         "book" to "club clubs store shop review reviews of title series cover list lists",
@@ -68,8 +74,16 @@ internal object Critical {
         "התקשר" to "", "התקשרי" to "", "חייג" to "", "חייגי" to ""
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     private val belongs = words("a an the this your my all")
+    // In front of such a word these make it a noun.
+    private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio כל מה זה")
+    // A text that begins with one of these is a question or a search, such as "How to delete an account".
+    private val asking = words("how what why when where who which did does do can could should is are איך מה למה מתי איפה מי האם")
+    // At the start these count at any length, such as "Transfer $500 to Dana Levi from my checking account".
+    private val always = words("purchase transfer subscribe")
+    // These two are also "the time" and "which", so they only count at the start or after a yes.
+    private val doubtful = words("הזמן אשר")
     // More can follow these, such as "Place order with Visa".
-    private val phrases = ("place order|place your order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
+    private val phrases = ("check out now|check out with|approve payment|approve purchase|approve transfer|approve transaction|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
         "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
@@ -83,20 +97,32 @@ internal object Critical {
      * Whether the name of a button gives away that it does something critical.
      * A wrong match ends the request, and the user has to tap and say "go on". A miss presses the button.
      */
-    fun of(label: String): Boolean {
+    fun of(label: String) = of(label, anywhere = true)
+
+    /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
+    fun of(texts: List<String>) = if (texts.size < 2) of(texts.firstOrNull().orEmpty()) else (texts + texts.joinToString(" ")).any { of(it, anywhere = false) }
+
+    private fun of(label: String, anywhere: Boolean): Boolean {
         // An amount says nothing about what the button does.
         val all = Names.words(label).filter { it.any(Char::isLetter) }
         // "Slide to pay" pays.
         val words = if (all.firstOrNull() in sliding) all.drop(1).dropWhile(ways::contains) else all
         if (words.isEmpty()) return false
         val short = words.size <= LONGEST
-        val begin = words.take(LONGEST).joinToString(" ")
-        return short && words.any(verbs::contains) || words[0] in verbs && (words[0] !in chatty || words.size < all.size) ||
+        // "Place my order" is "place order".
+        val begin = words.take(LONGEST).filterIndexed { i, word -> i == 0 || word !in belongs }.joinToString(" ")
+        fun does(i: Int) = loose[words[i]]?.contains(words.getOrNull(i + 1)) == false
+        val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
+        // A message can begin with "Send me the photos", and a slider can't.
+        return words[0] in verbs && (words[0] !in chatty || short || words.size < all.size) ||
             // "Check out our menu" is something else.
             begin == "check out" || phrases.any { begin == it || begin.startsWith("$it ") } ||
-            loose[words[0]]?.contains(words.getOrNull(1)) == false && (short || words[1] in belongs)
+            // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
+            does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
+            anywhere && short && words[0] !in asking && (words.any(verbs::contains) ||
+                (1 until words.size).any { i -> does(i) && if (words[i] in doubtful) words[i - 1] in setOf("כן", "yes") else words[i - 1] !in naming })
     }
 
-    /** Whether a button in a chat sends the message, by its whole name. "Send money" does not. */
-    fun sends(label: String) = Names.words(label).joinToString(" ") in setOf("send", "send message", "שלח", "שליחה", "לשלוח", "שלח הודעה", "שליחת הודעה")
+    /** Whether this is the whole name of the button that sends a message in WhatsApp. "Send money" and "Send $" are not. */
+    fun sends(label: String) = label.trim().lowercase() in setOf("send", "שלח", "שליחה", "לשלוח")
 }

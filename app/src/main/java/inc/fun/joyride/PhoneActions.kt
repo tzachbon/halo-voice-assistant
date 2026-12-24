@@ -144,7 +144,7 @@ internal open class PhoneActions(private val context: Context) {
 
     /** The name of the opened app. */
     fun open(words: String): String? {
-        // Apps are listed in the phone's language, but Skydive asks for this one in English.
+        // Apps are listed in the phone's language, but the model asks for this one in English.
         if (words.equals("settings", ignoreCase = true)) return "Settings".takeIf { start(Intent(Settings.ACTION_SETTINGS)) }
         val apps = apps()
         val names = apps.map(::label)
@@ -157,7 +157,7 @@ internal open class PhoneActions(private val context: Context) {
 
     open fun call(number: String) = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
 
-    /** Only fills in the message. Skydive presses Send, because WhatsApp offers no way to send for the user. */
+    /** Only fills in the message. Halo presses Send, because WhatsApp offers no way to send for the user. */
     open fun whatsapp(number: String, text: String): Boolean {
         val country = context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty().uppercase()
         val full = PhoneNumberUtils.formatNumberToE164(number, country) ?: return false
