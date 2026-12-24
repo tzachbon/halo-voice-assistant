@@ -30,8 +30,8 @@ internal class Outside(
     val ears: (Context, Listener.Events) -> Ears = ::Listener,
     val live: (SkydiveForeground, Listener.Events) -> Ears = ::LiveCall,
     val voice: (Context, Handler, VoiceSettings, (String) -> Unit, (String) -> Unit, (String) -> Unit, () -> Unit) -> LabelSpeech.Speaker = ::SystemVoice,
-    val chat: (String, String, String, String) -> ServerChat = ::ServerChat,
-    val plan: ((Boolean) -> ChatCredentials, String) -> ServerChat = ::PlanChat,
+    val chat: (String, String, String, String, Role) -> ServerChat = ::ServerChat,
+    val plan: ((Boolean) -> ChatCredentials, String, Role) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions,
     val whatsapp: String = "com.whatsapp"
 ) {

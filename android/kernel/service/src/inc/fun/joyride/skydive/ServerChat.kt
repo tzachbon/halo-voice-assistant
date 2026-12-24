@@ -14,11 +14,32 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
     val complete get() = ServerChat.fields(name).all { it == "message" || text(it).isNotEmpty() }
 }
 
+/** What one side of Halo asks a model with. */
+internal class Role(val prompt: String, val tools: JSONArray,
+    /** For the ChatGPT plan. A server has the model that the user chose. */
+    val model: String, val effort: String,
+    /** The longest answer, for a server. The plan refuses a limit. */
+    val tokens: Int,
+    /** How long an answer may take, in milliseconds. */
+    val limit: Long,
+    /** How long a connection may stay silent. A server is silent until its whole answer is ready. */
+    val silence: Int,
+    /** Whether it may search the web. No request uses it yet. */
+    val search: Boolean = false) {
+    companion object {
+        /** Sees the screen and uses the phone. */
+        val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
+        /** Talks with the user, and never gets a picture. Nothing asks it yet, so it has no prompt and no tools. */
+        val TALK = Role("", JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
+    }
+}
+
 /** The conversation with an OpenAI-compatible server. Only the newest picture is kept. */
-internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
+internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String,
+    protected val role: Role = Role.PHONE) {
     class Refused(val status: Int) : IOException()
 
-    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PROMPT + briefing))
+    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", role.prompt + briefing))
 
     /** The request to send for [text] and the screen as a base64 JPEG. */
     fun ask(text: String, picture: String?): JSONObject {
@@ -32,8 +53,10 @@ internal open class ServerChat(private val address: String, private val key: Str
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         messages.put(JSONObject().put("role", "user").put("content", parts))
         // Some servers stream unless they are told not to, and Halo reads one whole answer.
-        return JSONObject().put("model", model).put("stream", false).put("messages", messages).put("tools", TOOLS).put("tool_choice", "auto").apply {
-            if (!plain) for ((name, value) in EXTRAS) put(name, value)
+        return JSONObject().put("model", model).put("stream", false).put("messages", messages).apply {
+            // Some servers refuse an empty list.
+            if (role.tools.length() > 0) put("tools", role.tools).put("tool_choice", "auto")
+            if (!plain) for ((name, value) in extras) put(name, value)
         }
     }
 
@@ -78,6 +101,7 @@ internal open class ServerChat(private val address: String, private val key: Str
     fun abort() { active?.disconnect() }
 
     // Some models refuse a request that has these.
+    private val extras = mapOf("max_tokens" to role.tokens, "reasoning_effort" to role.effort)
     @Volatile private var plain = false
 
     /** Blocks. Sends nothing once [wanted] is false. Android keeps the connection open between requests. */
@@ -88,7 +112,7 @@ internal open class ServerChat(private val address: String, private val key: Str
             if (plain || answer.optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason") != "length") return answer
         } catch (e: Refused) { if (e.status !in listOf(400, 422) || plain) throw e }
         plain = true
-        EXTRAS.keys.forEach(body::remove)
+        extras.keys.forEach(body::remove)
         return post(body, wanted)
     }
 
@@ -99,7 +123,7 @@ internal open class ServerChat(private val address: String, private val key: Str
         // A redirect could carry the key and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000
-        request.readTimeout = 30_000
+        request.readTimeout = role.silence
         request.requestMethod = "POST"
         request.doOutput = true
         request.setRequestProperty("Content-Type", "application/json")
@@ -123,7 +147,6 @@ internal open class ServerChat(private val address: String, private val key: Str
     companion object {
         private const val LIMIT = 262_144
         private const val MOST = 60
-        private val EXTRAS = mapOf("max_tokens" to 1000, "reasoning_effort" to "low")
 
         const val PROMPT = """You are Halo, a voice assistant that controls the user's Android phone. The user is not looking at the screen, and hears only what you say with reply. Each turn has their request and a picture of the screen. Points are pixels in that picture.
 

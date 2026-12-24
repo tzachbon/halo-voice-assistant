@@ -61,11 +61,30 @@ class ConversationTest {
     private val said = CopyOnWriteArrayList<String>()
     private val phoneSaid = CopyOnWriteArrayList<String>()
     private val acts = CopyOnWriteArrayList<String>()
-    /** What reached the server. */
-    private val asked = CopyOnWriteArrayList<String>()
-    /** What the model learned about its last actions. */
-    @Volatile private var results = ""
-    private val answers = LinkedBlockingQueue<() -> JSONObject>()
+    /** One of the two that Halo asks: what reached it, and what it answers next. */
+    private class Side {
+        /** Only the newest text of each request. */
+        val asked = CopyOnWriteArrayList<String>()
+        /**
+         * Each request as a whole, as JSON, to look for words that must not be in it. Only the data of the picture is left out,
+         * where a short word can turn up by chance. Quotes and line breaks are escaped.
+         */
+        val requests = CopyOnWriteArrayList<String>()
+        /** What the model learned about its last actions. */
+        @Volatile var results = ""
+        val answers = LinkedBlockingQueue<() -> JSONObject>()
+    }
+    private val phoneSide = Side()
+    private val talkSide = Side()
+    private val asked get() = phoneSide.asked
+    private val results get() = phoneSide.results
+    private val answers get() = phoneSide.answers
+    /** A test sets this when Halo rightly has no picture, because it can't use the screen that is open. */
+    @Volatile private var hiddenScreen = false
+    /** Requests that their side must never get. */
+    private val wrong = CopyOnWriteArrayList<String>()
+    /** Every event that went out to GPT-Live, with its channel and the ID of the handover that it answers. */
+    private val sent = CopyOnWriteArrayList<JSONObject>()
     @Volatile private var hearing: Listener.Events? = null
     @Volatile private var textArrives = true
 
@@ -74,12 +93,13 @@ class ConversationTest {
     private fun waitFor(what: String, ready: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 15_000
         while (!ready()) {
-            assertTrue("Never saw $what. Said $said, did $acts, asked $asked", SystemClock.uptimeMillis() < end)
+            assertTrue("Never saw $what. Said $said, did $acts, asked $asked and ${talkSide.asked}, wrong $wrong", SystemClock.uptimeMillis() < end)
             SystemClock.sleep(30)
         }
     }
 
-    @Volatile private var slowly = false
+    /** How long GPT-Live takes to say something, in milliseconds. */
+    @Volatile private var lasts = 200L
     /** What GPT-Live reports while it talks. */
     private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
@@ -109,16 +129,30 @@ class ConversationTest {
     }
 
     @Volatile private var tooOften = false
-    /** What the server or the ChatGPT plan would answer. */
-    private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
-        override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
-            val messages = body.getJSONArray("messages")
-            val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
-            results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
-            asked.add(last.getJSONObject(0).getString("text"))
-            assertEquals("A request without a picture", 2, last.length())
-            // Any other error here would end the whole run, and not only this test.
-            return (answers.poll() ?: run { tooOften = true; throw java.io.IOException() })()
+    /** What the server or the ChatGPT plan would answer to the side that [role] belongs to. */
+    private fun fake(address: String, key: String, model: String, briefing: String, role: Role): ServerChat {
+        val side = when (role) {
+            Role.PHONE -> phoneSide
+            Role.TALK -> talkSide
+            else -> throw IllegalArgumentException("A side that these tests don't know")
+        }
+        return object : ServerChat(address, key, model, briefing, role) {
+            override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+                val messages = body.getJSONArray("messages")
+                val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
+                val text = last.getJSONObject(0).getString("text")
+                // Android writes a slash as "\/", and an address must be found too.
+                val whole = body.toString().replace(Regex("base64,[^\"]+"), "base64,").replace("\\/", "/")
+                side.requests.add(whole)
+                side.results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
+                side.asked.add(text)
+                val pictures = whole.split("base64,").size - 1
+                val fits = if (side === talkSide) "image_url" !in whole
+                    else pictures == (if (hiddenScreen) 0 else 1) && last.length() == pictures + 1 && (ServerChat.HIDDEN in text) == hiddenScreen
+                // Any other error here would end the whole run, and not only this test.
+                if (!fits) { wrong.add("$pictures pictures with: $text"); throw IOException() }
+                return (side.answers.poll() ?: run { tooOften = true; throw IOException() })()
+            }
         }
     }
 
@@ -145,24 +179,47 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                // It says one thing after the other.
+                private val lines = ArrayDeque<String>()
+                private fun utter(text: String) {
+                    lines.add(text)
+                    if (lines.size == 1) voice()
+                }
+                private fun voice() {
+                    // The service begins every turn with a space.
+                    val text = " " + lines.first()
+                    // It says the first half at once, and the rest at the end.
+                    talk("turn.created")
+                    talk(text.take(text.length / 2))
+                    main.postDelayed({
+                        talk(text.drop(text.length / 2))
+                        talk("turn.done")
+                        // Empty when that ended the session.
+                        lines.removeFirstOrNull()
+                        if (lines.isNotEmpty()) voice()
+                    }, lasts)
+                }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
-                override fun speak(text: String) = said.add(text)
+                override fun speak(text: String): Boolean {
+                    said.add(text)
+                    turns!!.speak(text)
+                    utter(text)
+                    return true
+                }
                 override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
                     said.add(line)
                     turns!!.read(line, told)
-                    // It says the first half at once, and the rest a moment later.
-                    val text = if (misread && told != null) "Something about that?" else line
-                    talk("turn.created")
-                    talk(text.take(text.length / 2))
-                    main.postDelayed({ talk(text.drop(text.length / 2)); talk("turn.done") }, if (slowly) 5_000 else 200)
+                    utter(if (misread && told != null) "Something about that?" else line)
                     return true
                 }
                 override val reading get() = turns!!.busy
                 override fun cut() = turns!!.cut()
-                override fun close() { hearing = null }
+                override fun note(text: String) = turns!!.note(text)
+                override fun done() = turns!!.done()
+                override fun close() { hearing = null; lines.clear() }
             } },
             ears = { _, events -> object : Ears {
                 override fun listen(language: String, switch: Boolean) { hearing = events }
@@ -181,7 +238,7 @@ class ConversationTest {
                 override fun stop() {}
                 override fun shutdown() {}
             } },
-            plan = { _, briefing -> fake("", "", PlanChat.MODEL, briefing) }, chat = ::fake,
+            plan = { _, briefing, role -> fake("", "", role.model, briefing, role) }, chat = ::fake,
             phone = { TestPhone(it) }, whatsapp = context.packageName)
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
@@ -193,6 +250,7 @@ class ConversationTest {
         waitFor("the home screen") { SkydiveWindows.instance?.target()?.app.let { it != null && it != context.packageName } }
         SystemClock.sleep(700)
         said.clear()
+        sent.clear()
     }
 
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
@@ -208,7 +266,8 @@ class ConversationTest {
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
-        assertFalse("The server was asked too often: $asked", tooOften)
+        assertTrue("$wrong", wrong.isEmpty())
+        assertFalse("The server was asked too often: $asked and ${talkSide.asked}", tooOften)
     }
 
     private fun answer(vararg calls: Pair<String, String>) = JSONObject().put("choices", JSONArray().put(JSONObject().put("message",
@@ -381,6 +440,46 @@ class ConversationTest {
         hears("It is ten.")
     }
 
+    /** The other tests can only trust the stand-in for the server if it refuses what a side must never get. */
+    @Test fun eachSideGetsOnlyItsOwnRequests() {
+        val phone = fake("", "", "m", "", Role.PHONE)
+        val talk = fake("", "", "m", "", Role.TALK)
+        for ((chat, text, picture) in listOf(Triple(phone, "Open the clock", null), Triple(phone, ServerChat.HIDDEN, null),
+            Triple(talk, "What is Rome like?", "AAAA"))) {
+            assertThrows(IOException::class.java) { chat.send(chat.ask(text, picture)) { true } }
+            assertEquals(1, wrong.size)
+            wrong.clear()
+        }
+        asked.clear()
+        talkSide.asked.clear()
+        next("done" to "{}")
+        talkSide.answers.add { JSONObject("""{"choices":[{"message":{"content":"Warm."}}]}""") }
+        assertEquals("Warm.", talk.read(talk.send(talk.ask("And in May?", null)) { true }).single().text("text"))
+        assertEquals("done", phone.read(phone.send(phone.ask("Go home", "AAAA")) { true }).single().name)
+        assertEquals(listOf("And in May?") to listOf("Go home"), talkSide.asked.toList() to asked.toList())
+        // Also what was said before, but no picture.
+        assertTrue("What is Rome like?" in talkSide.requests.last() && "AAAA" !in phoneSide.requests.last())
+        // Android keeps the order of the fields, so this is how the phone side's requests really begin and end.
+        val body = JSONObject(phoneSide.requests.last())
+        assertEquals("model, stream, messages, tools, tool_choice, max_tokens, reasoning_effort", body.keys().asSequence().joinToString())
+        assertEquals("model, stream, store, instructions, input, tools, tool_choice, parallel_tool_calls, reasoning", PlanChat.request(body).keys().asSequence().joinToString())
+    }
+
+    /** Such as a password screen. Then there is no picture, and Halo says why. */
+    @Test fun aScreenThatHaloCannotUseIsAskedAboutWithoutAPicture() {
+        page()
+        val window = (page.context as MainActivity).window
+        driver.runOnMainSync { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) }
+        hiddenScreen = true
+        try {
+            waitFor("no usable window") { SkydiveWindows.instance?.target() == null }
+            next("reply" to """{"text":"I can't see this one."}""")
+            say("what is this")
+            hears("I can't see this one.")
+            assertTrue(asked.last(), ServerChat.HIDDEN in asked.last())
+        } finally { driver.runOnMainSync { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) } }
+    }
+
     /** A game needs far more rounds than the conversation keeps, so the request has to come along. */
     @Test fun aLongTaskKeepsItsRequestAndCanGoOn() {
         repeat(40) { next("tap" to """{"x":4,"y":600}""") }
@@ -485,6 +584,17 @@ class ConversationTest {
         hears("It is ten.")
         settled()
         assertFalse("$said", Phrases.serverFailed.english in said)
+    }
+
+    /** The answer goes out on the handover that it belongs to. */
+    @Test fun liveAnAnswerGoesOutThroughGptLive() {
+        next("reply" to """{"text":"It is ten."}""")
+        user("what time is it")
+        model("d1", "Tell the time")
+        hears("It is ten.")
+        waitFor("the end of the handover") { sent.any { it.optString("delegation_item_id") == "d1" && it.getString("channel") == "commentary" } }
+        val answer = sent.single { "It is ten." in it.toString() }
+        assertEquals(listOf("d1", "speakable"), listOf("delegation_item_id", "channel").map(answer::getString))
     }
 
     /** The real connection code, up to the point where it needs an account. */
@@ -1458,7 +1568,7 @@ class ConversationTest {
 
     /** The phone's own voice would be a second one. */
     @Test fun liveATapEndsTheQuestionAtOnce() {
-        slowly = true
+        lasts = 5_000
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
         user("text Dana I'm late")
         model("d1", "Text Dana that the user is late")

@@ -1,9 +1,17 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.ServerSettings
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+
+/** [value] as maps, lists and texts, because Android's JSON objects can't be compared. */
+internal fun plain(value: Any?): Any? = when (value) {
+    is JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
+    is JSONArray -> (0 until value.length()).map { plain(value.get(it)) }
+    else -> value.toString()
+}
 
 class ServerChatTest {
     private fun chat() = ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%")
@@ -98,6 +106,28 @@ class ServerChatTest {
         assertTrue("${messages.length()}", messages.length() <= 64)
         assertEquals(listOf("system", "user"), listOf(0, 1).map { messages.getJSONObject(it).getString("role") })
         assertTrue(body.toString().contains("Request 59") && !body.toString().contains("Request 1\""))
+    }
+
+    /** Every field, so nothing can be added, dropped or changed for the phone side by accident. */
+    @Test fun thePhoneSideAsksAsBefore() {
+        val expected = JSONObject().put("model", "some-model").put("stream", false).put("messages", JSONArray()
+            .put(JSONObject().put("role", "system").put("content", ServerChat.PROMPT + "\n- Battery: 80%"))
+            .put(JSONObject().put("role", "user").put("content", JSONArray("""[{"type":"text","text":"Open the clock"},
+                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,PICTURE"}}]"""))))
+            .put("tools", ServerChat.TOOLS).put("tool_choice", "auto").put("max_tokens", 1000).put("reasoning_effort", "low")
+        for (chat in listOf(chat(), ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%", Role.PHONE)))
+            assertEquals(plain(expected), plain(chat.ask("Open the clock", "PICTURE")))
+        assertEquals(45_000L to 30_000, Role.PHONE.limit to Role.PHONE.silence)
+    }
+
+    @Test fun aConversationHasNoPictureAndNoPhoneTools() {
+        val request = ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%", Role.TALK).ask("What is Rome like?", null)
+        val expected = JSONObject().put("model", "some-model").put("stream", false).put("messages", JSONArray()
+            .put(JSONObject().put("role", "system").put("content", Role.TALK.prompt + "\n- Battery: 80%"))
+            .put(JSONObject().put("role", "user").put("content", JSONArray("""[{"type":"text","text":"What is Rome like?"}]"""))))
+            .put("max_tokens", 1500).put("reasoning_effort", "medium")
+        assertEquals(plain(expected), plain(request))
+        assertEquals(90_000L, Role.TALK.limit)
     }
 
     @Test fun onlyAPlainHttpsAddressIsAccepted() {

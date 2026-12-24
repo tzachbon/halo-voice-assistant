@@ -40,7 +40,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val DRAW_MS = 15_000L
         // How long a mark stays, unless Halo touches something first.
         const val MARK_MS = 12_000L
-        private const val ANSWER_MS = 45_000L
         private const val NOT_OFFERED = "done, but Halo did not offer that again, so go on"
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
@@ -69,7 +68,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 check(ax.canCapture)
                 chat = withContext(Dispatchers.IO) {
                     val briefing = Briefing.collect(owner)
-                    if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing) else Outside.now.chat(settings.address, settings.key(), settings.model, briefing)
+                    if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing, Role.PHONE)
+                    else Outside.now.chat(settings.address, settings.key(), settings.model, briefing, Role.PHONE)
                 }
                 ears.open()
                 owner.connected()
@@ -371,7 +371,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** Stopping the session or waiting too long also ends the transfer. */
-    private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(ANSWER_MS) {
+    private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(Role.PHONE.limit) {
         val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
         try { answer.await() } catch (e: CancellationException) {
             withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
