@@ -11,8 +11,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import android.view.inspector.WindowInspector
 import android.widget.Button
 import android.widget.EditText
@@ -20,6 +23,7 @@ import android.widget.LinearLayout
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import inc.`fun`.joyride.art.ApprovalCard
+import inc.`fun`.joyride.art.SettingsPanel
 import java.io.File
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.skydive.*
@@ -101,15 +105,24 @@ class ConversationTest {
         }
     }
 
+    /** Every request as it was sent. */
+    private val bodies = CopyOnWriteArrayList<String>()
+    /** The messages of the newest request. Halo adds the results of its answer to them, on the main thread. */
+    @Volatile private var conversation = JSONArray()
+    private fun parts(body: String) = JSONObject(body).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content")
+        .let { all -> List(all.length(), all::getJSONObject) }
+
     @Volatile private var tooOften = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
         override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
             val messages = body.getJSONArray("messages")
+            conversation = messages
+            // The body itself changes later.
+            bodies.add(body.toString())
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
             asked.add(last.getJSONObject(0).getString("text"))
-            assertEquals("A request without a picture", 2, last.length())
             // Any other error here would end the whole run, and not only this test.
             return (answers.poll() ?: run { tooOften = true; throw java.io.IOException() })()
         }
@@ -202,6 +215,9 @@ class ConversationTest {
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
         assertFalse("The server was asked too often: $asked", tooOften)
+        // The request first, then perhaps the list, and the picture last.
+        for (kinds in bodies.map { body -> parts(body).map { it.getString("type") } })
+            assertTrue("A request with $kinds", kinds == listOf("text", "image_url") || kinds == listOf("text", "text", "image_url"))
     }
 
     private fun answer(vararg calls: Pair<String, String>) = JSONObject().put("choices", JSONArray().put(JSONObject().put("message",
@@ -1059,7 +1075,7 @@ class ConversationTest {
     }
 
     /** Says yes to a WhatsApp message to Dana. The chat that opens belongs to [name]. */
-    private fun whatsapp(name: String, button: String = "Send", before: () -> Unit = {}) {
+    private fun whatsapp(name: String, button: String = "Send", calls: () -> Array<Pair<String, String>> = { arrayOf(tap(button)) }, before: () -> Unit = {}) {
         page()
         lateinit var title: android.widget.TextView
         driver.runOnMainSync {
@@ -1080,7 +1096,7 @@ class ConversationTest {
         answers.add {
             before()
             SystemClock.sleep(500)
-            answer(tap(button))
+            answer(*calls())
         }
         user("yes")
     }
@@ -1531,6 +1547,737 @@ class ConversationTest {
         waitFor("the end of the second turn") { asked.size == 4 }
         assertEquals(listOf("Open", "Open", "Open"), pressed.toList())
     }
+
+    // The screen list, and several steps in one answer.
+
+    /** The list in a request, or nothing. */
+    private fun list(body: String = bodies.last()) = parts(body).let { if (it.size == 3) it[1].getString("text") else "" }
+    private val missing = CopyOnWriteArrayList<String>()
+    /** The number of a thing in the newest list, such as: button "Done" beside "Eggs". It never throws, because that would end the whole run. */
+    private fun number(thing: String) = Regex("^(\\d+) ${Regex.escape(thing)}", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).find(list())
+        ?.groupValues?.get(1)?.toInt() ?: 0.also { missing.add(thing) }
+    private fun find(name: String, more: String = "", act: String = "tap") = """{"do":"$act","find":"$name"$more}"""
+    private fun item(thing: String, more: String = "", act: String = "tap") = """{"do":"$act","item":${number(thing)}$more}"""
+    private fun steps(vararg steps: String) = "steps" to """{"steps":[${steps.joinToString(",")}]}"""
+
+    /** Until Halo is done and its last touch has arrived. */
+    private fun rest() { waitFor("the end of the work") { !working() }; SystemClock.sleep(500) }
+    /** Asks for something. The server gives these answers and then "done". Returns the number of the first request. */
+    private fun go(vararg all: () -> List<Pair<String, String>>): Int {
+        rest()
+        answers.clear()
+        for (calls in all) answers.add { answer(*calls().toTypedArray()) }
+        next("done" to "{}")
+        val request = asked.size + 1
+        if (live) { user("go on"); model("d$request", "Go on") } else say("go on")
+        return request
+    }
+    /** What Halo told the model about a call in the answer to this request, or null when it is not over. */
+    private fun told(request: Int, call: Int = 0): String? {
+        var found: String? = null
+        driver.runOnMainSync {
+            found = conversation.let { all -> List(all.length(), all::getJSONObject) }.lastOrNull { it.optString("tool_call_id") == "c$call-$request" }?.getString("content")
+        }
+        return found?.substringBefore(". Halo told the user: ")
+    }
+    private fun result(request: Int, call: Int = 0): String {
+        waitFor("the result of request $request") { told(request, call) != null }
+        // The next picture reads the page too, and that is not part of the plan.
+        driver.runOnMainSync { due = 0 }
+        // A click can run just after Android reports the end of the touch.
+        SystemClock.sleep(300)
+        assertTrue("no list with $missing", missing.isEmpty())
+        return told(request, call)!!
+    }
+    /** Runs these steps, and [then] in the same answer. Returns what Halo told the model about the steps. */
+    private fun plan(vararg then: Pair<String, String>, make: () -> List<String>) = result(go({ listOf(steps(*make().toTypedArray())) + then }))
+    private val done = "done" to "{}"
+    private fun assertSkipped(step: Int, of: Int, result: String) =
+        assertTrue(result, Regex("skipped at step $step of $of: \\S.*").matches(result))
+
+    /** Set once something changed that a step must notice. What is pressed after that is written down as too late. */
+    @Volatile private var moved = false
+    private val touched = CopyOnWriteArrayList<String>()
+    private fun Button.counts(act: () -> Unit = {}) {
+        // Once the finger is down, no reading can stop it any more.
+        setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) due = 0; false }
+        setOnClickListener { pressed.add(if (moved) "$text too late" else "$text"); act() }
+    }
+    private fun LinearLayout.button(name: String, act: () -> Unit = {}) = Button(context).apply { text = name; counts(act) }.also(::addView)
+    private fun LinearLayout.words(words: String) = android.widget.TextView(context).apply { text = words; minWidth = 300 }.also(::addView)
+    private fun LinearLayout.field(name: String?, typed: String = "") = EditText(context).apply {
+        hint = name
+        setText(typed)
+        minWidth = 300
+        setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) touched.add("$name"); false }
+    }.also(::addView)
+    /** Things beside a text. */
+    private fun LinearLayout.row(name: String, build: LinearLayout.() -> Unit): android.widget.TextView {
+        val row = LinearLayout(context).also(::addView)
+        return row.words(name).also { row.build() }
+    }
+
+    /** How often Android asked for the page's own node. At the [due]th time [change] runs, and that reading sees the rest of the page after it. */
+    @Volatile private var reads = 0
+    @Volatile private var due = 0
+    /** The [due] of a sweep. It counts from the first step on, whose button calls [arm]. */
+    private var nth = 0
+    private var change: () -> Unit = {}
+    private fun arm() { reads = 0; due = nth }
+    private fun watchReads() {
+        // Android leaves out a box that does nothing.
+        page.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        page.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                if (++reads == due) { moved = true; change() }
+                super.onInitializeAccessibilityNodeInfo(host, info)
+            }
+        }
+    }
+    /** A page with only these things. The focus is on something that nobody can type into. */
+    private fun fill(build: LinearLayout.() -> Unit) {
+        page()
+        pressed.clear()
+        touched.clear()
+        driver.runOnMainSync {
+            page.removeAllViews()
+            page.addView(View(page.context).apply { isFocusableInTouchMode = true }, 1, 1)
+            page.getChildAt(0).requestFocus()
+            page.build()
+            watchReads()
+        }
+        SystemClock.sleep(800)
+    }
+    private fun onMain(act: () -> Unit) { driver.runOnMainSync(act); SystemClock.sleep(500) }
+    private fun typed(): List<String> {
+        var all = emptyList<String>()
+        driver.runOnMainSync { all = page.all().filterIsInstance<EditText>().map { it.text.toString() }.toList() }
+        return all
+    }
+
+    /**
+     * Runs a plan of two steps again and again. [act] comes when the page is read for the k-th time after the first step, one later each time,
+     * until the plan is over before that. Then nothing may be pressed any more. Returns the last k that ended the plan with [reason].
+     */
+    private fun sweep(reason: String, act: () -> Unit, run: () -> String): Int {
+        var last = 0
+        change = act
+        for (k in 1..20) {
+            rest()
+            pressed.clear()
+            moved = false
+            nth = k
+            val result = run()
+            val late = !moved
+            rest()
+            val what = "$result, reading $k, too late $late, pressed $pressed"
+            assertTrue(what, result == "done" || !late && result.startsWith(reason))
+            assertTrue(what, pressed.size == (if (result == "done") 2 else 1) && pressed.none { "too late" in it })
+            if (late) {
+                assertTrue("Nothing was ever noticed", last > 0)
+                return last
+            }
+            if (result != "done") last = k
+        }
+        throw AssertionError("The change never came after the plan")
+    }
+
+    @Test fun aRequestHasTheNewestList() {
+        fill {
+            field("Search", "Quarter moon")
+            button("Open")
+            button("Pay now")
+            row("Milk") { button("Done") }
+            row("Eggs") { button("Done") }
+        }
+        val request = go({ listOf(tap("Open")) })
+        waitFor("the second request") { asked.size > request }
+        val (first, second) = bodies.takeLast(2)
+        for (line in listOf("button \"Pay now\"", "field \"Search\"", "button \"Done\" beside \"Milk\"", "button \"Done\" beside \"Eggs\""))
+            assertTrue("$line in ${list(first)}", Regex("^\\d+ ${Regex.escape(line)}", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(list(first)))
+        assertFalse("Quarter moon" in first)
+        assertTrue(list(second), list(second).contains("\"Pay now\"", true))
+        // The first list is gone, together with its picture.
+        val earlier = JSONObject(second).getJSONArray("messages").let { all -> List(all.length(), all::getJSONObject) }.filter { it.getString("role") == "user" }.dropLast(1)
+        assertEquals(List(earlier.size) { 1 }, earlier.map { it.getJSONArray("content").length() })
+    }
+
+    @Test fun aPasswordIsInNoRequest() {
+        val hidden = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        fill {
+            button("Open")
+            field("Walrus", "walnut").inputType = hidden
+            field("Heron", "hazel").inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            addView(LinearLayout(context).apply {
+                setOnClickListener { pressed.add("box") }
+                words("Otter")
+                field("Badger", "birch").inputType = hidden
+            })
+            val named = field(null).apply { id = View.generateViewId() }
+            field("Lizard", "linden").apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                labelFor = named.id
+            }
+            // What stands beside a button is sent as well.
+            for (name in listOf("Magpie", "Ferret")) addView(LinearLayout(context).apply {
+                field(name, "maple").inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                button("Done")
+            })
+        }
+        val request = go()
+        waitFor("the request") { asked.size == request }
+        assertTrue("no button in ${list()}", list().contains("button \"Open\"", true) && list().contains("button \"Done\"", true))
+        // By chance, a picture can spell a short word.
+        val sent = bodies.last().replace(Regex("base64,[^\"]*"), "")
+        for (word in listOf("Walrus", "walnut", "Heron", "hazel", "Otter", "Badger", "birch", "Lizard", "linden", "Magpie", "Ferret", "maple"))
+            assertFalse(word, sent.contains(word, true))
+    }
+
+    /** The list of the next request, once these things happened. */
+    private fun listed(vararg calls: Pair<String, String>): String {
+        val request = if (calls.isEmpty()) go() else go({ calls.toList() }) + 1
+        waitFor("the request") { asked.size == request }
+        return list(bodies[request - 1])
+    }
+
+    /** An app that allows no screenshots does not want its names sent either. */
+    @Test fun aProtectedPageHasNoList() {
+        val pages = listOf<Pair<LinearLayout.() -> Unit, Boolean>>(
+            Pair({ button("Open"); button("Next") }, false), Pair({ button(""); button("") }, false),
+            // Halo's pointer is drawn on it, which the app has nothing to do with.
+            Pair({ button("Open") }, true))
+        for ((build, pointer) in pages) for (protected in listOf(false, true)) {
+            fill(build)
+            val calls = if (pointer) arrayOf(tap("Open")) else emptyArray()
+            val window = (page.context as MainActivity).window
+            onMain { if (protected) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+            try {
+                val list = listed(*calls)
+                assertEquals(if (pointer) listOf("Open") else emptyList<String>(), pressed.toList())
+                if (protected) assertEquals("", list) else assertTrue("no list", Regex("^\\d+ button ", RegexOption.MULTILINE).containsMatchIn(list))
+            } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
+        }
+        // Mostly one colour, such as an empty drawing.
+        fill {
+            button("Open")
+            addView(View(context).apply { setBackgroundColor(android.graphics.Color.WHITE) }, 800, 1_200)
+        }
+        assertTrue("no list for a canvas", listed().contains("button \"Open\"", true))
+    }
+
+    /** Something else with the same name could be in the part that is missing. */
+    @Test fun aPageThatIsNotReadCompletelyHasNoList() {
+        val broken: LinearLayout.() -> Unit = {
+            addView(object : View(context) {
+                override fun getAccessibilityNodeProvider() = object : AccessibilityNodeProvider() {
+                    override fun createAccessibilityNodeInfo(id: Int) = if (id == HOST_VIEW_ID) own() else null
+                }
+                private fun own() = AccessibilityNodeInfo(this).also { onInitializeAccessibilityNodeInfo(it); it.addChild(this, 7) }
+            }, 200, 200)
+        }
+        val long: LinearLayout.() -> Unit = {
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                repeat(850) { words("Line") }
+            })
+        }
+        for (more in listOf(broken, long)) {
+            fill { button("Open") }
+            assertTrue("no list for a small page", listed().contains("button \"Open\"", true))
+            onMain { page.more() }
+            SystemClock.sleep(1_000)
+            assertEquals("", listed())
+        }
+    }
+
+    @Test fun aPayButtonInStepsIsTheUsers() {
+        fill { button("Open"); button("Pay now") }
+        for ((presses, make) in listOf(emptyList<String>() to { listOf(item("button \"Pay now\"")) },
+            listOf("Open") to { listOf(find("Open"), find("Pay now"), find("Open")) })) {
+            said.clear()
+            val request = asked.size + 1
+            assertEquals("stopped", plan(make = make))
+            waitFor("the handover") { handed("Pay now") }
+            waitFor("the circle") { inked() }
+            settled()
+            assertEquals(presses, pressed.toList())
+            assertEquals(request, asked.size)
+        }
+    }
+
+    @Test fun aStepTheModelWarnedAboutIsTheUsers() {
+        fill { button("Open"); button("Next") }
+        assertEquals("stopped", plan { listOf(find("Open"), find("Next", ""","critical":true""")) })
+        waitFor("the handover") { handed("Next") }
+        settled()
+        assertEquals(listOf("Open"), pressed.toList())
+    }
+
+    private val unseen = "look at this page first"
+
+    /** Nobody knows yet what the page asks. */
+    @Test fun anOkOnAnUnseenPageWaitsForALook() {
+        for (word in listOf("OK", "אישור", "בסדר")) {
+            fill { button("Open") { page.removeAllViews(); page.words("Another page"); page.button(word) } }
+            val request = go({ listOf(steps(find("Open"), find(word))) }, { listOf(steps(find(word))) })
+            assertEquals("skipped at step 2 of 2: $unseen", result(request))
+            assertEquals("done", result(request + 1))
+            assertEquals(listOf("Open", word), pressed.toList())
+        }
+    }
+
+    @Test fun anOkOnThePageInThePictureIsPressed() {
+        for (word in listOf("OK", "בסדר")) {
+            fill { words("Keep the light on?"); button(word) }
+            val request = asked.size + 1
+            assertEquals("done", plan(done) { listOf(find(word)) })
+            settled()
+            assertEquals(listOf(word), pressed.toList())
+            assertEquals(request, asked.size)
+        }
+    }
+
+    /** Only the question tells the two pages apart. */
+    @Test fun theNextPageOfAWizardIsUnseen() {
+        lateinit var question: android.widget.TextView
+        fill {
+            question = words("Keep the light on?")
+            button("Continue") { question.text = "Share your place?" }
+            button("Back")
+        }
+        assertEquals("skipped at step 2 of 2: $unseen", plan { listOf(find("Continue"), find("Continue")) })
+        assertEquals(listOf("Continue"), pressed.toList())
+    }
+
+    @Test fun aQuestionThatChangesDuringAnyReadingIsUnseen() {
+        lateinit var question: android.widget.TextView
+        fill {
+            question = words("Keep the light on?")
+            button("Open") { arm() }
+            button("Continue")
+        }
+        sweep("skipped at step 2 of 2: $unseen", { question.text = "Share your place?" }) {
+            onMain { question.text = "Keep the light on?" }
+            plan { listOf(find("Open"), find("Continue")) }
+        }
+    }
+
+    private val talking = "the user is talking"
+    /** How many requests there were, and how often the page was read, while the user talked. */
+    private val during = CopyOnWriteArrayList<Pair<Int, Int>>()
+    /** The user makes a sound that is no word. */
+    private fun cough(ms: Long) {
+        fun end() = turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":""}}"""))
+        turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        if (ms == 0L) return end()
+        // What was already on its way when the user began has ended by then.
+        main.postDelayed({ during.add(asked.size to reads) }, ms / 2)
+        main.postDelayed({ during.add(asked.size to reads); end() }, ms)
+    }
+    /** The first button's click makes the user talk, for a moment or longer. */
+    private fun interrupted(second: String, check: () -> Unit) {
+        for (ms in listOf(3_000L, 0L)) {
+            fill { button("Open") { cough(ms) }; button("Next"); field("Note"); button("Last") }
+            during.clear()
+            val request = go({ listOf(steps(find("Open"), second, find("Last"))) })
+            assertEquals("skipped at step 2 of 3: $talking", result(request))
+            // Halo looks again and asks the model only when the user is quiet.
+            if (ms > 0) assertTrue("$during", during.size == 2 && during[0] == during[1] && during[1].first == request)
+            waitFor("the next request") { asked.size == request + 1 }
+            assertEquals(listOf("Open"), pressed.toList())
+            check()
+        }
+    }
+    @Test fun liveTalkingEndsThePlan() = interrupted(find("Next")) {}
+    @Test fun liveTalkingStopsTyping() = interrupted(find("Note", ""","text":"zebra"""", "type")) {
+        assertEquals(listOf(""), typed())
+        assertTrue("$touched", touched.isEmpty())
+    }
+    @Test fun liveTalkingStopsBack() = interrupted("""{"do":"back"}""") {
+        assertEquals(context.packageName, SkydiveWindows.instance?.target()?.app)
+        driver.runOnMainSync { assertTrue(page.isShown) }
+    }
+    @Test fun liveTalkingDuringAnyReadingEndsThePlan() {
+        fill { button("Open") { arm() }; button("Next") }
+        sweep("skipped at step 2 of 2: $talking", { cough(600) }) { plan { listOf(find("Open"), find("Next")) } }
+    }
+
+    @Test fun aCardStopsThePlan() {
+        fill {
+            button("Open") { SkydiveForeground.active!!.show(Card(Phrases.tooManySteps, "", "", Phrases.keepGoing) {}) }
+            button("Next")
+        }
+        val request = asked.size + 1
+        assertEquals("stopped", plan { listOf(find("Open"), find("Next"), find("Next")) })
+        settled()
+        assertNotNull(card())
+        assertEquals(listOf("Open"), pressed.toList())
+        assertEquals(request, asked.size)
+    }
+
+    /** The number was for the row with Milk. */
+    @Test fun aNumberOfAChangedRowIsNotPressed() {
+        for (which in listOf("Milk", "Bread")) {
+            lateinit var milk: android.widget.TextView
+            fill {
+                milk = row("Milk") { button("Done") { pressed.add("the first") } }
+                row("Bread") { button("Done") { pressed.add("the second") } }
+            }
+            val result = plan { listOf(item("button \"Done\" beside \"$which\"")).also { onMain { milk.text = "Beer" } } }
+            if (which == "Milk") assertSkipped(1, 1, result) else assertEquals("done", result)
+            assertEquals(if (which == "Milk") emptyList() else listOf("Done", "the second"), pressed.toList())
+        }
+    }
+
+    @Test fun aNameThatIsMissingOrThereTwiceIsNotPressed() {
+        fill {
+            button("Open")
+            row("Milk") { button("Search") }
+            row("Eggs") { button("Search") }
+        }
+        for (name in listOf("Nowhere", "Search")) {
+            pressed.clear()
+            val result = plan { listOf(find("Open"), find(name)) }
+            assertSkipped(2, 2, result)
+            if (name == "Nowhere") assertTrue(result, name in result)
+            assertEquals(listOf("Open"), pressed.toList())
+            rest()
+        }
+    }
+
+    @Test fun aStepWaitsForItsButton() {
+        fill { button("Open") { main.postDelayed({ page.button("Next") }, 1_500) } }
+        assertEquals("done", plan { listOf(find("Open"), find("Next")) })
+        assertEquals(listOf("Open", "Next"), pressed.toList())
+    }
+
+    /** A touch in the middle of the row would turn the switch. */
+    @Test fun aSwitchInTheMiddleOfARowStaysAsItIs() {
+        lateinit var switch: android.widget.Switch
+        fill {
+            addView(LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER
+                contentDescription = "Wireless"
+                setOnClickListener { pressed.add("row") }
+                switch = android.widget.Switch(context).also(::addView)
+            }, 700, 200)
+        }
+        assertSkipped(1, 1, plan { listOf(item("button \"Wireless\"")) })
+        assertTrue("$pressed", pressed.isEmpty())
+        driver.runOnMainSync { assertFalse(switch.isChecked) }
+    }
+
+    @Test fun typingGoesIntoTheNamedField() {
+        fill { field("Title"); field("Note") }
+        assertEquals("done", plan { listOf(find("Note", ""","text":"zebra"""", "type")) })
+        assertEquals(listOf("", "zebra"), typed())
+    }
+
+    /** The app shows another row in the same field as soon as someone wants to type there. */
+    @Test fun aFieldThatIsReusedForAnotherRowStaysEmpty() {
+        for (number in listOf(true, false)) {
+            fill {
+                lateinit var name: android.widget.TextView
+                name = row("Milk") { field("Note").setOnFocusChangeListener { _, focused -> if (focused) name.text = "Beer" } }
+            }
+            assertSkipped(1, 1, plan { listOf(if (number) item("field \"Note\"", ""","text":"zebra"""", "type") else find("Note", ""","text":"zebra"""", "type")) })
+            assertEquals(listOf("Note"), touched.toList())
+            assertEquals(listOf(""), typed())
+        }
+    }
+
+    @Test fun aFieldThatSendsItsFocusAwayStaysEmpty() {
+        fill {
+            lateinit var other: EditText
+            row("Milk") { field("Note").setOnFocusChangeListener { view, focused -> if (focused) view.post { other.requestFocus() } } }
+            row("Eggs") {
+                other = field("Note")
+                other.setOnTouchListener { _, _ -> touched.add("the other"); false }
+            }
+        }
+        assertSkipped(1, 1, plan { listOf(item("field \"Note\" beside \"Milk\"", ""","text":"zebra"""", "type")) })
+        assertEquals(listOf("Note"), touched.toList())
+        assertEquals(listOf("", ""), typed())
+    }
+
+    @Test fun typingWithoutATargetNeedsAFocusedField() {
+        fill { field("Note") }
+        val type = """{"do":"type","text":"zebra"}"""
+        onMain { page.getChildAt(1).requestFocus() }
+        assertEquals("done", plan { listOf(type) })
+        assertEquals(listOf("zebra"), typed())
+        rest()
+        onMain { page.getChildAt(0).requestFocus() }
+        assertSkipped(1, 1, plan { listOf(type) })
+        assertEquals(listOf("zebra"), typed())
+    }
+
+    /** Another row with a Search. Nobody knows any more which one was meant. */
+    private lateinit var second: View
+    private fun twoSearches() = fill {
+        button("Open") { arm() }
+        row("Milk") { button("Search") }
+        // It has its place already, so the reading that makes it appear can see it at once.
+        second = (row("Eggs") { button("Search") }.parent as View).apply { visibility = View.INVISIBLE }
+        button("Last")
+    }
+    private fun searching(vararg more: String): String {
+        onMain { second.visibility = View.INVISIBLE }
+        return plan { listOf(find("Open"), find("Search"), *more) }
+    }
+
+    @Test fun aSecondSearchDuringAnyReadingStopsThePlan() {
+        twoSearches()
+        sweep("skipped at step 2 of 2: ", { second.visibility = View.VISIBLE }) { searching() }
+    }
+
+    /** It is gone again a moment later, and there is a third step. */
+    @Test fun aSecondSearchThatWentAwayStillStopsThePlan() {
+        twoSearches()
+        // The last reading that can still notice it.
+        val last = sweep("skipped at step 2 of 2: ", { second.visibility = View.VISIBLE }) { searching() }
+        var both = false
+        driver.runOnMainSync {
+            (second as LinearLayout).getChildAt(1).accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    // After the press it would be a reading of the third step.
+                    if (moved && host.isShown && pressed.toList() == listOf("Open")) both = true
+                }
+            }
+        }
+        change = {
+            second.visibility = View.VISIBLE
+            main.postDelayed({ second.visibility = View.INVISIBLE }, 100)
+        }
+        for (again in 1..5) {
+            rest()
+            pressed.clear()
+            moved = false
+            both = false
+            nth = last
+            val result = searching(find("Last"))
+            // Then the second step never read both, so this run says nothing.
+            if (!both) continue
+            assertSkipped(2, 3, result)
+            settled()
+            assertEquals(listOf("Open"), pressed.toList())
+            return
+        }
+        fail("No reading of the second step saw both")
+    }
+
+    /** The user agreed to this message in this chat. [act] makes it another one while Halo is about to press Send. */
+    private fun sending(act: () -> Unit) {
+        sweep("stopped", act) {
+            answers.clear()
+            // Halo watches the button in its last circle, and those readings are not part of the next plan.
+            if (inked()) {
+                onMain { page.removeAllViews() }
+                waitFor("no circle") { !inked() }
+                SystemClock.sleep(1_000)
+            }
+            val request = asked.size + 2
+            whatsapp("Dana Levi", calls = { arrayOf(steps(find("Open"), find("Send"))) }) {
+                driver.runOnMainSync {
+                    for (button in page.all().filterIsInstance<Button>()) button.counts { if (button.text.toString() == "Open") arm() }
+                    watchReads()
+                }
+            }
+            next(done)
+            result(request)
+        }
+        assertEquals(listOf("Open", "Send"), pressed.toList())
+    }
+    @Test fun liveAChatThatChangesDuringAnyReadingNeedsItsOwnYes() = sending { (page.getChildAt(0) as android.widget.TextView).text = "Family" }
+    @Test fun liveADraftThatChangesDuringAnyReadingNeedsItsOwnYes() = sending { page.all().filterIsInstance<EditText>().single().setText("I'm not coming") }
+
+    /** Such as Undo, which changes the whole drawing each time. */
+    @Test fun threeTapsOnOneNumberAllCount() {
+        fill { button("Undo") { page.setBackgroundColor(listOf(0xffff8800, 0xff0088ff, 0xff88ff00)[pressed.size % 3].toInt()) } }
+        val request = asked.size + 1
+        assertEquals("done", plan(done) { item("button \"Undo\"").let { listOf(it, it, it) } })
+        settled()
+        assertEquals(listOf("Undo", "Undo", "Undo"), pressed.toList())
+        assertEquals(request, asked.size)
+    }
+
+    /** A list without a name, whose rows can all be pressed. It notes where it stood at each touch. */
+    private val starts = CopyOnWriteArrayList<Int>()
+    private fun LinearLayout.scroller() = object : android.widget.ScrollView(context) {
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) starts.add(scrollY)
+            return super.dispatchTouchEvent(event)
+        }
+    }.also { list ->
+        list.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            for (row in 1..40) button("Row $row")
+        })
+        addView(list, 700, 1_200)
+    }
+
+    @Test fun aListScrollsTwiceByItsNumber() {
+        lateinit var list: android.widget.ScrollView
+        starts.clear()
+        fill { list = scroller() }
+        assertEquals("done", plan { item("list", act = "scroll_down").let { listOf(it, it) } })
+        assertEquals("$starts", 2, starts.size)
+        assertTrue("$starts, then ${list.scrollY}", starts[0] == 0 && starts[1] > 0 && list.scrollY > starts[1])
+        rest()
+        onMain { list.scrollTo(0, 100_000) }
+        assertEquals("skipped at step 1 of 1: the end of the list", plan { listOf(item("list", act = "scroll_down")) })
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Opens Halo's own settings over the page. Returns where they are. */
+    private fun panel(): Rect {
+        lateinit var panel: View
+        onMain { SkydiveForeground.active!!.run(PhoneCommand("set", "panel", "open")) }
+        onMain { panel = WindowInspector.getGlobalWindowViews().single { window -> window.all().any { it is SettingsPanel } } }
+        return spot(panel)
+    }
+    private fun settings() = Look(context).run { listOf(pointer, glow, speed, closeButton) }
+    private fun spot(view: View) = Rect().also { spot -> driver.runOnMainSync {
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        spot.set(at[0], at[1], at[0] + view.width, at[1] + view.height)
+    } }
+
+    /** The finger would land on something else. */
+    @Test fun aListWhoseStartIsCoveredIsNotMoved() {
+        for (own in listOf(true, false)) {
+            lateinit var list: android.widget.ScrollView
+            fill { button("Open"); list = scroller() }
+            val before = settings()
+            var other: Button? = null
+            val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+            try {
+                val cover = if (own) panel().also { panel ->
+                    // The middle of the list stays free.
+                    onMain { list.layoutParams = list.layoutParams.apply { height = 2 * (panel.top - 60 - IntArray(2).also(list::getLocationOnScreen)[1]) } }
+                } else {
+                    val at = spot(list)
+                    onMain {
+                        other = Button(page.context).apply { text = "Cover"; counts() }
+                        windows.addView(other, android.view.WindowManager.LayoutParams(400, 300, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                            android.graphics.PixelFormat.TRANSLUCENT).apply {
+                            gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
+                            x = at.centerX() - 200
+                            y = at.top + at.height() * 3 / 4 - 150
+                            setFitInsetsTypes(0)
+                        })
+                    }
+                    spot(other!!)
+                }
+                val at = spot(list)
+                assertTrue("$cover over $at", cover.contains(at.centerX(), at.top + at.height() * 3 / 4) && !cover.contains(at.centerX(), at.centerY()))
+                assertSkipped(2, 2, plan { listOf(find("Open"), item("list", act = "scroll_down")) })
+                rest()
+                assertEquals(listOf("Open"), pressed.toList())
+                assertEquals(0, list.scrollY)
+                assertEquals(before, settings())
+            } finally {
+                driver.runOnMainSync {
+                    other?.let(windows::removeViewImmediate)
+                    if (own) SkydiveForeground.active?.run(PhoneCommand("set", "panel", "close"))
+                }
+            }
+        }
+    }
+
+    @Test fun aButtonUnderHalosSettingsIsNotPressed() {
+        lateinit var room: View
+        fill { room = View(context).also { addView(it, 100, 100) }; button("Next") }
+        val before = settings()
+        val panel = panel()
+        onMain { room.layoutParams = room.layoutParams.apply { height = panel.top + 150 - IntArray(2).also(room::getLocationOnScreen)[1] } }
+        val next = spot(page.getChildAt(2))
+        assertTrue("$panel over $next", panel.contains(next.centerX(), next.centerY()))
+        assertSkipped(1, 1, plan { listOf(find("Next")) })
+        rest()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals(before, settings())
+    }
+
+    /** A done that was planned for the end must not end the task now. */
+    @Test fun whatFollowsASkippedPlanIsDropped() {
+        fill { button("Open") }
+        val request = go({ listOf(steps(find("Open"), find("Nowhere")), done) })
+        assertSkipped(2, 2, result(request))
+        assertEquals("skipped", result(request, 1))
+        waitFor("a new request") { asked.size == request + 1 }
+        assertEquals(listOf("Open"), pressed.toList())
+    }
+
+    /** Halo checks the whole plan before it touches anything. */
+    @Test fun aWrongPlanPressesNothing() {
+        fill { button("Open"); button("Next"); field("Note") }
+        val wrong = listOf<() -> String>({ """{"do":"wiggle","find":"Next"}""" }, { """{"do":"tap","item":99}""" },
+            { """{"do":"tap","item":"${number("button \"Next\"")}"}""" }, { item("button \"Next\"", ""","find":"Next"""") },
+            { find("Next", ""","text":"zebra"""") }, { find("Note", act = "type") }, { item("button \"Next\"", ""","text":"zebra"""", "type") })
+        for (step in wrong) {
+            val result = plan { listOf(find("Open"), step()) }
+            assertTrue(result, Regex("failed, step 2: \\S.*").matches(result))
+            rest()
+            assertTrue("$pressed", pressed.isEmpty())
+        }
+        val result = plan { List(9) { find("Open") } }
+        assertTrue(result, result.startsWith("failed, ") && "8" in result)
+        rest()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals(listOf(""), typed())
+    }
+
+    /** The log is for times and states. */
+    @Test fun noNameIsInTheLog() {
+        // Words that nothing else on the phone uses.
+        fill {
+            button("Marzipan")
+            row("Zeppelin") { button("Pelican") }
+            row("Trombone") { button("Pelican") }
+            field("Cormorant")
+            button("פלמינגו")
+        }
+        fun log() = listOf("halo-log-old.txt", "halo-log.txt").map { File(context.getExternalFilesDir(null), it) }.filter(File::exists).joinToString("\n") { it.readText() }
+        val before = log().length
+        fun lines() = log().drop(before)
+        val request = go({ listOf(steps(find("Marzipan"), item("button \"Pelican\" beside \"Trombone\""), find("פלמינגו"),
+            find("Cormorant", ""","text":"quokka"""", "type"), find("Narwhal"))) })
+        waitFor("the request") { asked.size >= request }
+        SystemClock.sleep(500)
+        assertTrue("no line about the list", Regex("list \\d+ things").containsMatchIn(lines()))
+        assertSkipped(5, 5, result(request))
+        assertEquals(listOf("quokka"), typed())
+        waitFor("the line about the steps") { Regex("steps \\d+ of 5 skipped").containsMatchIn(lines()) }
+        val all = log() + shell("logcat -d --pid=${android.os.Process.myPid()}")
+        assertTrue("no log", "HaloTiming" in all)
+        for (word in listOf("Marzipan", "Zeppelin", "Trombone", "Pelican", "Cormorant", "quokka", "Narwhal", "פלמינגו")) assertFalse(word, all.contains(word, true))
+    }
+
+    /** Every stroke is checked like a touch of its own. */
+    @Test fun aSecondStrokeOnAPayButtonIsNotDrawn() {
+        val strokes = CopyOnWriteArrayList<String>()
+        lateinit var canvas: View
+        fill {
+            canvas = View(context).apply {
+                setBackgroundColor(android.graphics.Color.WHITE)
+                setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_UP) strokes.add("stroke"); true }
+            }
+            addView(canvas, 700, 600)
+            button("Pay now")
+        }
+        val (x, y) = at("Pay now")
+        val above = spot(canvas).centerY().let { it * captureSize(screen.width(), screen.height()).second / screen.height() }
+        val request = go({ listOf("draw" to """{"strokes":[[[$x,$above],[${x + 40},$above]],[[$x,$y],[${x + 5},$y]]]}""") })
+        assertEquals("failed", result(request))
+        settled()
+        assertEquals(1, strokes.size)
+        assertTrue("$pressed", pressed.isEmpty())
+        // Nothing to say, because nobody asked for that button.
+        assertFalse("$said", handed("Pay now"))
+    }
+    private val screen get() = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
 
     @Test fun zoomUsesTwoFingers() {
         page()
