@@ -2,6 +2,10 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.13.3
+
+- Fixed: with the × at the screen edge turned on, Halo refused to zoom in on anything right beside it.
+
 ## 0.13.2
 
 - New: ask Halo about itself, such as “what can you do?” or “what was the problem?”. It looks at its own guide, settings and log, and says why it stopped. Before, it only knew that something had failed.

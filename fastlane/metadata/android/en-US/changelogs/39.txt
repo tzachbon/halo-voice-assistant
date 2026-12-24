@@ -1,0 +1,1 @@
+- Fixed: with the × at the screen edge turned on, Halo refused to zoom in on anything right beside it.

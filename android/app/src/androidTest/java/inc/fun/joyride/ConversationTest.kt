@@ -1551,13 +1551,22 @@ class ConversationTest {
                 }
             })
         }
-        SystemClock.sleep(800)
-        // On a slow phone Halo can refuse it, and tells the model why. A model then tries again, and so does this.
-        for (turn in 1..3) if (fingers == 0) {
+        // The × is at this place. Android 16.1 and later hide it by default, and it must not stop a zoom.
+        val button = Look(context).closeButton
+        Look(context).closeButton = CloseButton.ON
+        try {
+            waitFor("the close button") {
+                var there = false
+                driver.runOnMainSync { there = WindowInspector.getGlobalWindowViews().any { it.contentDescription == context.getString(R.string.stop_session) && it.isLaidOut } }
+                there
+            }
+            SystemClock.sleep(800)
             next("zoom" to """{"x":530,"y":600,"in":true}""")
             next("done" to "{}")
             say("zoom in")
-            waitFor("the end of turn $turn") { asked.size == 2 + 2 * turn }
+            waitFor("the end of the turn") { asked.size == 4 }
+        } finally {
+            Look(context).closeButton = button
         }
         assertEquals(results, 2, fingers)
         assertTrue("$gaps", gaps.last() > gaps.first() * 2)

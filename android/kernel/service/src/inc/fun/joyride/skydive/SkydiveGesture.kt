@@ -73,7 +73,8 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         val x = onScreen(p.optInt("x", p.optInt("from_x", -1)), width, screen.width()).toFloat()
         val y = onScreen(p.optInt("y", p.optInt("from_y", -1)), height, screen.height()).toFloat()
         if (!screen.contains(x.toInt(), y.toInt())) return done(false)
-        if (overlay.covers(x, y)) return done(false)
+        // The two fingers of a zoom land beside this point, and are checked there.
+        if (method != "pinch" && overlay.covers(x, y)) return done(false)
         overlay.point(x, y, method == "click" || method == "drag")
         when (method) {
             "click" -> dispatch(StrokeDescription(at(x, y), 0, 45), done)
