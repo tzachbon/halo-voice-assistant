@@ -53,11 +53,15 @@ internal object Consent {
     private val toSend = agreement("$SEND|send (?:it|that|the message) to (.+?)|(?:text|message) (.+?)|(?:תשלח|תשלחי|שלח|שלחי) (?:ל ?|אל )(.+?)")
 
     private const val IT = "(?: (?:it|that|this|for it))?"
-    private const val PRESS = "(?:tap|press|confirm|approve)$IT|approved|looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תאשר|תאשרי|לאשר)(?: (?:את זה|על זה))?"
+    private const val PRESS = "(?:tap|press) the button|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ) על הכפתור|(?:tap|press|confirm|approve)$IT|approved|looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תאשר|תאשרי|לאשר)(?: (?:את זה|על זה))?"
     private const val KEEP = "(?:save|remember|keep)$IT|(?:תשמור|תשמרי|שמור|שמרי|לשמור|תזכור|תזכרי|לזכור)(?: את זה)?"
     private val toDelete = agreement("$PRESS|(?:delete|remove)$IT|(?:תמחק|תמחקי|למחוק)(?: את זה)?")
     /** Whether [speech] is only a yes to deleting something of Halo's own. "Keep it" and "send it" are none. */
     fun deletes(speech: String) = toDelete.matches(Names.words(speech).joinToString(" "))
+
+    private val toPress = agreement(PRESS)
+    /** Whether [speech] is only a yes to pressing the button that Halo asked about. */
+    fun presses(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))
 
     private val toKeep = agreement(KEEP)
     private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")
@@ -94,7 +98,7 @@ internal object Consent {
     private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
-        "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
+        "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
 
     /** The same for a no. */
     fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }

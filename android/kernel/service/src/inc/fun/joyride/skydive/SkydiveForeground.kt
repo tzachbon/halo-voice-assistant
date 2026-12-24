@@ -237,32 +237,37 @@ class SkydiveForeground : android.app.Service() {
 
     internal val asking get() = confirmation.waiting
     /** Whether a call or message was announced and can still be cancelled. */
-    internal val pending get() = spoken.pending
+    internal val pending get() = spoken.pending || agreeing != null
+    /** The question whose button Halo is about to press. Words that come now can still take the yes back. */
+    internal var agreeing: Question? = null
     /** Whether that is a call. */
     internal val calling get() = (spoken.next as? PhoneCommand)?.verb == "call"
     // Nothing came of what the user began to say, such as after a mute. It could have been a no.
     // Whatever is announced while they still talk is cancelled in the same way.
     private val unheard = object : Runnable {
         override fun run() {
-            if (spoken.pending) cancel()
+            if (pending) cancel()
             main.postDelayed(this, UNHEARD_MS)
         }
     }
     // How often the user began to talk. A press they agreed to waits for a look at the screen, and "no, wait" can come in between.
     private var talked = 0
+    private var talking = false
     /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
     internal fun spoke() {
         agreed = ""
         talked++
+        talking = true
         spoken.talking(true)
         main.removeCallbacks(unheard)
         main.postDelayed(unheard, UNHEARD_MS)
     }
     internal fun rested() {
         main.removeCallbacks(unheard)
+        talking = false
         spoken.talking(false)
     }
-    internal fun cancelPending() { if (active === this && spoken.pending) cancel() }
+    internal fun cancelPending() { if (active === this && pending) cancel() }
 
     /** What the user was asked, now that they said something. */
     internal fun question(): Question? {
@@ -280,7 +285,7 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         leaving = true
         if (card != null) answer(Card.Answer.NO)
-        if (!keep && (spoken.pending || looking > 0)) cancel()
+        if (!keep && (pending || looking > 0)) cancel()
         spoken.afterwards(sent = keep) { main.postDelayed({ if (leaving) end() }, peer?.linger ?: 0L) }
     }
 
@@ -511,9 +516,11 @@ class SkydiveForeground : android.app.Service() {
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
         }
-        // The model says so for a button that Android doesn't name.
-        if (!kind && !p.optBoolean("critical")) return false
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
+        // "Reply" opens a field or sends what is in it.
+        val sends = Critical.writes(label) && now.chat?.typed?.isBlank() != true
+        // The model says so for a button that Android doesn't name.
+        if (!kind && !sends && !p.optBoolean("critical")) return false
         val was = p.optString("row", row)
         // The user already agreed to exactly this message to this person, and Halo opened the chat for it. One complete reading of the chat
         // has to show both, and the button has to be in it. A key of the keyboard is not, and nobody knows what it does.
@@ -529,8 +536,9 @@ class SkydiveForeground : android.app.Service() {
         // Where Halo could not read all of the page, it only circles what stands there now.
         if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
         // Paying, deleting and everything else that Halo knows by name stays the user's, also after a yes.
-        if (button != null && button.known && (if (kind) Critical.writes(label) else true) && askToPress(p, window, button, now, row)) return true
-        if (why.isEmpty()) why = if (kind) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
+        // So does a named one that only the model knows, such as "Kaufen". Without a name it can be the arrow that sends.
+        if (button != null && button.known && (Critical.writes(label) || !kind && label.isEmpty()) && askToPress(p, window, button, now, row)) return true
+        if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
         handOver(button?.spot ?: Rect(), x, y, label, row)
         return true
     }
@@ -550,12 +558,17 @@ class SkydiveForeground : android.app.Service() {
         if (chat.window != button.window || chat.typed.isBlank()) return false
         // A button without a clear name could belong to a form, such as one with a card number.
         if (!Critical.writes(label) && chat.fields != 1) return false
-        if (now.texts.any { it.id == chat.window && (it.cut || it.priced) } || Critical.money(chat.typed)) return false
+        if (now.texts.any { it.id == chat.window && (it.cut || it.priced) } || Critical.money(chat.typed) || Critical.numbered(chat.typed)) return false
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(button.app ?: window.app, 0)).toString() }.getOrDefault(window.app)
         val to = chat.heading.orEmpty().replace(Regex("\\s+"), " ").trim().take(60).takeIf { it != chat.typed && it != label }.orEmpty()
         val height = titleHeight
         val point = points("click", p)
-        val act = { done: (Boolean) -> Unit ->
+        lateinit var question: Question
+        fun press(done: (Boolean) -> Unit) {
+            // The request ended, or the user took the yes back.
+            if (active !== this || agreeing !== question) { unmark.run(); return done(false) }
+            // The user can tap in the middle of a sentence, and the rest of it can be a no.
+            if (talking) { main.postDelayed({ press(done) }, 100); return }
             val before = talked
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
@@ -564,12 +577,9 @@ class SkydiveForeground : android.app.Service() {
                     val there = again?.buttons?.firstOrNull()
                     val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
+                    if (agreeing !== question || talked != before) return@post press(done)
                     unmark.run()
-                    if (talked != before) {
-                        Diary.note("agreed press skipped, because the user went on talking")
-                        say(Phrases.cancelled)
-                        done(false)
-                    } else if (!same) {
+                    if (!same) {
                         Diary.note("agreed press skipped, because the screen changed")
                         say(Phrases.screenChanged)
                         done(false)
@@ -582,7 +592,8 @@ class SkydiveForeground : android.app.Service() {
             }
         }
         why = "Halo asked the user first, and presses it itself after a yes"
-        ask(Phrases.press(app, to, chat.typed, label), Question(false, Consent.names(to), "The user said yes, and Halo pressed that button. Don't press it again.", act = act),
+        question = Question(false, Consent.names(to), "The user said yes, and Halo pressed that button. Don't press it again.", presses = true, act = ::press)
+        ask(Phrases.press(app, to, chat.typed, label), question,
             Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
         circled(button.spot, point[0].first, point[0].second)
         return true
@@ -645,10 +656,11 @@ class SkydiveForeground : android.app.Service() {
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
-        if (card != null) answer(Card.Answer.NO) else if (spoken.pending) cancel() else end()
+        if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 
     private fun cancel() {
+        agreeing = null
         spoken.cancel()
         confirmation.drop()
         requests++

@@ -622,6 +622,71 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** Another name for a button that Halo knows, or one that only the model knows. */
+    private fun name(old: String, new: String) = driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == old }.text = new }
+
+    /** Halo can't tell what a button in another language does, and the model said that it is critical. */
+    @Test fun aNamedButtonThatOnlyTheModelKnowsIsTheUsers() {
+        page()
+        name("Open", "Kaufen")
+        SystemClock.sleep(500)
+        val (x, y) = at("Kaufen")
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        say("get it")
+        waitFor("the handover") { handed("Kaufen") }
+        settled()
+        assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** It sends what is written, and opens a field when nothing is. */
+    @Test fun aReplyButtonIsAskedAboutWhenThereIsText() {
+        page()
+        name("Open", "Reply")
+        SystemClock.sleep(500)
+        next(tap("Reply"))
+        say("answer that")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$pressed", pressed.isEmpty())
+        say("no")
+        hears("Cancelled.")
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("") }
+        SystemClock.sleep(500)
+        next(tap("Reply"))
+        next("done" to "{}")
+        say("answer that")
+        waitFor("the press") { pressed.toList() == listOf("Open") }
+        assertNull(card())
+    }
+
+    private fun turn(what: String, said: String = "") = driver.runOnMainSync {
+        turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("transcript", said)))
+    }
+
+    /** The user can tap Send in the middle of a sentence. What they say to its end still counts. */
+    @Test fun liveWordsAfterATapTakeAPressBack() {
+        for ((words, sent) in listOf("no wait, say twenty minutes" to false, "thanks" to true)) {
+            pressed.clear()
+            said.clear()
+            page()
+            next(tap("Send"))
+            user("send it")
+            model("d-$words", "Send it")
+            shows()
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            turn("turn.created")
+            touch("Send")
+            gone()
+            SystemClock.sleep(3_000)
+            assertTrue("$pressed", pressed.isEmpty())
+            next("done" to "{}")
+            turn("turn.done", words)
+            if (sent) waitFor("the press") { pressed.toList() == listOf("Send") } else hears("Cancelled.")
+            settled()
+            assertEquals(if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
+        }
+    }
+
     /** Halo stopped on purpose, and can say so when the user asks. */
     @Test fun haloKnowsWhyItStopped() {
         page()

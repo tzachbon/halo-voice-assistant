@@ -45,6 +45,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
         private const val ACTION_MS = 5_000L
+        // Reading a slow page once more takes up to 12 seconds, and the user can still be talking.
+        private const val PRESS_MS = 20_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
     }
@@ -206,7 +208,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     private suspend fun go(question: Question) {
-        val shows = withTimeoutOrNull(ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+        if (question.presses) owner.agreeing = question
+        val shows = try {
+            withTimeoutOrNull(if (question.presses) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+        } finally { if (owner.agreeing === question) owner.agreeing = null }
+        if (shows == null && question.presses) owner.tell(Phrases.notPressed)
         if (shows != true) return
         delay(SETTLE_MS)
         work("${question.after} Do what is left of the request, if anything: $doing", null, doing)
@@ -237,11 +243,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         val closing = Consent.closes(said)
+        // "Thanks" while Halo is about to press takes nothing back.
+        if (owner.agreeing != null && !closing && (Consent.lets(said, line, call = false) || Consent.presses(said))) {
+            first?.cancel()
+            owner.rested()
+            return
+        }
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
-        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
+        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
-        val dropped = question == null && owner.dropped(said)
+        val dropped = question == null && !halted && owner.dropped(said)
         owner.rested()
         turn {
             if (dropped) {

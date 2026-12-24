@@ -136,6 +136,9 @@ class SkydiveWindows : AccessibilityService() {
         return SystemClock.uptimeMillis() <= end
     }
 
+    // In Chrome and most others, Samsung Internet and Firefox.
+    private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
+
     /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
     internal data class Chat(val window: Int, val typed: String, val heading: String?, /** How many fields that is. */ val fields: Int = 1)
 
@@ -147,7 +150,7 @@ class SkydiveWindows : AccessibilityService() {
             node.isVisibleToUser.also { seen ->
                 val text = node.text?.toString()?.trim().orEmpty()
                 // The address of a browser says where this goes, and nobody wrote it.
-                val address = node.viewIdResourceName?.substringAfterLast('/').orEmpty().let { "url" in it || "location_bar" in it }
+                val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
                 if (seen && node.isEditable && !address) { if (!node.isPassword && !node.isShowingHintText && text.isNotEmpty()) typed.add(text) }
                 else if (seen && text.isNotEmpty()) {
                     // A pinned message or someone in a group stands below the title.

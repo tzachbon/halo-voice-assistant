@@ -12,7 +12,7 @@ class CriticalTest {
             "Reserve a table", "Confirm transfer", "Reset all settings", "Book a table for two at eight", "Check out", "Transfer",
             // Such a word can stand anywhere in a short name.
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
-            "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase",
+            "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase", "Ready? Go to checkout", "Done? Tap to pay", "Sure? Permanently delete",
             "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
         for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "המשך ושלם", "סיים ושלם", "אישור ותשלום", "תשלום", "לביצוע תשלום", "לסיום הזמנה", "להתקשר", "כן, הסר", "כן, הזמן", "התקנה", "התקן"))
@@ -34,11 +34,11 @@ class CriticalTest {
 
     /** What people write in a chat or a list says nothing about the row it stands in. */
     @Test fun aRowIsNoButtonBecauseOfItsText() {
-        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"))) assertFalse("$row", Critical.of(row))
+        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"), listOf("Dana", "please buy milk for ₪20", "09:14"), listOf("Mom", "did you pay ₪50?"))) assertFalse("$row", Critical.of(row))
         for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"), listOf("Agree and pay", "₪89"), listOf("₪10", "Tap to pay"),
             listOf("Yes, delete", "3 items"), listOf("Permanently delete", "3 items"), listOf("Agree and pay", "89 ש״ח"), listOf("Agree and pay", "89 NIS"), listOf("Agree and pay", "89 euros"), listOf("Agree and pay", "₪89 / month"), listOf("Agree and pay", "CHF 89 incl. VAT"),
             listOf("Agree and pay", "$9.99 per month"), listOf("Agree and pay", "$9.99/week"), listOf("Agree and pay", "89 ₪ לחודש"), listOf("Agree and pay", "AED 89"), listOf("Agree and pay", "Visa 1234"), listOf("Tap to pay", "Visa 1234"),
-            listOf("Pay now?, Visa 1234"), listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
+            listOf("Pay now?, Visa 1234"), listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Subtotal ₪89", "Agree and pay"), listOf("Visa 1234", "Agree and pay"), listOf("Your order", "Agree and pay"), listOf("ההזמנה שלך", "המשך ושלם"), listOf("Your cart", "Go to checkout", "₪89"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
         for (search in listOf("how to delete instagram account", "where to buy milk", "Did you pay?")) assertFalse(search, Critical.of(search))
     }
 
@@ -71,8 +71,21 @@ class CriticalTest {
     @Test fun onlyAButtonThatSendsTextIsAskedAbout() {
         for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
         for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message")) assertFalse(label, Critical.writes(label))
-        for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח")) assertTrue(text, Critical.money(text))
-        for (text in listOf("", "50", "I owe you ₪50", "Dana Levi", "12:30", "3 items", "₪", "2 months")) assertFalse(text, Critical.money(text))
+        for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח", "US$50", "A$20", "R$ 50", "You send $50.00", "Amount $50", "Subtotal $45", "Grand total $45", "50 zł", "100 kr", "Rs 500", "USD50", "$", "₪", "I owe you ₪50", "100 דולר")) assertTrue(text, Critical.money(text))
+        for (text in listOf("", "50", "Dana Levi", "12:30", "3 items", "2 months", "Try again in 5 minutes")) assertFalse(text, Critical.money(text))
+    }
+
+    /** A field with only a number can hold an amount that the page doesn't name. */
+    @Test fun aNumberAloneCanBeAnAmount() {
+        for (typed in listOf("50", "1,234.50", "Dinner\n50")) assertTrue(typed, Critical.numbered(typed))
+        for (typed in listOf("", "Ten minutes late", "At 5 o'clock", "See you at 19:00")) assertFalse(typed, Critical.numbered(typed))
+    }
+
+    /** "Should I press the circled button?" */
+    @Test fun aYesToPressingIsOnlyThat() {
+        for (yes in listOf("yes", "yes, press it", "press it", "tap it", "press the button", "תלחץ", "ללחוץ", "כן, תלחצי על הכפתור")) assertTrue(yes, Consent.presses(yes))
+        for (other in listOf("", "no", "don't press it", "press the other button", "yes but not that one", "press it and pay")) assertFalse(other, Consent.presses(other))
+        for (no in listOf("don't press it", "no, don't press the button", "אל תלחץ")) assertTrue(no, Consent.declines(no))
     }
 
     /** A yes to deleting a workflow of Halo's own. */

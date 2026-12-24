@@ -251,6 +251,8 @@ class OverlayTest {
                 assertEquals(1f, cursor.alpha, 0f)
                 assertEquals(x, cursor.x + cursor.pivotX, .001f)
                 assertEquals(y, cursor.y + cursor.pivotY, .001f)
+                // Closing the page waits for a quiet screen, and the dots never stop.
+                (pointer.parent as android.view.ViewGroup).removeView(pointer)
             }
         }
     }

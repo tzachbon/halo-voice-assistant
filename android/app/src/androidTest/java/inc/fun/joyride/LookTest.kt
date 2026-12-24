@@ -85,15 +85,17 @@ class LookTest {
             fun tip() = pointer.all().filterIsInstance<ImageView>().first().let {
                 (it.translationX + it.pivotX) to (it.translationY + it.pivotY)
             }
+            // Not with onActivity, which waits for a quiet screen.
+            val driver = InstrumentationRegistry.getInstrumentation()
             lateinit var parked: Pair<Float, Float>
-            scenario.onActivity {
+            driver.runOnMainSync {
                 pointer.targetChanged(true)
                 parked = tip()
                 assertTrue(option("Arrow").isSelected)
                 ask("pointer | comet")
             }
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {}
-            scenario.onActivity {
+            driver.runOnMainSync {}
+            driver.runOnMainSync {
                 assertTrue(option("Comet").isSelected)
                 assertFalse(option("Arrow").isSelected)
                 assertEquals(parked.first, tip().first, .5f)
@@ -102,7 +104,7 @@ class LookTest {
             }
             assertEquals(Pointer.HALO, look.pointer)
             // Closing the page waits for a quiet screen too.
-            scenario.onActivity { (pointer.parent as ViewGroup).removeView(pointer) }
+            driver.runOnMainSync { (pointer.parent as ViewGroup).removeView(pointer) }
         }
     }
 }
