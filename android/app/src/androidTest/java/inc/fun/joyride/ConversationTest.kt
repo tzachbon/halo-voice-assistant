@@ -1578,7 +1578,7 @@ class ConversationTest {
         driver.runOnMainSync {
             found = conversation.let { all -> List(all.length(), all::getJSONObject) }.lastOrNull { it.optString("tool_call_id") == "c$call-$request" }?.getString("content")
         }
-        return found?.substringBefore(". Halo told the user: ")
+        return found?.substringBefore(". Halo told the user: ")?.substringBefore(", because ")
     }
     private fun result(request: Int, call: Int = 0): String {
         waitFor("the result of request $request") { told(request, call) != null }
@@ -2071,6 +2071,12 @@ class ConversationTest {
     private fun sending(act: () -> Unit) {
         sweep("stopped", act) {
             answers.clear()
+            // Halo asks about the changed message. Nobody agreed to that one.
+            if (card() != null) {
+                shows()
+                touch("Cancel")
+                gone()
+            }
             // Halo watches the button in its last circle, and those readings are not part of the next plan.
             if (inked()) {
                 onMain { page.removeAllViews() }
