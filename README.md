@@ -115,10 +115,11 @@ With every combination, Halo shows each text and WhatsApp message on a card and 
 You need JDK 21, Android SDK 37 and Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`, then run:
 
 ```sh
+cd android
 ./gradlew assembleDebug
 ```
 
-Install `app/build/outputs/apk/debug/app-debug.apk`. It appears as **Halo Dev**, next to a release install. See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, the code layout and releases.
+Install `android/app/build/outputs/apk/debug/app-debug.apk`. It appears as **Halo Dev**, next to a release install. See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, the code layout and releases.
 
 ## Help
 

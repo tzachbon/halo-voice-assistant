@@ -1,9 +1,9 @@
 Halo is a modified copy of Joyride (https://github.com/fundotinc/joyride),
 MIT License. See LICENSE. Not affiliated with OpenAI or fun.inc.
 
-The setup screens in app/src/main/java/inc/fun/joyride/art/SetupViews.kt are
+The setup screens in android/app/src/main/java/inc/fun/joyride/art/SetupViews.kt are
 adapted from nOS setup, Copyright 2026 Fun Limited Liability Company, under the
-Apache License 2.0. See app/src/main/assets/licenses/nos-setup.txt.
+Apache License 2.0. See android/app/src/main/assets/licenses/nos-setup.txt.
 
 The digital assistant registration and spoken replies are adapted from Freefall
 (https://github.com/colonelpanic8/freefall), used under the MIT License:

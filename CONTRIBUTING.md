@@ -10,15 +10,15 @@ Use JDK 21, Android SDK 37, and Build Tools 37.0.0 or 36.0.0. Set `JAVA_HOME` an
 
 ```sh
 git clone https://github.com/tzachbon/halo-voice-assistant.git
-cd halo-voice-assistant
+cd halo-voice-assistant/android
 ./gradlew assembleDebug
 ```
 
-Install `app/build/outputs/apk/debug/app-debug.apk`. Look for **Halo Dev** and **Halo Controls (Dev)**. The debug app has its own sign-in and can sit next to a release install.
+Install `android/app/build/outputs/apk/debug/app-debug.apk`. Look for **Halo Dev** and **Halo Controls (Dev)**. The debug app has its own sign-in and can sit next to a release install.
 
 ## Check your change
 
-CI runs these on every pull request:
+Run every `./gradlew` command in `android/`. CI runs these on every pull request:
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
@@ -43,11 +43,11 @@ The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServe
 
 | Path | Contents |
 |---|---|
-| `app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
-| `kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `app/` |
+| `android/app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
+| `android/kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `android/app/` |
 | `docs/` | The website (`index.html`) and developer notes |
 
-In `kernel/service/src/inc/fun/joyride/skydive/`:
+In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 
 | File | What it decides |
 |---|---|
@@ -73,8 +73,8 @@ Contributions are under the [MIT License](LICENSE).
 
 ## Release (maintainer)
 
-1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
-2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./scripts/release.sh`. It tests, signs and verifies.
-3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `app/build/outputs/apk/release/`.
+1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
+2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./android/scripts/release.sh`. It tests, signs and verifies.
+3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `android/app/build/outputs/apk/release/`.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.

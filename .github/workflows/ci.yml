@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: android
+
 concurrency:
   # A label must not stop the checks of a push, nor the other way around.
   group: ci-${{ github.ref }}-${{ github.event.label.name }}
@@ -63,6 +67,7 @@ jobs:
           cores: 2
           # The tests check that Halo's dots move.
           disable-animations: false
+          working-directory: android
           # The screen of a small phone, and a keyboard on it. The first line removes what avdmanager chose.
           pre-emulator-launch-script: |
             sed -i -E '/^hw\.(lcd\.(width|height|density)|keyboard|cpu\.ncore) *=/d' ~/.android/avd/test.avd/config.ini
@@ -86,6 +91,6 @@ jobs:
         with:
           name: device-test-report
           path: |
-            app/build/reports/androidTests/connected
-            device-tests.txt
-            screen-before.png
+            android/app/build/reports/androidTests/connected
+            android/device-tests.txt
+            android/screen-before.png

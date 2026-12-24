@@ -6,7 +6,7 @@ import java.io.File
 
 class ReleaseTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "CHANGELOG.md").exists() }
-    private val build = File(root, "app/build.gradle.kts").readText()
+    private val build = File(root, "android/app/build.gradle.kts").readText()
     private fun value(name: String) = Regex("\\b$name = \"?([^\"\\s]+)").find(build)!!.groupValues[1]
 
     @Test fun everyVersionHasItsNotes() {
@@ -17,7 +17,7 @@ class ReleaseTest {
     }
 
     @Test fun theAppCarriesItsLicenses() = listOf("LICENSE", "NOTICE").forEach {
-        assertEquals("Copy $it to the app's assets again", File(root, it).readText(), File(root, "app/src/main/assets/licenses/$it").readText())
+        assertEquals("Copy $it to the app's assets again", File(root, it).readText(), File(root, "android/app/src/main/assets/licenses/$it").readText())
     }
 
     @Test fun updatesStillInstall() = assertEquals("Another app ID is another app, so nobody would get updates", "dev.tzach.joyride", value("applicationId"))
