@@ -714,7 +714,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun shoot(): Bitmap? = shot { ax.takeScreenshot(Display.DEFAULT_DISPLAY, ax.mainExecutor, it) }
     /** The picture of the focused window alone. */
     @android.annotation.TargetApi(34)
-    private suspend fun window(): Bitmap? = shot { back -> ax.windows.firstOrNull { it.isFocused }?.let { ax.takeScreenshotOfWindow(it.id, ax.mainExecutor, back) } ?: back.onFailure(0) }
+    private suspend fun window(): Bitmap? = shot { back -> ax.windows.firstOrNull { it.isFocused }?.let { ax.takeScreenshotOfWindow(it.id, ax.mainExecutor, back) } ?: back.onFailure(AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR) }
         ?.copy(Bitmap.Config.ARGB_8888, false)
 
     private suspend fun shot(take: (AccessibilityService.TakeScreenshotCallback) -> Unit): Bitmap? = withTimeoutOrNull(3_000) {
