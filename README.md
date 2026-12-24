@@ -16,7 +16,7 @@ You need all of these:
 
 ## What it shares
 
-Read this before you install. What goes where depends on your two [providers](#providers), and only during a session.
+Read this before you install. What goes where depends on your two [providers](#providers). Your voice, screen, memory and day go out only during a session.
 
 | | Gets |
 |---|---|
@@ -25,6 +25,7 @@ Read this before you install. What goes where depends on your two [providers](#p
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
+- **Outside a session**, Halo contacts OpenAI when you sign in, and your server when you check it or list its models. When you try an online voice, its provider gets the sample sentence.
 - **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. The calendar needs your permission.
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.

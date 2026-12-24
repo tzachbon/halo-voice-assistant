@@ -16,5 +16,9 @@ class ReleaseTest {
         assertTrue("$notes has more than the 500 characters that stores allow", notes.readText().length <= 500)
     }
 
+    @Test fun theAppCarriesItsLicenses() = listOf("LICENSE", "NOTICE").forEach {
+        assertEquals("Copy $it to the app's assets again", File(root, it).readText(), File(root, "app/src/main/assets/licenses/$it").readText())
+    }
+
     @Test fun updatesStillInstall() = assertEquals("Another app ID is another app, so nobody would get updates", "dev.tzach.joyride", value("applicationId"))
 }
