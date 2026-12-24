@@ -473,6 +473,7 @@ class SkydiveForeground : android.app.Service() {
     private fun critical(method: String, p: JSONObject, window: SkydiveWindows.Target): Boolean {
         val touch = method == "click" || method == "draw" || method == "drag"
         // While Halo asks, nothing else happens on the screen.
+        if (card != null) why = "Halo is still waiting for the user's answer to its question"
         if (card != null) return method == "click" || method == "drag" || method == "draw" || method == "pinch" || method == "press_key" || method == "type_text"
         // The message or the chat may now be another one.
         if (method == "type_text" || method == "press_key") agreed = ""
@@ -482,14 +483,15 @@ class SkydiveForeground : android.app.Service() {
         if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
-        val granting = window.app == "com.android.settings"
-        val kind = now.buttons.any { it != null && (!it.known || Critical.of(it.texts) || granting && Critical.grants(it.texts.firstOrNull().orEmpty())) }
+        val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) }
+        if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
         if (method == "pinch") return kind
         val texts = now.texts
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
         if ((method == "draw" || method == "drag") && row.lines().any(Critical::slides)) {
             handed = true
+            why = "Halo leaves such a slider to the user"
             say(Phrases.yourSlider)
             return true
         }
@@ -522,10 +524,16 @@ class SkydiveForeground : android.app.Service() {
         Diary.note("critical ${if (kind) "named" else "flagged"}")
         // The list changed while the model was thinking, so this is not what it saw. The next picture lets it try again. A number can count down there.
         // Where Halo could not read all of the page, it only circles what stands there now.
-        if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true
+        if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
+        if (why.isEmpty()) why = if (kind) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
         handOver(button?.spot ?: Rect(), x, y, label, row)
         return true
     }
+
+    /** Why the last [dispatch] was refused, for the model and the log. Always one of Halo's own sentences, so nothing private is in it. */
+    internal var why = ""
+        private set
+    private fun refuse(reason: String, done: (Boolean) -> Unit) { why = reason; done(false) }
 
     /** Whether the last [dispatch] left the rest to the user, so the request ends there. */
     internal var handed = false
@@ -759,6 +767,7 @@ class SkydiveForeground : android.app.Service() {
     fun dispatch(method: String, p: JSONObject, done: (Boolean) -> Unit) {
         val began = SystemClock.uptimeMillis()
         handed = false
+        why = ""
         perform(method, p) { ok ->
             Diary.note("$method ${if (ok) "done" else "refused"} in ${SystemClock.uptimeMillis() - began} ms")
             done(ok)
@@ -778,11 +787,11 @@ class SkydiveForeground : android.app.Service() {
     private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
         if (active !== this) return done(false)
         observe()
-        val window = target ?: return done(false)
-        if (p.optLong("input_window", -1) != generation || w == 0) return done(false)
+        val window = target ?: return refuse("Android gives Halo no access to the window that is open", done)
+        if (p.optLong("input_window", -1) != generation || w == 0) return refuse("another window opened or the user touched the screen after the picture", done)
         // The panel changed on this thread while the tap was on its way.
-        if (missesPanel(method, p, panels)) return done(false)
-        if (critical(method, p, window)) return done(false)
+        if (missesPanel(method, p, panels)) return refuse("Halo's settings panel appeared or went away after the picture", done)
+        if (critical(method, p, window)) return refuse(why.ifEmpty { "a button is there that Halo always leaves to the user" }, done)
         if (method != "skydive_ink") {
             controls?.work()
             unmark.run()
@@ -795,9 +804,10 @@ class SkydiveForeground : android.app.Service() {
                     done(mark(p))
                 }
                 // Some apps send when a line break is typed at the end, and nobody said yes to that.
-                "type_text" -> done(SkydiveEditor.apply(ax, window, p.getString("text").trimEnd('\n', '\r')))
+                "type_text" -> if (SkydiveEditor.apply(ax, window, p.getString("text").trimEnd('\n', '\r'))) done(true)
+                    else refuse("no text field was ready for typing, or it is a password field, which is the user's", done)
                 "press_key" -> done(ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME))
-                else -> gesture!!.apply(method, p, w, h, done)
+                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
             }
         } catch (_: Exception) { done(false) }
     }

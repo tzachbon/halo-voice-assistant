@@ -84,7 +84,7 @@ internal class Skills(private val folder: File) {
         return runCatching {
             val dir = File(folder, name).apply { mkdirs() }
             // Write next to it first, so a full disk never leaves half a workflow.
-            val part = File(dir, "SKILL.md.part").apply { writeText(Skill(name, called, about, steps, workflow).file()) }
+            val part = File(dir, "SKILL.md.part").apply { writeText(Skill(name, called, about, steps.replace(Memory.unseen, ""), workflow).file()) }
             check(part.renameTo(File(dir, "SKILL.md")))
         }.isSuccess
     }

@@ -39,6 +39,8 @@ class HaloTest {
         assertEquals(listOf("B", "a b"), Memory.remember(listOf("A B", "B"), " a \n b "))
         assertNull(Memory.remember(emptyList(), " "))
         assertNull(Memory.remember(listOf("x".repeat(Memory.MAX_CHARS)), "y"))
+        // Nobody could see these on the card.
+        assertEquals(listOf("vegan"), Memory.remember(emptyList(), "ve\u200Bgan\uDB40\uDC41"))
         val notes = listOf("Never call before 9", "Never text Dana", "Call")
         assertEquals("Never text Dana", Memory.match(notes, "dana"))
         assertEquals("Call", Memory.match(notes, "call"))

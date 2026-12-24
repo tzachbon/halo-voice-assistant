@@ -7,6 +7,7 @@ import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Log
 import android.view.Display
+import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
@@ -41,6 +42,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         const val MARK_MS = 12_000L
         private const val ANSWER_MS = 45_000L
         private const val NOT_OFFERED = "done, but Halo did not offer that again, so go on"
+        private const val BLIND = "Halo could not see the screen"
+        private const val MOVED = "the page moved or changed after the picture"
         private const val ACTION_MS = 5_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
@@ -277,6 +280,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             try { body() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                // The user went on, so Halo closed that connection itself. The server did nothing wrong.
+                ensureActive()
                 val status = refusal(e)
                 mark("server request failed: " + e.javaClass.simpleName + (status?.let { " $it" } ?: ""))
                 owner.tell(if (plan) Phrases.planFailed(status) else when (status) {
@@ -315,13 +320,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             try { for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val before = owner.told
+                why = ""
                 val outcome = if (dropped) "skipped" else act(call, seen)
+                // Without it, the model could not tell the user what the problem was.
+                val reason = if (dropped) ", because an earlier action did not run" else if (why.isEmpty()) "" else ", because $why".also { mark("${ServerChat.known(call.name)} $outcome$it") }
                 // An answer ends the turn, but not before the rest of the same request ran.
                 if (outcome == "finished" || outcome == "stopped") over = true
                 said = outcome == "said"
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome.startsWith("failed") || outcome == "stopped" || outcome == "skipped") dropped = true
-                chat.result(call, if (owner.told == before) outcome else "$outcome. Halo told the user: ${owner.told}")
+                chat.result(call, outcome + reason + if (owner.told == before) "" else ". Halo told the user: ${owner.told}")
                 told++
             } } finally {
                 // An interrupted answer would otherwise make the server refuse the next request.
@@ -365,10 +373,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     } ?: throw IOException()
 
+    // Why the last action did not run, in one of Halo's own sentences. It is logged, so it never holds anything from the screen.
+    private var why = ""
+    private fun String.since(reason: String) = also { why = reason }
+
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
     private suspend fun act(call: ToolCall, seen: Picture?): String {
         val a = call.arguments
-        if (!call.complete) return "failed"
+        if (!call.complete) return "failed".since("something was missing in the call")
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
@@ -379,7 +391,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.observe()
                 if (seen == null) return "stopped".also { owner.tell(Phrases.cannotSee) }
                 // The next picture lets the model ask again.
-                if (outdated(seen.epoch, owner.generation)) return "skipped"
+                if (outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
                 "stopped"
             }
@@ -394,6 +406,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 workflow = it.title
                 "The steps of ${it.title}:\n${it.steps}"
             } ?: "There is no such workflow. Tell the user."
+            "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
             "open_app" -> {
@@ -429,8 +442,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** Every stroke is checked like a touch of its own, so the drawing stops when the window changes or the user touches it. */
     private suspend fun draw(strokes: JSONArray, seen: Picture?): String {
-        if (seen == null) return "failed"
-        if (seen.moves != moves) return "skipped"
+        if (seen == null) return "failed".since(BLIND)
+        if (seen.moves != moves) return "skipped".since(MOVED)
         if (strokes.length() !in 1..STROKES) return "failed, at most $STROKES strokes"
         for (i in 0 until strokes.length()) {
             val points = strokes.getJSONArray(i)
@@ -490,29 +503,30 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** The session refuses it when the window is no longer the one in the picture. */
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
-        if (seen == null) return "failed"
-        val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed" }
+        if (seen == null) return "failed".since(BLIND)
+        val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
-        if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped"
+        if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
         // Walking through a long page takes a while, so it is not done on the main thread.
-        val glance = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params).let { points ->
-            val height = owner.titleHeight
-            withContext(Dispatchers.Default) { ax.glance(points, height) }
-        } else null
+        val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
+        val height = owner.titleHeight
+        var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height) } }
         val now = glance?.texts
         // On a split screen, another app can take the place of the one in the picture while the focus stays where it is.
         if (now != null) {
             val x = params.optInt("x", params.optInt("from_x"))
             val y = params.optInt("y", params.optInt("from_y"))
-            if (owner.window(seen.texts, x, y) != owner.window(now, x, y)) return "skipped".also { mark("another window there") }
+            if (owner.window(seen.texts, x, y) != owner.window(now, x, y)) return "skipped".since("another window is in that place now")
         }
         // Also before the first tap. Only a clock beside it may run on.
         if (method != "click") counting = null
         else if (partly(seen, now!!)) {
             // A long page with a video in it never looks the same, so there the second try goes through as well.
             val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
-            if (!same(seen, params.getInt("x"), params.getInt("y")) && place != counting) return "skipped".also { counting = place }
+            if (!same(seen, params.getInt("x"), params.getInt("y")) && place != counting) return "skipped".since(MOVED).also { counting = place }
             counting = null
+            // Comparing took a while, and another button can stand there by now.
+            glance = withContext(Dispatchers.Default) { ax.again(glance!!, points!!) }
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))
@@ -522,22 +536,22 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // A download can count on forever, so the second try goes through. A critical button still needs the exact row.
                 // It has to be the same place. A model hits it within a few pixels.
                 val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32} $words"
-                if (!counts || place != counting) return "skipped".also { counting = place.takeIf { counts }; mark("changed there") }
+                if (!counts || place != counting) return "skipped".since("what stands there changed after the picture").also { counting = place.takeIf { counts } }
             }
             counting = null
         }
-        val ok = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
+        val ran = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.
                 if (method == "draw") done.invokeOnCancellation { owner.lift() }
                 owner.glance = glance
                 owner.dispatch(method, params) { if (done.isActive) done.resume(it) }
             }
-        } == true
+        }
         // The next point needs a new picture. Typing can move things too, such as search results.
         if (moving) moves++
         // The rest waits for the answer, and what Halo handed over is the user's.
-        return if (ok) "done" else if (owner.carding || owner.handed) "stopped" else "failed"
+        return if (ran == true) "done" else (if (owner.carding || owner.handed) "stopped" else "failed").since(if (ran == null) "the app took too long" else owner.why)
     }
 
     /** After Halo [acted], an app can still be opening, which is worth waiting for. */

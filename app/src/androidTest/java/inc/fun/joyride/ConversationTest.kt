@@ -61,6 +61,8 @@ class ConversationTest {
     private val acts = CopyOnWriteArrayList<String>()
     /** What reached the server. */
     private val asked = CopyOnWriteArrayList<String>()
+    /** What the model learned about its last actions. */
+    @Volatile private var results = ""
     private val answers = LinkedBlockingQueue<() -> JSONObject>()
     @Volatile private var hearing: Listener.Events? = null
     @Volatile private var textArrives = true
@@ -105,6 +107,7 @@ class ConversationTest {
         override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
             val messages = body.getJSONArray("messages")
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
+            results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
             asked.add(last.getJSONObject(0).getString("text"))
             assertEquals("A request without a picture", 2, last.length())
             // Any other error here would end the whole run, and not only this test.
@@ -460,6 +463,23 @@ class ConversationTest {
         assertFalse("$said", "The old answer." in said)
     }
 
+    /** Halo closes that connection itself, so nobody may hear that the server failed. */
+    @Test fun liveTalkingOverARequestIsNoServerProblem() {
+        answers.add {
+            SystemClock.sleep(1_500)
+            throw java.net.SocketException()
+        }
+        user("what is on the screen")
+        model("d1", "Describe the screen")
+        waitFor("the first request") { asked.size == 1 }
+        next("reply" to """{"text":"It is ten."}""")
+        user("no, what time is it")
+        model("d2", "Tell the time")
+        hears("It is ten.")
+        settled()
+        assertFalse("$said", Phrases.serverFailed.english in said)
+    }
+
     /** The real connection code, up to the point where it needs an account. */
     @Test fun liveVoiceWithoutASignInEndsTheSession() {
         SystemClock.sleep(1_000)
@@ -561,6 +581,22 @@ class ConversationTest {
         waitFor("the circle") { inked() }
         settled()
         assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Halo stopped on purpose, and can say so when the user asks. */
+    @Test fun haloKnowsWhyItStopped() {
+        page()
+        next(tap("Pay now"))
+        say("pay for it")
+        waitFor("the handover") { handed("Pay now") }
+        next("about_halo" to "{}")
+        next("reply" to """{"text":"I leave paying to you."}""")
+        say("what was the problem")
+        hears("I leave paying to you.")
+        for (part in listOf("stopped, because Halo always leaves a button like that to the user", "# What Halo can do", "Vision and intelligence: Self-hosted", "tap stopped, because"))
+            assertTrue("$part in $results", part in results)
+        assertFalse(results, "example.invalid" in results || "what was the problem" in results)
         assertTrue("$pressed", pressed.isEmpty())
     }
 

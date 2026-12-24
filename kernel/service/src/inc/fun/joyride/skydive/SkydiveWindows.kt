@@ -160,13 +160,18 @@ class SkydiveWindows : AccessibilityService() {
     /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends. */
     internal class Glance(val texts: List<Texts>, val buttons: List<Button?>, val chat: Chat?)
 
-    /** All of it within [READ_MS]. An app can answer slowly, so this does not belong on the main thread. */
+    /** Each part within [READ_MS]. An app can answer slowly, so this does not belong on the main thread. */
     internal fun glance(points: List<Pair<Int, Int>>, height: Int): Glance {
-        val end = SystemClock.uptimeMillis() + READ_MS
-        val buttons = points.map { (x, y) -> button(x, y, end) }
-        val chat = buttons.firstOrNull { it != null && Critical.sends(it.label) }?.window?.let { chat(it, height, end) }
-        return Glance(texts(end), buttons, chat)
+        val texts = texts()
+        // The buttons come last, because they decide, and reading a long page takes seconds.
+        val buttons = points.map { (x, y) -> button(x, y) }
+        val window = buttons.firstOrNull { it != null && Critical.sends(it.label) }?.window ?: return Glance(texts, buttons, null)
+        val chat = chat(window, height, SystemClock.uptimeMillis() + READ_MS)
+        return Glance(texts, points.map { (x, y) -> button(x, y) }, chat)
     }
+
+    /** [before] with the buttons that are there now. What it said about a chat is too old to send something. */
+    internal fun again(before: Glance, points: List<Pair<Int, Int>>) = Glance(before.texts, points.map { (x, y) -> button(x, y) }, null)
 
     /** All text on the screen with its place, from the top window down. Never logged. */
     internal fun texts(end: Long = SystemClock.uptimeMillis() + READ_MS): List<Texts> {
@@ -195,30 +200,44 @@ class SkydiveWindows : AccessibilityService() {
             if (!sends || x < at.right - at.width() / 5 || y < at.bottom - at.height() * 45 / 100) return null
             return Button("Send", Rect(at.right - at.width() / 5, at.bottom - at.height() * 45 / 100, at.right, at.bottom))
         }
-        var found: AccessibilityNodeInfo? = null
+        class Spot(val node: AccessibilityNodeInfo, val inside: Spot?)
+        val pressable = mutableListOf<Spot>()
+        var found: Spot? = null
         var size = Long.MAX_VALUE
         var labelled: AccessibilityNodeInfo? = null
-        val open = ArrayDeque(listOfNotNull(window.root))
+        val root = window.root
+        val app = root?.packageName?.toString()
+        val open = ArrayDeque(listOfNotNull(root?.let { Spot(it, null) }))
         // It can be any button.
         val unknown = Button("", Rect(), window.id, known = false)
         while (open.isNotEmpty()) {
-            val node = open.removeLast()
+            val spot = open.removeLast()
+            val node = spot.node
             node.getBoundsInScreen(at)
             if (!at.contains(x, y) || !node.isVisibleToUser) continue
             val area = at.width().toLong() * at.height()
-            if (node.isClickable && area <= size) { found = node; size = area }
+            if (node.isClickable) pressable.add(spot)
+            if (node.isClickable && area <= size) { found = spot; size = area }
             if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) labelled = node
             for (i in 0 until node.childCount) {
-                node.getChild(i)?.let(open::add)
+                node.getChild(i)?.let { open.add(Spot(it, spot)) }
                 if (SystemClock.uptimeMillis() > end) return unknown
             }
         }
         if (SystemClock.uptimeMillis() > end) return unknown
-        val button = found ?: labelled ?: return null
+        // A bar with Pay can lie over a list. Android doesn't say which of the two gets the touch, so the critical one counts.
+        val around = generateSequence(found) { it.inside }.toSet()
+        for (other in pressable) if (other !in around) {
+            val texts = label(other.node, end) ?: return unknown
+            if (!Critical.users(texts, app)) continue
+            other.node.getBoundsInScreen(at)
+            return Button(texts.joinToString(" "), at, window.id, texts = texts, app = app)
+        }
+        val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
         val texts = label(button, end) ?: return unknown
-        return Button(texts.joinToString(" "), at, window.id, texts = texts)
+        return Button(texts.joinToString(" "), at, window.id, texts = texts, app = app)
     }
 
     /** Null when the app did not say it in time. */

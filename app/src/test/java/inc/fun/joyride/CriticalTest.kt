@@ -13,9 +13,9 @@ class CriticalTest {
             // Such a word can stand anywhere in a short name.
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
             "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase",
-            "Confirm and pay with Google Pay", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
+            "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
-        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "כן, הסר", "כן, הזמן", "התקנה", "התקן"))
+        for (label in listOf("שלח", "שליחה", "לתשלום", "אישור תשלום", "בצע תשלום", "המשך לתשלום", "הסר חשבון", "הזמן 2 פריטים", "שריין שולחן", "אשר העברה", "אישור מחיקה", "הזמן שולחן", "קבע תור", "המשך ושלם", "סיים ושלם", "אישור ותשלום", "תשלום", "לביצוע תשלום", "לסיום הזמנה", "להתקשר", "כן, הסר", "כן, הזמן", "התקנה", "התקן"))
             assertTrue(label, Critical.of(label))
     }
 
@@ -34,16 +34,17 @@ class CriticalTest {
 
     /** What people write in a chat or a list says nothing about the row it stands in. */
     @Test fun aRowIsNoButtonBecauseOfItsText() {
-        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"))) assertFalse("$row", Critical.of(row))
+        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"))) assertFalse("$row", Critical.of(row))
         for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"), listOf("Agree and pay", "₪89"), listOf("₪10", "Tap to pay"),
             listOf("Yes, delete", "3 items"), listOf("Permanently delete", "3 items"), listOf("Agree and pay", "89 ש״ח"), listOf("Agree and pay", "89 NIS"), listOf("Agree and pay", "89 euros"), listOf("Agree and pay", "₪89 / month"), listOf("Agree and pay", "CHF 89 incl. VAT"),
-            listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
+            listOf("Agree and pay", "$9.99 per month"), listOf("Agree and pay", "$9.99/week"), listOf("Agree and pay", "89 ₪ לחודש"), listOf("Agree and pay", "AED 89"), listOf("Agree and pay", "Visa 1234"), listOf("Tap to pay", "Visa 1234"),
+            listOf("Pay now?, Visa 1234"), listOf("Yes, delete", "This can't be undone"), listOf("Yes, pay now", "Visa 1234"), listOf("Total ₪89", "Agree and pay"), listOf("Order now and get it by tomorrow", "₪89"))) assertTrue("$row", Critical.of(row))
         for (search in listOf("how to delete instagram account", "where to buy milk", "Did you pay?")) assertFalse(search, Critical.of(search))
     }
 
     @Test fun ordinaryButtonsAreHalos() {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר"))
+            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy.
         val began = System.nanoTime()
@@ -55,6 +56,9 @@ class CriticalTest {
     @Test fun givingAnAppAccessIsTheUsers() {
         for (label in listOf("Allow", "Allow restricted settings", "Activate this device admin app", "אישור")) assertTrue(label, Critical.grants(label))
         for (label in listOf("", "Turn on Bluetooth", "Don't allow", "Deny", "Display", "Not allowed")) assertFalse(label, Critical.grants(label))
+        for (app in listOf("com.android.settings", "com.samsung.accessibility")) assertTrue(app, Critical.users(listOf("Allow", "Halo Controls"), app))
+        for (app in listOf("com.example.browser", null)) assertFalse("$app", Critical.users(listOf("Allow"), app))
+        assertTrue(Critical.users(listOf("Pay"), null))
     }
 
     /** Only these can be the button for a WhatsApp message that the user agreed to. */

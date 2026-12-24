@@ -10,7 +10,9 @@ internal data class Button(val label: String, val spot: Rect,
     /** False when the app answered too slowly to say what stands there. */
     val known: Boolean = true,
     /** The texts that [label] was put together from. */
-    val texts: List<String> = listOf(label))
+    val texts: List<String> = listOf(label),
+    /** The app that the window belongs to. On a split screen it is not always the focused one. */
+    val app: String? = null)
 
 /** The text of one window. */
 internal class Texts(val id: Int, private val window: Rect, private val all: List<Pair<Rect, String>>,
@@ -72,13 +74,13 @@ internal object Critical {
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
         "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
         "הזמן" to "שלי שלך שנותר הנותר עבר שעבר", "הזמיני" to "", "הסר" to "", "הסרה" to "", "הסרת" to "", "להסיר" to "", "איפוס" to "", "אשר" to "", "אשרי" to "", "שריין" to "",
-        "התקשר" to "", "התקשרי" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
+        "התקשר" to "", "התקשרי" to "", "להתקשר" to "", "לחייג" to "", "תשלום" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     // Such as "Total ₪89", "89 ש״ח" or "3 items".
     private val amounts = words("total nis ils usd eur gbp chf dollar dollars euro euros pound pounds month year incl vat shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
     private val belongs = words("a an the this your my all")
     // In front of such a word these make it a noun.
-    private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio speed כל מה זה")
+    private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio speed כל מה זה אמצעי אמצעיי פרטי שיטת היסטוריית")
     // A text that begins with one of these is a question or a search, such as "How to delete an account".
     private val asking = words("how what why when where who which did does do can could should is are איך מה למה מתי איפה מי האם")
     // At the start these count at any length, such as "Transfer $500 to Dana Levi from my checking account".
@@ -88,7 +90,7 @@ internal object Critical {
     // More can follow these, such as "Place order with Visa".
     private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
         "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
-        "להזמין|להזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
+        "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
@@ -104,19 +106,32 @@ internal object Critical {
 
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
+        // A chat can be one text: "Mom, Did you pay?, 09:14".
+        texts.singleOrNull()?.split('?')?.filter(String::isNotBlank)?.takeIf { it.size > 1 }?.let { return of(it.flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
         // A price or a number beside the name doesn't make it a row.
         val named = texts.filterNot { text -> Names.words(text).filter { it.any(Char::isLetter) }.all(amounts::contains) }
-        return named.size == 1 && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) }
+        // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
+        return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
-    private val granting = words("allow activate אישור לאשר לאפשר")
+    private val granting = words("allow permit activate אישור לאשר לאפשר")
     /** Whether a button in Android's settings lets an app do more. */
     fun grants(label: String) = Names.words(label).firstOrNull() in granting
 
+    // Samsung keeps its accessibility page in an app of its own.
+    private val settings = setOf("com.android.settings", "com.samsung.accessibility")
+    /** Whether a button with these [texts] in [app] is the user's. */
+    fun users(texts: List<String>, app: String?) = of(texts) || app in settings && grants(texts.firstOrNull().orEmpty())
+
+    // "Agree and pay with Google Pay" is a button at any length.
+    private val joined = words("pay buy order send")
+    /** "ושלם" is "and pay". */
+    private fun and(word: String) = word.removePrefix("ו").takeIf { it != word && (it in verbs || it in loose) } ?: word
+
     private fun of(label: String, anywhere: Boolean): Boolean {
         // An amount says nothing about what the button does.
-        val all = Names.words(label).filter { it.any(Char::isLetter) }
+        val all = Names.words(label).filter { it.any(Char::isLetter) }.map(::and)
         // "Slide to pay" pays.
         val slider = all.firstOrNull() in sliding
         // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.
@@ -134,6 +149,7 @@ internal object Critical {
             begin == "check out" || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
             does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
+            anywhere && words[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||
             anywhere && short && words[0] !in asking && (words.any(verbs::contains) ||
                 (1 until words.size).any { i -> does(i) && words[i] !in doubtful && words[i - 1] !in naming })
     }

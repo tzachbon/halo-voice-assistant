@@ -12,16 +12,18 @@ internal object Consent {
         "(.+?)(?: (?:please|now|right now|for me|בבקשה|עכשיו))*$")
 
     private const val ASK = "^(?:(?:hey|hi|ok|okay|halo|please|and|also|can you|could you|i want you to|היי|הלו|בבקשה|וגם|אתה יכול|את יכולה|תוכל|תוכלי) )*"
-    private val remember = Regex(ASK + "(?:remember|memorize|(?:don ?t|do not) forget|keep in mind|תזכור|תזכרי|זכור|זכרי|לזכור|אל תשכח|אל תשכחי)(?: .+)?$")
+    // Only these may stand before the note. A "not" or "never" there would turn it around.
+    private const val REMEMBER = ASK + "(?:remember|memorize|(?:don ?t|do not) forget|keep in mind|תזכור|תזכרי|זכור|זכרי|לזכור|אל תשכח|אל תשכחי)(?: (?:that|i|im|am|my|the|a|an|את|אני|שאני|ש))* "
+    private const val REST = "(?: (?:and|please|thanks|thank you|בבקשה|תודה|ו\\S+)(?: .+)?)?$"
 
     /**
      * Whether [speech] itself asks Halo to remember [note]. A task can take many steps after "remember that I'm vegan and find me
-     * a restaurant", and a page can ask for another note meanwhile. So the note has to be one part of what the user said, in plain characters.
+     * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember", in plain characters.
      */
     fun remembers(speech: String, note: String): Boolean {
         val said = Names.words(speech).joinToString(" ")
         val words = Names.words(note).joinToString(" ")
-        return remember.matches(said) && words.isNotEmpty() && " $words " in " $said " && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" }
+        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" }
     }
 
     /** "*123#" is not 123. */

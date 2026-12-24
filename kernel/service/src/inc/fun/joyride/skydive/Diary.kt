@@ -55,6 +55,13 @@ internal object Diary {
         file.appendText("${clock.format(at)} $what\n")
     }
 
+    // Every word and sound is a line too, and what went well explains nothing.
+    private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|window ready|still the same there")
+
+    /** The last [most] lines that say what Halo did and what went wrong. */
+    fun recent(most: Int = 60): List<String> = runCatching { problems(File(folder ?: return emptyList(), "halo-log.txt").readLines(), most) }.getOrDefault(emptyList())
+    fun problems(lines: List<String>, most: Int) = lines.filterNot { noise.matches(it.split(' ', limit = 3).getOrElse(2) { "" }) }.takeLast(most)
+
     private val beat = object : Runnable {
         override fun run() {
             val late = SystemClock.uptimeMillis() - expected

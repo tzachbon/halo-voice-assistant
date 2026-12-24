@@ -49,6 +49,26 @@ class ChatLoginTest {
         assertTrue(response.startsWith("HTTP/1.1 302 Found"))
     }
 
+    /** Another app on the phone can connect first and send almost nothing. */
+    @Test fun aSlowConnectionDoesNotKeepTheBrowserOut() = runBlocking {
+        val browser = CompletableDeferred<android.net.Uri>()
+        val result = async(Dispatchers.IO) {
+            runCatching { ChatLogin(context).login(openBrowser = { uri, _ -> browser.complete(uri); true }, awaitReturn = { throw StopBeforeExchange() }) }.exceptionOrNull()
+        }
+        val state = requireNotNull(withTimeout(5_000) { browser.await() }.getQueryParameter("state"))
+        val slow = Socket("127.0.0.1", 1455)
+        val drip = launch(Dispatchers.IO) { runCatching { while (isActive) { slow.getOutputStream().write('x'.code); delay(200) } } }
+        try {
+            val response = withContext(Dispatchers.IO) { Socket("127.0.0.1", 1455).use { socket ->
+                socket.soTimeout = 8_000
+                socket.getOutputStream().write("GET /auth/callback?state=$state&code=sample HTTP/1.1\r\n\r\n".toByteArray())
+                socket.getInputStream().bufferedReader().readText()
+            } }
+            assertTrue(response, response.startsWith("HTTP/1.1 302"))
+            assertTrue(withTimeout(5_000) { result.await() } is StopBeforeExchange)
+        } finally { drip.cancel(); slow.close() }
+    }
+
     private class StopBeforeExchange : Exception()
 
     private fun callback(autoReturn: Boolean, denied: Boolean = false, switching: Boolean = false) = runBlocking {

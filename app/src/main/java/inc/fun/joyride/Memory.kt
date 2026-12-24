@@ -34,7 +34,9 @@ internal class Memory(context: Context) {
         // Every note is sent with every session, so keep the total small.
         const val MAX_CHARS = 3_000
 
-        fun clean(text: String) = text.replace(Regex("\\s+"), " ").trim()
+        /** Nobody can see these on a card, so they are never saved. */
+        val unseen = Regex("[\\p{Cf}\\x{E0100}-\\x{E01EF}]")
+        fun clean(text: String) = text.replace(unseen, "").replace(Regex("\\s+"), " ").trim()
 
         fun remember(notes: List<String>, raw: String): List<String>? {
             val note = clean(raw)
