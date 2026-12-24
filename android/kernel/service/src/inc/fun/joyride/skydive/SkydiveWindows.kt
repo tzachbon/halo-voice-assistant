@@ -21,7 +21,7 @@ class SkydiveWindows : AccessibilityService() {
         // The most that Halo reads of one window.
         private const val NODES = 800
         // An app that is busy answers slowly, once for every node. What Halo can't read in this time belongs to the user.
-        private const val READ_MS = 3_000L
+        internal const val READ_MS = 3_000L
         var instance: SkydiveWindows? = null
             private set
         private const val NO_FOCUS = "nothing has the focus"

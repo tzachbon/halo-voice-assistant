@@ -20,7 +20,7 @@ Read this before you install. What goes where depends on your two [providers](#p
 
 | | Gets |
 |---|---|
-| **Vision and intelligence** | What you ask for as text (ChatGPT's voice can put it in its own words, or answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, and what Halo says itself, such as matching contact names |
+| **Vision and intelligence** | What you ask for as text (ChatGPT's voice can put it in its own words, or answer small talk itself), a picture of your screen for each step, with messages and anything else on it, a list of the buttons and fields on it with their names, Halo's memory, your workflows, the facts about your day, and what Halo says itself, such as matching contact names |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, and everything Halo says, including names, messages and answers about your screen |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 
@@ -28,7 +28,7 @@ Read this before you install. What goes where depends on your two [providers](#p
 - **Outside a session**, Halo contacts OpenAI when you sign in, and your server when you check it or list its models. When you try an online voice, its provider gets the sample sentence.
 - **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. The calendar needs your permission.
 
-Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
+Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture, and can be in the list of buttons and fields that goes with it. Halo leaves out every field that the app marks as a password.
 
 When the phone reads aloud, Halo prefers an online voice if there is a good one, because it sounds more natural. That voice's provider gets the text. To keep it on the phone, choose a voice without “online” under **Settings → Phone's voice** for each language you use, and for English, which Halo falls back to. If you set up a voice server, it still gets the English text until you choose **Use my phone's voice** under **Settings → Providers**.
 
@@ -104,7 +104,7 @@ Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** twice
 
 **ChatGPT** uses your plan and its limits, not an API key. As the voice, it listens and talks at the same time, so you can interrupt Halo. OpenAI doesn't list Hebrew for it.
 
-**Your own server** needs an OpenAI-compatible `/chat/completions` API and a model that accepts pictures and tools. Enter its `https` address, such as `https://example.com/v1`, and your API key. **Check and choose a model** reads the names from the server. Pictures of your screen go there, so use one you trust. Requests may cost money there. Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
+**Your own server** needs an OpenAI-compatible `/chat/completions` API and a model that accepts pictures and tools. Enter its `https` address, such as `https://example.com/v1`, and your API key. **Check and choose a model** reads the names from the server. Pictures of your screen and the names of the buttons and fields on it go there, so use one you trust. Requests may cost money there. Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
 
 **A self-hosted voice** means your phone listens. A voice server can read English instead of the phone, for example [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). Any server with OpenAI's `/audio/speech` works, if it can answer with `pcm`: 24 kHz, 16-bit, mono. The phone reads other languages, such as Hebrew, and everything when the server can't be reached. You can't interrupt this voice by talking.
 

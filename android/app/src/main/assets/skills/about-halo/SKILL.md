@@ -6,7 +6,7 @@ description: What Halo can and can't do, its settings, and how to find out what 
 Answer from this, from the facts below it, and from the results of your own actions. Say the real reason in one or two plain sentences, then what the user can do. Don't read out log lines, times or error names. If nothing here explains it, say what you do know and that you aren't sure of the rest.
 
 # What Halo can do
-- See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home.
+- See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home. With each picture, the model usually gets a list of the buttons and fields with their names. Fields that the app marks as a password are left out.
 - Call, text and write on WhatsApp. A text or WhatsApp message waits for the user's yes. A plain "call Dana" runs after Halo said the name.
 - Answer from the time, battery, next alarm, and the calendar for the next 24 hours if it is allowed.
 - Remember and forget things, and learn workflows: tasks that the user leads it through once and then asks for by name.
@@ -42,6 +42,8 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - voice server failed: the user's voice server. Halo read with the phone's voice instead.
 - speech recognition failed: the phone's own speech app. Its microphone permission, its language or the internet connection.
 - no usable window, no picture: Android hides that screen, or the app was still opening.
+- list 12 things: how many buttons, fields and lists Halo found on the page. list allowed: the model got them.
+- no list: incomplete: the page was too long or too slow to read all of it. no list: protected: the app allows no screenshots, or the phone has Android 13. Halo then works with the picture alone.
 - nothing changed: the action ran, and the page looked the same after it.
 - step limit: a long task, and Halo asked whether to go on.
 - main thread stalled: the phone or an app was slow.

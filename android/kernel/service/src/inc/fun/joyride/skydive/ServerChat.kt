@@ -14,20 +14,21 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
     val complete get() = ServerChat.fields(name).all { it == "message" || text(it).isNotEmpty() }
 }
 
-/** The conversation with an OpenAI-compatible server. Only the newest picture is kept. */
+/** The conversation with an OpenAI-compatible server. Only the newest picture and list are kept. */
 internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
     class Refused(val status: Int) : IOException()
 
     private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PROMPT + briefing))
 
-    /** The request to send for [text] and the screen as a base64 JPEG. */
-    fun ask(text: String, picture: String?): JSONObject {
+    /** The request to send for [text], the screen as a base64 JPEG and the [list] of what is on it. */
+    fun ask(text: String, picture: String?, list: String? = null): JSONObject {
         for (i in 0 until messages.length()) (messages.getJSONObject(i).opt("content") as? JSONArray)?.let { parts ->
-            if (parts.length() > 1) parts.remove(1)
+            while (parts.length() > 1) parts.remove(1)
         }
         // ponytail: a long session forgets its oldest turns. Summarize them if people miss that.
         while (messages.length() > MOST || (messages.length() > 1 && messages.getJSONObject(1).optString("role") != "user")) messages.remove(1)
         val parts = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        if (!list.isNullOrEmpty()) parts.put(JSONObject().put("type", "text").put("text", list))
         if (picture != null) parts.put(JSONObject().put("type", "image_url")
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         messages.put(JSONObject().put("role", "user").put("content", parts))

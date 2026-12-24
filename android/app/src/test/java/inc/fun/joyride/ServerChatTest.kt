@@ -28,6 +28,21 @@ class ServerChatTest {
         assertFalse(body.contains("secret-key"))
     }
 
+    /** Names on an earlier screen are as private as its picture, and the numbers would aim at something else. */
+    @Test fun onlyTheNewestListIsSent() {
+        val chat = chat()
+        chat.ask("Open the clock", "OLD", "1 button \"Earlier\"")
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "tap", """{"x":1,"y":2}""")}]}""")).forEach { chat.result(it, "done") }
+        fun parts(body: JSONObject) = body.getJSONArray("messages").let { all -> List(all.length(), all::getJSONObject) }
+            .filter { it.getString("role") == "user" }.map { it.getJSONArray("content").let { parts -> List(parts.length(), parts::getJSONObject) } }
+        val (first, second) = parts(chat.ask("The screen now.", "NEW", "1 button \"Later\""))
+        assertEquals(listOf("Open the clock"), first.map { it.optString("text") })
+        assertEquals(listOf("text", "text", "image_url"), second.map { it.getString("type") })
+        assertEquals("1 button \"Later\"", second[1].getString("text"))
+        // An empty part would make some servers refuse the request.
+        for (none in listOf(null, "")) assertEquals(listOf("text", "image_url"), parts(chat.ask("Again", "NEW", none)).last().map { it.getString("type") })
+    }
+
     @Test fun aPlainAnswerIsAReplyButNotesNextToActionsAreNot() {
         assertEquals("It is ten.", chat().read(answer("""{"content":"It is ten."}""")).single().let { assertEquals("reply", it.name); it.arguments.getString("text") })
         assertEquals(listOf("go_back"), chat().read(answer("""{"content":"Going back","tool_calls":[${call("a", "go_back", "")}]}""")).map { it.name })

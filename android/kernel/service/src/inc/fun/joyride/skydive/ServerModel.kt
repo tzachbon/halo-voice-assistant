@@ -49,7 +49,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val OPENING_MS = 8_000L
     }
 
-    private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>, val at: Long)
+    /** [list] is null when Halo could not read all of the page, or the app allows no screenshots. */
+    internal class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>, val at: Long,
+        val list: ScreenList?)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val live = Look(owner).voice == Provider.CHATGPT
@@ -309,7 +311,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data, seen?.list?.text)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
@@ -576,8 +578,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // Before the picture, so a change in between makes Halo look again instead of tapping something else.
             // A long page takes a while to walk through, and nothing else on the main thread may wait for it.
             val at = SystemClock.uptimeMillis()
-            val texts = if (epoch < 0) emptyList() else withContext(Dispatchers.Default) { ax.texts() }
-            val shot = if (epoch < 0) null else shoot()
+            val (texts, list) = if (epoch < 0) emptyList<Texts>() to null else withContext(Dispatchers.Default) {
+                val until = at + SkydiveWindows.READ_MS
+                ax.texts(until) to ScreenReader.read(ax, until)
+            }
+            // Both pictures at once, because the second one only tells whether the list may be sent.
+            val (shot, sendable) = if (epoch < 0) null to false else coroutineScope {
+                val allowed = async { list != null && ScreenReader.sendable(ax, list.window) }
+                shoot() to allowed.await()
+            }
             if (shot != null) {
                 val (width, height) = captureSize(shot.width, shot.height)
                 val (small, data) = withContext(Dispatchers.Default) {
@@ -585,7 +594,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at)
+                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at, list.takeIf { sendable })
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)
