@@ -153,9 +153,9 @@ class ConversationTest {
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
                 override fun speak(text: String) = said.add(text)
-                override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
+                override fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?): Boolean {
                     said.add(line)
-                    turns!!.read(line, told)
+                    turns!!.read(line, message, told)
                     // It says the first half at once, and the rest a moment later.
                     val text = if (misread && told != null) "Something about that?" else line
                     talk("turn.created")
@@ -716,6 +716,24 @@ class ConversationTest {
         assertTrue(acts.isEmpty())
     }
 
+    /** The words can arrive in the same moment as the tap, before Halo has announced anything. */
+    @Test fun liveWordsRightAfterATapStopAText() {
+        for ((words, sent) in listOf("no, wait" to false, "" to false, "thanks" to true)) {
+            acts.clear()
+            said.clear()
+            liveTextDana()
+            turn("turn.created")
+            val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+            driver.runOnMainSync {
+                assertTrue(send.performClick())
+                turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", words)))
+            }
+            if (sent) hears("Sent.") else hears("Cancelled.")
+            settled()
+            assertEquals(words, if (sent) listOf("sms 0501111111 I'm late") else emptyList<String>(), acts.toList())
+        }
+    }
+
     /** The microphone hears a voice. The service tells much later that the user talks. */
     private fun voice() = SkydiveForeground.active!!.run {
         heard(DoubleArray(5))
@@ -918,7 +936,7 @@ class ConversationTest {
     private lateinit var page: LinearLayout
 
     /** A page with a message, three buttons and one that has only a picture. */
-    private fun page() {
+    private fun page(typed: String = "Ten minutes late") {
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         var activity: MainActivity? = null
         waitFor("the page's app") {
@@ -931,7 +949,7 @@ class ConversationTest {
             page = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(40, 160, 200, 0)
-                addView(EditText(activity).apply { setText("Ten minutes late") })
+                addView(EditText(activity).apply { setText(typed) })
                 for (name in listOf("Send", "Open", "Pay now", "")) addView(Button(activity).apply {
                     text = name
                     setOnClickListener { pressed.add(name) }
@@ -1632,6 +1650,45 @@ class ConversationTest {
         waitFor("the handover") { handed("Reply") }
         settled()
         assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Without a text "Reply" only opens a field. A Send in the same place can still send a picture. */
+    @Test fun aSendUnderOrOverAReplyIsTheUsers() {
+        for (above in listOf("Send", "Reply")) {
+            pressed.clear()
+            said.clear()
+            page("")
+            driver.runOnMainSync {
+                for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+                page.addView(android.widget.FrameLayout(page.context).apply {
+                    addView(Button(context).apply { text = "Send"; elevation = if (above == "Send") 20f else 0f; setOnClickListener { pressed.add("Send") } }, 400, 200)
+                    addView(Button(context).apply { text = "Reply"; elevation = if (above == "Reply") 20f else 0f; setOnClickListener { pressed.add("Reply") } }, android.widget.FrameLayout.LayoutParams(300, 160, android.view.Gravity.CENTER))
+                })
+            }
+            SystemClock.sleep(800)
+            next(tap("Reply"))
+            say("reply to it")
+            waitFor("the handover") { handed("Send") }
+            settled()
+            assertNull(card())
+            assertTrue("$above $pressed", pressed.isEmpty())
+        }
+    }
+
+    /** Both fingers of a zoom can stay on a wide button, and lifting them presses it. */
+    @Test fun aZoomOnAReplyWithTextIsRefused() {
+        page()
+        driver.runOnMainSync {
+            for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+            page.addView(Button(context).apply { text = "Reply"; setOnClickListener { pressed.add("Reply") } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 200))
+        }
+        SystemClock.sleep(800)
+        next("zoom" to at("Reply").let { (x, y) -> """{"x":$x,"y":$y,"in":true}""" })
+        next("done" to "{}")
+        say("zoom in on that")
+        waitFor("the refusal") { "left" in results || "leaves" in results }
+        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 

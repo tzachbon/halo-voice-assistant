@@ -191,7 +191,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private var current: String? = null
 
     /** A line of Halo's that the voice model reads now. */
-    private class Reading(val line: String, val told: (Boolean) -> Unit) {
+    private class Reading(val line: String, val message: Boolean, val told: (Boolean) -> Unit) {
         var said = ""
         var cut = false
         // Changes when the user or the voice model begins or ends a sentence.
@@ -205,7 +205,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
         /** Whether all of it was said and it can be answered. Text arrives before its sound, so the end of a short question is no sooner than [soon]. */
         val over get() = covered && (soon == null || open || cut)
         /** Nothing was said yet that could turn it around. */
-        fun holds(ended: Boolean) = covered || open && (asks(line, said, true) ?: !(ended && denies(said)))
+        fun holds(ended: Boolean) = covered || open && (asks(true) ?: !(ended && denies(said)))
+        /** A note can end like the question about a message, and nobody has heard it before its end. */
+        fun asks(ended: Boolean) = if (message) asks(line, said, ended) else false
     }
     private var reading: Reading? = null
     // The line that was just read. More words after it can turn it around, such as "or should I cancel?".
@@ -218,13 +220,16 @@ internal class LiveTurns(private val asking: () -> Boolean,
     /** Whether the voice model must not be heard, because it still reads a question that was already answered by touch. */
     val quiet get() = reading?.cut == true
 
-    /** Reads one of Halo's own [line]s aloud. [told] learns whether the user really heard it. */
-    fun read(line: String, told: ((Boolean) -> Unit)? = null) {
-        if (quiet) { held.add { read(line, told) }; return }
+    /**
+     * Reads one of Halo's own [line]s aloud. [told] learns whether the user really heard it. It learns so again with each further word after news.
+     * [message]: it asks whether to send a message, so a yes can come before its end.
+     */
+    fun read(line: String, message: Boolean = false, told: ((Boolean) -> Unit)? = null) {
+        if (quiet) { held.add { read(line, message, told) }; return }
         last = null
         if (told != null) {
             val before = reading
-            val mine = Reading(line, told).also { reading = it }
+            val mine = Reading(line, message, told).also { reading = it }
             before?.told?.invoke(false)
             later(8_000L + line.length * 100L) { finish(mine, mine.open) }
         }
@@ -249,11 +254,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if ('?' in text && greeted && !quiet) asked()
         val mine = reading ?: return last?.let {
             it.said += text
-            if (!it.holds(kind != "text")) {
-                // A question is closed now. News can go on, and the time to cancel it begins after its last word.
-                if (it.question) last = null
-                it.told(false)
-            }
+            val holds = it.holds(kind != "text")
+            // A question is closed now. News can go on, and the time to cancel it begins after its last word, also after a harmless "now".
+            if (it.question && !holds) last = null
+            if (!holds || !it.question && Names.words(text).isNotEmpty()) it.told(holds)
             // Only a question stays open after its sentence.
             if (kind == "turn.done" && last === it && !it.question) last = null
         } ?: Unit
@@ -263,7 +267,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             opens(mine, false)
             if (reading !== mine || !mine.covered) return
             // The user can answer a question while its last word is still playing.
-            if (!mine.question) later(TAIL_MS) { if (mine.covered) finish(mine, true) }
+            if (!mine.question) mine.said.let { all -> later(TAIL_MS) { if (mine.said == all) finish(mine, true) } }
             else if (mine.over && mine.said.trimEnd().endsWith("?")) finish(mine, true)
             return
         }
@@ -275,7 +279,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     /** The user can say yes as soon as they know who gets what. Anything but the rest of the question after that can turn it around. */
     private fun opens(mine: Reading, ended: Boolean) {
-        val asks = asks(mine.line, mine.said, ended) ?: if (ended && denies(mine.said)) false else return
+        val asks = mine.asks(ended) ?: if (ended && denies(mine.said)) false else return
         if (mine.open) { if (!asks) finish(mine, false) }
         else if (!asks) mine.soon = null
         else if (mine.soon == null) {
