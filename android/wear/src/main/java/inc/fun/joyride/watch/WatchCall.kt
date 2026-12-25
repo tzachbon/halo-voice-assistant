@@ -72,9 +72,10 @@ class WatchCall : Service() {
         /** Whether this is surely the user: a PIN or pattern, unlocked now, and a watch that locks when it is taken off. */
         fun secure(context: Context): Boolean {
             val keyguard = context.getSystemService(KeyguardManager::class.java)!!
-            // Google's name for it on the Pixel Watch. A watch that doesn't say so could stay unlocked on a table.
-            val locks = runCatching { Settings.Global.getInt(context.contentResolver, "wrist_detection_auto_locking_enabled", 0) }.getOrDefault(0)
-            return keyguard.isDeviceSecure && !keyguard.isDeviceLocked && locks == 1
+            // Google's name for it on the Pixel Watch, and the one in Android's source. A watch that says neither could stay unlocked on a table.
+            val locks = listOf("wrist_detection_auto_locking_enabled", "wear_wrist_detection_auto_locking_enabled")
+                .mapNotNull { runCatching { Settings.Global.getInt(context.contentResolver, it) }.getOrNull() }
+            return keyguard.isDeviceSecure && !keyguard.isDeviceLocked && locks.isNotEmpty() && locks.all { it == 1 }
         }
     }
 
@@ -92,6 +93,13 @@ class WatchCall : Service() {
     // The user's own mute on the watch. Whatever the phone says, the microphone stays off until they undo it here.
     private var mute = false
     private var phoneMuted = false
+    // What the phone wants last.
+    private var listens = false
+    private var speaks = false
+    private fun sound() {
+        hears = listens && !mute
+        peer?.sound(mic = hears, speaker = speaks || mute)
+    }
     private var wifi: ConnectivityManager.NetworkCallback? = null
     @Volatile private var answered = false
 
@@ -103,6 +111,8 @@ class WatchCall : Service() {
         try { startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) } catch (e: RuntimeException) {
             Log.w("Halo", "No microphone: " + e.javaClass.simpleName)
             show(Shown("", getString(R.string.needs_microphone)))
+            // Nothing began, so the end has nothing to say.
+            closed = true
             stopSelf()
             return START_NOT_STICKY
         }
@@ -142,10 +152,15 @@ class WatchCall : Service() {
     private suspend fun fastNetwork() {
         val networks = getSystemService(ConnectivityManager::class.java)!!
         val got = CompletableDeferred<Network>()
-        val mine = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(network: Network) { got.complete(network) } }
-        wifi = mine
+        val mine = object : ConnectivityManager.NetworkCallback() {
+            // Not before Android has checked it. A Wi-Fi with a login page would carry no call.
+            override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
+                if (now.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) got.complete(network)
+            }
+        }
         networks.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), mine)
+        wifi = mine
         val network = withTimeoutOrNull(WIFI_MS) { got.await() }
         // One that comes later must not take over a call that already runs.
         if (network == null) freeNetwork() else networks.bindProcessToNetwork(network)
@@ -158,7 +173,7 @@ class WatchCall : Service() {
         networks.unregisterNetworkCallback(mine)
     }
 
-    private val noVoice = Runnable { end(getString(R.string.no_voice)) }
+    private val noVoice = Runnable { end(getString(if (answered) R.string.no_voice else R.string.no_phone)) }
 
     /** Finds the phone and reads what it says until the end. On a thread of its own. */
     private fun connect() {
@@ -166,7 +181,10 @@ class WatchCall : Service() {
             val phones = Tasks.await(Wearable.getCapabilityClient(this).getCapability(PHONE, CapabilityClient.FILTER_REACHABLE), OPEN_S, TimeUnit.SECONDS).nodes
             val phone = phones.firstOrNull { it.isNearby } ?: phones.firstOrNull() ?: return over(getString(R.string.no_phone))
             val client = Wearable.getChannelClient(this).also { this.client = it }
-            val channel = Tasks.await(client.openChannel(phone.id, PATH), OPEN_S, TimeUnit.SECONDS).also { this.channel = it }
+            val opening = client.openChannel(phone.id, PATH)
+            // One that opens too late would keep the phone waiting for its first message.
+            opening.addOnSuccessListener { if (closed) client.close(it) }
+            val channel = Tasks.await(opening, OPEN_S, TimeUnit.SECONDS).also { this.channel = it }
             val from = Tasks.await(client.getInputStream(channel), OPEN_S, TimeUnit.SECONDS)
             val out = Tasks.await(client.getOutputStream(channel), OPEN_S, TimeUnit.SECONDS)
             // The user can have stopped it while the phone was looked for.
@@ -186,8 +204,8 @@ class WatchCall : Service() {
             Log.w("Halo", "No phone: " + e.javaClass.simpleName)
             over(gone)
         } finally {
-            // After the last message was written, which [end] waits for.
-            if (closed) channel?.let { client?.close(it) }
+            // Once there is a stream, [end] closes it after the last message.
+            if (closed && to == null) channel?.let { client?.close(it) }
         }
     }
     /** Without a word from the phone, Halo's switch there is off, or Halo isn't there. */
@@ -213,8 +231,9 @@ class WatchCall : Service() {
             }
             "send" -> runCatching { JSONObject(message.optString("data")) }.getOrNull()?.let { peer?.send(it) }
             "sound" -> {
-                hears = message.optBoolean("mic") && !mute
-                peer?.sound(mic = hears, speaker = message.optBoolean("speaker"))
+                listens = message.optBoolean("mic")
+                speaks = message.optBoolean("speaker")
+                sound()
             }
             "state" -> {
                 val state = message.optString("name")
@@ -253,10 +272,8 @@ class WatchCall : Service() {
     internal fun mute(on: Boolean) {
         mute = on
         if (!on) phoneMuted = false
-        if (on) {
-            hears = false
-            peer?.sound(mic = false, speaker = true)
-        }
+        // Also when it goes off. The phone says nothing new if it was not muted itself.
+        sound()
         tell("mute") { put("on", on) }
         show(Shown(shown.state, shown.line, shown.card, on))
     }
