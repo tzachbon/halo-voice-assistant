@@ -7,6 +7,8 @@ android {
     dependenciesInfo { includeInApk = false }
     // Package native libraries unchanged so builds match with or without the NDK.
     packaging.jniLibs.keepDebugSymbols += "**/*.so"
+    // The voice on the phone is offered only on 64-bit phones, and this file is 18 MB.
+    packaging.jniLibs.excludes += "lib/armeabi-v7a/libsherpa-onnx-jni.so"
     defaultConfig {
         applicationId = "dev.tzach.joyride"
         minSdk = 33
@@ -53,6 +55,8 @@ dependencies {
     implementation("androidx.browser:browser:1.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
+    // Not on Maven. gradle/verification-metadata.xml pins the exact file.
+    implementation("com.k2fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("junit:junit:4.13.2")

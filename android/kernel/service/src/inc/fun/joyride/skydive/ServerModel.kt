@@ -52,9 +52,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>, val at: Long)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val live = Look(owner).voice == Provider.CHATGPT
+    private val voice = Look(owner).voice
+    private val live = voice == Provider.CHATGPT
     private val plan = Look(owner).brain == Provider.CHATGPT
-    private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
+    private val ears = when (voice) {
+        Provider.CHATGPT -> Outside.now.live(owner, this)
+        Provider.PHONE -> Outside.now.own(owner, this)
+        Provider.SELF -> Outside.now.ears(owner, this)
+    }
     private lateinit var chat: ServerChat
     private var wanted = false
     private var task: Job? = null
@@ -78,6 +83,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val status = refusal(e)
                 if (status != null) Diary.note("live voice refused: $status")
                 owner.end(when {
+                    e is PhoneEars.NoRoom -> "Your phone has too little free memory for its own voice right now. Close some apps and try again."
                     !live -> "Could not start. Check Settings → Providers."
                     status == 401 -> "ChatGPT didn't accept your sign-in. Open Settings → Switch account."
                     status == 429 -> "Your ChatGPT plan has no voice time left right now."
@@ -223,6 +229,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun heard(text: String, said: String) {
         mark("text ready")
         failures = 0
+        if (voice == Provider.PHONE && owner.unsure(said)) {
+            // The card stays, and from here only a tap counts.
+            mark("not a clear yes")
+            spoke = true
+            missed()
+            if (wanted) ears.listen(language(), switching)
+            return
+        }
         spoke = false
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
@@ -238,7 +252,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
         val closing = Consent.closes(said)
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
-        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
+        val certain = voice != Provider.PHONE || Consent.certain(said)
+        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !certain || !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && owner.dropped(said)
@@ -252,7 +267,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             } else if (question != null && question.refused(said)) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
-            } else if (question != null && question.agreed(said)) {
+            } else if (question != null && certain && question.agreed(said)) {
                 // The server has no part in this, so it cannot change who or what.
                 first?.cancel()
                 go(question)
@@ -392,7 +407,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (seen == null) return "stopped".also { owner.tell(Phrases.cannotSee) }
                 // The next picture lets the model ask again.
                 if (outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
-                run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
+                // Without the words, Halo asks before a call too. The Hebrew model on the phone mixes up names, and can lose a "don't".
+                run(command(call.name, "who", if (call.name == "call") "" else "message"), heard.takeIf { voice != Provider.PHONE || Consent.certain(it) })
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.

@@ -10,7 +10,7 @@ Halo is a modified copy of [Joyride](https://github.com/fundotinc/joyride), itse
 
 You need all of these:
 
-- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need no sign-in.
+- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. The voice can also run **on your phone**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need no sign-in.
 - **Android 13 or later** on an ARM phone, 32-bit or 64-bit.
 - **To be fine with an experiment.** Halo has been tried on one phone so far. It can misunderstand you or tap the wrong thing. OpenAI doesn't document the ways Halo uses a ChatGPT plan, so it can change or block them at any time.
 
@@ -23,9 +23,10 @@ Read this before you install. What goes where depends on your two [providers](#p
 | **Vision and intelligence** | What you ask for as text (ChatGPT's voice can put it in its own words, or answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, and what Halo says itself, such as matching contact names |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, and everything Halo says, including names, messages and answers about your screen |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
+| **Voice: on this phone** | Nobody. Models inside Halo turn your voice into text, and the phone's own voices read aloud without internet. Your words as text still go to vision and intelligence |
 
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
-- **Outside a session**, Halo contacts OpenAI when you sign in, and your server when you check it or list its models. When you try an online voice, its provider gets the sample sentence.
+- **Outside a session**, Halo contacts OpenAI when you sign in, your server when you check it or list its models, and Hugging Face when you download the voice for your phone. When you try an online voice, its provider gets the sample sentence.
 - **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. The calendar needs your permission.
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
@@ -93,7 +94,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 
 ## Providers
 
-Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** twice. You can mix them. A change counts from the next session, and Halo can't make it for you.
+Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** twice, and for the voice also **On this phone**. You can mix them. A change counts from the next session, and Halo can't make it for you.
 
 | Vision and intelligence | Voice | You need |
 |---|---|---|
@@ -101,12 +102,15 @@ Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** twice
 | Self-hosted | ChatGPT | The sign-in and your server |
 | ChatGPT | Self-hosted | The sign-in. A voice server is optional |
 | Self-hosted | Self-hosted | Your server. A voice server is optional |
+| Either one | On this phone | What that one needs, and a 314 MB download over Wi-Fi |
 
 **ChatGPT** uses your plan and its limits, not an API key. As the voice, it listens and talks at the same time, so you can interrupt Halo. OpenAI doesn't list Hebrew for it.
 
 **Your own server** needs an OpenAI-compatible `/chat/completions` API and a model that accepts pictures and tools. Enter its `https` address, such as `https://example.com/v1`, and your API key. **Check and choose a model** reads the names from the server. Pictures of your screen go there, so use one you trust. Requests may cost money there. Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
 
 **A self-hosted voice** means your phone listens. A voice server can read English instead of the phone, for example [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). Any server with OpenAI's `/audio/speech` works, if it can answer with `pcm`: 24 kHz, 16-bit, mono. The phone reads other languages, such as Hebrew, and everything when the server can't be reached. You can't interrupt this voice by talking.
+
+**The voice on this phone** listens in English and Hebrew without internet, and no sound leaves the phone. It needs a 64-bit phone with about 6 GB of memory or more. Halo downloads fixed versions of [Parakeet 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) for English, [zipformer2-66m-streaming-he](https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he) for Hebrew, Whisper tiny to tell the two apart, and Silero VAD to notice speech, and checks each file before it loads it. The phone reads aloud, only with voices that work without internet, so install one for each language you use. Hebrew is clearly weaker than English and often gets names wrong. It can also miss a “לא”, so tapping the card is the safe way. With this voice, the only spoken Hebrew yes is a plain “כן”. After anything less clear, the card stays and only a tap counts. Halo asks before every call that you ask for in Hebrew. You can't interrupt this voice by talking.
 
 With every combination, Halo shows each text and WhatsApp message on a card and reads it to you. It goes out only after your yes. A tap counts at any time, also before Halo is done reading. A spoken yes counts only after the whole question was read. After your yes, Halo says who it calls or texts and waits. It also waits while you talk, and cancels after 10 seconds of that, and if it can't say that, it doesn't run. It asks before calls too, except after a plain “call Dana”. You can answer aloud or on the card, in English or Hebrew. The model can't change the call or text you said yes to. For WhatsApp, Halo opens the chat with that message, and the model then presses Send. Halo presses it only when the chat shows that name and that message. Otherwise it asks again, or leaves Send to you. If ChatGPT's voice changes, adds or leaves out a word of a question, only a tap on the card counts. A question with an emoji, a minus or a sign such as “<” always needs a tap. A number it says as a word isn't checked, so look at the card when the number matters.
 

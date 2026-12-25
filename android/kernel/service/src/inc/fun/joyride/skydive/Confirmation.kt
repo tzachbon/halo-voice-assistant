@@ -42,6 +42,9 @@ internal class Confirmation(private val now: () -> Long) {
     /** Whether the next thing the user says answers a question. */
     val waiting get() = open != null && now() - since < ANSWER_MS
 
+    /** Whether [speech] would be a yes to the open question. It stays open. */
+    fun agrees(speech: String) = waiting && open?.agreed(speech) == true
+
     /** The user said something, so this question is over either way. */
     fun take(): Question? = open?.takeIf { now() - since < ANSWER_MS }.also { drop() }
 

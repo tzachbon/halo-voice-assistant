@@ -74,6 +74,17 @@ internal object Consent {
         return names.any { said == Names.words(it).joinToString(" ") && dial(it) == dial(speech) }
     }
 
+    private val hebrew = Regex("\\p{InHebrew}")
+    private val plain = setOf("כן", "בבקשה", "תודה", "רבה")
+    /**
+     * Whether [speech] can be a yes when the small Hebrew model on the phone wrote it down. It can lose a "no", so "yes, but don't send"
+     * could become "yes, send". So in Hebrew only a bare yes counts, with nothing in it that a lost word could have turned around.
+     */
+    fun certain(speech: String) = !hebrew.containsMatchIn(speech) || Names.words(speech).all(plain::contains)
+
+    /** Whether [speech] may have been meant as a yes, although it is not [certain]. */
+    fun unsure(speech: String) = !certain(speech) && Names.words(speech).firstOrNull() == "כן"
+
     private val goodbye = Regex("^(?:(?:ok|okay|thanks|thank you|please|אוקיי|אוקי|תודה|טוב) )*(?:(?:close|stop|exit|goodbye|good bye|bye)(?: now)? halo|" +
         "close|goodbye|good bye|bye|bye bye|(?:תסגור|תסגרי|סגור|סגרי|תעצור|ביי|להתראות) (?:את )?(?:halo|הלו|היילו)|" +
         "תיסגר|תיסגרי|תסגור|תסגרי|סגור|ביי|ביי ביי|להתראות)(?: (?:please|thanks|thank you|בבקשה|תודה))*$")

@@ -50,6 +50,8 @@ class ConversationTest {
     /** Tests whose name starts with "live" talk through GPT-Live's events. */
     @get:Rule val name = TestName()
     private val live get() = name.methodName.startsWith("live")
+    /** The ones that start with "own" use the voice on the phone. Only its words are made up. */
+    private val own get() = name.methodName.startsWith("own")
     private val real get() = name.methodName.startsWith("liveVoiceWithoutASignIn")
     @Volatile private var turns: LiveTurns? = null
     /** GPT-Live says Halo's next question in its own words. */
@@ -132,7 +134,7 @@ class ConversationTest {
             enabled = true
         }
         Look(context).run {
-            voice = if (live) Provider.CHATGPT else Provider.SELF
+            voice = if (live) Provider.CHATGPT else if (own) Provider.PHONE else Provider.SELF
             if (name.methodName.startsWith("plan")) brain = Provider.CHATGPT
         }
         val direct = Outside().live
@@ -157,11 +159,8 @@ class ConversationTest {
                 override fun cut() = turns!!.cut()
                 override fun close() { hearing = null }
             } },
-            ears = { _, events -> object : Ears {
-                override fun listen(language: String, switch: Boolean) { hearing = events }
-                override fun cancel() { hearing = null }
-                override fun close() { hearing = null }
-            } },
+            ears = { _, events -> assertFalse("The phone's recognizer can send sound out", own); heard(events) },
+            own = { _, events -> assertTrue(own); heard(events) },
             voice = { _, _, _, started, finished, _, _ -> object : LabelSpeech.Speaker {
                 override fun detect(text: String, done: (Guess?) -> Unit) = done(null)
                 override fun speak(words: Words, id: String, online: Boolean): Boolean {
@@ -209,6 +208,12 @@ class ConversationTest {
             .put("type", "function").put("function", JSONObject().put("name", name).put("arguments", arguments)) })))))
     private fun next(vararg calls: Pair<String, String>) { answers.add { answer(*calls) } }
 
+    private fun heard(events: Listener.Events) = object : Ears {
+        override fun listen(language: String, switch: Boolean) { hearing = events }
+        override fun cancel() { hearing = null }
+        override fun close() { hearing = null }
+    }
+
     private fun say(text: String) {
         waitFor("Halo to listen") { hearing != null }
         driver.runOnMainSync {
@@ -240,6 +245,40 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
         // The server had no say after the question.
         assertEquals(1, asked.size)
+    }
+
+    @Test fun ownABareHebrewYesSends() {
+        textDana()
+        say("כן")
+        waitFor("the text") { acts.toList() == listOf("sms 0501111111 I'm late") }
+        assertEquals(1, asked.size)
+    }
+
+    /** It could have been "yes, but don't send", so nothing is sent and the card waits for a tap. */
+    @Test fun ownAnUnclearHebrewYesNeedsATap() {
+        for (words in listOf("כן, אבל לשלוח", "כן, תשלח", "לשלוח")) {
+            said.clear()
+            textDana()
+            say(words)
+            waitFor("the request for a tap") { Phrases.needsTap.english in said || Phrases.needsTap.hebrew in said }
+            assertNotNull(words, card())
+            settled()
+            assertTrue(words, acts.isEmpty())
+            // The question is over, so this is a new request.
+            next("done" to "{}")
+            say("no")
+            gone()
+        }
+        // The model never got those words as a request. Only "text Dana" and the "no" reached it.
+        assertTrue("$asked", asked.none { "לשלוח" in it || "תשלח" in it })
+    }
+
+    @Test fun ownAHebrewCallIsAlwaysAQuestion() {
+        next("call" to """{"who":"שירה"}""")
+        say("תתקשר לשירה")
+        shows()
+        settled()
+        assertTrue(acts.isEmpty())
     }
 
     @Test fun aNoSendsNothing() {

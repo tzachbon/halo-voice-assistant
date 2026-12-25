@@ -236,6 +236,8 @@ class SkydiveForeground : android.app.Service() {
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
     internal val asking get() = confirmation.waiting
+    /** Whether [speech] sounds like a yes, but the model on the phone could have lost a "no" in it. */
+    internal fun unsure(speech: String) = asking && (Consent.unsure(speech) || !Consent.certain(speech) && confirmation.agrees(speech))
     /** Whether a call or message was announced and can still be cancelled. */
     internal val pending get() = spoken.pending
     /** Whether that is a call. */
