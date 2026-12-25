@@ -668,6 +668,22 @@ class ConversationTest {
         assertTrue(asked.last(), "Draw a horse" in asked.last() && first !in asked.last())
     }
 
+    @Test fun liveAnEarlyFailedLaunchSurvivesItsOwnTranscript() {
+        mapsAvailable = false
+        next("open_app" to """{"name":"Google Maps"}""")
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("early", "Open my navigation app")
+        hears(Phrases.noApp("Google Maps").english)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Open my navigation app"}}""")) }
+        mapsAvailable = true
+        user("Search for it")
+        model("web", "Search the web for Google Maps")
+        hears("Opening Maps")
+        assertEquals(listOf("open Google Maps", "open Google Maps"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
     @Test fun liveMapsDrawingReturnAndLocalSearch() {
         user("Enter Google Maps")
         hears("Opening Maps")
