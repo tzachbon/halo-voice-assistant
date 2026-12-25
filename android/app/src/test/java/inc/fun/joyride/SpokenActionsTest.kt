@@ -59,6 +59,21 @@ class SpokenActionsTest {
         assertFalse("did two" in log)
     }
 
+    /** The user said yes to a text. The voice can add words to "Texting Dana", and that changes nothing about it. */
+    @Test fun whatTheUserAgreedToRunsAlsoWhenItWasNotReadAsWritten() {
+        actions.add("a", line("one"), agreed = true) { log.add("did one") }
+        read(false)
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        advance(1)
+        assertEquals(listOf("say one", "did one"), log)
+        actions.add("b", line("two"), agreed = true) { log.add("did two") }
+        read(false)
+        assertTrue(actions.cancel())
+        advance(60_000)
+        assertFalse("did two" in log)
+    }
+
     @Test fun anActionThatCouldNotBeReadNeverRuns() {
         actions.add("a", line("one")) { log.add("did one") }
         actions.add("b", line("two")) { log.add("did two") }

@@ -400,7 +400,8 @@ class SkydiveForeground : android.app.Service() {
             // The user went on while this waited for its turn.
             if (asked.current) reading = line
             if (asked.current) read(line) { read ->
-                if (reading === line) reading = null
+                // A yes can count before the last words, and a tap then still cuts those.
+                if (reading === line && !(read && peer?.reading == true)) reading = null
                 // Also when only a tap counts, such as after a mute.
                 if (active === this && card === mine && !timed) { timed = true; expire(SystemClock.uptimeMillis() + Confirmation.ANSWER_MS) }
                 if (active === this && asked.current) {
@@ -482,8 +483,6 @@ class SkydiveForeground : android.app.Service() {
 
     /** What stands beside a point of the picture. */
     internal fun row(texts: List<Texts>, x: Int, y: Int) = if (w == 0) "" else Texts.row(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
-    /** The window under a point of the picture. */
-    internal fun window(texts: List<Texts>, x: Int, y: Int) = if (w == 0) null else Texts.window(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
     /** The points of the screen that decide whether a touch may happen. */
     internal fun points(method: String, p: JSONObject): List<Pair<Int, Int>> {
         if (w == 0) return emptyList()
@@ -536,6 +535,8 @@ class SkydiveForeground : android.app.Service() {
             val toY = onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1)
             // When nobody knows how big the button is, only a long swipe surely leaves it.
             if (button?.known == false) return kotlin.math.hypot((toX - x).toFloat(), (toY - y).toFloat()) < screen.height() / 4
+            // Android doesn't say which of two buttons in one place has the touch, and the other one can reach further.
+            if ((kind || sends) && !button!!.sole) return true.also { why = "two buttons lie where that swipe starts, and Halo leaves one of them to the user. A swipe can start somewhere else" }
             return (kind || sends) && Rect(button!!.spot).apply { inset(-beside, -beside) }
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
@@ -609,15 +610,14 @@ class SkydiveForeground : android.app.Service() {
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false.also { why = "Halo found no written text next to that button that it could read to the user first" }
-        // Both halves of such a letter are needed, and this is the first one.
-        if ('\uDB40' in chat.typed) return false.also { why = "the text that is written there has invisible characters in it, so the user can't see all of it" }
+        if (ToolCall.tags.containsMatchIn(chat.typed)) return false.also { why = "the text that is written there has invisible characters in it, so the user can't see all of it" }
         if (!button.sole) return false.also { why = "another button lies in the same place, so Halo can't tell which one a touch would press" }
         if (!Look(this).sends(button.app ?: window.app)) {
             why = "Halo presses Send only in the apps that the user chose, and this app is not one of them. The user can add it in the Halo app under Settings, Send after your yes"
             return false
         }
         // A button without a clear name could belong to a form, such as one with a card number.
-        if (!Critical.writes(label) && chat.fields != 1) return false.also { why = "that button has no clear name and the page has more than one field" }
+        if (!Critical.writes(label) && chat.filled != 1) return false.also { why = "that button has no clear name and the page has more than one field" }
         val there = now.texts.filter { it.id == chat.window }
         if (there.any { it.cut }) return false.also { why = UNREAD }
         if (there.any { it.priced } || Critical.money(chat.typed)) return false.also { why = "an amount of money is on that page, and then Halo leaves Send to the user" }
@@ -869,8 +869,9 @@ class SkydiveForeground : android.app.Service() {
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
                 if (opened) written = true
-                // The rest of a sentence can be a no, so then Halo asks again before it presses Send.
-                if (opened && yesAt == talked) {
+                // The rest of a sentence can be a no, so then Halo asks again before it presses Send. It also does with the phone's own speech
+                // recognition, which hears no "wait" while Halo works.
+                if (opened && yesAt == talked && peer?.talks == true) {
                     agreed = command.text.trim()
                     agreedTo = person.name
                     agreedAt = SystemClock.uptimeMillis()
@@ -895,7 +896,7 @@ class SkydiveForeground : android.app.Service() {
                 // The call needs the microphone.
                 if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
-            "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text)) {
+            "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text), agreed = true) {
                 val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)

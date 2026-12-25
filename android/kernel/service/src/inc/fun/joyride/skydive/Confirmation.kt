@@ -34,8 +34,8 @@ internal class Confirmation(private val now: () -> Long) {
             open = question
             since = now()
         }
-        /** More was said after it, so a yes could be about that. */
-        fun unread() { if (current) open = null }
+        /** It was not read as written, or more was said after it, so a yes could be about that. Only the card can answer it now. */
+        fun unread() { if (current) drop() }
     }
 
     fun ask(question: Question): Asked {
