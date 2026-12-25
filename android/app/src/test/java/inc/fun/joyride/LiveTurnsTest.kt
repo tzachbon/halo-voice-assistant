@@ -2154,6 +2154,8 @@ class LiveTurnsTest {
             turn("turn.created", "a$i")
             assertTrue(did.isEmpty())
             turn("turn.done", "a$i", words)
+            // The first handover already started it, so nothing waits for another one.
+            assertEquals(listOf(words), did)
             handover("e$i", "a$i", words)
             assertEquals(listOf(words), did)
         }
@@ -2163,6 +2165,7 @@ class LiveTurnsTest {
         handover("d", "a", "Draw a horse")
         turn("turn.created", "a")
         turn("turn.done", "a", "draw a horse")
+        assertEquals(listOf("draw a horse"), did)
         handover("e", "a", "Draw a horse")
         assertEquals(listOf("draw a horse"), did)
     }
