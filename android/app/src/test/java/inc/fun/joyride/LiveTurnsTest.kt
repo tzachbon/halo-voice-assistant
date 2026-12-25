@@ -1,6 +1,8 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.PhoneActions
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,9 +14,19 @@ class LiveTurnsTest {
     private val told = mutableListOf<Boolean>()
     private var idle = 0
     private var began = 0
+    private var rested = 0
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
-    private val turns = LiveTurns({ asking }, { pending }, Consent::closes, { request, said -> work.add(request to said); asking = false; pending = false }, sent::add, { ms, run -> timers.add(ms to run) }, { if (it) began++ }) { idle++ }
+    // Halo works on something, so a no in what the user says has to reach it at once.
+    private var busy = false
+    // Whether Halo opens Maps from the user's own words, and whether an app was missing.
+    private var maps = false
+    private var missing = false
+    private val turns = LiveTurns({ asking }, { pending }, { Consent.closes(it) || busy && Consent.objects(it) || maps && PhoneActions.appRequest(it, if (missing) "Google Maps" else null) != null },
+        { request, said -> note(request); work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
+        { if (it) began++ else rested++ }, { card }, { reminded++ }, waitingForApp = { missing }) { idle++ }
+    private var card: ((String) -> Boolean)? = null
+    private var reminded = 0
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     private fun user(text: String) {
@@ -23,6 +35,676 @@ class LiveTurnsTest {
     }
     private fun model(id: String, text: String) = turns.event(JSONObject().put("type", "delegation.created").put("item",
         JSONObject().put("id", id).put("type", "delegation").put("target", "client").put("content", LiveTurns.content(text))))
+
+    private fun turn(what: String, id: String, text: String = "") = turns.event(JSONObject().put("type", what).put("turn",
+        JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+    private fun handover(id: String, turn: String, text: String) = turns.event(JSONObject().put("type", "delegation.created").put("item",
+        JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", turn).put("content", LiveTurns.content(text))))
+
+    /** How often the voice model was told that [id] is over. */
+    private fun closed(id: String) = sent.count { it.optString("delegation_item_id") == id }
+
+    /** A request usually arrives before the end of its sentence, and only the whole sentence tells whether it is that simple. */
+    @Test fun aSimpleRequestWaitsForTheWholeSentence() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go home")
+        assertTrue(work.isEmpty())
+        turn("turn.done", "t1", "Go home, please")
+        assertEquals(listOf("Go home, please" to "Go home, please"), work)
+        turns.done()
+        assertEquals(1, closed("d1"))
+        // The same turn again, also after another one began.
+        handover("d2", "t1", "Go home")
+        turn("turn.created", "t2")
+        handover("d3", "t1", "Go home")
+        assertEquals(1, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+    }
+
+    /** The user goes on, and the voice model hands the rest over as well. */
+    @Test fun aLongerSentenceStartsWorkOnce() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        // A newer one takes its place.
+        handover("d2", "t1", "Go back")
+        assertTrue(work.isEmpty())
+        assertEquals(1, closed("d1"))
+        turn("turn.done", "t1", "Go back and tell me the time")
+        val request = "Go back and tell me the time\n(The voice model understood: Go back)" to "Go back and tell me the time"
+        assertEquals(listOf(request), work)
+        handover("d3", "t1", "Go back and tell the time")
+        turn("turn.created", "t2")
+        handover("d4", "t1", "Go back and tell the time")
+        fire(5_000)
+        assertEquals(listOf(request), work)
+        assertEquals(listOf(0, 1, 1), listOf("d2", "d3", "d4").map(::closed))
+    }
+
+    /** A late one from an earlier sentence must not take the place of what the user says now. */
+    @Test fun anEarlierTurnIsNotHeld() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "that one again")
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Go back")
+        assertEquals(listOf("Go back" to ""), work)
+        turn("turn.done", "t2", "what is this")
+        handover("d2", "t2", "Describe the screen")
+        assertEquals(listOf("Go back" to "", "Describe the screen" to "what is this"), work)
+    }
+
+    /** "What does the mail say" can arrive only after "go home" was done, and is still a request. */
+    @Test fun aLateRequestSurvivesASimpleOne() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "go home")
+        assertEquals(listOf("go home" to "go home"), work)
+        handover("d1", "t1", "Read the mail")
+        assertEquals("Read the mail" to "", work.last())
+        assertEquals(0, closed("d1"))
+        handover("d2", "t2", "Go home")
+        assertEquals(2, work.size)
+        assertEquals(1, closed("d2"))
+    }
+
+    /** After five seconds the first part began, and then the user still said more. */
+    @Test fun theRestOfALongSentenceStillCounts() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        fire(5_000)
+        handover("d2", "t1", "Go back and tell me the time")
+        assertEquals(2, work.size)
+        // It must not go back twice.
+        assertTrue(work.last().first, work.last().first.startsWith("Go back and tell me the time") && "already began" in work.last().first)
+    }
+
+    /** A repeat can come after another request began the same way. */
+    @Test fun everyEarlyRequestIsRemembered() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        fire(5_000)
+        turn("turn.created", "t2")
+        handover("d2", "t2", "Go home")
+        fire(5_000)
+        assertEquals(listOf("Go back" to "", "Go home" to ""), work)
+        handover("d3", "t1", "Go back")
+        handover("d4", "t2", "Go home")
+        assertEquals(2, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d3"), closed("d4")))
+        handover("d5", "t1", "Go back and tell me the time")
+        assertTrue(work.last().first, work.last().first.startsWith("Go back and tell me the time") && "already began" in work.last().first)
+    }
+
+    /** The time of the last sentence must not run out on this one, also when neither has an ID. */
+    @Test fun everySentenceGetsItsOwnFiveSeconds() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "")
+        handover("d1", "", "Go back")
+        turn("turn.done", "", "go back")
+        turn("turn.created", "")
+        handover("d2", "", "Go home")
+        val (first, second) = timers.filter { it.first == 5_000L }
+        first.second()
+        assertEquals(listOf("go back" to "go back"), work)
+        second.second()
+        assertEquals("Go home" to "", work.last())
+        assertEquals(2, work.size)
+    }
+
+    /** The words of "go home" are not those of the mail, and Halo would go home once more. */
+    @Test fun aLateRequestDoesNotGetOtherWords() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        handover("d1", "t2", "Return to the start page of the phone")
+        turn("turn.done", "t2", "go home")
+        handover("d2", "t1", "Read the mail")
+        // It waited for the end of its sentence, and that was simple.
+        assertEquals(listOf("go home" to "go home", "Read the mail" to ""), work)
+    }
+
+    /** The model did it in other words, and the voice hands it over once more. */
+    @Test fun aSimpleSentenceThatTheModelDidIsNotRepeated() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back to the previous screen")
+        turn("turn.done", "t1", "go back")
+        handover("d2", "t1", "Go back to the previous screen")
+        turn("turn.created", "t2")
+        handover("d3", "t1", "Go back")
+        assertEquals(listOf("go back" to "go back"), work)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+    }
+
+    @Test fun aRequestInTwoPartsStaysWhole() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        handover("d2", "t1", "Tell the time")
+        assertTrue(work.isEmpty())
+        turn("turn.done", "t1", "go back and tell me the time")
+        assertEquals(listOf("go back and tell me the time\n(The voice model understood: Go back\nTell the time)" to "go back and tell me the time"), work)
+        turns.done()
+        assertEquals(listOf(1, 1), listOf(closed("d1"), closed("d2")))
+    }
+
+    /** "Open the clock" began after five seconds, and what is left of the sentence is no name. */
+    @Test fun theRestAfterAnAppStillCounts() {
+        turns.simple = { Instant.read(it)?.app in listOf("the clock", "the clock app") }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open the clock")
+        fire(5_000)
+        turn("turn.done", "t1", "open the clock and tell me the time")
+        handover("d2", "t1", "Tell the time")
+        // The end of the sentence brought the rest, also if the voice model had never handed it over.
+        assertEquals(listOf("", "open the clock and tell me the time"), work.map { it.second })
+        assertTrue(work.last().first, work.last().first.startsWith("open the clock and tell me the time") && "\n- Open the clock\n" in work.last().first)
+        // Without more, it is a repeat.
+        turn("turn.created", "t2")
+        handover("d3", "t2", "Open the clock app")
+        fire(5_000)
+        turn("turn.done", "t2", "open the clock, please")
+        handover("d4", "t2", "Show the clock")
+        assertEquals(3, work.size)
+        assertEquals(1, closed("d4"))
+    }
+
+    /** Halo works or has just asked something, so nothing is simple. The voice splits the sentence into two requests. */
+    @Test fun theSecondHalfOfAnOpenSentenceStillCounts() {
+        turns.simple = { false }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open the WhatsApp chat with Dana")
+        turn("turn.done", "t1", "open WhatsApp and text Dana I'm late")
+        handover("d2", "t1", "Text Dana that the user is late")
+        // Halo waited for the whole sentence, so the second half is in it.
+        assertEquals(listOf("open WhatsApp and text Dana I'm late\n(The voice model understood: Open the WhatsApp chat with Dana)" to "open WhatsApp and text Dana I'm late"), work)
+    }
+
+    @Test fun aRequestBeforeItsSentenceIsNotDoneTwice() {
+        turns.simple = { Instant.read(it) != null }
+        handover("d1", "t1", "Go back")
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "go back")
+        assertEquals(listOf("Go back" to ""), work)
+    }
+
+    @Test fun aSimpleRequestClosesTheOneBefore() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "that one again")
+        // The sentence is over, so there is nothing to wait for.
+        handover("d1", "t1", "Go back")
+        assertEquals(listOf("Go back" to "that one again"), work)
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "go home")
+        assertEquals(2, work.size)
+        assertEquals(1, closed("d1"))
+    }
+
+    /** The user paused for five seconds in the middle of the name. */
+    @Test fun aLongerAppNameIsNoRepeat() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open Notes")
+        fire(5_000)
+        // The user's own sentence starts it, because the voice model may never hand the longer name over.
+        turn("turn.done", "t1", "open Notes For Me")
+        assertEquals(2, work.size)
+        assertTrue("$work", work[0] == "Open Notes" to "" && work[1].first.startsWith("open Notes For Me\n") && work[1].second == "open Notes For Me")
+        handover("d2", "t1", "Open Notes, please")
+        handover("d3", "t1", "Open Notes For Me")
+        assertEquals(2, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+    }
+
+    /** The sentence took longer than five seconds, so the model already opens Maps. */
+    @Test fun mapsOpensOnceWhenTheSentenceEndsLate() {
+        maps = true
+        turns.simple = { Instant.read(it) != null || PhoneActions.appRequest(it, null) != null }
+        for ((i, late) in listOf("open Google Maps", "return to Google Maps, please").withIndex()) {
+            work.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Open Google Maps")
+            fire(5_000)
+            turn("turn.done", "a$i", late)
+            assertEquals(late, listOf("Open Google Maps" to ""), work)
+        }
+        // The next sentence has begun by then.
+        work.clear()
+        turn("turn.created", "b")
+        handover("d3", "b", "Open Google Maps")
+        fire(5_000)
+        turn("turn.created", "c")
+        turn("turn.done", "b", "open Google Maps")
+        assertEquals(listOf("Open Google Maps" to ""), work)
+    }
+
+    @Test fun aCorrectionAfterAnEarlyLaunchStillCounts() {
+        maps = true
+        turns.simple = { Instant.read(it) != null || PhoneActions.appRequest(it, null) != null }
+        turn("turn.created", "a")
+        handover("d1", "a", "Open the clock")
+        fire(5_000)
+        turn("turn.done", "a", "open Google Maps")
+        assertEquals(listOf("Open the clock" to "", "open Google Maps" to "open Google Maps"), work)
+        work.clear()
+        turn("turn.created", "b")
+        handover("d2", "b", "Open Google Maps")
+        fire(5_000)
+        turn("turn.done", "b", "open the clock")
+        handover("d3", "b", "Open the clock")
+        assertEquals(listOf("", "open the clock"), work.map { it.second })
+        assertTrue(work.last().first, work.last().first.startsWith("open the clock\n"))
+    }
+
+    /** The app of the first sentence was missing, and the voice already wants to search the web for the second one. */
+    @Test fun aLateSentenceStartsNothingForTheNewerOne() {
+        maps = true
+        for ((i, late) in listOf("open my navigation app", "").withIndex()) {
+            missing = false
+            work.clear()
+            sent.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Open my navigation app")
+            missing = true
+            turn("turn.created", "b$i")
+            handover("e$i", "b$i", "Search the web for Google Maps")
+            turn("turn.done", "a$i", late)
+            assertEquals("\"$late\"", listOf("Open my navigation app" to ""), work)
+            assertFalse("$sent", sent.any { "repeat what they said" in it.toString() })
+            turn("turn.done", "b$i", "search for it")
+            assertEquals("search for it" to "search for it", work.last())
+            assertEquals(2, work.size)
+        }
+    }
+
+    @Test fun aRepeatedPartCountsOnce() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        handover("d2", "t1", "Tell the time")
+        handover("d3", "t1", "Go back")
+        fire(5_000)
+        assertEquals(listOf("Go back\nTell the time" to ""), work)
+        handover("d4", "t1", "Go back")
+        handover("d5", "t1", "Tell the time")
+        assertEquals(1, work.size)
+        handover("d6", "t1", "Go back and tell the time")
+        assertTrue(work.last().first, work.last().first.startsWith("Go back and tell the time") && "already began" in work.last().first)
+    }
+
+    /** An old "yes" is no new work, and the request before it still is. */
+    @Test fun aLateYesStartsNothing() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        asking = true
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "yes")
+        assertEquals(listOf("yes" to "yes"), work)
+        turn("turn.created", "t3")
+        handover("d1", "t2", "Send it, the user said yes")
+        assertEquals(1, work.size)
+        assertEquals(1, closed("d1"))
+        handover("d2", "t1", "Read the mail")
+        assertEquals("Read the mail" to "", work.last())
+        assertEquals(0, closed("d2"))
+    }
+
+    /** What waits for the user's words must not run when an older sentence ends late. */
+    @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        assertEquals(2 to 0, began to rested)
+        turn("turn.done", "t2", "no, wait")
+        assertEquals(1, rested)
+        // Without an ID, it is the last one.
+        user("thanks")
+        assertEquals(2, rested)
+    }
+
+    /** Nobody knows any more what such a sentence was about. It can be a "no", so what waits is cancelled, also when it was a "yes". */
+    @Test fun aSentenceThatEndsLateCancelsWhatWaits() {
+        for ((i, late) in listOf("no", "yes", "thanks").withIndex()) for (newest in listOf("", "thanks")) {
+            work.clear()
+            rested = 0
+            pending = true
+            turn("turn.created", "a$i$newest")
+            turn("turn.created", "b$i$newest")
+            val before = began
+            turn("turn.done", "a$i$newest", late)
+            // Without words, the session cancels an announced call or text and a press that waits.
+            assertEquals(listOf("" to ""), work)
+            assertEquals("The user still talks", before + 1 to 0, began to rested)
+            turn("turn.done", "b$i$newest", newest)
+            assertEquals(1, work.size)
+            assertEquals(1, rested)
+            // A late handover of it is no new work either.
+            handover("d$i$newest", "a$i$newest", "The user said $late")
+            assertEquals(1, work.size)
+            assertEquals(1, closed("d$i$newest"))
+        }
+    }
+
+    /** A text that waits here as in a session: [turns] says when the user talks and what they said, and [SpokenActions] when it goes out. */
+    private inner class Texting {
+        var now = 0L
+        var sent = 0
+        private var clock = listOf<Pair<Long, () -> Unit>>()
+        private val unreported = Unreported({ live.overdue }) { now }
+        private val actions = SpokenActions({ now }, { at, run -> clock = clock + (at to run) }, {}, { _, told -> told(true) }, { false }, Phrases.notAnnounced,
+            { due -> unreported.left(due) })
+        val waits get() = actions.pending
+        // Only "thanks" lets it go on. Any other words cancel it, and so does nothing at all.
+        val live: LiveTurns = LiveTurns({ false }, { actions.pending }, Consent::closes, { _, own -> if (own != "thanks") actions.cancel(); actions.talking(false) }, {},
+            { ms, run -> clock = clock + (now + ms to run) }, { actions.talking(it) }, { null }, {}) {}.also { it.observes = Status::asks }
+        init { actions.add("sms", Phrases.notAnnounced, agreed = true) { sent++ } }
+        fun turn(what: String, id: String, text: String = "") = live.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        fun pass(ms: Long) {
+            val end = now + ms
+            while (true) {
+                val next = clock.filter { it.first <= end }.minByOrNull { it.first } ?: break
+                clock = clock - next
+                now = maxOf(now, next.first)
+                next.second()
+            }
+            now = end
+        }
+    }
+
+    /** The words of "no, wait" arrive after those of the next sentence. Until then nobody knows them, so the text stays. */
+    @Test fun aTextWaitsForTheWordsOfEverySentence() {
+        for (ids in listOf("a" to "b", "" to "")) for (newer in listOf("are you done yet?", "thanks")) for (late in listOf("no, wait", null)) Texting().run {
+            val what = "$ids, $newer, $late"
+            turn("turn.created", ids.first)
+            pass(500)
+            turn("turn.created", ids.second)
+            turn("turn.done", ids.second, newer)
+            pass(4_000)
+            assertEquals(what, 0 to true, sent to waits)
+            if (late != null) turn("turn.done", ids.first, late)
+            // An end that never comes is no yes, and it holds up nothing for good.
+            pass(60_000)
+            assertEquals(what, 0 to false, sent to waits)
+            assertFalse(what, live.overdue)
+        }
+    }
+
+    /** That one was only about how far Halo is, so the text still goes out. */
+    @Test fun aLateStatusQuestionKeepsTheText() = Texting().run {
+        turn("turn.created", "a")
+        turn("turn.created", "b")
+        turn("turn.done", "b", "thanks")
+        pass(4_000)
+        assertEquals(0, sent)
+        turn("turn.done", "a", "are you done yet?")
+        pass(4_000)
+        assertEquals(1 to false, sent to waits)
+    }
+
+    /** Nothing waited when the end got lost. What the user agrees to later is not held up by that. */
+    @Test fun aLostEndHoldsNothingUpLater() {
+        turn("turn.created", "a")
+        user("what time is it")
+        assertTrue(turns.overdue)
+        for (ms in timers.map { it.first }.distinct()) fire(ms)
+        assertFalse(turns.overdue)
+        assertTrue("$work", work.isEmpty())
+    }
+
+    /** The same handover can come twice after its sentence, also when the user said something else meanwhile. */
+    @Test fun aLateHandoverRunsOnce() {
+        for ((i, ends) in listOf(true, false).withIndex()) {
+            work.clear()
+            turn("turn.created", "a$i")
+            if (ends) turn("turn.done", "a$i", "set a timer for ten minutes and copy the oven times")
+            turn("turn.created", "b$i")
+            turn("turn.done", "b$i", "hm")
+            handover("d$i", "a$i", "Set a timer for ten minutes")
+            handover("e$i", "a$i", "Set a timer for ten minutes")
+            assertEquals(listOf("Set a timer for ten minutes" to ""), work)
+            assertEquals(1, closed("e$i"))
+            // Another part of it still runs, and the model knows about the first one.
+            handover("f$i", "a$i", "Copy the oven times")
+            assertEquals(2, work.size)
+            assertTrue(work.last().first, work.last().first.startsWith("Copy the oven times\n") && "\n- Set a timer for ten minutes\n" in work.last().first)
+        }
+    }
+
+    /** The handover can come even before the service says that the user talks. */
+    @Test fun aHandoverBeforeItsTurnRunsOnce() {
+        maps = true
+        turns.simple = { Instant.read(it) != null || PhoneActions.appRequest(it, null) != null }
+        for ((i, words) in listOf("open Google Maps", "open the clock", "set a timer for ten minutes").withIndex()) {
+            work.clear()
+            handover("d$i", "a$i", words)
+            turn("turn.created", "a$i")
+            turn("turn.done", "a$i", words)
+            handover("e$i", "a$i", words)
+            assertEquals(listOf(words to ""), work)
+        }
+    }
+
+    @Test fun aDrawingBeforeItsTurnBeginsOnce() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) }, sent::add, { _, _ -> }, {}, { null }, {}) {}
+        fun turn(what: String, text: String) = live.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", "a").put("transcript", text)))
+        live.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d").put("user_bidi_turn_id", "a").put("content", LiveTurns.content("Draw a horse"))))
+        turn("turn.created", "")
+        turn("turn.done", "draw a horse")
+        assertEquals(listOf("Draw a horse" to ""), work)
+    }
+
+    /** "Yes" began before the question was open, so it is no answer to it. The card needs a tap then. */
+    @Test fun aLateYesFromBeforeTheQuestionIsNoAnswer() {
+        for ((i, newest) in listOf("", "thanks").withIndex()) {
+            work.clear()
+            told.clear()
+            asking = false
+            turn("turn.created", "a$i")
+            turns.read("Should I call Robert?") { told.add(it); asking = it }
+            says("Should I call Robert?")
+            assertTrue("The question never opened: $told", asking)
+            turn("turn.created", "b$i")
+            turn("turn.done", "a$i", "yes")
+            assertEquals(false, told.last())
+            assertFalse(asking)
+            turn("turn.done", "b$i", newest)
+            assertTrue("$work", work.isEmpty())
+        }
+    }
+
+    /** The newer sentence answered the first question and is over, and then Halo asked another one. */
+    @Test fun aSentenceThatEndsAfterTheNewerOneAnswersNothing() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "no")
+        assertEquals(listOf("no" to "no"), work)
+        turns.read("Should I call Robert?") { told.add(it); asking = it }
+        says("Should I call Robert?")
+        assertTrue("The question never opened: $told", asking)
+        turn("turn.done", "t1", "yes")
+        assertEquals(1, work.size)
+        assertEquals(false, told.last())
+        assertFalse(asking)
+    }
+
+    @Test fun aSentenceThatEndsAfterTheNewerOneCancelsWhatWaits() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "text Dana")
+        pending = true
+        val before = began
+        turn("turn.done", "t1", "yes")
+        assertEquals(listOf("" to ""), work)
+        assertEquals("Nobody talks any more", before, began)
+    }
+
+    /** The card only takes a tap by now. What the user said last still counts, with their own words. */
+    @Test fun aSentenceThatEndsAfterTheNewerOneLeavesItsRequestAlone() {
+        for ((i, late) in listOf("yes", "thanks").withIndex()) {
+            work.clear()
+            card = { it == "yes" }
+            turn("turn.created", "a$i")
+            turn("turn.created", "b$i")
+            turn("turn.done", "b$i", "what time is it")
+            turn("turn.done", "a$i", late)
+            assertNotNull(card)
+            assertEquals(0, reminded)
+            handover("d$i", "b$i", "Tell the time")
+            assertEquals(listOf("Tell the time" to "what time is it"), work)
+        }
+    }
+
+    private fun says(text: String) {
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+        turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+    }
+
+    /** The same when only a tap counted by then. The card stays. */
+    @Test fun aLateYesToTheCardStartsNothing() {
+        card = { it == "yes" }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "yes")
+        assertEquals(1, reminded)
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Send it, the user said yes")
+        turn("turn.done", "t2", "what time is it")
+        assertTrue("$work", work.isEmpty())
+        assertEquals(1, closed("d1"))
+    }
+
+    @Test fun aRepeatWithALineBreakIsARepeat() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go\nback")
+        fire(5_000)
+        handover("d2", "t1", "Go\nback")
+        assertEquals(listOf("Go\nback" to ""), work)
+        assertEquals(1, closed("d2"))
+    }
+
+    /** Another request asked something while a simple one waited for its sentence, so only the user's words may touch the card. */
+    @Test fun aHeldRequestDoesNotTakeANewerCardAway() {
+        turns.simple = { Instant.read(it) != null }
+        for ((i, end) in listOf("timer", "sentence").withIndex()) {
+            card = null
+            work.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Go home")
+            card = { it == "yes" }
+            if (end == "timer") fire(5_000) else turn("turn.created", "b$i")
+            assertTrue("$end: $work", work.isEmpty())
+            assertNotNull(end, card)
+            // The words themselves still count, and only the request of the same sentence starts with them.
+            turn("turn.done", if (end == "timer") "a$i" else "b$i", "go home and tell me the time")
+            assertEquals(end, if (end == "timer") listOf("Go home" to "go home and tell me the time") else emptyList<Pair<String, String>>(), work)
+        }
+        assertEquals(1, closed("d1"))
+    }
+
+    /** The simple one still waits for its own sentence. */
+    @Test fun aSimpleRequestSurvivesALateOne() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        handover("d1", "t2", "Go back")
+        handover("d2", "t1", "Read the mail")
+        assertEquals(listOf("Read the mail" to ""), work)
+        turn("turn.done", "t2", "go back")
+        assertEquals(listOf("Read the mail" to "", "go back" to "go back"), work)
+        assertEquals(0, closed("d1"))
+    }
+
+    /** The words of the older sentence are not those of the new one. */
+    @Test fun twoOpenSentencesLoseNothing() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "go home")
+        assertTrue(work.isEmpty())
+        handover("d1", "t1", "Go home")
+        assertEquals(listOf("Go home" to "go home"), work)
+        turn("turn.done", "t2", "what is this")
+        handover("d2", "t2", "Describe the screen")
+        assertEquals("Describe the screen" to "what is this", work.last())
+        turn("turn.created", "t3")
+        turn("turn.created", "t4")
+        handover("d4", "t4", "Go back")
+        turn("turn.done", "t3", "what time is it")
+        assertEquals(2, work.size)
+        turn("turn.done", "t4", "go back")
+        assertEquals("go back" to "go back", work.last())
+        assertEquals(3, work.size)
+    }
+
+    @Test fun aSimpleRequestIsNeverLost() {
+        turns.simple = { Instant.read(it) != null }
+        // Without an end of the sentence.
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go home")
+        assertTrue(work.isEmpty())
+        // Another one in its place waits no longer than the first would have.
+        handover("d1b", "t1", "Go home")
+        assertEquals(1, timers.count { it.first == 5_000L })
+        fire(5_000)
+        assertEquals(listOf("Go home" to ""), work)
+        // The same again is a repeat, and more than that is not.
+        handover("d1c", "t1", "Go home, please")
+        assertEquals(1, work.size)
+        assertEquals(1, closed("d1c"))
+        // The model already did it.
+        turn("turn.done", "t1", "Go home")
+        assertEquals(1, work.size)
+        // Without words.
+        turn("turn.created", "t2")
+        handover("d2", "t2", "Go back")
+        assertEquals(1, work.size)
+        turn("turn.done", "t2")
+        assertEquals("Go back" to "", work.last())
+        // Another sentence begins before the end of this one arrived.
+        turn("turn.created", "t3")
+        handover("d3", "t3", "Go home")
+        assertEquals(2, work.size)
+        turn("turn.created", "t4")
+        assertEquals("Go home" to "", work.last())
+        fire(5_000)
+        assertEquals(3, work.size)
+    }
+
+    /** Halo knows its own questions. The greeting is one that nobody has to answer. */
+    @Test fun theVoicesOwnQuestionIsNoticed() {
+        var asked = 0
+        turns.asked = { asked++ }
+        fun says(text: String) {
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+            for (part in listOf(text.take(9), text.drop(9))) turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", part)))
+            turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+        }
+        turns.read("Hey, how can I help?")
+        says("Hey, how can I help?")
+        says("One moment.")
+        // Before the user has said anything, it is the greeting in other words.
+        says("Hello, what can I do for you?")
+        assertEquals(0, asked)
+        user("text Dana")
+        says("What should I write to Dana?")
+        assertEquals(1, asked)
+        // The user tapped No, so nobody hears the rest.
+        turns.read("Should I send it?") {}
+        turns.cut()
+        says("Should I send it?")
+        assertEquals(1, asked)
+    }
 
     @Test fun workComesWithTheUsersOwnWords() {
         user("Call Dana")
@@ -33,11 +715,120 @@ class LiveTurnsTest {
         assertEquals("Call Robert" to "", work.last())
     }
 
+    private val begins = JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")
+    private fun ends(text: String) = turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
+
+    /** The handover often comes just before the end of the sentence. Any "not" in it then looked like something new, and took the place of the request. */
+    @Test fun aSentenceThatIsHandedOverBeforeItsEndStartsOnce() {
+        turns.event(begins)
+        model("d1", "Copy the oven times from the recipes and write them in my notes")
+        busy = work.isNotEmpty()
+        ends("but do not take the soup")
+        assertEquals(listOf("but do not take the soup\n(The voice model understood: Copy the oven times from the recipes and write them in my notes)" to "but do not take the soup"), work)
+    }
+
+    /** The voice model names an earlier sentence, or puts more into its words. Only the sentence itself is the user's. */
+    @Test fun onlyTheSameSentenceIsTheUsersOwn() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "copy the oven times")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "call Dana")
+        handover("d1", "t1", "Copy the oven times and call Dana")
+        assertEquals("Copy the oven times and call Dana" to "", work.last())
+        handover("d2", "t2", "Call Dana, and remember the oven times")
+        assertEquals("Call Dana, and remember the oven times" to "call Dana", work.last())
+    }
+
+    /** Someone explains for half a minute, and the voice model hands the first part over long before the end. */
+    @Test fun theRestOfALongSentenceIsNotLost() {
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Copy the oven times")
+        fire(5_000)
+        assertEquals(listOf("Copy the oven times" to ""), work)
+        turn("turn.done", "t1", "copy the oven times and then write them in my notes")
+        assertEquals(2, work.size)
+        assertEquals("copy the oven times and then write them in my notes", work.last().second)
+        // The first part can be done by now, such as a timer that is running.
+        assertTrue(work.last().first, work.last().first.startsWith("copy the oven times and then write them in my notes") && "already began" in work.last().first && "Copy the oven times" in work.last().first)
+        handover("d2", "t1", "Write them in the notes")
+        assertEquals(2, work.size)
+    }
+
+    /** The user already said the next thing, so Halo has no words of the older sentence any more. */
+    @Test fun theSecondHalfOfAnOlderSentenceStillCounts() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "copy the oven times and text Dana that I'm late")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "hm")
+        handover("d1", "t1", "Copy the oven times")
+        handover("d2", "t1", "Text Dana that the user is late")
+        assertEquals(listOf("", ""), work.map { it.second })
+        // The model learns what began already, because the voice can also say the first half again in other words.
+        assertTrue("$work", work.size == 2 && work[1].first.startsWith("Text Dana that the user is late\n") && "\n- Copy the oven times\n" in work[1].first)
+    }
+
+    /** Halo works, and "no" is reported only while the user already says what they want instead. That must not get lost. */
+    @Test fun aLateNoDoesNotTakeTheNextSentenceAway() {
+        busy = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "no")
+        assertEquals(listOf("no" to "no"), work)
+        busy = false
+        handover("d1", "t1", "The user said no")
+        handover("d2", "t2", "Only the cakes")
+        turn("turn.done", "t2", "only the cakes")
+        assertEquals(listOf(2, 1, 0), listOf(work.size, closed("d1"), closed("d2")))
+        assertEquals("only the cakes", work.last().second)
+    }
+
+    /** A question opened in the middle of a long sentence, so the end of it is no yes to that. */
+    @Test fun theRestOfASentenceAnswersNothing() {
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Find the oven time")
+        fire(5_000)
+        asking = true
+        turn("turn.done", "t1", "yes")
+        assertEquals(2, work.size)
+        assertEquals("", work.last().second)
+    }
+
+    /** While Halo works, "go home" is no instant command. It reaches the model once, in the user's own words. */
+    @Test fun aCommandInTheMiddleOfATaskArrivesOnce() {
+        turns.simple = { false }
+        for ((i, words) in listOf("go home", "go back", "open the clock").withIndex()) {
+            work.clear()
+            turn("turn.created", "t$i")
+            handover("d$i", "t$i", "The user wants to $words")
+            turn("turn.done", "t$i", words)
+            handover("e$i", "t$i", "The user wants to $words")
+            assertEquals(listOf("$words\n(The voice model understood: The user wants to $words)" to words), work)
+        }
+    }
+
+    @Test fun aSentenceThatIsHandedOverAgainStartsOnce() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "copy the oven times")
+        handover("d1", "t1", "Copy the oven times")
+        handover("d2", "t1", "Copy all of the oven times")
+        // Also while the user already says the next thing.
+        turn("turn.created", "t2")
+        handover("d3", "t1", "Copy the oven times")
+        assertEquals(1, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+        turn("turn.done", "t2", "and write them in my notes")
+        handover("d4", "t2", "Write them in the notes")
+        assertEquals("Write them in the notes" to "and write them in my notes", work.last())
+    }
+
     /** Words that led to no work must not count for what comes after them. */
     @Test fun wordsFromAnEarlierTurnAreForgotten() {
         user("call Dana")
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
         model("d1", "Call Dana")
+        // It waits for the end of this sentence, and that never comes.
+        assertTrue(work.isEmpty())
+        fire(5_000)
         assertEquals("Call Dana" to "", work.last())
     }
 
@@ -66,6 +857,7 @@ class LiveTurnsTest {
             ask()
             turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
             talk(question)
+            fire(1_000)
             asking = true
             assertEquals(listOf(true), told)
             turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user"}}""").apply { getJSONObject("turn").put("transcript", words) })
@@ -102,6 +894,73 @@ class LiveTurnsTest {
         assertEquals(listOf("bye" to "bye"), work)
     }
 
+    @Test fun anEarlyDrawingRunsOnceUnlessTheUserChangesIt() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        for (words in listOf("Draw a horse.", "Okay, draw a horse.", "Could you please draw a horse?", "Draw a horse, please.", "תצייר a horse בבקשה", "", "Draw a cat")) {
+            work.clear()
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            live.event(JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"draw a horse"}]}}"""))
+            assertEquals(listOf("draw a horse" to ""), work)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            if (words == "Draw a cat") assertEquals(listOf("draw a horse" to "", words to words), work)
+            else assertEquals(listOf("draw a horse" to ""), work)
+        }
+    }
+
+    /** The drawing begins at once, and what the user says after it is not lost. */
+    @Test fun moreAfterAnEarlyDrawingStillCounts() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        live.event(JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"draw a horse"}]}}"""))
+        live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Draw a horse and tell me the time"}}"""))
+        assertEquals(2, work.size)
+        for (part in listOf("tell me the time", "- draw a horse", "Don't do that again")) assertTrue("$part in $work", part in work.last().first)
+    }
+
+    @Test fun aDrawingReferenceKeepsTheVoiceModelsSubjectInEitherOrder() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        for (words in listOf("Draw it.", "Please draw that one", "Draw a picture of it", "Draw me one", "Draw two of them",
+            "תצייר תמונה של החיה", "צייר לי ציור של החיה", "תצייר חתול על הסוס", "תצייר החיה",
+            "Draw both animals", "Draw two more", "Draw what I described", "צייר לי כזה", "צייר שוב",
+            "Draw a picture", "Draw me a copy", "Draw a drawing", "תצייר בבקשה", "תצייר עכשיו", "צייר שניהם", "תצייר שתיהן",
+            "צייר שניים", "צייר שתיים", "תצייר תמונה", "צייר לי ציור", "תצייר משהו",
+            "Draw another", "Draw the animal", "Draw me the animal", "Draw a picture of the animal",
+            "תצייר את החיה", "צייר לי את החיה", "תצייר אותה בבקשה", "צייר את זה", "צייר לי אותה", "צייר לי את זה",
+            "תצייר את החיה הזאת", "צייר את הסוג הזה", "תצייר עוד אחד", "צייר את החיה ההיא")) for (early in listOf(true, false)) {
+            work.clear()
+            val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"draw","content":[{"text":"Draw a giraffe"}]}}""")
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            if (early) live.event(handoff)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            if (!early) live.event(handoff)
+            assertEquals(words, listOf("Draw a giraffe"), work.map { it.first })
+        }
+    }
+
+    @Test fun anUnheardAppRetryAsksAgainWithoutSearchingTheWeb() {
+        val live = LiveTurns({ false }, { false }, Consent::closes, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}, waitingForApp = { true }) {}
+        for (early in listOf(true, false)) {
+            sent.clear()
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"Search the web for Maps"}]}}""")
+            if (early) live.event(handoff)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":""}}"""))
+            val prompt = sent.single()
+            assertEquals("speakable", prompt.getString("channel"))
+            if (early) assertEquals("early", prompt.getString("delegation_item_id"))
+            else assertEquals("session.context.append", prompt.getString("type"))
+            assertTrue("repeat" in prompt.getJSONArray("content").getJSONObject(0).getString("text"))
+            handoff.getJSONObject("item").put("id", "late")
+            live.event(handoff)
+            assertTrue(work.isEmpty())
+            assertEquals("commentary", sent.last().getString("channel"))
+        }
+    }
+
     @Test fun answersGoToTheRequestTheyBelongTo() {
         user("what time is it")
         model("d1", "Tell the time")
@@ -123,7 +982,10 @@ class LiveTurnsTest {
     private fun talk(text: String) = turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
     private fun model(event: String) = turns.event(JSONObject("""{"type":"$event","turn":{"role":"assistant","transcript":"so"}}"""))
     private val question = "A text to Dana Levi: I'm late. Should I send it?"
-    private fun ask() = turns.read(question) { told.add(it) }
+    private fun ask() {
+        card = { Consent.agrees(it, false, listOf("Dana Levi")) }
+        turns.read(question, message = true) { told.add(it) }
+    }
 
     /** Before the user has spoken, the service says only what it is ordered to say. */
     @Test fun halosOwnLinesAreAnOrder() {
@@ -141,6 +1003,7 @@ class LiveTurnsTest {
         talk("Okay. A text to Dana Levi: \u201cI\u2019m late.")
         assertTrue(told.isEmpty())
         talk("\u201d Should I send it?")
+        fire(1_000)
         assertEquals(listOf(true), told)
         assertFalse(turns.busy)
         assertEquals(1, idle)
@@ -255,6 +1118,224 @@ class LiveTurnsTest {
         }
     }
 
+    /** Once the user knows who gets what, they need not wait for the rest of the question. */
+    @Test fun aYesCountsBeforeTheQuestionIsOver() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late.")
+        assertTrue(told.isEmpty())
+        talk(" Should")
+        // The text runs ahead of the voice, which can still be saying the message.
+        assertTrue(told.isEmpty())
+        fire(1_000)
+        assertEquals(listOf(true), told)
+        assertTrue(turns.busy)
+        asking = true
+        user("yes")
+        assertEquals(listOf("yes" to "yes"), work)
+        assertFalse(turns.busy)
+        // Its last words can still arrive.
+        talk(" I send it?")
+        model("turn.done")
+        fire(3_000)
+        assertEquals(1, work.size)
+    }
+
+    @Test fun anotherEndOfTheQuestionClosesItAgain() {
+        for (end in listOf(" I not send it?", " I send it to Robert?", " we wait?", " I send it? No.", " I send it, no")) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            fire(1_000)
+            assertEquals(end, listOf(true), told)
+            end.split(" ").drop(1).forEach { talk(" $it") }
+            model("turn.done")
+            fire(3_000)
+            assertFalse(end, told.last())
+        }
+        // The voice may leave the question out, but not change the message.
+        for ((said, counts) in listOf("A text to Dana Levi: I'm late." to true, "A text to Dana Levi: I'm late now." to false, "A text to Dana Levi:" to false, "A text to Dana Cohen: I'm late." to false)) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk(said)
+            model("turn.done")
+            fire(1_000)
+            fire(3_000)
+            assertEquals(said, counts, told.last())
+        }
+    }
+
+    /** It turns around while the voice is still at the message, so a yes never counts. */
+    @Test fun aQuestionThatChangesAtOnceIsNeverOpen() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late. Should")
+        talk(" we wait?")
+        fire(1_000)
+        model("turn.done")
+        fire(3_000)
+        assertEquals(listOf(false), told)
+    }
+
+    /** Whatever they said while the question was about to open, a later yes must not count for it. */
+    @Test fun anAnswerJustBeforeTheQuestionOpensNeedsATap() {
+        for (answer in listOf("no, wait", "yes", "")) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            user(answer)
+            assertEquals(answer, listOf(false), told)
+            fire(1_000)
+            talk(" I send it?")
+            model("turn.done")
+            fire(3_000)
+            assertEquals(answer, listOf(false), told)
+            assertFalse(turns.busy)
+        }
+    }
+
+    /** The voice model hands the same yes over as work. As a new request it would take away the card that Halo just asked them to tap. */
+    @Test fun aYesThatCameTooEarlyIsNoRequest() {
+        for (before in listOf(true, false)) for (yes in listOf("yes", "send, I said", "\u05db\u05df")) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            if (before) model("d1", "The user confirmed")
+            turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", yes)))
+            if (!before) model("d1", "The user confirmed")
+            assertTrue(yes, work.isEmpty())
+            assertEquals(yes, listOf(false), told)
+            assertEquals("d1", sent.last().getString("delegation_item_id"))
+            assertEquals("commentary", sent.last().getString("channel"))
+        }
+        // Anything else is work, also when it was handed over before its words arrived.
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late. Should")
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        model("d2", "Say ten minutes late")
+        assertTrue(work.isEmpty())
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"make it ten minutes"}}"""))
+        assertEquals(listOf("Say ten minutes late" to "make it ten minutes"), work)
+    }
+
+    /** "Okay" while Halo still reads the message is no answer and no request, and the question goes on. */
+    @Test fun aYesInTheMiddleOfTheMessageChangesNothing() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi:")
+        user("okay")
+        model("d1", "The user confirmed")
+        assertTrue(work.isEmpty() && told.isEmpty())
+        talk(" I'm late. Should I send it?")
+        fire(1_000)
+        assertEquals(listOf(true), told)
+    }
+
+    /** "Text her" is a yes to a message, and something new after a question about a call. */
+    @Test fun aRequestDuringAnotherQuestionIsOne() {
+        turns.read("Should I call Dana Levi?") { told.add(it) }
+        card = { Consent.agrees(it, true, listOf("Dana Levi")) }
+        model("turn.created")
+        talk("Should I call")
+        user("text her")
+        model("d1", "Text Dana")
+        assertEquals(listOf("Text Dana" to "text her"), work)
+    }
+
+    /** The name can be part of it, and it can come after Halo already asked for a tap. The card stays, and nothing starts. */
+    @Test fun anyYesToTheCardIsNoRequest() {
+        val dana = listOf("Dana Levi", "Dana")
+        for ((yes, agrees) in listOf<Pair<String, (String) -> Boolean>>("yes, send it to Dana" to { Consent.agrees(it, false, dana) },
+            "yes, call her" to { Consent.agrees(it, true, dana) }, "press it" to { Consent.presses(it) }, "save it" to { Consent.keeps(it) })) {
+            ask()
+            card = agrees
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            user(yes)
+            model("d1", "The user confirmed")
+            assertTrue(yes, work.isEmpty())
+            val before = reminded
+            assertNotNull(card)
+            // Nothing is being read any more.
+            user(yes)
+            model("d2", "The user confirmed")
+            assertTrue(yes, work.isEmpty())
+            assertEquals(yes, before + 1, reminded)
+            assertEquals("d2", sent.last().getString("delegation_item_id"))
+        }
+        user("text Robert")
+        model("d3", "Text Robert")
+        assertEquals(listOf("Text Robert" to "text Robert"), work)
+    }
+
+    /** The whole question can arrive as text while the voice still says the message. */
+    @Test fun theEndOfTheQuestionDoesNotOpenItSooner() {
+        ask()
+        model("turn.created")
+        talk(question)
+        model("turn.done")
+        assertTrue(told.isEmpty())
+        user("yes")
+        assertTrue(work.isEmpty())
+        assertEquals(listOf(false), told)
+        fire(1_000)
+        fire(3_000)
+        assertEquals(listOf(false), told)
+        // Any other question is read to its end before that.
+        turns.read("Should I call Dana Levi?") { told.add(it) }
+        talk("Should I call Dana Levi?")
+        assertEquals(listOf(false, true), told)
+    }
+
+    /** The voice stops in the middle of a word when the user talks over the rest of the question. */
+    @Test fun aHalfWordDoesNotCloseTheQuestion() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late. Should")
+        fire(1_000)
+        asking = true
+        talk(" I se")
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        model("turn.done")
+        assertEquals(listOf(true), told)
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+        assertEquals(listOf("yes" to "yes"), work)
+    }
+
+    /** They began while Halo was still reading the message, so they can't have agreed to all of it. */
+    @Test fun aYesFromTheMiddleOfTheMessageDoesNotCount() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi:")
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        talk(" I'm late. Should I")
+        fire(1_000)
+        asking = true
+        assertEquals(listOf(true), told)
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+        assertTrue(work.isEmpty())
+        assertEquals(listOf(true, false), told)
+    }
+
+    @Test fun howFarAQuestionIs() {
+        fun asks(said: String, ended: Boolean = false) = LiveTurns.asks(question, said, ended)
+        val message = "A text to Dana Levi: I'm late."
+        for (said in listOf("", "$message Sho", "$message Should I se")) assertNull(said, asks(said))
+        for (said in listOf("$message Should", "$message Should I send", "$message Should I send it now?")) assertEquals(said, true, asks(said))
+        for (said in listOf("A text to Dana", message, "$message Or not", "$message Should I not", "$message Should I send it to", "$message Should I send it? No.")) assertEquals(said, false, asks(said))
+        // Only a message can be answered early.
+        assertEquals(false, LiveTurns.asks("Should I call Dana?", "Should I call", true))
+        val hebrew = Phrases.confirm("sms", "דנה", "אני מאחר").hebrew
+        assertEquals(true, LiveTurns.asks(hebrew, hebrew, false))
+        assertEquals(true, LiveTurns.asks(hebrew, hebrew.removeSuffix(" לשלוח?"), true))
+    }
+
     /** More words can still follow what sounded like the whole line. */
     @Test fun aLineThatGoesOnIsNotTheLine() {
         turns.read("Calling Dana") { told.add(it) }
@@ -267,10 +1348,176 @@ class LiveTurnsTest {
         assertEquals(listOf(false), told)
     }
 
+    /** An announcement in other words can take longer than Halo waits for one that never comes. The time to cancel begins after its last word. */
+    @Test fun aLineInOtherWordsIsHeardToItsEnd() {
+        val line = "Texting Dana"
+        turns.read(line) { told.add(it) }
+        talk("I'm now sending your message to Dana")
+        fire(8_000L + line.length * 100L)
+        assertEquals(listOf(false), told)
+        talk(" and it says")
+        talk(" that you are late.")
+        assertEquals(listOf(false, false, false), told)
+        model("turn.done")
+        // The real one can still come.
+        model("turn.created")
+        talk("Texting Dana")
+        assertTrue(told.last())
+    }
+
+    @Test fun aCallCanFollowAnotherSentenceWithoutALeadingSpace() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("One moment.")
+        model("turn.done")
+        model("turn.created")
+        talk("Calling Dana")
+        model("turn.done")
+        assertEquals(listOf(true), told)
+    }
+
+    @Test fun aQuestionAfterAnotherSentenceStillNeedsTheWholeMessage() {
+        for (words in listOf(question, question.replace("I'm late.", ""), question.replace("Dana Levi", "Robert"))) {
+            told.clear()
+            ask()
+            talk("One moment.")
+            model("turn.done")
+            model("turn.created")
+            talk(words)
+            model("turn.done")
+            assertTrue(told.isEmpty())
+            fire(LiveTurns.TAIL_MS)
+            fire(3_000)
+            assertEquals(words, listOf(words == question), told)
+        }
+    }
+
+    @Test fun okayDoesNotLoseALateAnnouncement() {
+        val live = LiveTurns({ false }, { true }, Consent::closes, { _, _ -> }, {}, { ms, run -> timers.add(ms to run) },
+            {}, { null }, {}) {}
+        val line = "Texting Dana"
+        live.read(line) { told.add(it) }
+        fire(8_000L + line.length * 100L)
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"okay"}}"""))
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+        live.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"Texting Dana"}}"""))
+        assertEquals(listOf(false, false, true), told)
+    }
+
+    /** The voice can take longer than Halo waits to begin with it. */
+    @Test fun newsThatBeginsLateIsStillHeard() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("One moment.")
+        model("turn.done")
+        fire(3_000)
+        assertEquals(listOf(false), told)
+        model("turn.created")
+        talk("Texting")
+        talk(" Dana")
+        // The time to cancel begins again with the sentence and with each word of it.
+        assertEquals(listOf(false, false, false, true), told)
+        model("turn.done")
+        model("turn.created")
+        talk("Anything else?")
+        assertEquals(4, told.size)
+    }
+
+    /** The line was over, and then the voice went on. Every further word counts, because the time to cancel begins after the last one. */
+    @Test fun everyWordAfterNewsIsTold() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        assertEquals(listOf(true), told)
+        talk(" that you are")
+        talk(" late.")
+        assertEquals(listOf(true, false, false), told)
+        model("turn.done")
+        val all = told.size
+        model("turn.created")
+        talk("Anything else?")
+        assertEquals(all, told.size)
+    }
+
+    /** The voice ended its sentence at once, and what it says next is not about the call any more. */
+    @Test fun aNewSentenceAfterNewsChangesNothing() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        model("turn.done")
+        assertEquals(listOf(true), told)
+        model("turn.created")
+        talk("One moment.")
+        assertEquals(listOf(true), told)
+    }
+
+    /** Its last words can also arrive after its end. */
+    @Test fun wordsAfterTheEndOfNewsStillCount() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        model("turn.done")
+        talk(" that you are late.")
+        assertEquals(listOf(true, false), told)
+        // Also when the end came a while after them.
+        told.clear()
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        model("turn.done")
+        assertEquals(listOf(true), told.take(1))
+        val all = told.size
+        talk(" that you are late.")
+        assertEquals(all + 1, told.size)
+    }
+
+    /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */
+    @Test fun aHarmlessWordAfterNewsIsTold() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        talk(" right")
+        fire(1_000)
+        assertTrue(told.isEmpty())
+        talk(" now")
+        fire(1_000)
+        assertEquals(listOf(true), told)
+        talk(".")
+        assertEquals(listOf(true), told)
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        talk(" now.")
+        assertEquals(listOf(true, true, true), told)
+    }
+
+    /** What the user wants to remember can sound like the end of the question about a message. All of it still has to be heard. */
+    @Test fun onlyAMessageCanBeAnsweredEarly() {
+        for (line in listOf(Phrases.offerMemory("Should I send it").english, Phrases.offerMemory("אמא שאלה לשלוח").hebrew, Phrases.offerForgetting("Should I send it").english)) {
+            told.clear()
+            turns.read(line) { told.add(it) }
+            talk(if ("Should I send it" in line) line.replace(" Should I send it", "") else line.removeSuffix(" לשלוח?") + "?")
+            model("turn.done")
+            fire(1_000)
+            fire(3_000)
+            assertEquals(line, listOf(false), told)
+        }
+    }
+
+    /** All of "?" can stay unsaid, so the user would say yes to something they never heard. */
+    @Test fun aMessageWithoutWordsHasToBeSeen() {
+        for (text in listOf("?", "...", "!!", "\u200f?", "Dinner\n?", "?\nDinner")) assertTrue(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        for (text in listOf("", "Why?", "5", "מה?", "Dinner\n\nAt eight?")) assertFalse(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        assertTrue(LiveTurns.seen("Remember \ud83d\udc4d?", ""))
+    }
+
+    /** An arrow drawn as a letter stands above the title. Nobody says it, so the question would name no one. */
+    @Test fun aTitleHasWordsOrNeedsATap() {
+        for (text in listOf("", "\u2039", "\ue5c4", "\uf104", "...", "\u2190", "\u2b05\ufe0f", "\u2715", "\u2630", "\u22ee", "\u25c0\ufe0e", "\u2794", "\ud83d\udd19")) assertFalse(text, LiveTurns.titles(text))
+        for (text in listOf("Dana", "דנה", "42", "\u2764", "\u2764\ufe0f", "\ud83d\udc4d", "\u2192 Dana")) assertTrue(text, LiveTurns.titles(text))
+    }
+
     /** A yes would be about the last thing that was said. */
     @Test fun moreWordsAfterAQuestionCloseIt() {
         ask()
         talk(question)
+        fire(1_000)
         assertEquals(listOf(true), told)
         model("turn.done")
         talk("Or should I cancel instead?")
@@ -278,6 +1525,7 @@ class LiveTurnsTest {
         // Halo's own next line is no part of the question.
         ask()
         talk(question)
+        fire(1_000)
         turns.read("I need your okay on the screen.")
         talk("I need your okay on the screen.")
         assertEquals(listOf(true, false, true), told)
@@ -287,6 +1535,7 @@ class LiveTurnsTest {
     @Test fun lateWordsOfAQuestionStillCloseIt() {
         ask()
         talk(question)
+        fire(1_000)
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
         talk("Or should I cancel instead?")
         assertEquals(listOf(true, false), told)
@@ -297,6 +1546,7 @@ class LiveTurnsTest {
         ask()
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
         talk(question)
+        fire(1_000)
         assertEquals(listOf(true), told)
         asking = true
         turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"make it ten minutes"}}"""))
@@ -341,5 +1591,163 @@ class LiveTurnsTest {
         assertEquals("client", session.getJSONObject("delegation").getString("type"))
         // The service answers 403 to a session with either of these.
         assertFalse(session.has("type") || session.getJSONObject("audio").has("input"))
+    }
+
+    /** "How far are you?" only looks. The voice gets the state, and nothing begins, ends or is answered. */
+    @Test fun aStatusQuestionTouchesNothing() {
+        turns.observes = Status::asks
+        turns.update = { "1 of 3 parts are done." }
+        fun told(id: String) = sent.filter { it.optString("delegation_item_id") == id }.map { it.getString("channel") to it.getJSONArray("content").getJSONObject(0).getString("text") }
+        // The handover comes before the end of the sentence, after it, and long after it.
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Tell the status")
+        turn("turn.done", "t1", "How far are you?")
+        fire(5_000)
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "What's done?")
+        handover("d2", "t2", "Finish the task")
+        turn("turn.created", "t3")
+        turn("turn.done", "t3", "What have you done so far?")
+        turn("turn.created", "t4")
+        handover("d3", "t3", "Say what was done")
+        for (id in listOf("d1", "d2", "d3")) assertTrue("$id ${told(id)}", told(id).single().let { (channel, text) -> channel == "speakable" && "1 of 3 parts" in text })
+        // The same one again says nothing more.
+        handover("d4", "t2", "Finish the task")
+        assertEquals("commentary", told("d4").single().first)
+        assertTrue("$work", work.isEmpty())
+        // The user's words are not known yet.
+        turn("turn.done", "t4", "")
+        handover("d5", "t4", "What's the status?")
+        assertTrue("$work", work.isEmpty() && told("d5").single().first == "speakable")
+        turn("turn.created", "t5")
+        turn("turn.done", "t5", "only the cakes")
+        handover("d6", "t5", "Only the cakes")
+        assertEquals(1, work.size)
+    }
+
+    /** The handover had only the beginning of a slow sentence. */
+    @Test fun whatFollowsAStatusQuestionIsNotLost() {
+        turns.observes = Status::asks
+        turn("turn.created", "t1")
+        handover("d1", "t1", "How far are you?")
+        fire(5_000)
+        assertTrue(work.isEmpty())
+        turn("turn.done", "t1", "How far are you, and leave out the soup")
+        assertTrue("$work", work.single().first.contains("leave out the soup"))
+    }
+
+    @Test fun aStatusQuestionLeavesACardAndACall() {
+        turns.observes = Status::asks
+        card = { true }
+        user("How far are you?")
+        assertEquals(1, reminded)
+        assertNotNull(card)
+        card = null
+        pending = true
+        busy = true
+        user("Are you done yet?")
+        model("d1", "Cancel the call")
+        assertTrue("$work", pending && work.isEmpty())
+        // It is over now, and nobody may take that for a success.
+        turns.done()
+        user("stop")
+        turns.done()
+        assertFalse("$sent", sent.any { "finished" in it.toString() })
+    }
+
+    /** Which work began with a phone that was locked when the user said it, as a session from a watch keeps it. */
+    private fun locks(): MutableList<Pair<String, Boolean>> {
+        val seen = mutableListOf<Pair<String, Boolean>>()
+        var born = false
+        turns.begins = { sentences.began(it, away = locked) }
+        turns.about = { born = sentences.locked(it) }
+        turns.simple = { simple -> seen.add("simple $simple" to born); false }
+        note = { seen.add(it to born) }
+        return seen
+    }
+    private val sentences = Sentences()
+    private var locked = false
+        set(value) { field = value; if (value) sentences.shut = true }
+    private var note: (String) -> Unit = {}
+
+    /** The first sentence was said to a locked phone. The user unlocks it and says something else, and only then the request for the first arrives. */
+    @Test fun aLateRequestKeepsTheLockOfItsOwnSentence() {
+        val seen = locks()
+        locked = true
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what is on my screen")
+        locked = false
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Look at the screen")
+        turn("turn.done", "t2", "and tell me the time")
+        handover("d2", "t2", "Tell the time")
+        assertEquals(listOf("Look at the screen" to true, "Tell the time" to false), seen.filter { "simple" !in it.first })
+        assertEquals("Its own words are from an open phone", listOf(true, false), seen.filter { "simple" in it.first }.map { it.second })
+    }
+
+    /** It waits while Halo asks something, and then goes on with the words of a newer sentence. */
+    @Test fun aRequestThatWaitedKeepsItsLockToo() {
+        val seen = locks()
+        locked = true
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what is on my screen")
+        locked = false
+        turn("turn.created", "t2")
+        asking = true
+        handover("d1", "t1", "Look at the screen")
+        asking = false
+        turn("turn.done", "t2", "never mind the time")
+        assertEquals(listOf("Look at the screen" to true), seen.filter { "simple" !in it.first })
+    }
+
+    /** The end of the older sentence comes late. Whether Halo may do it at once depends on when it began. */
+    @Test fun aLateEndKeepsTheLockOfItsOwnSentence() {
+        val asked = mutableListOf<Boolean>()
+        var born = false
+        turns.begins = { sentences.began(it, away = locked) }
+        turns.about = { born = sentences.locked(it) }
+        locked = true
+        turn("turn.created", "t1")
+        locked = false
+        turn("turn.created", "t2")
+        maps = true
+        note = { asked.add(born) }
+        turn("turn.done", "t1", "open Google Maps")
+        assertEquals(listOf(true), asked)
+    }
+
+    /** A handover without the ID of its sentence could be from before the unlock. */
+    @Test fun aRequestOfAnUnknownSentenceCountsAsLocked() {
+        val seen = locks()
+        locked = true
+        locked = false
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "hello there")
+        model("d1", "Look at the screen")
+        handover("d2", "t9", "Look at the screen again")
+        assertEquals(listOf("Look at the screen" to true, "Look at the screen again" to true), seen.filter { "simple" !in it.first })
+    }
+
+    /** On a phone that was never locked there is nothing to protect, so no request may be refused, also without the ID of its sentence. */
+    @Test fun nothingCountsAsLockedOnAPhoneThatStayedOpen() {
+        val seen = locks()
+        user("hello there")
+        model("d1", "Look at the screen")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "and again")
+        handover("d2", "t9", "Look once more")
+        assertEquals(listOf("Look at the screen" to false, "Look once more" to false), seen.filter { "simple" !in it.first })
+        assertTrue(seen.none { it.second })
+    }
+
+    /** The two parts of a request belong to one sentence, and its timer can end after the next one began. */
+    @Test fun aRequestThatStartsInTheMiddleOfItsSentenceKeepsItsLock() {
+        val seen = locks()
+        locked = true
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Look at the screen")
+        locked = false
+        turn("turn.created", "t2")
+        assertEquals(listOf("Look at the screen" to true), seen.filter { "simple" !in it.first })
     }
 }

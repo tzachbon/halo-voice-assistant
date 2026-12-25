@@ -13,6 +13,7 @@ import android.widget.*
 import inc.`fun`.joyride.art.dp
 import inc.`fun`.joyride.skydive.Look
 import inc.`fun`.joyride.skydive.Phrases
+import inc.`fun`.joyride.skydive.Provider
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import inc.`fun`.joyride.skydive.VoiceOption
 import inc.`fun`.joyride.skydive.VoiceSettings
@@ -29,6 +30,8 @@ internal class VoicePicker private constructor(private val activity: Activity) {
 
     private val main = Handler(Looper.getMainLooper())
     private val settings = VoiceSettings(activity)
+    // An online voice is never used then, so it is not offered.
+    private val offline = Look(activity).voice == Provider.PHONE
     private val chosen = mutableMapOf<String, String?>()
     private var voices = emptyMap<VoiceOption, Voice>()
     private var closed = false
@@ -82,7 +85,7 @@ internal class VoicePicker private constructor(private val activity: Activity) {
             textSize = 18f
             isAccessibilityHeading = true
         })
-        val options = Voices.ranked(voices.keys, language, settings.regions(language))
+        val options = Voices.ranked(voices.keys.filter { !offline || !it.online }, language, settings.regions(language))
         if (options.isEmpty()) {
             list.addView(text(context.getString(R.string.voice_none, name)))
             list.addView(Button(context).apply {
@@ -102,7 +105,7 @@ internal class VoicePicker private constructor(private val activity: Activity) {
             }
         }.also(group::addView)
         val automatic = choice(context.getString(R.string.voice_automatic), null) {
-            Voices.usable(voices.keys, language, settings.regions(language), null, activity.online()).firstOrNull()
+            Voices.usable(voices.keys, language, settings.regions(language), null, !offline && activity.online()).firstOrNull()
         }
         val buttons = options.mapIndexed { index, option -> choice(label(index + 1, option), option.name) { option } }
         val current = options.indexOfFirst { it.name == settings.voice(language) }

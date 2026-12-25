@@ -20,25 +20,26 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListPopupWindow
 import android.widget.TextView
+import inc.`fun`.joyride.PhoneVoice
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.Provider
 
-private const val GREY = 0xffb4b4ba.toInt()
+internal const val GREY = 0xffb4b4ba.toInt()
 
-private fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+internal fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
     text = words
     textSize = size
     setTextColor(color)
     typeface = Typeface.create(Typeface.DEFAULT, 500, false)
 }
 
-private fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
+internal fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = dp(round).toFloat()
     if (line != 0) setStroke(dp(1), line)
 }
 
-private fun LinearLayout.head(back: () -> Unit) {
+internal fun LinearLayout.head(back: () -> Unit) {
     orientation = LinearLayout.VERTICAL
     setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(24))
     addView(ImageButton(context).apply {
@@ -71,7 +72,7 @@ private fun View.drop(options: List<CharSequence>, use: (Int) -> Unit) {
 /** What Halo is connected to. [open] changes it. */
 internal class Connection(val name: Int, val detail: String, val status: Int, val open: (() -> Unit)? = null)
 
-/** Who does what, in two lists with the same choices. In the first setup it ends with a button. */
+/** Who does what, in two lists. In the first setup it ends with a button. */
 internal class ProvidersView(context: Context, private val brain: () -> Provider, private val voice: () -> Provider,
     private val connections: () -> List<Connection>, private val note: () -> String, first: Boolean,
     pick: (brain: Provider, voice: Provider) -> Unit, next: () -> Unit, back: () -> Unit) : LinearLayout(context) {
@@ -131,7 +132,8 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
             filterTouchesWhenObscured = true
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.expand, 0)
             setOnClickListener { view ->
-                view.drop(Provider.entries.map { option(name, it, it == now()) }) { index -> Provider.entries[index].let { if (it != now()) use(it) } }
+                val offered = Provider.entries.filter { it != Provider.PHONE || name == R.string.voice && (it == now() || PhoneVoice.fits(context)) }
+                view.drop(offered.map { option(name, it, it == now()) }) { index -> offered[index].let { if (it != now()) use(it) } }
             }
         }
         addView(field, MATCH_PARENT, WRAP_CONTENT)
@@ -145,6 +147,7 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
         val start = length
         append("\n").append(context.getString(when {
             which == Provider.CHATGPT -> R.string.chatgpt_help
+            which == Provider.PHONE -> R.string.own_voice_help
             name == R.string.voice -> R.string.self_voice_help
             else -> R.string.self_help
         }))
@@ -173,6 +176,65 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
         }, MATCH_PARENT, WRAP_CONTENT)
         linksTitle.visibility = if (all.isEmpty()) GONE else VISIBLE
         links.visibility = linksTitle.visibility
+    }
+}
+
+/** Downloads or removes the voice that runs on the phone. It asks about the download again and again, because Android runs that. */
+internal class OwnVoiceView(context: Context, private val voice: PhoneVoice, private val check: () -> Unit, private val next: () -> Unit, back: () -> Unit) : LinearLayout(context) {
+    private val status = context.text("", 15f).apply {
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        setPadding(context.dp(8), context.dp(16), context.dp(8), 0)
+    }
+    private val main = context.pill("", tap = ::act)
+    private val remove = context.pill("", false) { voice.remove(); update() }
+    private val again = Runnable { update() }
+    private var checking = false
+
+    init {
+        head(back)
+        addView(context.text(context.getString(R.string.own_voice_title), 28f).apply {
+            isAccessibilityHeading = true
+            setPadding(context.dp(8), context.dp(4), context.dp(8), 0)
+        })
+        addView(context.text(context.getString(R.string.own_voice_notice), 15f, GREY).apply { setPadding(context.dp(8), context.dp(8), context.dp(8), 0) })
+        addView(status)
+        addView(View(context), LayoutParams(MATCH_PARENT, context.dp(24), 1f))
+        addView(main, MATCH_PARENT, WRAP_CONTENT)
+        addView(remove, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        update()
+    }
+
+    private fun act() { if (voice.ready) next() else { voice.download(); update() } }
+
+    fun update() {
+        removeCallbacks(again)
+        val (state, part) = voice.state()
+        val words = when (state) {
+            PhoneVoice.State.MISSING -> ""
+            PhoneVoice.State.WAITING -> context.getString(R.string.own_voice_waiting)
+            PhoneVoice.State.LOADING -> context.getString(R.string.own_voice_loading, part)
+            PhoneVoice.State.CHECKING -> context.getString(R.string.own_voice_checking)
+            PhoneVoice.State.FAILED -> context.getString(R.string.own_voice_failed)
+            PhoneVoice.State.READY -> context.getString(R.string.own_voice_ready)
+        }
+        // Setting the same text again would make a screen reader repeat it every second.
+        if (status.text.toString() != words) status.text = words
+        val ready = state == PhoneVoice.State.READY
+        val loading = state == PhoneVoice.State.WAITING || state == PhoneVoice.State.LOADING
+        val busy = loading || state == PhoneVoice.State.CHECKING
+        main.text = context.getString(if (ready) R.string.next_step else R.string.own_voice_download)
+        main.visibility = if (busy) GONE else VISIBLE
+        remove.text = context.getString(if (loading) R.string.own_voice_stop else R.string.own_voice_remove)
+        // A failed download can have left some of the files.
+        remove.visibility = if (ready || loading || state == PhoneVoice.State.FAILED) VISIBLE else GONE
+        if (state != PhoneVoice.State.CHECKING) checking = false
+        else if (!checking) { checking = true; check() }
+        if (busy) postDelayed(again, 1_000)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(again)
+        super.onDetachedFromWindow()
     }
 }
 

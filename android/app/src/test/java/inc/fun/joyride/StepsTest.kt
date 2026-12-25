@@ -84,8 +84,18 @@ class StepsTest {
             call("tap", """{"steps":[{"do":"type"}]}"""))) assertFalse(Steps.types(other))
     }
 
+    /** What counts as another way to do a task, or as a page that was left, goes by these. */
+    @Test fun aPlanCountsAsTheToolsItStandsFor() {
+        fun tools(steps: String) = Steps.tools(ToolCall("a", "steps", JSONObject("""{"steps":$steps}""")))
+        assertEquals(listOf("tap", "type_text", "swipe", "swipe", "go_back"), tools("""[$open,{"do":"type","text":"x"},{"do":"scroll_down"},{"do":"scroll_up"},{"do":"back"}]"""))
+        assertEquals(emptyList<String>(), tools("""[5,{"do":"wiggle"}]""") + tools("\"tap\""))
+    }
+
+    /** Letters that no phone shows could hide a text for someone else. */
+    @Test fun hiddenLettersAreNotTyped() = assertEquals("pizza", read("""{"do":"type","text":"piz\u200bza"}""").single().text)
+
     @Test fun theToolLeavesTheRulesToHalo() {
-        val tools = ServerChat.TOOLS.let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function") } }
+        val tools = ServerChat.ALL.let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function") } }
         val steps = tools.single { it.getString("name") == "steps" }.getJSONObject("parameters")
         assertEquals(listOf("steps"), ServerChat.fields("steps"))
         val step = steps.getJSONObject("properties").getJSONObject("steps").also { assertEquals("array", it.getString("type")) }.getJSONObject("items")
@@ -100,8 +110,8 @@ class StepsTest {
 
     @Test fun thePromptExplainsStepsOnce() {
         val chat = ServerChat("https://example.com/v1", "", "some-model", "\n- Battery: 80%")
-        val system = chat.ask("Open the clock", null).getJSONArray("messages").getJSONObject(0).getString("content")
+        val system = chat.ask("The screen now.", null, steps = true).getJSONArray("messages").getJSONObject(0).getString("content")
         assertEquals(2, system.split("Prefer steps with these numbers to tapping points.").size)
-        assertTrue(system.endsWith("\n- Battery: 80%"))
+        assertTrue("\n- Battery: 80%" in system)
     }
 }

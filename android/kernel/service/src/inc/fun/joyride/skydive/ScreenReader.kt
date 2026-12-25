@@ -19,15 +19,15 @@ internal object ScreenReader {
     // Android takes up to half a second when nothing else runs, and longer on a slow phone.
     private const val ANSWER_MS = 1_000L
 
-    private class Part(val node: AccessibilityNodeInfo, val inside: Part?) {
-        val seen: Boolean = node.isVisibleToUser
+    /** [place] knows what of it is on the screen, also in a box that says it isn't, as in Google's Contacts. */
+    private class Part(val place: SkydiveWindows.Spot, val inside: Part?) {
+        val node = place.node
+        val seen = place.seen && !place.gone
         val secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
         /** Whether there is a password field in it. */
         var holds = false
-        val spot = Rect().also(node::getBoundsInScreen).run { Spot(left, top, right, bottom) }
+        val spot = place.at.run { Spot(left, top, right, bottom) }
         val around get() = generateSequence(this) { it.inside }
-        /** An app can put a field that is seen into a box that says it isn't, as Google's Contacts does. What is scrolled away lies outside. */
-        val open get() = seen || around.drop(1).firstOrNull { it.seen }?.spot?.meets(spot) == true
         /** Whether its text is no typed one. A box with a password field can repeat what stands in it. */
         val plain get() = !holds && around.none { it.node.isEditable }
         /** What shares a button with a password field stays on the phone. */
@@ -49,18 +49,7 @@ internal object ScreenReader {
         if (fresh && !ax.clearCache()) return null
         val windows = ax.windows
         val window = windows.firstOrNull { it.isFocused } ?: return null
-        val parts = mutableListOf<Part>()
-        // The walk goes level by level and with strict it misses no child, so the next node belongs to the first one here.
-        val waiting = ArrayDeque<Part?>(listOf(null))
-        if (!ax.walk(window.root, end, strict = true) { node ->
-            val part = Part(node, waiting.removeFirst())
-            parts.add(part)
-            if (part.secret) part.around.forEach { it.holds = true }
-            // The name of a button also comes from what is scrolled away in it, so a password there matters too.
-            val inside = !part.secret && (part.open || part.around.any { it.seen && it.node.isClickable })
-            if (inside) repeat(node.childCount) { waiting.add(part) }
-            inside
-        }) return null
+        val parts = parts(window.root ?: return null, end) ?: return null
         val shown = parts.filter { it.seen && !it.secret }
         // In the settings of Android, the row is pressed and the switch in it only shows the state.
         val shows = shown.filter { it.node.isCheckable && !it.node.isClickable }.groupBy { part -> part.around.drop(1).firstOrNull { it.node.isClickable } }
@@ -78,6 +67,25 @@ internal object ScreenReader {
         val (width, height) = captureSize(screen.width(), screen.height())
         val list = ScreenList(window.id, items, words, above) { it.x * width / screen.width() to it.y * height / screen.height() }
         return list.takeIf { SystemClock.uptimeMillis() <= end }
+    }
+
+    /** Every part from the top of the tree. Null when one is missing. Unlike [SkydiveWindows.walk], it also looks at what is scrolled away in a button. */
+    private fun parts(root: AccessibilityNodeInfo, end: Long): List<Part>? {
+        val open = ArrayDeque(listOf(Part(SkydiveWindows.Spot(root, null), null)))
+        val parts = mutableListOf<Part>()
+        while (open.isNotEmpty()) {
+            if (parts.size == SkydiveWindows.NODES) return null
+            val part = open.removeFirst().also(parts::add)
+            if (part.secret) { part.around.forEach { it.holds = true }; continue }
+            // The name of a button also comes from there, so a password there matters too.
+            if (part.place.gone && part.around.none { it.seen && it.node.isClickable }) continue
+            for (i in 0 until part.node.childCount) {
+                val child = part.node.getChild(i)
+                if (child == null || SystemClock.uptimeMillis() > end) return null
+                open.add(Part(SkydiveWindows.Spot(child, part.place, i), part))
+            }
+        }
+        return parts.takeIf { SystemClock.uptimeMillis() <= end }
     }
 
     /** Null for something that nobody can use. */
@@ -105,7 +113,7 @@ internal object ScreenReader {
                 node.labeledBy?.let { label -> shown.firstOrNull { it.node == label && it.sent } }?.node?.text?.toString().orEmpty()
             })
             // The words that decide whether the button is the user's.
-            else -> ax.label(node, end)
+            else -> ax.label(node, end)?.first
         }
     }
 

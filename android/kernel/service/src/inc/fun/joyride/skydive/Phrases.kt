@@ -1,5 +1,7 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.CalendarEvent
+import inc.`fun`.joyride.CalendarPlace
 import inc.`fun`.joyride.Names
 import java.lang.Character.UnicodeScript
 
@@ -53,6 +55,33 @@ internal object Phrases {
     fun opening(app: String) = Line("Opening $app", "פותחים את $app")
     fun noApp(name: String) = Line("I couldn't find an app called $name.", "לא מצאתי אפליקציה בשם $name.")
 
+    val noClock = Line("Your clock app didn't take that.", "אפליקציית השעון לא קיבלה את זה.")
+    fun flashlight(on: Boolean) = if (on) Line("Flashlight on.", "הפנס דולק.") else Line("Flashlight off.", "הפנס כבוי.")
+    val noVolume = Line("Your phone won't let me change the volume right now.", "הטלפון לא נותן לי לשנות את עוצמת הקול כרגע.")
+    val noFlashlight = Line("I can't use the flashlight right now.", "אין לי גישה לפנס כרגע.")
+    private val englishDays = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+    private val hebrewDays = listOf("ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת")
+    /** [days] are Android's, from 1 for Sunday. The time is said as it was set, so a wrong one is noticed. */
+    fun settingAlarm(hour: Int, minute: Int, days: List<Int>): Line {
+        val hebrew = "%d:%02d".format(java.util.Locale.US, hour, minute)
+        val english = "%d:%02d %s".format(java.util.Locale.US, (hour + 11) % 12 + 1, minute, if (hour < 12) "AM" else "PM")
+        fun every(names: List<String>, and: String) = days.map { names[it - 1] }.let { if (it.size < 2) it.joinToString("") else it.dropLast(1).joinToString(", ") + and + it.last() }
+        return when (days.size) {
+            0 -> Line("Setting an alarm for $english.", "מכוונים את השעון המעורר ל-$hebrew.")
+            7 -> Line("Setting an alarm for $english every day.", "מכוונים את השעון המעורר ל-$hebrew בכל יום.")
+            else -> Line("Setting an alarm for $english every ${every(englishDays, " and ")}.", "מכוונים את השעון המעורר ל-$hebrew בכל יום ${every(hebrewDays, " ו")}.")
+        }
+    }
+    fun settingTimer(seconds: Int): Line {
+        val parts = listOf(seconds / 3600, seconds / 60 % 60, seconds % 60)
+        fun time(one: List<String>, many: List<String>, and: String, order: (Int, String) -> String) = parts.indices.filter { parts[it] > 0 }
+            .map { if (parts[it] == 1) one[it] else order(parts[it], many[it]) }
+            .let { if (it.size < 2) it.joinToString("") else it.dropLast(1).joinToString(", ") + and + it.last() }
+        val number = { count: Int, unit: String -> "$count $unit" }
+        return Line("Setting a timer for ${time(listOf("1 hour", "1 minute", "1 second"), listOf("hours", "minutes", "seconds"), " and ", number)}.",
+            "מכוונים טיימר ל${time(listOf("שעה", "דקה", "שנייה"), listOf("שעות", "דקות", "שניות"), " ו", number)}.")
+    }
+
     fun remembered(note: String) = Line("Got it, I'll remember: $note", "הבנתי, אזכור: $note")
     val memoryFull = Line("My memory is full. Ask me to forget something first.",
         "הזיכרון שלי מלא. צריך קודם לבקש ממני לשכוח משהו.")
@@ -90,6 +119,8 @@ internal object Phrases {
     }
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
+    val watchSilent = Line("Your watch didn't answer, so I didn't do it.", "השעון לא ענה, אז זה לא בוצע.")
+    val unlockFirst = Line("Unlock your phone and ask me again.", "צריך לפתוח את הטלפון ולבקש ממני שוב.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")
     val tooManySteps = Line("This is taking a while. Let me know if I should keep going.",
         "זה לוקח קצת זמן. להמשיך עם זה?")
@@ -100,11 +131,13 @@ internal object Phrases {
         "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור ב-Settings את Calls, texts and calendar.")
     fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
+    /** The end of each question about a message. By then the user has heard who gets what. */
+    val sendIt = Line("Should I send it?", "לשלוח?")
     /** Everything a yes would allow, so the user hears who and what. */
     fun confirm(verb: String, name: String, message: String) = when (verb) {
         "call" -> Line("Should I call $name?", "להתקשר אל $name?")
-        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?")
-        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?")
+        "sms" -> Line("A text to $name: $message. ${sendIt.english}", "הודעה אל $name: $message. ${sendIt.hebrew}")
+        else -> Line("A WhatsApp message to $name: $message. ${sendIt.english}", "הודעת וואטסאפ אל $name: $message. ${sendIt.hebrew}")
     }
 
     /** [first] also explains what a workflow is, because the user has none yet. */
@@ -125,9 +158,40 @@ internal object Phrases {
     val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
     val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
     val forgetTitle = Line("Delete from memory?", "למחוק מהזיכרון?")
+    private val hebrew = java.util.Locale.forLanguageTag("he")
+    /** When something in the calendar is, with the year only if it is not this one. */
+    fun moment(event: CalendarEvent, today: java.time.LocalDate = java.time.LocalDate.now()): Line {
+        fun day(at: java.time.LocalDateTime, language: java.util.Locale) =
+            java.time.format.DateTimeFormatter.ofPattern(if (language == hebrew) "EEEE, d בMMMM" else "EEEE, d MMMM", language).format(at) + if (at.year == today.year) "" else " ${at.year}"
+        fun time(at: java.time.LocalDateTime) = "%d:%02d".format(java.util.Locale.US, at.hour, at.minute)
+        val last = if (event.allDay) event.end.minusDays(1) else event.end
+        fun line(language: java.util.Locale, until: String, whole: String): String {
+            val more = if (last.toLocalDate() == event.start.toLocalDate()) "" else day(last, language)
+            return day(event.start, language) + if (event.allDay) (if (more.isEmpty()) "" else " $until $more") + ", $whole"
+                else ", ${time(event.start)} $until ${if (more.isEmpty()) "" else "$more, "}${time(event.end)}"
+        }
+        return Line(line(java.util.Locale.US, "to", "all day"), line(hebrew, "עד", "כל היום"))
+    }
+    fun offerEvent(event: CalendarEvent, calendar: CalendarPlace): Line = moment(event).let {
+        val at = if (event.place.isEmpty()) "" else ", at ${event.place}"
+        val there = if (event.place.isEmpty()) "" else ", במקום: ${event.place}"
+        val (to, into) = if (calendar.plain) "your main calendar" to "הראשי שלך" else "the calendar ${calendar.title}" to calendar.title
+        Line("Should I add ${event.title} to $to: ${it.english}$at?", "להוסיף ליומן $into את ${event.title}: ${it.hebrew}$there?")
+    }
+    val eventTitle = Line("Add this to your calendar?", "להוסיף את זה ליומן?")
+    fun intoCalendar(calendar: String) = Line("Calendar: $calendar", "יומן: $calendar")
+    val add = Line("Add", "להוסיף")
+    val eventAdded = Line("It's in your calendar.", "זה ביומן.")
+    val eventNotAdded = Line("I couldn't add that to your calendar.", "לא הצלחתי להוסיף את זה ליומן.")
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
+    /** How far a task is. Only numbers, because the voice can be another provider's. */
+    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int): Line {
+        val (english, hebrew) = if (working) "I'm still working on it." to "אני עדיין על זה." else "It's not finished yet." to "זה עוד לא גמור."
+        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (waiting) " I'm waiting for your answer." else "",
+            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (waiting) " צריך תשובה ממך." else "")
+    }
     val cancel = Line("Cancel", "ביטול")
     val keepGoing = Line("Keep going", "להמשיך")
     val stopHere = Line("Stop here", "לעצור כאן")
@@ -136,13 +200,16 @@ internal object Phrases {
     val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
     val send = Line("Send", "לשלוח")
     val delete = Line("Delete", "למחוק")
+    /** Halo found nothing on the page that says who gets the text. */
+    val noName = Line("no name found", "לא נמצא שם")
     /** [to] is what the page is called, [label] what the app calls the button. Neither comes from a model. */
     fun press(app: String, to: String, text: String, label: String): Line {
-        val place = listOf(app, to).filter(String::isNotEmpty).joinToString(", ")
+        val english = "$app, ${to.ifEmpty { noName.english }}: $text."
+        val hebrew = "$app, ${to.ifEmpty { noName.hebrew }}: $text."
         return when {
-            Critical.writes(label) -> Line("$place: $text. Should I send it?", "$place: $text. לשלוח?")
-            label.isEmpty() -> Line("$place: $text. Should I press the circled button?", "$place: $text. ללחוץ על הכפתור המסומן?")
-            else -> Line("$place: $text. Should I press $label?", "$place: $text. ללחוץ על $label?")
+            Critical.writes(label) -> Line("$english ${sendIt.english}", "$hebrew ${sendIt.hebrew}")
+            label.isEmpty() -> Line("$english Should I press the circled button?", "$hebrew ללחוץ על הכפתור המסומן?")
+            else -> Line("$english Should I press $label?", "$hebrew ללחוץ על $label?")
         }
     }
     fun pressTitle(label: String) = if (Critical.writes(label)) Line("Send this?", "לשלוח את זה?") else Line("Press this button?", "ללחוץ על הכפתור?")

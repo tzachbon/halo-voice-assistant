@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -20,6 +21,16 @@ class ConfirmationTest {
     }
 
     /** Such as a no that was not understood, a mute or a cancel. A later yes is about something else. */
+    /** The user can tap Add and go on talking. Halo can't take an event back, so a no or another time has to stop it. */
+    @Test fun wordsAfterTheYesStopAnEvent() {
+        val line = "Should I add Lunch to your main calendar: Friday, 25 December, 13:00 to 14:00?"
+        val event = Question(false, null, yes = Consent::adds, late = Phrases.eventNotAdded) {}
+        for (words in listOf("no", "no, make it three", "make it three", "wait", "לא, בשלוש", "yes, but at three")) assertFalse(words, event.lets(words, line))
+        for (words in listOf("yes", "yes, add it", "thanks", "כן, תוסיף")) assertTrue(words, event.lets(words, line))
+        assertEquals("A press says that it could not press", Phrases.notPressed, Question(false, listOf("Dana"), presses = true) {}.late)
+        assertNull("A note can be deleted again, so it is saved at once", Question(false, null) {}.late)
+    }
+
     @Test fun aMissedAnswerEndsTheQuestion() {
         confirmation.ask(first).read()
         assertTrue(confirmation.drop())
@@ -52,6 +63,16 @@ class ConfirmationTest {
         confirmation.close()
         waiting.read()
         assertSame(second, confirmation.take())
+    }
+
+    /** Halo says once that it needs a tap, also when more of the question arrives. */
+    @Test fun aQuestionThatNeedsATapIsOver() {
+        val asked = confirmation.ask(first)
+        asked.read()
+        asked.unread()
+        assertFalse(asked.current)
+        asked.read()
+        assertNull(confirmation.take())
     }
 
     @Test fun anOldQuestionExpires() {

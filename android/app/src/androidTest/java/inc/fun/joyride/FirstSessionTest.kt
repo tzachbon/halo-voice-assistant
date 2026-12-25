@@ -66,7 +66,7 @@ class FirstSessionTest {
         try {
             // Only the presence of an account. No browser, network or session.
             account.edit().putString("session", "test-only").commit()
-            setup.edit().clear().putBoolean("providers", true).putBoolean("welcomed", true).putBoolean("finished", true).commit()
+            setup.edit().clear().putBoolean("providers", true).putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_user", true).commit()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor(title) { scenario.sees(title) }
                 scenario.press(context.getString(R.string.open_assistant_settings))
