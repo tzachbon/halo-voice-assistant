@@ -454,6 +454,7 @@ class ErrandTest {
         assertNull(errand.mark(3, "done"))
         // The short name is the same person.
         text("Dana", true)
+        assertNull(errand.mark(1, "done"))
         assertEquals(3 to 3, errand.done)
     }
 
@@ -471,8 +472,7 @@ class ErrandTest {
             if (case == "interrupted") errand.begin(errand.words + "\nThen the user said: go on", more = true)
             else if (case != "unseen") errand.looked(changed = case == "failed")
             assertNull("$name $case", errand.mark(1, "done"))
-            // The calendar was read before the press, and that one worked.
-            if (name != "press") assertNotNull("$name $case", errand.mark(2, "done"))
+            assertNotNull("$name $case", errand.mark(2, "done"))
         }
     }
 
