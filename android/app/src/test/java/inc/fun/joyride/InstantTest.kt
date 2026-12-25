@@ -30,6 +30,8 @@ class InstantTest {
         assertNull(only("open Notes For Me", "Notes", "Notes For Me"))
         assertEquals("Notes For Me", only("open Notes For Me", "Notes For Me", "Maps"))
         assertEquals("Notes", only("open notes for me, please", "Notes", "Maps"))
+        assertNull(only("open notes for me, please", "Notes", "Notes For Me"))
+        assertEquals("Notes For Me", only("open notes for me, please", "Notes For Me", "Maps"))
     }
 
     /** The model picks the app when the name can be another one. */

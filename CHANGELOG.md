@@ -2,16 +2,22 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
-## Next
+## 0.13.6
 
-- New: Halo can do longer tasks over several apps. It reads exact text and links from the page, keeps what it needs and types it in the other app.
-- New: when something is in the way, Halo goes back or takes another way by itself. It talks to you only after several ways failed. Before, it stopped at the first button that it may not press. Paying, posting, deleting, booking and calling stay yours, and Halo looks for no second way to do them.
-- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task. Halo now keeps a list of the parts of a long task, and a correction changes only the part it is about.
-- New: ask “How far are you?” or “What's done?” at any time. Halo tells you and goes on with its work. The question answers no card and stops nothing.
-- Fixed: ChatGPT's voice could say that it doesn't know what you mean while Halo was working. It now hears how far the task is. It doesn't get the names of the parts or anything from your screen.
-- Fixed: when you said several things quickly one after the other, a new request could begin before the old one had stopped.
-- Fixed: Halo could drop the first part of what you said when the sentence had a "no" or "not" in it.
-- Fixed: Halo couldn't type right after it tapped a field.
+- New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
+- New: a voice that works on your phone. Under **Settings → Providers → Voice**, choose **On this phone** and download 314 MB over Wi-Fi. Halo then listens in English and Hebrew without ChatGPT and without a server, and no sound leaves the phone. What you say still goes as text to your provider for vision and intelligence. It needs a 64-bit phone with about 6 GB of memory or more. You can stop the download and remove the files again.
+- Hebrew with this voice is much weaker than English, and it can miss a “לא”. So the only spoken Hebrew yes is a plain “כן”, and after anything less clear only a tap on the card counts. Halo also asks before every call and every note in Hebrew. A “כן” that you take back in the same breath can still count, so a tap is safer.
+- Changed: the download of the app is about 1 MB bigger. Android now unpacks parts of it, so the installed app takes more room.
+- New: After ending a session, tap **Settings > On this phone > Copy last session log** to share recent timings without your words or screen contents.
+- Fixed: Halo opens Google Maps even when Android calls it Maps or מפות. After an app fails to open, “search for it” checks the phone again.
+- Faster: a new request can start while the old connection closes. Halo also draws strokes faster.
+- Safer: Halo finds buttons and fields that an app puts as classic Android views into a page made with Jetpack Compose, such as Google's pay button. Before, only the model could notice them.
+- Safer: when an app doesn't say which of two overlapping buttons is on top, as with Flutter, Halo leaves Send to you.
+- Safer: Halo presses Send only when no other button can lie on top of it, whatever that button is called.
+- Safer: a message with a line or field without words needs a tap, such as a mail with only “?” below its subject.
+- Safer: when a late “Texting Dana” starts or more words arrive, Halo restarts the 2.5-second cancellation timer and adds a second for the audio to catch up. The audio can sometimes lag longer.
+- Safer: a “thanks” in the same moment as a tap on Send no longer skips the second question for a WhatsApp message.
+- Fixed: with ChatGPT's voice, Halo could drop a call when the voice said something else right after “Calling Dana”.
 
 ## 0.13.3
 

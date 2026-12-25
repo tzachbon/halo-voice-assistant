@@ -28,6 +28,7 @@ internal interface Ears : AutoCloseable {
 /** Everything a session with the user's own server reaches outside Halo. Only the conversation tests replace it. */
 internal class Outside(
     val ears: (Context, Listener.Events) -> Ears = ::Listener,
+    val own: (Context, Listener.Events) -> Ears = ::PhoneEars,
     val live: (SkydiveForeground, Listener.Events) -> Ears = ::LiveCall,
     val voice: (Context, Handler, VoiceSettings, (String) -> Unit, (String) -> Unit, (String) -> Unit, () -> Unit) -> LabelSpeech.Speaker = ::SystemVoice,
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,

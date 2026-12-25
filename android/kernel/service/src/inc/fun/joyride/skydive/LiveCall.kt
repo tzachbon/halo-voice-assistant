@@ -68,6 +68,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "how it works, why it stopped or didn't do something, what went wrong. You don't know the reason, so never make one up. That includes look at this, what do you see, " +
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
+            "A change of task replaces the old one immediately. Hand over drawing requests and requests to return to an app. After an app launch failed, search for it means find the installed app, never search the web unless explicitly asked. " +
             "When asked about progress, use Halo's latest task update. If details are missing, ask Halo for status without restarting the task. " +
             "Never infer completion or say you know nothing while Halo is working. " +
             "Hand over a long request whole: every part, app, name, condition and exception that the user mentioned, in their order, also what they said in the sentences before. " +
@@ -102,11 +103,11 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         if (request.isEmpty()) events.nothing() else events.heard(request, said)
         update()
     }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() },
-        owner::yesToCard, owner::remind) {
+        owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText) {
         update()
         owner.silent()
     }.also {
-        it.simple = { text -> owner.instant(text) != null }
+        it.simple = owner::simple
         it.asked = { owner.asked("?") }
         it.observes = owner::observes
         it.update = owner::update
