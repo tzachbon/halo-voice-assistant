@@ -387,7 +387,8 @@ class SkydiveForeground : android.app.Service() {
             // The user went on while this waited for its turn.
             if (asked.current) reading = line
             if (asked.current) read(line) { read ->
-                if (reading === line) reading = null
+                // A yes can count before the last words, and a tap then still cuts those.
+                if (reading === line && !(read && peer?.reading == true)) reading = null
                 // Also when only a tap counts, such as after a mute.
                 if (active === this && card === mine && !timed) { timed = true; expire(SystemClock.uptimeMillis() + Confirmation.ANSWER_MS) }
                 if (active === this && asked.current) {
@@ -796,7 +797,7 @@ class SkydiveForeground : android.app.Service() {
                 // The call needs the microphone.
                 if (actions.call(person.number)) end() else say(Phrases.callFailed)
             }
-            "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text)) {
+            "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text), agreed = true) {
                 val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)

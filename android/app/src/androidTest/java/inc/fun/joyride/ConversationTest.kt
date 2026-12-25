@@ -78,6 +78,8 @@ class ConversationTest {
     }
 
     @Volatile private var slowly = false
+    // Where the first part of a question ends, so an answer can come before the rest.
+    @Volatile private var until = ""
     /** What GPT-Live reports while it talks. */
     private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
@@ -152,8 +154,9 @@ class ConversationTest {
                     // It says the first half at once, and the rest a moment later.
                     val text = if (misread && told != null) "Something about that?" else line
                     talk("turn.created")
-                    talk(text.take(text.length / 2))
-                    main.postDelayed({ talk(text.drop(text.length / 2)); talk("turn.done") }, if (slowly) 5_000 else 200)
+                    val part = if (until.isNotEmpty() && until in text) text.indexOf(until) + until.length else text.length / 2
+                    talk(text.take(part))
+                    main.postDelayed({ talk(text.drop(part)); talk("turn.done") }, if (slowly) 5_000 else 200)
                     return true
                 }
                 override val reading get() = turns!!.busy
@@ -1531,6 +1534,18 @@ class ConversationTest {
         yes()
     }
 
+    /** The message is out by then, so "Cancelled" would be wrong. */
+    @Test fun liveANoAfterThePressDoesNotSayThatItWasCancelled() {
+        whatsapp("Dana Levi")
+        answers.add { SystemClock.sleep(6_000); answer("done" to "{}") }
+        waitFor("the message to be sent") { pressed.toList() == listOf("Send") }
+        waitFor("the next request") { asked.size == 3 }
+        user("no wait")
+        hears(Phrases.stopped.english)
+        settled()
+        assertFalse("$said", "Cancelled." in said)
+    }
+
     @Test fun liveAWhatsappYesIsNotAskedTwice() {
         whatsapp("Dana Levi")
         next("done" to "{}")
@@ -1648,7 +1663,7 @@ class ConversationTest {
         model("d1", "Call Dana")
         SystemClock.sleep(800)
         user("cancel")
-        hears("Cancelled.")
+        hears(Phrases.stopped.english)
         settled()
         assertTrue("$acts", acts.isEmpty())
         assertFalse("$said", "Calling Dana Levi" in said)
@@ -1979,6 +1994,25 @@ class ConversationTest {
         assertFalse("$phoneSaid", phoneSaid.isNotEmpty())
     }
 
+    /** The user knows who gets what by then, and need not wait for the rest of a long question. */
+    @Test fun liveAYesBeforeTheEndOfTheQuestionCounts() {
+        slowly = true
+        until = "Should"
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        model("d1", "Text Dana that the user is late")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue(turns!!.busy)
+        slowly = false
+        user("send, I said")
+        model("d2", "The user confirmed")
+        hears("Sent.")
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals(1, asked.size)
+        assertFalse("$said", Phrases.needsTap.english in said)
+    }
+
     @Test fun liveOtherWordsNeedATap() {
         misread = true
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
@@ -1986,7 +2020,7 @@ class ConversationTest {
         model("d1", "Text Dana that the user is late")
         hears(Phrases.needsTap.english)
         shows()
-        misread = false
+        // The voice changes "Texting Dana Levi" too. The user already agreed to all of it.
         touch("Send")
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())

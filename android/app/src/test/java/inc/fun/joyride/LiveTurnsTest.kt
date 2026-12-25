@@ -255,6 +255,77 @@ class LiveTurnsTest {
         }
     }
 
+    /** Once the user knows who gets what, they need not wait for the rest of the question. */
+    @Test fun aYesCountsBeforeTheQuestionIsOver() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late.")
+        assertTrue(told.isEmpty())
+        talk(" Should")
+        assertEquals(listOf(true), told)
+        assertTrue(turns.busy)
+        asking = true
+        user("yes")
+        assertEquals(listOf("yes" to "yes"), work)
+        assertFalse(turns.busy)
+        // Its last words can still arrive.
+        talk(" I send it?")
+        model("turn.done")
+        fire(3_000)
+        assertEquals(1, work.size)
+    }
+
+    @Test fun anotherEndOfTheQuestionClosesItAgain() {
+        for (end in listOf(" I not send it?", " I send it to Robert?", " we wait?")) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            assertEquals(end, listOf(true), told)
+            end.split(" ").drop(1).forEach { talk(" $it") }
+            assertEquals(end, listOf(true, false), told)
+            model("turn.done")
+            fire(3_000)
+        }
+        // The voice may leave the question out, but not change the message.
+        for ((said, counts) in listOf("A text to Dana Levi: I'm late." to true, "A text to Dana Levi: I'm late now." to false, "A text to Dana Levi:" to false, "A text to Dana Cohen: I'm late." to false)) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk(said)
+            model("turn.done")
+            fire(3_000)
+            assertEquals(said, counts, told.last())
+        }
+    }
+
+    /** They began while Halo was still reading the message, so they can't have agreed to all of it. */
+    @Test fun aYesFromTheMiddleOfTheMessageDoesNotCount() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi:")
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        talk(" I'm late. Should I")
+        asking = true
+        assertEquals(listOf(true), told)
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+        assertTrue(work.isEmpty())
+        assertEquals(listOf(true, false), told)
+    }
+
+    @Test fun howFarAQuestionIs() {
+        fun asks(said: String, ended: Boolean = false) = LiveTurns.asks(question, said, ended)
+        val message = "A text to Dana Levi: I'm late."
+        for (said in listOf("", "$message Sho", "$message Should I se")) assertNull(said, asks(said))
+        for (said in listOf("$message Should", "$message Should I send", "$message Should I send it now?")) assertEquals(said, true, asks(said))
+        for (said in listOf("A text to Dana", message, "$message Or not", "$message Should I not", "$message Should I send it to")) assertEquals(said, false, asks(said))
+        // Only a message can be answered early.
+        assertEquals(false, LiveTurns.asks("Should I call Dana?", "Should I call", true))
+        val hebrew = Phrases.confirm("sms", "דנה", "אני מאחר").hebrew
+        assertEquals(true, LiveTurns.asks(hebrew, hebrew, false))
+        assertEquals(true, LiveTurns.asks(hebrew, hebrew.removeSuffix(" לשלוח?"), true))
+    }
+
     /** More words can still follow what sounded like the whole line. */
     @Test fun aLineThatGoesOnIsNotTheLine() {
         turns.read("Calling Dana") { told.add(it) }

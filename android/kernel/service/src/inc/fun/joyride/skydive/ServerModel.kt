@@ -276,7 +276,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         turn {
             if (dropped) {
                 first?.cancel()
-                owner.tell(Phrases.cancelled)
+                // Something can be out already, such as a message, so this doesn't say "Cancelled".
+                owner.tell(Phrases.stopped)
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
             } else if (question != null && question.refused(said)) {

@@ -13,7 +13,7 @@ class ConsentTest {
         // The words of the message are not the user's answer.
         val text = "Texting Dana: Cancel the booking, call Robert instead"
         for (other in listOf("cancel", "cancel the booking", "call Robert instead", "call her")) assertFalse(other, Consent.lets(other, text, call = false))
-        for (fine in listOf("send it", "Texting Dana cancel")) assertTrue(fine, Consent.lets(fine, text, call = false))
+        for (fine in listOf("send it", "send, I said", "Texting Dana cancel")) assertTrue(fine, Consent.lets(fine, text, call = false))
         assertFalse(Consent.lets("send it", line, call = true))
         for (other in listOf("no wait", "no", "say twenty", "stop")) assertFalse(other, Consent.letsPress(other, "No wait, Dana: Ten minutes late. Should I send it?"))
         for (fine in listOf("thanks", "press it", "Telegram, Dana")) assertTrue(fine, Consent.letsPress(fine, "Telegram, Dana: Ten minutes late. Should I send it?"))
@@ -57,9 +57,10 @@ class ConsentTest {
 
     @Test fun onlyABareYesAgrees() {
         for (yes in listOf("Yes", "yeah, do it", "go ahead", "that's right", "yes please", "I approve", "yes please, now", "go for it", "of course", "yes, that's correct", "correct", "נכון", "yes, right now", "כן", "בטח", "כן תודה", "כן, תודה רבה", "yes, thank you", "ברור")) for (toCall in listOf(true, false)) assertTrue(yes, Consent.agrees(yes, toCall, listOf("Dana", "דנה")))
-        for (yes in listOf("send it", "yes, send it", "yes, I approve, send it", "כן, אני מאשר, תשלח", "אני מאשרת, לשלוח", "go ahead and send it", "yes, send the message", "yes, text Dana", "כן, תשלח את ההודעה", "כן, תשלח לדנה", "please send it now", "yes, text her", "כן, תשלח את זה", "כן, תשלח", "כן, תשלח לה")) assertTrue(yes, Consent.agrees(yes, false, listOf("Dana", "דנה")) && !Consent.agrees(yes, true, listOf("Dana", "דנה")))
+        for (yes in listOf("send it", "yes, send it", "send, I said", "yes, send, I said", "I said send it", "תשלח, אמרתי", "yes, I approve, send it", "כן, אני מאשר, תשלח", "אני מאשרת, לשלוח", "go ahead and send it", "yes, send the message", "yes, text Dana", "כן, תשלח את ההודעה", "כן, תשלח לדנה", "please send it now", "yes, text her", "כן, תשלח את זה", "כן, תשלח", "כן, תשלח לה")) assertTrue(yes, Consent.agrees(yes, false, listOf("Dana", "דנה")) && !Consent.agrees(yes, true, listOf("Dana", "דנה")))
         for (yes in listOf("call", "yes, call her", "yes, call Dana", "כן, תתקשר לדנה", "התקשר", "כן, תתקשר אליה")) assertTrue(yes, Consent.agrees(yes, true, listOf("Dana", "דנה")) && !Consent.agrees(yes, false, listOf("Dana", "דנה")))
-        for (other in listOf("no", "yes, no wait", "I don't approve", "I approve but not now", "לא מאשר", "please don't send it", "don't do it", "I'm not sure", "לא", "אל תשלח", "text Robert", "תשלח ליעל", "yes, call Robert", "yes, call Dina", "yes, text Dina", "כן, תתקשר לרוברט", "yes, call Dana Cohen", "why Dana?", "Dana", "yes what time is it",
+        for (yes in listOf("I said yes", "yes, I said")) assertTrue(yes, Consent.agrees(yes, false, listOf("Dana")))
+        for (other in listOf("I said no", "I said", "I said send it to Robert", "send it, I said tomorrow", "no", "yes, no wait", "I don't approve", "I approve but not now", "לא מאשר", "please don't send it", "don't do it", "I'm not sure", "לא", "אל תשלח", "text Robert", "תשלח ליעל", "yes, call Robert", "yes, call Dina", "yes, text Dina", "כן, תתקשר לרוברט", "yes, call Dana Cohen", "why Dana?", "Dana", "yes what time is it",
             "yes but say I'm late", "ask me later", "correct it", "please correct that", "yes, correct it", "go right", "go", "do", "it", "right it", "text", "send Dana", "send now to Robert", "מה", "please", "forget it", "not now", "actually never mind", "I changed my mind", "תעזוב", "never mind", "")) for (toCall in listOf(true, false)) assertFalse(other, Consent.agrees(other, toCall, listOf("Dana", "דנה")))
     }
 

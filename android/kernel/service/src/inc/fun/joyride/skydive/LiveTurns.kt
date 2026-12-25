@@ -101,6 +101,26 @@ internal class LiveTurns(private val asking: () -> Boolean,
             return starts.any { whole.matches(Names.words(heard.substring(it)).joinToString(" ")) }
         }
 
+        /**
+         * How far [said] is in the question [line] about a message: true from the first word of "Should I send it?" on, because the user knows who gets what
+         * by then. False before that, or when something else follows. Null in the middle of a word. With [ended], nothing more of that sentence comes.
+         */
+        fun asks(line: String, said: String, ended: Boolean): Boolean? {
+            val end = listOf(Phrases.sendIt.english, Phrases.sendIt.hebrew).firstOrNull { line.endsWith(" $it") } ?: return false
+            val message = line.removeSuffix(end)
+            // The voice may add "for you" at the end.
+            val ends = (listOf("") + AFTER.split('|')).map { Names.words("$end $it") }
+            val last = Names.words(said).lastOrNull() ?: return null
+            // It can also leave the question out. Then "I'm late now" is another message than "I'm late".
+            if (ended && last == Names.words(message).lastOrNull() && covers(message, said)) return true
+            // This runs for every few words, and most of them are not about the end.
+            val near = ends.filter { all -> all.any { it.startsWith(last) } }
+            fun upTo(words: List<String>, count: Int, heard: String) = covers(message + words.take(count).joinToString(" "), heard)
+            if (near.any { all -> all.indices.any { all[it] == last && upTo(all, it + 1, said) } }) return true
+            val before = said.trimEnd().substringBeforeLast(' ', "")
+            return if (near.any { all -> all.indices.any { upTo(all, it, before) && all[it].startsWith(last) } }) null else false
+        }
+
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
 
         /** A long address can be more than fits. No letter takes more than four bytes. */
@@ -136,6 +156,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // Changes when the user or the voice model begins or ends a sentence.
         var turn = 0
         val covered get() = covers(line, said)
+        // Whether the user has heard who gets what, so a yes already counts.
+        var open = false
+        // Nothing was said yet that could turn it around.
+        val holds get() = covered || open && asks(line, said, true) != false
     }
     private var reading: Reading? = null
     // The line that was just read. More words after it can turn it around, such as "or should I cancel?".
@@ -156,7 +180,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             val before = reading
             val mine = Reading(line, told).also { reading = it }
             before?.told?.invoke(false)
-            later(8_000L + line.length * 100L) { finish(mine, false) }
+            later(8_000L + line.length * 100L) { finish(mine, mine.open) }
         }
         // Without an order it takes the line for something the user said, and says nothing before the user has spoken.
         append(current, SPOKEN, "Read this to the user now, word for word, and add nothing: \"$line\"")
@@ -177,26 +201,36 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun heardModel(kind: String, text: String) {
         val mine = reading ?: return last?.let {
             it.said += text
-            if (!it.covered) { last = null; it.told(false) }
+            if (!it.holds) { last = null; it.told(false) }
             // Only a question stays open after its sentence.
             else if (kind == "turn.done" && !it.line.endsWith("?")) last = null
         } ?: Unit
         if (kind == "text") {
             mine.said += text
-            if (mine.cut || !mine.covered) return
+            if (mine.cut) return
+            if (!mine.covered) return opens(mine, false)
             // The user can answer a question while its last word is still playing.
             if (!mine.line.endsWith("?")) later(TAIL_MS) { if (mine.covered) finish(mine, true) }
             else if (mine.said.trimEnd().endsWith("?")) finish(mine, true)
             return
         }
         mine.turn++
+        if (kind == "turn.done" && !mine.cut && !mine.covered) opens(mine, true)
+        if (reading !== mine) return
         if (kind == "turn.done") if (mine.covered) finish(mine, true) else expire(mine)
+    }
+
+    /** The user can say yes as soon as they know who gets what. Anything but the rest of the question after that can turn it around. */
+    private fun opens(mine: Reading, ended: Boolean) {
+        val asks = asks(mine.line, mine.said, ended)
+        if (mine.open) { if (asks == false) finish(mine, false) }
+        else if (asks == true) { mine.open = true; mine.told(true) }
     }
 
     /** That was another sentence, or not what the line says. The line counts as unread unless someone goes on talking. */
     private fun expire(mine: Reading) {
         val turn = ++mine.turn
-        later(BEGIN_MS) { if (mine.turn == turn) finish(mine, false) }
+        later(BEGIN_MS) { if (mine.turn == turn) finish(mine, mine.open) }
     }
 
     fun event(event: JSONObject) {
@@ -255,7 +289,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
             handled = true
             said = ""
             current = held?.first
-            return work(text, text)
+            // The rest of the question that they just answered.
+            val rest = reading?.takeIf { it.open }
+            work(text, text)
+            rest?.let { finish(it, false) }
+            return
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text
@@ -264,7 +302,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     /** A later yes could be about something else than the open question, so that needs a tap now. */
     private fun unsettle() {
-        if (asking()) last?.let { last = null; it.told(false) }
+        if (!asking()) return
+        last?.let { last = null; it.told(false) }
+        reading?.takeIf { it.open }?.let { finish(it, false) }
     }
 
     private fun start(id: String, text: String) {

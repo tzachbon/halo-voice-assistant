@@ -1,5 +1,6 @@
-- Safer: Halo leaves more pay buttons to you, also in other languages when the model notices them.
+- Fixed: Halo dropped texts that you had said yes to.
+- Changed: your yes counts once Halo has read who gets what. "Send, I said" counts too.
 - Changed: Halo presses Send after your yes only in messaging and assistant apps. Add others in Settings.
-- Safer: words after your yes, such as "no wait", still hold Send back, with either voice.
-- Fixed: "press it" counts as a yes.
-- Fixed: Halo refused to zoom right beside the × at the screen edge.
+- Safer: Halo leaves more pay buttons to you.
+- Safer: words after your yes, such as "no wait", still hold Send back.
+- Fixed: Halo refused to zoom beside the × at the screen edge.
