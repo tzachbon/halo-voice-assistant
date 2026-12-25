@@ -16,6 +16,6 @@
     <string name="no_voice">The voice didn\'t connect. Try again, or turn on Wi-Fi on the watch.</string>
     <string name="use_button">Use the button</string>
     <string name="use_button_help">Choose Halo as the digital assistant app. Then holding the button opens it.</string>
-    <string name="no_pin">Set a PIN or pattern on the watch, so Halo can also call, text and use what it knows about you.</string>
+    <string name="no_pin">To let Halo call, text and use what it knows about you, set a PIN or pattern on the watch, and let it lock when you take it off.</string>
     <string name="active">Halo is listening</string>
 </resources>

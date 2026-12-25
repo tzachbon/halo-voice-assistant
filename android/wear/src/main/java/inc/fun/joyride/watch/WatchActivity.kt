@@ -3,7 +3,6 @@ package inc.`fun`.joyride.watch
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -15,8 +14,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.SweepGradient
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -50,6 +51,8 @@ class WatchActivity : Activity() {
     private fun arrive(intent: Intent) {
         // From the watch face, the user only wants to see it.
         if (intent.action == "show") return
+        // From the list of recent apps, Android repeats what once opened it.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return refresh()
         val running = WatchCall.active
         if (running == null) talk() else if (intent.action == Intent.ACTION_ASSIST) running.again()
     }
@@ -65,13 +68,19 @@ class WatchActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        WatchCall.changed = ::refresh
+        WatchCall.changed = update
         refresh()
     }
     override fun onStop() {
         super.onStop()
-        WatchCall.changed = {}
+        // Another one of these can be open by now.
+        if (WatchCall.changed === update) WatchCall.changed = {}
     }
+    private val update: () -> Unit = ::refresh
+
+    // When the buttons last changed. A finger that was already on its way was meant for the ones before.
+    private var since = 0L
+    override fun dispatchTouchEvent(event: MotionEvent) = event.downTime - since < SETTLE_MS || super.dispatchTouchEvent(event)
 
     private fun refresh() {
         val now = WatchCall.shown
@@ -87,6 +96,7 @@ class WatchActivity : Activity() {
         }
         if (made != next) {
             made = next
+            since = SystemClock.uptimeMillis()
             all.removeAllViews()
             when {
                 card != null -> ask(card)
@@ -103,7 +113,7 @@ class WatchActivity : Activity() {
                         words("help", 14f, GREY).text = getString(R.string.use_button_help)
                         button(getString(R.string.use_button)) { try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } catch (_: ActivityNotFoundException) {} }
                     }
-                    if (!getSystemService(KeyguardManager::class.java)!!.isDeviceSecure) words("pin", 14f, GREY).text = getString(R.string.no_pin)
+                    if (!WatchCall.secure(this)) words("pin", 14f, GREY).text = getString(R.string.no_pin)
                 }
             }
             scroll.scrollTo(0, 0)
@@ -162,6 +172,7 @@ class WatchActivity : Activity() {
     }
 
     private companion object {
+        const val SETTLE_MS = 400L
         const val VIOLET = 0xffa98bff.toInt()
         const val GREY = 0xffb8b8c4.toInt()
     }

@@ -9,6 +9,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -26,9 +30,11 @@ import inc.`fun`.joyride.skydive.Frames
 import inc.`fun`.joyride.skydive.LivePeer
 import inc.`fun`.joyride.skydive.Voiced
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.io.IOException
@@ -61,13 +67,14 @@ class WatchCall : Service() {
         private const val LOST_MS = 15_000L
         private const val VOICE_MS = 20_000L
         private const val LONGEST_MS = 7_200_000L
+        private const val WIFI_MS = 4_000L
 
         /** Whether this is surely the user: a PIN or pattern, unlocked now, and a watch that locks when it is taken off. */
         fun secure(context: Context): Boolean {
             val keyguard = context.getSystemService(KeyguardManager::class.java)!!
-            // Not in Android's documents. Without a value, the watch doesn't say.
-            val locks = runCatching { Settings.Global.getInt(context.contentResolver, "wrist_detection_auto_locking_enabled", 1) }.getOrDefault(1)
-            return keyguard.isDeviceSecure && !keyguard.isDeviceLocked && locks != 0
+            // Google's name for it on the Pixel Watch. A watch that doesn't say so could stay unlocked on a table.
+            val locks = runCatching { Settings.Global.getInt(context.contentResolver, "wrist_detection_auto_locking_enabled", 0) }.getOrDefault(0)
+            return keyguard.isDeviceSecure && !keyguard.isDeviceLocked && locks == 1
         }
     }
 
@@ -82,7 +89,11 @@ class WatchCall : Service() {
     private var awake: PowerManager.WakeLock? = null
     private var heard = 0L
     @Volatile private var closed = false
-    private var muting = false
+    // The user's own mute on the watch. Whatever the phone says, the microphone stays off until they undo it here.
+    private var mute = false
+    private var phoneMuted = false
+    private var wifi: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var answered = false
 
     override fun onBind(intent: Intent?) = null
 
@@ -91,6 +102,7 @@ class WatchCall : Service() {
         if (active != null) return START_NOT_STICKY
         try { startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) } catch (e: RuntimeException) {
             Log.w("Halo", "No microphone: " + e.javaClass.simpleName)
+            show(Shown("", getString(R.string.needs_microphone)))
             stopSelf()
             return START_NOT_STICKY
         }
@@ -107,7 +119,7 @@ class WatchCall : Service() {
         }, ::loud, software = true).also { this.peer = it }
         Thread(::connect, "Halo-connect").start()
         scope.launch {
-            try { val offer = peer.offer(); tell("offer") { put("sdp", offer) } }
+            try { fastNetwork(); val offer = peer.offer(); tell("offer") { put("sdp", offer) } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w("Halo", "No call: " + e.javaClass.simpleName); end(getString(R.string.no_voice)) }
         }
@@ -123,6 +135,29 @@ class WatchCall : Service() {
         if (!closed) voiced.hears(samples, hears, SystemClock.uptimeMillis())?.let { on -> tell("voice") { put("on", on) } }
     }
 
+    /**
+     * Asks for Wi-Fi, because over Bluetooth a call may not get through or keep up. Without any in time, it goes over what the watch has.
+     * ponytail: outside, that wait delays every start. Drop it if calls turn out to work over Bluetooth.
+     */
+    private suspend fun fastNetwork() {
+        val networks = getSystemService(ConnectivityManager::class.java)!!
+        val got = CompletableDeferred<Network>()
+        val mine = object : ConnectivityManager.NetworkCallback() { override fun onAvailable(network: Network) { got.complete(network) } }
+        wifi = mine
+        networks.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), mine)
+        val network = withTimeoutOrNull(WIFI_MS) { got.await() }
+        // One that comes later must not take over a call that already runs.
+        if (network == null) freeNetwork() else networks.bindProcessToNetwork(network)
+    }
+    private fun freeNetwork() {
+        val mine = wifi ?: return
+        wifi = null
+        val networks = getSystemService(ConnectivityManager::class.java)!!
+        networks.bindProcessToNetwork(null)
+        networks.unregisterNetworkCallback(mine)
+    }
+
     private val noVoice = Runnable { end(getString(R.string.no_voice)) }
 
     /** Finds the phone and reads what it says until the end. On a thread of its own. */
@@ -134,6 +169,8 @@ class WatchCall : Service() {
             val channel = Tasks.await(client.openChannel(phone.id, PATH), OPEN_S, TimeUnit.SECONDS).also { this.channel = it }
             val from = Tasks.await(client.getInputStream(channel), OPEN_S, TimeUnit.SECONDS)
             val out = Tasks.await(client.getOutputStream(channel), OPEN_S, TimeUnit.SECONDS)
+            // The user can have stopped it while the phone was looked for.
+            if (closed) return
             // It has to be the first message, whatever waits already.
             Frames.write(out, JSONObject().put("type", "hello").put("v", Frames.VERSION).put("secure", secure(this)))
             to = out
@@ -141,23 +178,27 @@ class WatchCall : Service() {
             opened.countDown()
             while (!closed) {
                 val message = Frames.read(from) ?: break
-                // Here and not on the main thread, so it comes right after everything that the call already reported.
-                if (message.optString("type") == "ping") tell("pong") { put("n", message.optInt("n")).put("secure", secure(this@WatchCall)) }
+                answered = true
                 main.post { if (!closed) take(message) }
             }
-            over(getString(R.string.lost))
+            over(gone)
         } catch (e: Exception) {
             Log.w("Halo", "No phone: " + e.javaClass.simpleName)
-            over(getString(if (to == null) R.string.no_phone else R.string.lost))
+            over(gone)
+        } finally {
+            // After the last message was written, which [end] waits for.
+            if (closed) channel?.let { client?.close(it) }
         }
     }
+    /** Without a word from the phone, Halo's switch there is off, or Halo isn't there. */
+    private val gone get() = getString(if (answered) R.string.lost else R.string.no_phone)
     private val opened = java.util.concurrent.CountDownLatch(1)
     private fun over(reason: String) { main.post { end(reason) } }
 
     private val beat = object : Runnable {
         override fun run() {
             if (closed) return
-            if (SystemClock.uptimeMillis() - heard >= LOST_MS) return end(getString(R.string.lost))
+            if (SystemClock.uptimeMillis() - heard >= LOST_MS) return end(gone)
             main.postDelayed(this, 1_000)
         }
     }
@@ -165,19 +206,20 @@ class WatchCall : Service() {
     private fun take(message: JSONObject) {
         heard = SystemClock.uptimeMillis()
         when (message.optString("type")) {
+            // Here on the main thread, so it comes after every tap. What the call reported went to the writer even before that.
+            "ping" -> tell("pong") { put("n", message.optInt("n")).put("secure", secure(this@WatchCall)) }
             "sdp" -> scope.launch {
                 try { peer?.answer(message.optString("sdp")) } catch (e: CancellationException) { throw e } catch (_: Exception) { end(getString(R.string.no_voice)) }
             }
             "send" -> runCatching { JSONObject(message.optString("data")) }.getOrNull()?.let { peer?.send(it) }
             "sound" -> {
-                hears = message.optBoolean("mic") && !muting
+                hears = message.optBoolean("mic") && !mute
                 peer?.sound(mic = hears, speaker = message.optBoolean("speaker"))
             }
             "state" -> {
                 val state = message.optString("name")
-                // What was on its way before the phone knew about the mute must not open the microphone again.
-                if (state == "muted") muting = false
-                show(Shown(state, shown.line, shown.card, if (muting) true else state == "muted" || state == "working" && shown.muted))
+                if (state != "working") phoneMuted = state == "muted"
+                show(Shown(state, shown.line, shown.card, mute || phoneMuted))
             }
             "line" -> show(Shown(shown.state, message.optString("text"), shown.card, shown.muted))
             "card" -> show(Shown(shown.state, shown.line, Asked(message.optInt("id"), message.optString("title"), message.optString("place"), message.optString("text"),
@@ -193,7 +235,7 @@ class WatchCall : Service() {
             writer.execute {
                 // The call can be ready before the phone was found.
                 if (!opened.await(4 * OPEN_S, TimeUnit.SECONDS)) return@execute
-                try { to?.let { Frames.write(it, message) } } catch (_: IOException) { over(getString(R.string.lost)) }
+                try { to?.let { Frames.write(it, message) } } catch (_: IOException) { over(gone) }
             }
         } catch (_: RejectedExecutionException) {}
     }
@@ -203,9 +245,14 @@ class WatchCall : Service() {
         changed()
     }
 
-    internal fun answer(card: Asked, yes: Boolean) = tell("answer") { put("card", card.id).put("yes", yes) }
+    internal fun answer(card: Asked, yes: Boolean) {
+        tell("answer") { put("card", card.id).put("yes", yes) }
+        // The first answer counts, so a second one must not look possible. Stop still cancels what was agreed to.
+        show(Shown(shown.state, shown.line, null, shown.muted))
+    }
     internal fun mute(on: Boolean) {
-        muting = on
+        mute = on
+        if (!on) phoneMuted = false
         if (on) {
             hears = false
             peer?.sound(mic = false, speaker = true)
@@ -226,6 +273,7 @@ class WatchCall : Service() {
         main.removeCallbacksAndMessages(null)
         scope.cancel()
         peer?.close()
+        freeNetwork()
         writer.execute {
             runCatching { to?.close() }
             channel?.let { client?.close(it) }
