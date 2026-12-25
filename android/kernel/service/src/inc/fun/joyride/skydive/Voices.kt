@@ -71,6 +71,15 @@ internal object Voices {
         else -> null
     }
 
+    /**
+     * The language to write down what was just heard: English or Hebrew, the two that the voice on the phone knows. [found] is a small model's guess.
+     * It knows English well, but takes short Hebrew for Arabic, Greek and others, so those mean Hebrew for someone who uses it. [own] says that the phone is set to it as well.
+     */
+    fun heard(found: String, last: String, own: Boolean) = when (val language = language(found)) {
+        "en", "he" -> language
+        else -> if (own || last == "he") "he" else "en"
+    }
+
     /** The language to read [text] in, given the [last] one. */
     fun next(last: String, text: String, guess: Guess?): String {
         val script = script(text)
