@@ -122,9 +122,9 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         }
     }
 
-    private var before = emptyList<Said.Line>()
+    private var known = emptyList<Said.Line>()
     override suspend fun open(before: List<Said.Line>) {
-        this.before = before
+        known = before
         withContext(worker) {
             initialize(owner.applicationContext)
             val device = JavaAudioDeviceModule.builder(owner.applicationContext).setSamplesReadyCallback(::loud).createAudioDeviceModule()
@@ -208,7 +208,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
             request.setRequestProperty("OpenAI-Alpha", "quicksilver=v2")
             request.setRequestProperty("originator", "halo")
             credentials.authorize(request)
-            request.outputStream.use { it.write(body(sdp, before).toString().toByteArray()) }
+            request.outputStream.use { it.write(body(sdp, known).toString().toByteArray()) }
             // The answer to a refusal can repeat the request, so only its number is kept.
             if (request.responseCode / 100 != 2) throw Refused(request.responseCode)
             return String(request.inputStream.use { it.readNBytes(131_072) }).also { if (!it.startsWith("v=0")) throw IOException() }

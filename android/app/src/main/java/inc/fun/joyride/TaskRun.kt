@@ -84,7 +84,7 @@ internal object TaskRun {
         return scope.launch {
             var again = true
             try {
-                turn.withLock { while (one(app, tasks(app).next() ?: break)) { /* the next one */ } }
+                turn.withLock { do { val next = tasks(app).next() } while (next != null && one(app, next)) }
                 again = tasks(app).all().any { it.state == Tasks.State.QUEUED }
             } finally { withContext(NonCancellable + Dispatchers.Main) { done(again) } }
         }
@@ -117,7 +117,7 @@ internal object TaskRun {
                     Diary.note("task failed: " + e.javaClass.simpleName)
                     // Without a network, or with a server that is busy, it goes on later.
                     if (e is ServerChat.Refused && e.status in 400..403) tasks.fail(task.id, context.getString(R.string.task_refused)) else null
-                } }, rounds = 12)
+                } }).also { it.rounds = 12 }
             talk.ask(Request(Turn("", 0, false, null, null), Lane.ASK, task.request))
             talk.done()
         } finally {
