@@ -236,6 +236,20 @@ class LiveTurnsTest {
         assertEquals(1, closed("d1"))
     }
 
+    /** The user paused for five seconds in the middle of the name. */
+    @Test fun aLongerAppNameIsNoRepeat() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open Notes")
+        fire(5_000)
+        turn("turn.done", "t1", "open Notes For Me")
+        handover("d2", "t1", "Open Notes, please")
+        assertEquals(1, work.size)
+        assertEquals(1, closed("d2"))
+        handover("d3", "t1", "Open Notes For Me")
+        assertEquals(listOf("Open Notes" to "", "Open Notes For Me" to "open Notes For Me"), work)
+    }
+
     @Test fun aRepeatedPartCountsOnce() {
         turns.simple = { Instant.read(it) != null }
         turn("turn.created", "t1")
