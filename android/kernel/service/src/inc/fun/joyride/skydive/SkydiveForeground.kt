@@ -631,10 +631,15 @@ class SkydiveForeground : android.app.Service() {
     internal fun offerMemory(note: String, asked: Boolean = false): Boolean {
         if (!offer(asked)) return false
         val clean = Memory.clean(note)
-        ask(Phrases.offerMemory(clean), Question(false, null, yes = { Consent.keeps(it) }) { done ->
-            say(if (Memory(this).remember(clean)) Phrases.remembered(clean) else Phrases.memoryFull)
+        lateinit var question: Question
+        question = Question(false, null, yes = { Consent.keeps(it) }) { done ->
+            val saved = Memory(this).remember(clean)
+            question.worked = saved
+            say(if (saved) Phrases.remembered(clean) else Phrases.memoryFull)
+            if (saved) peer?.proved()
             done(false)
-        }, Phrases.rememberTitle, "", clean, Phrases.save)
+        }
+        ask(Phrases.offerMemory(clean), question, Phrases.rememberTitle, "", clean, Phrases.save)
         return true
     }
 
@@ -737,8 +742,13 @@ class SkydiveForeground : android.app.Service() {
         if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
         // "Reply" opens a field or sends what is in it.
         val written = now.chat?.typed?.isBlank() != true
-        if (method == "pinch") return kind || written && now.buttons.any { it != null && Critical.writes(it.label) }
+        // Beside a button that was just refused, one without a name could do the same.
+        fun nameless(it: Button?) = left?.app == window.app && it != null && (!it.shown || it.label.isBlank())
+        val same = "that button has no name, and Halo just left another one in this app to the user, so it could do the same"
+        // The last two points are where the fingers land.
+        if (method == "pinch") return kind || written && now.buttons.any { it != null && Critical.writes(it.label) } || now.buttons.takeLast(2).any(::nameless).also { if (it) why = same }
         val sends = Critical.writes(label) && written
+        val refused = kind || sends || method != "click" && nameless(button).also { if (it) why = same }
         val texts = now.texts
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
@@ -749,7 +759,7 @@ class SkydiveForeground : android.app.Service() {
             return true
         }
         // A short stroke presses what is under it, and a drawing has no business on such a button.
-        if (method == "draw") return kind || sends
+        if (method == "draw") return refused
         if (method == "drag") {
             // A swipe can start on such a button. One that ends on it presses it, however long it is, and so does one that ends just beside it.
             val beside = ViewConfiguration.get(this).scaledTouchSlop * 3
@@ -758,14 +768,12 @@ class SkydiveForeground : android.app.Service() {
             // When nobody knows how big the button is, only a long swipe surely leaves it.
             if (button?.known == false) return kotlin.math.hypot((toX - x).toFloat(), (toY - y).toFloat()) < screen.height() / 4
             // Android doesn't say which of two buttons in one place has the touch, and the other one can reach further.
-            if ((kind || sends) && !button!!.sole) return true.also { why = "two buttons lie where that swipe starts, and Halo leaves one of them to the user. A swipe can start somewhere else" }
-            return (kind || sends) && Rect(button!!.spot).apply { inset(-beside, -beside) }
+            if (refused && !button!!.sole) return true.also { why = "two buttons lie where that swipe starts, and Halo leaves one of them to the user. A swipe can start somewhere else" }
+            return refused && Rect(button!!.spot).apply { inset(-beside, -beside) }
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
         }
-        // Beside a button that was just refused, one without a name could do the same.
-        if (!kind && !sends && !p.optBoolean("critical") && left?.app == window.app && (button?.shown == false || button?.label?.isBlank() == true)) return true.also {
-            why = "that button has no name, and Halo just left another one in this app to the user, so it could do the same" }
+        if (!kind && !sends && !p.optBoolean("critical") && nameless(button)) return true.also { why = same }
         // The model says so for a button that Android doesn't name.
         if (!kind && !sends && !p.optBoolean("critical")) return false
         val was = p.optString("row", row)
@@ -1111,7 +1119,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))
 
     /**
-     * [done] learns whether an app or a chat came to the front. Otherwise Halo has said why not, or asked something.
+     * [done] learns whether an app or a chat came to the front, or whether a note or a setting was saved. Otherwise Halo has said why not, or asked something.
      * [request] is what the user really said. Unless that is a plain call, Halo reads the call or message
      * back and waits for a yes. Nothing happens any more once the request is not [wanted].
      */
@@ -1125,7 +1133,7 @@ class SkydiveForeground : android.app.Service() {
         }
         actions.missing(command.verb)?.let { return tell(it) }
         when (command.verb) {
-            "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
+            "set" -> return Look(this).change(target.lowercase(), command.text, ::panel).let { tell(it, opened = it != Phrases.noSetting && it != Phrases.noSpeed) }
             "open" -> {
                 if (away) return tell(Phrases.unlockFirst)
                 val app = actions.open(target)
@@ -1141,7 +1149,7 @@ class SkydiveForeground : android.app.Service() {
                 panel(false)
                 return tell(Phrases.opening(app), opened = true)
             }
-            "remember" -> return tell(if (Memory(this).remember(target)) Phrases.remembered(target) else Phrases.memoryFull)
+            "remember" -> return Memory(this).remember(target).let { tell(if (it) Phrases.remembered(target) else Phrases.memoryFull, opened = it) }
         }
         if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
         if (leaving) return done(false)

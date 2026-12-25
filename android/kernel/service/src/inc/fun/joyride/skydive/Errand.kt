@@ -68,7 +68,9 @@ internal class Errand {
         this.words = if (words.length <= GOAL + NEWEST) words else words.take(GOAL) + "\n(Some of what was said in between is left out here.)\n" + words.takeLast(NEWEST).substringAfter('\n')
         // What was interrupted was not seen to work.
         if (acted) lost()
-        acted = false; read = false; missed = false; used = false; warned = false
+        held = 0
+        revised = false
+        acted = false; read = false; missed = false; warned = false
         halted = false
         joined = more
         open = true
@@ -83,6 +85,7 @@ internal class Errand {
         contact = ""
         proven = false
         sure = 0
+        held = 0
         revised = false
         corrected = false
         for (each in listOf(notes, spoken, parts, ran)) each.clear()
@@ -106,7 +109,9 @@ internal class Errand {
     fun reopen() { if (underway) { open = true; underway = false } }
     /** Whether it is closed only because its call or text was about to go out. Nobody knows yet whether it did. */
     var underway = false
-        private set
+        private set(value) { field = value; if (value) latest++ }
+    // Changes with every call or text that is announced, so the result of an earlier one doesn't count for it.
+    private var latest = 0
 
     /** Whether what the user says next belongs to this. A text can be on its way while other parts are left. */
     val goes get() = open || underway && left.size > 1
@@ -122,12 +127,13 @@ internal class Errand {
     private var acted = false
     private var read = false
     private var missed = false
-    private var used = false
-    // Whether the newest picture confirms the last actions, so a part can be done now.
+    // Whether the newest picture confirms the last actions, so one part can be done now.
     private var proven = false
     // How many actions said themselves that they worked. Each shows that one part is done.
     private var sure = 0
-    // Whether the user said something since the list was made, so a part can be off it now.
+    // The same from before the last action on the screen. They count again once a picture shows that this one worked.
+    private var held = 0
+    // Whether this is the first answer to new words of the user, so a part can be off the list now.
     private var revised = false
     // Whether the user added to this or corrected it.
     private var corrected = false
@@ -140,22 +146,23 @@ internal class Errand {
     /** Adds parts to the list. It takes nothing off, so a correction can't lose the others. False when there is no more room. */
     fun plan(all: List<String>): Boolean {
         val new = all.map { line(it).take(PART) }.filter { text -> text.isNotEmpty() && parts.none { it.text.equals(text, true) && it.state != State.DROPPED } }.distinctBy { it.lowercase() }
-        if (parts.size + new.size > PARTS) return false
+        // What is over leaves room, but not without end.
+        if (left.size + new.size > PARTS || parts.size + new.size > PARTS * 3) return false
         new.forEach { parts.add(Part(it)) }
         return true
     }
 
     /** Changes the part with this [number], as in [known]. Why it didn't, or null when it did. The reasons are logged, so none has words of a part. */
-    fun mark(number: Int, state: String): String? {
+    fun mark(number: Int, state: String, blind: Boolean = false): String? {
         val part = parts.getOrNull(number - 1)?.takeIf { it.state != State.DROPPED } ?: return "there is no such part on the list"
         if (part.state == State.DONE) return if (state == "done") null else "that part is done already"
         when (state) {
             "done" -> {
-                if (sure > 0) sure-- else if (!proven) return "the newest picture does not confirm the last action. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else used = true
+                if (sure > 0) sure-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
                 part.state = State.DONE
             }
             "failed" -> part.state = State.FAILED
-            "dropped" -> if (revised) part.state = State.DROPPED else return "the user did not take that back"
+            "dropped" -> if (revised) part.state = State.DROPPED else return "that is only possible in the first answer after the user took it back"
             else -> return "state is done, failed or dropped"
         }
         return null
@@ -175,9 +182,15 @@ internal class Errand {
 
     /** A new picture arrived. [changed]: it shows that the last actions did something. */
     fun looked(changed: Boolean) {
-        proven = if (missed) false else if (read) true else if (acted) changed else proven && !used
-        acted = false; read = false; missed = false; used = false
+        proven = if (missed) false else if (read) true else if (acted) changed else proven
+        if (proven) sure += held
+        held = 0
+        revised = false
+        acted = false; read = false; missed = false
     }
+
+    /** Something that needs no picture worked, such as a saved note. It shows that one part is done. */
+    fun proved() { sure++ }
 
     /** An action was interrupted, so nobody knows whether it worked. */
     fun lost() { proven = false }
@@ -191,16 +204,19 @@ internal class Errand {
      */
     fun sending(): (Boolean) -> Boolean {
         val mine = task
+        val number = ++latest
         val what = contact.ifEmpty { "a message was handed to Android" }
         ran.add(what)
         return result@{ ok ->
             if (mine != task) return@result false
-            if (ok) proven = true else ran.remove(what)
-            // The user went on meanwhile, and the model learns it with the next picture.
-            if (!underway) return@result false
+            // An older proof must not stand for this one.
+            if (!ok) { ran.remove(what); sure = 0 }
+            // The user went on meanwhile, maybe with another text. The model learns it with the next picture, and marks the part.
+            if (!underway || number != latest) { if (ok) sure++; return@result false }
             underway = false
             // The last part can only be that text.
-            if (ok) left.singleOrNull()?.state = State.DONE
+            val last = left.singleOrNull()
+            if (ok && last != null) last.state = State.DONE else if (ok) sure++
             open = !ok || left.isNotEmpty()
             ok && open
         }
@@ -256,6 +272,7 @@ internal class Errand {
     fun after(call: ToolCall, outcome: String, first: Boolean, over: Boolean, announced: Boolean, told: String) {
         if (call.name in LIST) return
         if (call.name !in COMMAND) aside = false
+        if (call.name in PROOF) { held += sure; sure = 0 }
         when {
             call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) sure++
             call.name !in PROOF -> {}
