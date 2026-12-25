@@ -1,5 +1,9 @@
 package inc.`fun`.joyride.skydive
 
+import android.app.KeyguardManager
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import inc.`fun`.joyride.TaskRun
 import android.accessibilityservice.AccessibilityService
 import android.app.*
 import android.content.*
@@ -251,9 +255,26 @@ class SkydiveForeground : android.app.Service() {
     private var wanted: Long? = null
     /** The talk that this session goes on with, or null for a new one. It reads files, so not on the main thread. When that takes too long, a new one begins. */
     internal fun earlier(): Talks.Kept? {
-        if (!Look(this).keepTalks) return null
+        // Anyone can hold a locked phone.
+        if (!Look(this).keepTalks || getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked) return null
         val talks = Talks.of(this)
         return runCatching { (wanted?.let(talks::one) ?: talks.last()).get(2, TimeUnit.SECONDS) }.getOrNull()?.takeIf { it.lines.isNotEmpty() }
+    }
+    /** Leaves [request] to [TaskRun], for this talk. False when talks are not kept, because then the result would have no place. */
+    internal suspend fun handOver(request: String): Boolean {
+        val mine = kept?.takeIf { Look(this).keepTalks } ?: return false
+        val named = mine.named()
+        val id = withContext(Dispatchers.IO) { named.get() } ?: return false
+        TaskRun.add(this, id, request)
+        return true
+    }
+    /** What came of a task. True when this session goes on in the same [talk], and then it keeps the [text] too. */
+    internal fun result(talk: Long, text: String, sources: List<Said.Source>): Boolean {
+        if (active !== this || kept?.id != talk) return false
+        outside()
+        said.cite(listOf(text), sources)
+        said.add(Said.Who.HALO, text)
+        return true
     }
     /** Before anyone can say something. */
     internal fun goOn(talk: Talks.Kept?) {

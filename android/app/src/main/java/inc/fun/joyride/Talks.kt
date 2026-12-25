@@ -40,7 +40,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         // Of one line. The rest of a very long answer would leave no room for what was said around it.
         private const val LINE = 1_000
         // How much of a talk the next session starts with. The rest is found with past_talks.
-        private const val RECENT = 4_000
+        private const val RECENT = 3_900
         // So many sentences that were only talk make a session worth keeping.
         private const val CHATS = 3
 
@@ -95,7 +95,9 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         /** The newest lines, for the session that goes on with it. */
         val recent: List<Line> get() {
             var left = RECENT
-            return lines.takeLastWhile { left -= it.toString().length; left >= 0 }
+            // The beginning of a very long one is better than nothing. Some room for each, because it also says when that was.
+            return lines.asReversed().map { line -> line.copy(text = line.text.take(maxOf(0, left))).also { left -= it.text.length + 50 } }
+                .takeWhile { it.text.isNotEmpty() }.reversed()
         }
     }
     class Head(val id: Long, val first: String, val last: Long = id)
@@ -127,6 +129,17 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     fun last(): Future<Kept?> = FutureTask { each().firstOrNull() }.also(worker::execute)
     /** One talk, or null when it is gone. */
     fun one(id: Long): Future<Kept?> = FutureTask { if (file(id).exists()) load(id) else null }.also(worker::execute)
+
+    /** Adds what Halo found out on its own to a talk that no session goes on with. False when the talk is gone. */
+    fun add(talk: Long, text: String, sources: List<Said.Source>): Future<Boolean> = FutureTask {
+        val file = file(talk)
+        file.exists() && runCatching {
+            // The last line can have no end, when Halo was ended in the middle of it.
+            file.appendText("\n$OUTSIDE\n" + Line(System.currentTimeMillis(), false, text, sources).json() + "\n")
+            // A session can have gone on with it just now.
+            running.filter { it.id == talk }.forEach { it.grown() }
+        }.isSuccess
+    }.also(worker::execute)
 
     // The sessions that still go on. Only the thread of [worker] uses this.
     private val running = mutableSetOf<Keeping>()
@@ -225,6 +238,9 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
             }
         }
 
+        /** Keeps this talk from now on, and gives its ID, or null when nothing of it could be written. */
+        fun named(): Future<Long?> { answered(); return FutureTask { id }.also(worker::execute) }
+
         /** A model read something that others wrote. */
         fun outside() = worker.execute {
             marked = true
@@ -246,7 +262,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         // From here on, everything runs on the thread of [worker].
 
         /** The name of its file, or null as long as nothing was written. */
-        internal var id: Long? = from
+        @Volatile internal var id: Long? = from
             private set
         /** How many lines it had when this session began. */
         internal var old = 0
@@ -259,6 +275,9 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private val waiting = mutableListOf<Line>()
         // How much of the file is whole lines. Unknown until the first write when it is from an earlier session, which can have ended in the middle of a line.
         private var size = if (from == null) 0L else -1L
+
+        /** Someone else wrote into the file. */
+        internal fun grown() { size = -1 }
 
         internal fun drop() {
             dropped = true

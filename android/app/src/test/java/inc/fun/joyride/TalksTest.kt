@@ -455,6 +455,24 @@ class TalksTest {
         assertTrue(talks.list().get().all { talks.one(it.id).get()!!.outside })
     }
 
+    @Test fun aResultThatComesLaterBelongsToItsTalk() {
+        talk("Compare three hotels", "I'll let you know.")
+        val id = talks.last().get()!!.id
+        val long = "The second one. " + "x".repeat(9_000)
+        assertTrue(talks.add(id, long, listOf(Said.Source("Hotels", "https://example.com/h"))).get())
+        goOn()
+        // It came from the web, and too much of it is cut and not left out.
+        assertTrue(talks.last().get()!!.outside)
+        assertTrue(said.since(0, 4_000).single().text!!.startsWith("The second one."))
+        you("Book it")
+        assertTrue(talks.add(id, "Another result", emptyList()).get())
+        you("Thanks")
+        keeping.end()
+        assertEquals(listOf("Compare three hotels", "I'll let you know.", long, "Book it", "Another result", "Thanks"), texts.single())
+        assertFalse(talks.add(7, "Gone", emptyList()).get())
+        assertEquals(1, files.size)
+    }
+
     @Test fun deletingATalkThatGoesOnEndsIt() {
         talk("Rome?", "Yes.")
         goOn()

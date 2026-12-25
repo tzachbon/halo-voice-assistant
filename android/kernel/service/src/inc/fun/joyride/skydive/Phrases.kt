@@ -32,6 +32,9 @@ internal data class Line(val english: String, val hebrew: String) {
 internal object Phrases {
     fun greeting(name: String) = if (name.isEmpty()) Line("Hey, how can I help?", "היי, איך אפשר לעזור?")
         else Line("Hey $name, how can I help?", "היי $name, איך אפשר לעזור?")
+    val goesOnAlone = Line("Okay, I'll go on without you and let you know.", "סבבה, אני ממשיך לבד ואעדכן כשזה מוכן.")
+    val needsScreen = Line("I need the screen for this, so I'll keep going here.", "אני צריך את המסך בשביל זה, אז אני ממשיך כאן.")
+    val keepsNoTalks = Line("I can only do that when I keep our talks. You can turn that on in Settings, under Talks.", "אפשר את זה רק כשהשיחות נשמרות. מפעילים את זה בהגדרות, תחת Talks.")
     val sample = Line("Hey, I'm Halo. This is how I sound.", "היי, אני Halo. ככה נשמע הקול שלי.")
 
     /** Said once, in the first session after setup. */

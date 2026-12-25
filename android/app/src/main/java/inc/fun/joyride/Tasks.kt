@@ -58,8 +58,8 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
 
     /** Takes the oldest task that can go on. */
     @Synchronized fun next() = all().firstOrNull { it.state == State.QUEUED }?.let { change(it.id, State.QUEUED) { copy(state = State.RUNNING, tries = tries + 1) } }
-    /** A step is done, so it never has to be done again. */
-    fun step(id: Long, steps: String) = change(id, State.RUNNING) { copy(steps = steps, tries = 0) }
+    /** Everything in [steps] is done, so it never has to be done again. Only something new in it counts as progress. */
+    fun step(id: Long, steps: String) = change(id, State.RUNNING) { copy(steps = steps, tries = if (JSONArray(steps).length() == JSONArray(this.steps).length()) tries else 0) }
     fun complete(id: Long, result: String) = change(id, State.RUNNING) { copy(state = State.COMPLETED, result = result, at = now(), told = false) }
     fun fail(id: Long, why: String) = change(id, State.RUNNING) { copy(state = State.FAILED, result = why, at = now(), told = false) }
     /** Only the user can do what comes next, such as something on the screen or a yes. */
@@ -67,8 +67,6 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
     /** The user did it. */
     fun resume(id: Long) = change(id, State.WAITING) { copy(state = State.QUEUED, result = "", tries = 0) }
     fun cancel(id: Long) = change(id, State.QUEUED, State.RUNNING, State.WAITING) { copy(state = State.CANCELLED, result = "", at = now()) }
-    /** It has to stop for now, such as without a network, and that is not its fault. */
-    fun pause(id: Long) = change(id, State.RUNNING) { copy(state = State.QUEUED, tries = maxOf(0, tries - 1)) }
 
     /** Call this when Halo starts and nothing works on a task yet. What was running goes on after its last whole step. [why] is for one that never gets further. */
     @Synchronized fun recover(why: String) = all().filter { it.state == State.RUNNING }.forEach { task ->

@@ -12,6 +12,7 @@ import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Handoff
 import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
@@ -535,6 +536,31 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         hear(request, null)
     }
 
+    /** "Let me know when you're done": what is asked goes on without this session, and Halo closes. */
+    private fun handsOver(request: Request): Boolean {
+        val said = Handoff.read(request.said) ?: return false
+        if (owner.carding || owner.pending || asking || request.turn.locked) return false
+        val what = said.ifEmpty { talk.open?.said.orEmpty() }
+        // What works on the screen can't go on without it.
+        if (what.isEmpty() && job?.let(::runs) != true) return false
+        forgetEarly()
+        request.turn.leave()
+        kept(request)
+        if (what.isEmpty()) {
+            owner.news(Phrases.needsScreen) { false }
+            return true.also { owner.rested() }
+        }
+        scope.launch {
+            if (owner.handOver(what)) {
+                talk.stop()
+                owner.news(Phrases.goesOnAlone) { false }
+                owner.leave(keep = true)
+            } else owner.news(Phrases.keepsNoTalks) { false }
+        }
+        owner.rested()
+        return true
+    }
+
     /** Checks for a stop, a goodbye and an answer first. A sentence without a lane is then sorted, and comes back here with what was [known]. */
     private fun hear(request: Request, known: Known?) {
         mark("text ready")
@@ -565,6 +591,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             request.turn.leave()
             return owner.rested()
         }
+        if (fresh && !closing && !stop && handsOver(request)) return
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = known?.line ?: owner.told
         owner.told = ""

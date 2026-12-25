@@ -48,13 +48,19 @@ class TasksTest {
         repeat(Tasks.TRIES) {
             assertEquals(QUEUED, tasks.one(id)!!.state)
             tasks.next()
+            // It begins, and nothing comes of it.
+            tasks.step(id, "[]")
             tasks.recover("It kept stopping.")
         }
         assertEquals(FAILED, tasks.one(id)!!.state)
         assertEquals("It kept stopping.", tasks.untold().single().result)
-        // A missing network is not its fault.
+        // One that gets a step further each time goes on.
         val other = tasks.add(7, "Research").id
-        repeat(10) { tasks.next(); tasks.pause(other) }
+        for (step in 1..10) {
+            tasks.next()
+            tasks.step(other, List(step) { "{}" }.toString())
+            tasks.recover("")
+        }
         assertEquals(QUEUED, tasks.one(other)!!.state)
     }
 

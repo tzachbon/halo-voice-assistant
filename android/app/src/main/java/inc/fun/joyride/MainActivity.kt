@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
             !widgetStart && !isAssistant && offerAssistant -> Page.ASSISTANT
             else -> Page.HOME
         })
+        if (state == null) openFrom(intent)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -625,6 +626,8 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(if (one == null) R.string.delete_all else R.string.delete) { _, _ ->
                 val work = Talks.of(this).run { if (one == null) deleteAll() else delete(one) }
+                // Its tasks go with it.
+                TaskRun.tasks(this).delete(one)
                 loginScope.launch {
                     val gone = runCatching { work.get() }.getOrDefault(false)
                     // A rotation can have put another activity in the place of this one.
@@ -944,6 +947,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         widgetStart = isWidgetStart(intent)
+        openFrom(intent)
+    }
+
+    /** A notification about a task opens its talk. */
+    private fun openFrom(source: Intent) {
+        val talk = source.getLongExtra(SkydiveForeground.TALK, 0)
+        if (talk == 0L || live || page != Page.HOME && page != Page.TALKS && page != Page.SETTINGS) return
+        source.removeExtra(SkydiveForeground.TALK)
+        showTalks(talk)
     }
 
     override fun onResume() {

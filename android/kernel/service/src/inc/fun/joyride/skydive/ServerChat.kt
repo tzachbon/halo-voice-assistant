@@ -51,6 +51,8 @@ internal class Role(val prompt: String, val tools: JSONArray,
         val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
         /** Talks with the user, and never gets a picture. [Talk] adds the tools of its own. */
         val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000, search = true)
+        /** Goes on without a session, so it can take its time. */
+        val BACK = Role(Talk.PROMPT + Talk.ALONE, JSONArray(), PlanChat.MODEL, "medium", tokens = 4000, limit = 600_000L, silence = 300_000, search = true)
         /** Says with one word where a sentence of the user belongs. */
         val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
     }
@@ -61,7 +63,12 @@ internal open class ServerChat(private val address: String, private val key: Str
     protected val role: Role = Role.PHONE) {
     class Refused(val status: Int) : IOException()
 
-    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", role.prompt + briefing))
+    private var messages = JSONArray().put(JSONObject().put("role", "system").put("content", role.prompt + briefing))
+
+    /** Everything after the instructions, to go on with later. A question without an answer is left out, because it is asked again. */
+    var history: String
+        get() = JSONArray((1 until messages.length()).map(messages::getJSONObject).dropLastWhile { it.optString("role") == "user" }).toString()
+        set(value) { messages = JSONArray(listOf(messages.getJSONObject(0)) + JSONArray(value).let { all -> List(all.length(), all::getJSONObject) }) }
 
     // What stays of the newest request once there is another one.
     private var brief = ""
