@@ -47,7 +47,10 @@ class WristService : WearableListenerService() {
             val wrist = Wrist(from, to)
             if (!wrist.greet()) return
             val app = applicationContext
-            Handler(Looper.getMainLooper()).post { SkydiveForeground.start(app, wrist) }
+            Handler(Looper.getMainLooper()).post {
+                // The user can have turned it off meanwhile.
+                if (on(app)) SkydiveForeground.start(app, wrist) else wrist.refuse("")
+            }
         } catch (e: Exception) {
             Log.w("Joyride", "The watch could not connect: " + e.javaClass.simpleName)
             client.close(channel)
