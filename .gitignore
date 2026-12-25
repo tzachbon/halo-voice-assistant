@@ -12,3 +12,8 @@ local.properties
 .DS_Store
 
 /dist/
+
+node_modules/
+*-debug.log
+.firebase/
+.firebaserc

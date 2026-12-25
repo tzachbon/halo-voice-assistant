@@ -23,8 +23,8 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         private const val CREEP_PX = 8f
         private const val CREEP_MS = 150L
         // Some drawing apps read one point per frame, so a fast finger would cut the corners.
-        private const val DRAW_PX_PER_MS = 1.5f
-        private const val DRAW_POINT_MS = 34L
+        private const val DRAW_PX_PER_MS = 2f
+        private const val DRAW_POINT_MS = 20L
         private const val DRAW_LONGEST_MS = 10_000L
         // Android can't take back a stroke, so a long one is drawn in pieces of about this length.
         private const val DRAW_PIECE_MS = 700L

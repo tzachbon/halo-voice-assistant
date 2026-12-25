@@ -1,0 +1,356 @@
+package inc.`fun`.joyride
+
+import android.app.Activity
+import android.content.Context
+import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.GoogleAuthProvider
+import inc.`fun`.joyride.CloudCopy.Outcome
+import inc.`fun`.joyride.skydive.Diary
+import inc.`fun`.joyride.skydive.SkydiveForeground
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+/** Everything on this phone that belongs to the person and not to the app, and whose it is. It needs no login, so it also works after one ended. */
+internal class PhoneCopy(private val context: Context) : Here {
+    private fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private val store = prefs("halo_user")
+    private val look = prefs("look")
+    private val memory = Memory(context)
+
+    val owner get() = store.getString("uid", null)
+    /** Nothing here came from anyone yet, so there is nothing to ask about. */
+    val bare get() = read() == Synced.EMPTY && SERVERS.all { prefs(it).all.isEmpty() } && !ChatLogin(context).signedIn && Skills(context).all().isEmpty() && Talks.of(context).none
+
+    /** Without a last copy nothing counts as forgotten, also when the cloud copy was deleted meanwhile. */
+    fun take(uid: String) = store.edit().putString("uid", uid).remove("last").remove("deleting").remove("left").apply()
+    /** Whether this came with another login than [uid]. Only the user knows whether that was them too. */
+    fun foreign(uid: String) = owner != null && owner != uid && !bare
+    /** What is here joins the first person who logs in. Anything from another login stays [foreign] until the user answers. */
+    fun own(uid: String) { if (owner != uid && !foreign(uid)) take(uid) }
+    /** [uid] does not exist any more, and what is here stays with whoever logs in next. */
+    fun release(uid: String) { if (owner == uid) store.edit().remove("uid").remove("last").apply() }
+    fun forgetLast() = store.edit().remove("last").apply()
+
+    /** A Halo that was new when it asked for a login asks again at the next start. */
+    fun askAgain() { prefs("setup").run { if (getBoolean("needs_user", false)) edit().remove("asked_user").apply() } }
+
+    override fun loginEnded() {
+        store.edit().putBoolean("ended", true).apply()
+        askAgain()
+    }
+    /** Until the user logs in again, or says that they don't want to. */
+    val ended get() = store.getBoolean("ended", false)
+    fun seen() = store.edit().remove("ended").apply()
+
+    /** The user asked to be deleted, and it can stop halfway. */
+    val deleting get() = store.getBoolean("deleting", false)
+    fun startDeleting() { store.edit().putBoolean("deleting", true).commit() }
+    /** The phone is being cleared. The mark is written first and goes last, so it is always finished. */
+    val leaving get() = store.getBoolean("leaving", false)
+    fun startLeaving() { store.edit().putBoolean("leaving", true).commit() }
+
+    override fun read() = Synced(memory.name, memory.notes, Synced.LOOK.associateWith { look.getString(it, null).orEmpty() }.filterValues(String::isNotEmpty))
+    /** What the phone and the cloud both held after the last sync. */
+    override fun last() = store.getString("last", null)?.let { Synced.read(JSONObject(it)) }
+
+    /** Takes over [copy], with what changed here since [before]. False when both together are too long, and then nothing changes. */
+    override fun apply(before: Synced, copy: Synced): Boolean {
+        val next = Synced.merge(before, read(), copy)
+        if (next.tooLong) return false
+        memory.name = next.name
+        memory.notes = next.notes
+        look.edit().apply { for (key in Synced.LOOK) next.look[key]?.let { putString(key, it) } ?: remove(key) }.apply()
+        store.edit().putString("last", copy.fields().toString()).apply()
+        return true
+    }
+
+    /** Leaves nothing for the next person, and setup starts again. Blocks. It can run again when it stopped halfway. */
+    fun wipe() {
+        startLeaving()
+        // Android keeps this switch, so nothing below clears it.
+        WristService.turn(context, false)
+        ChatLogin(context).signOut()
+        for (name in SERVERS + listOf("account", "memory", "look", "voice")) check(prefs(name).edit().clear().commit())
+        check(Skills(context).clear())
+        // It waits for the thread that writes them, so the last line of a session that just ended is gone too.
+        check(Talks.of(context).deleteAll().get())
+        // It names nobody, but the next person could ask Halo what went wrong here.
+        Diary.clear(context)
+        prefs("setup").edit().remove("finished").remove("providers").remove("asked_user").putBoolean("needs_user", true).commit()
+        store.edit().clear().putBoolean("left", true).commit()
+    }
+    /** Cleared, and nobody has logged in since. */
+    val left get() = store.getBoolean("left", false)
+
+    private companion object { val SERVERS = listOf(ServerSettings.ANSWERS, ServerSettings.SPEECH) }
+}
+
+/** The person who uses Halo. Their memory and look follow them to another phone. A session never waits for any of this. */
+internal class HaloUser(private val context: Context) {
+    private val auth by lazy { FirebaseAuth.getInstance(app(context.applicationContext)) }
+    /** False in a build without a Firebase project, such as a contributor's. Then nothing asks for a login. */
+    val available = listOf(R.string.firebase_project, R.string.firebase_app, R.string.firebase_key, R.string.google_login_client).all { context.getString(it).isNotEmpty() }
+    private val current get() = if (available) auth.currentUser else null
+    private val phone = PhoneCopy(context)
+
+    val email get() = current?.email.orEmpty()
+    val loggedIn get() = current != null
+    val byGoogle get() = current?.providerData?.any { it.providerId == GoogleAuthProvider.PROVIDER_ID } == true
+    /** Google has checked the address. For a password, the user has to open the mail first, because anyone can type someone else's. */
+    val confirmed get() = byGoogle || current?.isEmailVerified == true
+    val foreign get() = current?.uid?.let(phone::foreign) == true
+    val settled get() = confirmed && !foreign
+    /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. */
+    val deleting get() = loggedIn && phone.deleting
+    val ended get() = available && phone.ended
+    fun seen() = phone.seen()
+    /** Whether something here is not in the cloud. */
+    val unsynced get() = phone.read() != phone.last()
+
+    /** Android ended Halo while it was clearing the phone. Nothing personal may be shown or used before [tidy]. */
+    val unfinished get() = !working && (phone.leaving || phone.deleting && !loggedIn)
+    fun tidy() {
+        if (available) auth.signOut()
+        phone.wipe()
+    }
+
+    /** Shows Google's own account picker. Throws when it is closed. */
+    suspend fun google(activity: Activity, again: Boolean = false) {
+        val option = GetSignInWithGoogleOption.Builder(context.getString(R.string.google_login_client)).build()
+        // A child of its own, so only waiting for the picker can be given up, and never what follows.
+        val answer = coroutineScope {
+            async { CredentialManager.create(activity).getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential }
+                .also { picking = it }.await()
+        }
+        check(answer is CustomCredential)
+        enter(GoogleAuthProvider.getCredential(GoogleIdTokenCredential.createFrom(answer.data).idToken, null), again)
+    }
+
+    suspend fun password(email: String, password: String, again: Boolean = false) = enter(EmailAuthProvider.getCredential(email, password), again)
+
+    /** [again] only proves that it is still the same person, which Firebase wants before it deletes one. */
+    private suspend fun enter(credential: AuthCredential, again: Boolean) = turn.withLock {
+        if (again) await(current!!.reauthenticate(credential)) else {
+            await(auth.signInWithCredential(credential))
+            arrive()
+        }
+    }
+
+    suspend fun create(email: String, password: String) {
+        turn.withLock {
+            await(auth.createUserWithEmailAndPassword(email, password))
+            arrive()
+        }
+        sendConfirmation()
+    }
+
+    private fun arrive() {
+        outcome = null
+        phone.seen()
+        phone.forgetLast()
+        phone.own(current!!.uid)
+    }
+
+    suspend fun keep() = turn.withLock { phone.take(current!!.uid) }
+    suspend fun clearOthers() = turn.withLock {
+        withContext(Dispatchers.IO) { phone.wipe() }
+        phone.take(current!!.uid)
+    }
+
+    /** Ends the login and touches nothing else. */
+    suspend fun stepBack() = turn.withLock {
+        auth.signOut()
+        phone.askAgain()
+    }
+
+    /** For a mistyped address. What is on the phone stays. False when Firebase wants a fresh login for it, so that address stays registered. */
+    suspend fun discard(): Boolean = turn.withLock {
+        // The link was opened after all, so this is a real user.
+        if (check()) return true
+        val uid = current!!.uid
+        val gone = try { await(current!!.delete()); true } catch (_: FirebaseAuthRecentLoginRequiredException) { false }
+        // They created that user a moment ago, so it is still their own data and nobody has to be asked.
+        if (gone) phone.release(uid)
+        auth.signOut()
+        phone.askAgain()
+        gone
+    }
+
+    /** Whether this user was deleted already, from another phone or before Halo was closed. */
+    suspend fun gone() = withContext(Dispatchers.IO) { !renew() }
+
+    suspend fun sendConfirmation() { await(current!!.sendEmailVerification()) }
+    suspend fun forgot(email: String) { await(auth.sendPasswordResetEmail(email)) }
+
+    /** Whether the user has opened the mail by now. The old login still says no, so it is renewed at once. */
+    suspend fun check(): Boolean {
+        val user = current ?: return false
+        await(user.reload())
+        if (confirmed) await(user.getIdToken(true))
+        return confirmed
+    }
+
+    private fun cloud(uid: String, token: () -> String = { unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!! }) =
+        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, token()) }
+
+    /** Gets a new login from Firebase. False when this user was deleted. */
+    private fun renew(): Boolean = try {
+        unwrapped { Tasks.await(current!!.getIdToken(true)) }
+        true
+    } catch (e: FirebaseAuthInvalidUserException) {
+        // It also means a disabled user or a changed password.
+        if (e.errorCode == "ERROR_USER_NOT_FOUND") false else throw e
+    }
+
+    /** Null when there is nothing to sync with. Throws when Firebase can't be reached. */
+    suspend fun sync(): Outcome? = turn.withLock {
+        val uid = current?.uid ?: return null
+        phone.own(uid)
+        outcome = try {
+            syncOnce(phone, { current?.uid }, auth::signOut) {
+                // The link can have been opened meanwhile.
+                if (!confirmed) check()
+                if (settled && !deleting) cloud(uid) else null
+            }
+        } catch (e: Exception) {
+            outcome = null
+            throw e
+        }
+        outcome
+    }
+
+    /** Clears the phone for the next person. Sync first, because what only this phone knows is lost. */
+    suspend fun logOut() = turn.withLock { leave() }
+
+    private suspend fun leave() {
+        phone.startLeaving()
+        auth.signOut()
+        withContext(Dispatchers.IO) { phone.wipe() }
+        outcome = null
+        // Otherwise Google would pick the same account again without asking.
+        runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
+            .onFailure { Log.w("Joyride", "Google keeps its last choice: " + it.javaClass.simpleName) }
+    }
+
+    /**
+     * Deletes the cloud copy, then the login, then what is on the phone. Firebase allows it only right after a login.
+     * It can run again when it stopped halfway.
+     */
+    suspend fun delete() = turn.withLock {
+        val user = current ?: return@withLock
+        await(user.reload())
+        phone.startDeleting()
+        // Without a confirmed address there was never a copy.
+        val copy = if (confirmed) await(user.getIdToken(true)).token!!.let { token -> cloud(user.uid) { token } } else null
+        withContext(Dispatchers.IO) { copy?.delete() }
+        await(user.delete())
+        // Another phone could have uploaded its copy just before the login was gone. This one is still accepted for a while.
+        withContext(Dispatchers.IO) { runCatching { copy?.delete() } }
+        leave()
+    }
+
+    private fun post(path: String, body: JSONObject, token: String): Pair<Int, String> {
+        val project = context.getString(R.string.firebase_project)
+        val request = URL("https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents$path").openConnection() as HttpsURLConnection
+        try {
+            // A redirect could carry the login to another host.
+            request.instanceFollowRedirects = false
+            request.connectTimeout = 10_000
+            request.readTimeout = 15_000
+            request.requestMethod = "POST"
+            request.doOutput = true
+            request.setRequestProperty("Content-Type", "application/json")
+            request.setRequestProperty("Authorization", "Bearer $token")
+            request.outputStream.use { it.write(body.toString().toByteArray()) }
+            val status = request.responseCode
+            return status to (if (status == 200) request.inputStream else request.errorStream)?.use { String(it.readNBytes(262_144)) }.orEmpty()
+        } finally { request.disconnect() }
+    }
+
+    private suspend fun <T> await(task: Task<T>): T = withContext(Dispatchers.IO) {
+        unwrapped { Tasks.await(task) }
+    }
+
+    companion object {
+        // One login, sync or deletion at a time, also when two screens ask.
+        private val turn = Mutex()
+        private var picking: Job? = null
+        /**
+         * Halo is in front again. Android can close Google's picker without an answer, such as when the user comes back through Halo's icon.
+         * An answer comes at about the same time, so it gets a moment. A picker that opens later is another job.
+         */
+        fun pickerGone() {
+            val open = picking?.takeIf { it.isActive } ?: return
+            // Turning the phone brings Halo to the front for a moment too, behind a picker that is still open.
+            scope.launch { delay(3_000); if (MainActivity.inFront) open.cancel() }
+        }
+        // They go on when a screen closes, so none stops halfway because of that.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineName("Halo user"))
+        /** How the last sync ended. Null when there was none, or when it failed. Home shows it, see [notice]. */
+        @Volatile var outcome: Outcome? = null
+            private set
+        /** The phone is about to be cleared, so nothing personal can change and no session can start. */
+        var working = false
+            private set
+
+        /** Ends a session, holds everything else back while [work] runs, and then tells how it went. For the main thread. */
+        fun hold(work: suspend () -> Unit, then: (Throwable?) -> Unit) {
+            if (working) return
+            working = true
+            SkydiveForeground.active?.end()
+            MainActivity.update()
+            scope.launch {
+                val failure = runCatching { work() }.exceptionOrNull()
+                if (failure != null) Log.w("Joyride", "Halo user: " + failure.javaClass.simpleName)
+                working = false
+                then(failure)
+                MainActivity.update()
+            }
+        }
+
+        /** Whatever goes wrong waits for the next time. */
+        fun syncSoon(context: Context) {
+            val app = context.applicationContext
+            scope.launch {
+                runCatching { HaloUser(app).sync() }.onFailure { Log.w("Joyride", "Not synced: " + it.javaClass.simpleName) }
+                MainActivity.update()
+            }
+        }
+
+        // The values are public. The database rules protect the data, not these.
+        private fun app(context: Context) = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+            .setProjectId(context.getString(R.string.firebase_project)).setApplicationId(context.getString(R.string.firebase_app))
+            .setApiKey(context.getString(R.string.firebase_key)).build()).also {
+            // Firebase saves a sign-out a moment later, and Android can have ended Halo before that.
+            if (PhoneCopy(context).left) FirebaseAuth.getInstance(it).signOut()
+        }
+    }
+}

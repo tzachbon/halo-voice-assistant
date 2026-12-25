@@ -33,7 +33,7 @@ class TalkTest {
         try { Sent(body).also(sent::add).answer.await() } catch (e: CancellationException) { throw if (breaks) IOException() else e }
     }, { round },
         { "" }, { log.add("marked") }, { words, day -> log.add("looked up $words, $day"); found?.await() ?: "We talked about Rome." },
-        { text, sources -> log.add("said $text" + sources.joinToString("") { " (${it.title}, ${it.url})" }) }, { log.add("phone"); passed.add(it) }, { log.add("failed ${it.javaClass.simpleName}") })
+        { text, sources -> log.add("said $text" + sources.joinToString("") { " (${it.title}, ${it.url})" }) }, { log.add("phone"); passed.add(it) }, { _, e -> log.add("failed ${e.javaClass.simpleName}") })
 
     private fun question(said: String, locked: Boolean = false, moved: Boolean = false) = Request(Turn("t", round, locked, null, null), Lane.ASK, said, moved)
     private fun answer(text: String, vararg calls: Pair<String, String>, more: JSONObject.() -> Unit = {}) = JSONObject().put("choices", JSONArray().put(JSONObject()

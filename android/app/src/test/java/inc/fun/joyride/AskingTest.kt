@@ -56,4 +56,14 @@ class AskingTest {
         asking.asked("Sent.")
         assertTrue(asking.waits)
     }
+
+    /** A tap on the card is an answer too, so what the user says next is a request of its own. */
+    @Test fun aTapEndsTheQuestion() {
+        asking.asked("Should I send it?")
+        assertTrue(asking.waits)
+        asking.over()
+        assertFalse(asking.waits)
+        asking.began()
+        assertTrue(asking.drops("no", live = true))
+    }
 }
