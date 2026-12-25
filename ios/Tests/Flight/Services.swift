@@ -53,7 +53,8 @@ enum FlightPort {
     func support()async->FlightSupport {.ready}
     func tapTarget(_ point:CGPoint)async->TapReceipt {
         // Simulates only a successful transport response. It cannot register a hit.
-        try? await Task.sleep(for:.seconds(3))
+        // Long enough for a slow Mac to find Cancel, and below the six seconds after which the app gives up.
+        try? await Task.sleep(for:.seconds(5))
         return TapReceipt.consume(strdup(#"{"ok":true,"ms":56,"reconnected":false}"#)) {free($0)}
     }
 }

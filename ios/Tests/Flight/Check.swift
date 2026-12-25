@@ -232,7 +232,7 @@ import XCTest
         visible(app,"No verified tap","A positive transport response is not an actual tap")
         button(app,"Test one tap").tap()
         visible(app,"Testing")
-        button(app,"Cancel").tap()
+        app.buttons["Cancel"].firstMatch.tap()
         visible(app,"Test stopped")
         button(app,"Test one tap").tap()
         visible(app,"Testing")
