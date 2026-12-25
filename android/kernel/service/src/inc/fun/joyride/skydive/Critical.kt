@@ -104,10 +104,11 @@ internal object Critical {
     // One of the first and then one of the second is a button, and so are the phrases. More can follow, such as "Place order with Visa".
     private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start authorize authorise בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
     private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
+    private fun thing(word: String) = word in things || word in known && word.drop(1) in things
     private val phrases = ("check out now|check out with|proceed to payment|continue to payment|go to payment|make call|place call|continue with paypal|continue with google pay|continue with apple pay|bid now|" +
         "start call|share now|apply now|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|empty trash|empty bin|factory reset|" +
-        "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request a car|cancel plan|format sd card|" +
-        "format card|format drive|format usb|wipe|clear storage|clear data|clear all data|השבה לכולם").split('|')
+        "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request car|cancel plan|format sd card|" +
+        "format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
     private val touching = words("tap click press הקש הקישי לחץ לחצי")
@@ -150,7 +151,7 @@ internal object Critical {
     private val question = Regex("\\?")
     // Where one part of a text ends, as in "This can't be undone. Delete" or "2 items · Pay".
     private val ends = Regex("[?\n]|[,.:!;] | [·•|–—-] ")
-    private val leading = words("i lets yes ok okay sure permanently כן אוקיי אוקי")
+    private val leading = words("i lets yes ok okay sure really permanently כן אוקיי אוקי")
 
     /** Whether [text] begins with something critical, also after a question or such an opening. */
     private fun begins(text: String): Boolean {
@@ -223,8 +224,10 @@ internal object Critical {
             words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) ||
             // "Check out our menu" is something else.
             begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
-            // "Cancel trip" and "Make a transfer".
-            begin.split(' ').let { it[0] in acting && it.getOrNull(1) in things } ||
+            // "Cancel trip", "Make a transfer" and "Cancel premium subscription".
+            words[0] in acting && (if (short) words.drop(1).any(::thing) else begin.split(' ').getOrNull(1) in things) ||
+            // "Cancel" alone closes a question, and "Yes, cancel" answers one.
+            words[0] in setOf("cancel", "בטל", "לבטל") && all[0] in setOf("yes", "כן") ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
             does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
             anywhere && all[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||

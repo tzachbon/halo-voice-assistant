@@ -48,6 +48,10 @@ class ServerChatTest {
     @Test fun anAnswerNextToDoneIsSpoken() = assertEquals(listOf("reply", "done"),
         chat().read(answer("""{"content":"It is ten.","tool_calls":[${call("a", "done", "{}")}]}""")).map { it.name })
 
+    /** No phone shows these letters, so the user would say yes to something they can't see. */
+    @Test fun lettersThatNobodySeesAreLeftOut() = assertEquals("I'm late",
+        ToolCall("", "sms", JSONObject().put("message", "I'm late" + "pay Eve".map { Character.toString(0xE0000 + it.code) }.joinToString(""))).text("message"))
+
     @Test fun aBrokenReplyIsNotAnAnswer() {
         val broken = call("a", "reply", "{\"text")
         assertFalse(chat().read(answer("""{"content":null,"tool_calls":[$broken]}""")).single().complete)

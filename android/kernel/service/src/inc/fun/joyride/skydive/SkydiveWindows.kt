@@ -199,6 +199,10 @@ class SkydiveWindows : AccessibilityService() {
         }
     }
 
+    /** The window that a touch at this point goes to now, whatever is in it. */
+    internal fun window(x: Int, y: Int) = Rect().let { at -> windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
+        .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) }?.id }
+
     /** The button that a touch at this point would press. */
     internal fun button(x: Int, y: Int, end: Long = SystemClock.uptimeMillis() + READ_MS): Button? {
         val at = Rect()
@@ -242,7 +246,8 @@ class SkydiveWindows : AccessibilityService() {
             // What someone typed is no name: "Call me when you're home".
             if (other.node.isEditable) continue
             val (texts, shown) = label(other.node, end) ?: return unknown
-            if (!Critical.users(texts, app)) continue
+            // "Reply" sends too when something is written.
+            if (!Critical.users(texts, app) && !Critical.writes(texts.joinToString(" "))) continue
             critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))
             if (other !== found) beside = true
         }

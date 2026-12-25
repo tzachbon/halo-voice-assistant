@@ -205,11 +205,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("approved by touch")
         // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
         if (!question.presses || !spoke) tapped()
+        arm(question)
         turn { go(question) }
     }
 
+    /** From the yes on, "no, wait" can take it back. The turn starts a moment later, and those words can come before it. */
+    private fun arm(question: Question) { owner.agreeing = question.takeIf { it.presses } }
+
     private suspend fun go(question: Question) {
-        if (question.presses) owner.agreeing = question
+        // Taken back before it began.
+        if (question.presses && owner.agreeing !== question) return
         // Whether the time ran out before the touch. After it, Halo says itself what came of it.
         var late = false
         val shows = try {
@@ -259,6 +264,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && !halted && owner.dropped(said)
+        val agreed = question?.takeIf { !it.refused(said) && it.agreed(said) }
+        if (agreed != null) arm(agreed)
         owner.rested()
         turn {
             if (dropped) {
@@ -269,10 +276,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             } else if (question != null && question.refused(said)) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
-            } else if (question != null && question.agreed(said)) {
+            } else if (agreed != null) {
                 // The server has no part in this, so it cannot change who or what.
                 first?.cancel()
-                go(question)
+                go(agreed)
             } else if (closing) {
                 // Works also when the server does not.
                 first?.cancel()
@@ -446,7 +453,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
-            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
+            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text").replace(ToolCall.tags, "")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
             else -> "failed".since("Halo has no tool with that name")
         }
@@ -550,7 +557,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             glance = withContext(Dispatchers.Default) { if (now.any { it.cut }) ax.again(glance!!, points!!) else ax.glance(points!!, height, params.optBoolean("critical")) }
             // Another window too, on a split screen.
             val ground = owner.window(seen.texts, params.getInt("x"), params.getInt("y"))
-            if (owner.window(glance.texts, params.getInt("x"), params.getInt("y")) != ground || glance.buttons.first()?.window.let { it != null && it != ground }) return "skipped".since("another window is in that place now")
+            if (points!!.first().let { (x, y) -> ax.window(x, y) } != ground || glance.buttons.first()?.window.let { it != null && it != ground }) return "skipped".since("another window is in that place now")
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))

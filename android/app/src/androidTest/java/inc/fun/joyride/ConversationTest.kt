@@ -631,7 +631,7 @@ class ConversationTest {
         }
         next("done" to "{}")
         say("why")
-        waitFor("the reason") { "Send after your yes" in results }
+        waitFor("the reason") { "this app is not one of them" in results }
     }
 
     /** The picture came with only a part of the page's text. That is no change, so Halo still asks. */
@@ -767,6 +767,26 @@ class ConversationTest {
             settled()
             assertEquals(if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
         }
+    }
+
+    /** The words can arrive in the same moment as the tap, before Halo has done anything about it. */
+    @Test fun wordsRightAfterATapTakeAPressBack() {
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        turn("turn.created")
+        next("done" to "{}")
+        val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+        driver.runOnMainSync {
+            assertTrue(send.performClick())
+            turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no wait, say twenty minutes")))
+        }
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     /** The same with the phone's own speech recognition, which has not said yet what it hears. */
@@ -972,6 +992,41 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** With a text in the field, "Reply" sends it. */
+    @Test fun aReplyButtonOverAnotherIsTheUsers() {
+        page()
+        driver.runOnMainSync {
+            for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                addView(Button(context).apply { text = "Reply"; elevation = 20f; setOnClickListener { pressed.add("Reply") } }, 400, 200)
+                addView(Button(context).apply { text = "Open"; setOnClickListener { pressed.add("Open") } }, android.widget.FrameLayout.LayoutParams(300, 160, android.view.Gravity.CENTER))
+            })
+        }
+        SystemClock.sleep(800)
+        next(tap("Open"))
+        say("open it")
+        waitFor("the handover") { handed("Reply") }
+        settled()
+        assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** On a page that is too long, Halo doesn't read everything again. It still has to see that another window lies there now. */
+    @Test fun anEmptyWindowOverThePageIsNoticed() {
+        page()
+        val spot = Rect()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().single { it.text.toString() == "Open" }.getGlobalVisibleRect(spot) }
+        val windows = SkydiveWindows.instance!!
+        val before = windows.window(spot.centerX(), spot.centerY())
+        assertNotNull(before)
+        lateinit var over: android.widget.PopupWindow
+        driver.runOnMainSync {
+            over = android.widget.PopupWindow(View(page.context), 400, 400, false).apply { showAtLocation(page, android.view.Gravity.NO_GRAVITY, spot.centerX() - 200, spot.centerY() - 200) }
+        }
+        try { waitFor("the other window") { windows.window(spot.centerX(), spot.centerY()).let { it != null && it != before } } }
+        finally { driver.runOnMainSync { over.dismiss() } }
+    }
+
     /** Halo can't say what else stands on a page that it could not read to its end. */
     @Test fun aSendOnAPageThatIsTooLongIsTheUsers() {
         page()
@@ -980,20 +1035,17 @@ class ConversationTest {
                 LinearLayout.LayoutParams(400, 1))
         }
         SystemClock.sleep(1_000)
-        // A slow phone may not even say in time what the button is called. Then the user gets it without a name, so this tries again.
-        for (go in 1..3) {
-            said.clear()
-            next(tap("Send"))
-            say("send it")
-            waitFor("the handover") { handed("Send") || handed("") }
-            settled()
-            assertTrue("$pressed", pressed.isEmpty())
-            if (handed("Send")) break
-        }
+        next(tap("Send"))
+        say("send it")
+        waitFor("the handover") { handed("Send") || handed("") }
+        settled()
+        // A slow phone may not even say in time what the button is called. The guide has neither of these words.
+        val reason = if (handed("Send")) "can't tell what that Send would do" else "answered too slowly for Halo to tell"
         next("about_halo" to "{}")
         next("done" to "{}")
         say("why did you stop")
-        waitFor("the reason") { "could not read the whole page" in results }
+        waitFor("the reason") { reason in results }
+        assertNull(card())
         assertTrue("$pressed", pressed.isEmpty())
     }
 

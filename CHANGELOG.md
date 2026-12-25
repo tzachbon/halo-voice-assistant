@@ -10,9 +10,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
 - Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back.
 - Safer: Halo asks before it presses “Reply” when something is written.
-- Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat” and “השלם את ההזמנה”.
+- Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip” and “השלם את ההזמנה”.
 - Safer: when two buttons lie in the same place and one of them is critical, such as Delete over Send, both are yours.
-- Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”.
+- Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”, or leave out the “and a half” after “42”. So “remember that I'm vegan and find me a restaurant” now needs a yes.
+- Safer: letters that no phone shows are left out of what Halo writes for you. A web page could have hidden a text in them.
 - Fixed: “press it” is a yes when Halo asks whether to press a button.
 - Fixed: a card could leave out a field, such as a website that you typed in.
 - Fixed: with the × at the screen edge turned on, Halo refused to zoom in on anything right beside it.
