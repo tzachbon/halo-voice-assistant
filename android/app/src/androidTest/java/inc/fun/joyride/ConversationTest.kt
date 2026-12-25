@@ -1661,6 +1661,26 @@ class ConversationTest {
         page.all().filterIsInstance<EditText>().single().setText("1")
     }
 
+    /** Only the model knew that this button sends. A plain tap or a short swipe on it must not press it either. */
+    @Test fun aRefusedButtonIsNotPressedWithAPlainTap() {
+        page()
+        name("Open", "Senden")
+        SystemClock.sleep(500)
+        val (x, y) = at("Senden")
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        next("tap" to """{"x":$x,"y":$y}""")
+        next("swipe" to """{"x1":$x,"y1":$y,"x2":${x + 5},"y2":$y}""")
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        say("text Dana I'm late")
+        hears(question)
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals("$said", 0, said.count { "last tap" in it })
+        say("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts $pressed", acts.isEmpty() && pressed.isEmpty())
+    }
+
     /** Halo gives up only after other ways, and then says it once and circles the button once. */
     @Test fun whenEveryWayFailsTheUserHearsItOnce() {
         named()

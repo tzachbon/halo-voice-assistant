@@ -67,6 +67,17 @@ class ObstacleTest {
         assertFalse(obstacle.blocked || obstacle.enough)
     }
 
+    /** Until another task begins, also after the user said something. */
+    @Test fun whatWasRefusedStaysRefused() {
+        obstacle.refuse("sms Senden", 1)
+        assertTrue(obstacle.stays("sms Senden"))
+        assertFalse(obstacle.stays("sms Open") || obstacle.stays("mail Senden"))
+        obstacle.reset(another = false)
+        assertTrue(obstacle.stays("sms Senden") && !obstacle.blocked)
+        obstacle.reset()
+        assertFalse(obstacle.stays("sms Senden"))
+    }
+
     /** Also when the model uses another word for it, and never for a question that only the user can answer. */
     @Test fun givingUpIsHeldBackAndAQuestionIsNot() {
         assertFalse(obstacle.holds(reply("done", "It is ten."), blind = false))

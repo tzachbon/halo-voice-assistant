@@ -69,7 +69,7 @@ internal class Obstacle {
         }
     }
 
-    // What was refused since the user last said something: the app and the name of the button.
+    // What was refused in this task: the app and the name of the button.
     private val refused = mutableSetOf<String>()
     private val ways = mutableSetOf<String>()
     private val pages = mutableSetOf<Any>()
@@ -81,11 +81,16 @@ internal class Obstacle {
     val tried get() = ways.isNotEmpty()
     val enough get() = ways.size >= WAYS
 
-    fun reset() {
-        refused.clear(); ways.clear(); pages.clear()
+    /** The user said something, so the search begins again. What was refused stays refused until [another] task begins. */
+    fun reset(another: Boolean = true) {
+        if (another) refused.clear()
+        ways.clear(); pages.clear()
         early = 0
         blocked = false
     }
+
+    /** Whether [button] was refused before. A model that warned about it with tap_critical must not press it with a plain tap. */
+    fun stays(button: String) = button in refused
 
     // What was done before is the way here, and no other way.
     private fun block() { if (!blocked) { blocked = true; ways.clear() } }

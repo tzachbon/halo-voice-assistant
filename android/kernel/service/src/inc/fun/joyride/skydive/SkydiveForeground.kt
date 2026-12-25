@@ -509,10 +509,11 @@ class SkydiveForeground : android.app.Service() {
         if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
-        val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) }
+        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
+        // Also one that only the model warned about, and that was refused before.
+        val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) } || peer?.stays(window.app, label) == true
         if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
         if (method == "pinch") return kind
-        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
         // "Reply" opens a field or sends what is in it.
         val sends = Critical.writes(label) && now.chat?.typed?.isBlank() != true
         val texts = now.texts

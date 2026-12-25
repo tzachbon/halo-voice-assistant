@@ -269,6 +269,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         obstacle.refuse("$app $label", front)
         return true
     }
+    /** Whether that button was refused in this task already. */
+    fun stays(app: String?, label: String) = label.isNotEmpty() && obstacle.stays("$app $label")
     // The page that the model saw last.
     private var front: Any? = null
     private fun page(now: Picture): Any = now.texts.firstOrNull { it.id == ax.target()?.id }?.let { it.id to it.letters.hashCode() } ?: 0
@@ -399,7 +401,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         errand.begin(root, more, command)
         errand.said(own)
         // The user could have cleared the way.
-        obstacle.reset()
+        obstacle.reset(another = !more)
         owner.forget()
         if (!more) { workflow = ""; chat.another() }
         pages.clear()
