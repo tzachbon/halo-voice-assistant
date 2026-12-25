@@ -537,7 +537,11 @@ class SkydiveForeground : android.app.Service() {
             speech?.hush()
             peer?.cut()
         }
-        if (how == Card.Answer.YES || how == Card.Answer.NO) peer?.note("The user tapped ${how.name.lowercase()} on the card. Say nothing about it.")
+        if (how == Card.Answer.YES || how == Card.Answer.NO) {
+            // What the user says next is no answer any more.
+            asksUntil = 0L
+            peer?.note("The user tapped ${how.name.lowercase()} on the card. Say nothing about it.")
+        }
         old.answered(how)
         peer?.sync()
     }
@@ -1002,14 +1006,18 @@ class SkydiveForeground : android.app.Service() {
     private var busy = false
     internal fun working(on: Boolean) { busy = on; controls?.working(on); if (on) wrist?.state("working") else if (muted == false) wrist?.state("listening") }
     internal var missingApp: String? = null
+    // What [talked] was when the request for that app began, and when the newest one did. The user can go on before it fails.
     private var missedAt = -1
-    /** Use the actual transcript even when the voice model would answer on its own or search online. */
-    internal fun urgent(speech: String): Boolean {
-        if (switches(speech)) return true
-        // An early handoff may already have failed during this very sentence.
-        if (missedAt != talked) missingApp = null
-        return Consent.closes(speech) || busy && Consent.objects(speech) || PhoneActions.draws(speech)
+    private var startedAt = 0
+    /** A request begins. With [late], it can be the rest of the sentence whose app was missing. */
+    internal fun begins(late: Boolean) {
+        if (late) passed() else missingApp = null
+        startedAt = talked
     }
+    /** The user's newest sentence is over, so "it" means the missing app no more, unless that app was in this very sentence. */
+    internal fun passed() { if (missedAt != talked) missingApp = null }
+    /** Use the actual transcript even when the voice model would answer on its own or search online. */
+    internal fun urgent(speech: String) = switches(speech) || Consent.closes(speech) || busy && Consent.objects(speech) || PhoneActions.draws(speech)
 
     private var asksUntil = 0L
     // What [talked] was at that question.
@@ -1102,7 +1110,11 @@ class SkydiveForeground : android.app.Service() {
                 val app = actions.open(target)
                 Diary.note(if (app == null) "app unavailable" else "app opened")
                 missingApp = target.takeIf { app == null }
-                if (app == null) missedAt = talked
+                if (app == null) {
+                    missedAt = startedAt
+                    // That was the answer to an older question, and its words can still be on their way.
+                    if (startedAt > askedAt) asksUntil = 0L
+                }
                 if (app == null) return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
