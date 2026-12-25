@@ -233,7 +233,7 @@ class SpokenActionsTest {
         assertEquals("next", log.last())
     }
 
-    @Test fun anAnswerWaitsForAResultButReplacesAnOlderAnswer() {
+    @Test fun answersWaitForAResultAndForEachOther() {
         actions.result { log.add("not sent"); speaking = true }
         actions.reply("text") { log.add("answer") }
         assertEquals(listOf("not sent"), log)
