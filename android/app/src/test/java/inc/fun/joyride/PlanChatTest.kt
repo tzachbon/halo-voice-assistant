@@ -37,6 +37,14 @@ class PlanChatTest {
             assertThrows(IOException::class.java) { PlanChat.answer(sequenceOf(tap) + end) }
     }
 
+    @Test fun theFirstActionIsKnownBeforeTheAnswerEnds() {
+        val seen = mutableListOf<String>()
+        var line = 0
+        PlanChat.answer(sequenceOf(item("""{"type":"reasoning","summary":[]}"""), item("""{"type":"function_call","call_id":"c0","name":"go_home","arguments":"{}"}"""), tap, done).onEach { line++ }) {
+            seen.add("${it.getString("id")} ${it.getJSONObject("function").getString("name")} at line $line") }
+        assertEquals(listOf("c0 go_home at line 2"), seen)
+    }
+
     @Test fun twoMessagesDoNotRunTogether() {
         val both = PlanChat.answer(sequenceOf("One.", "Two.").map { item("""{"type":"message","content":[{"type":"output_text","text":"$it"}]}""") } + """data: {"type":"response.completed"}""")
         assertEquals("One.\nTwo.", ServerChat("", "", "m", "").read(both).single().text("text"))

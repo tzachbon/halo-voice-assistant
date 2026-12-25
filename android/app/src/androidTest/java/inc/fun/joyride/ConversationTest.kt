@@ -118,6 +118,11 @@ class ConversationTest {
     }
 
     @Volatile private var tooOften = false
+    @Volatile private var request: ServerChat.Request? = null
+    /** The first action of an answer whose rest is still being written. */
+    private fun begins(name: String, arguments: String, to: ServerChat.Request = request!!) =
+        to.offer(JSONObject().put("id", "c0").put("function", JSONObject().put("name", name).put("arguments", arguments)))
+    private val maps = "open_app" to """{"name":"Google Maps"}"""
     /** On a screen that Halo may not see, the model gets no picture. */
     @Volatile private var blind = false
     /** What the server or the ChatGPT plan would answer. */
@@ -126,6 +131,7 @@ class ConversationTest {
             val messages = body.getJSONArray("messages")
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
+            request = wanted
             asked.add(last.getJSONObject(0).getString("text"))
             if (!blind) assertEquals("A request without a picture", 2, last.length())
             // Any other error here would end the whole run, and not only this test.
@@ -1269,6 +1275,97 @@ class ConversationTest {
         model("web", "Search online")
         hears("Online.")
         assertEquals(2, asked.size)
+    }
+
+    @Test fun aHarmlessFirstActionStartsBeforeTheAnswerEnds() {
+        val rest = CountDownLatch(1)
+        answers.add {
+            begins(maps.first, maps.second)
+            rest.await(25, TimeUnit.SECONDS)
+            answer(maps, "reply" to """{"text":"There you go."}""")
+        }
+        say("what is on the screen")
+        try {
+            waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+            assertFalse("$said", "There you go." in said)
+        } finally { rest.countDown() }
+        hears("There you go.")
+        settled()
+        // The whole answer holds that action too.
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** The next request still learns what happened. */
+    @Test fun aBrokenAnswerAfterAnEarlyActionLeavesAWorkingConversation() {
+        val rest = CountDownLatch(1)
+        answers.add {
+            begins(maps.first, maps.second)
+            rest.await(25, TimeUnit.SECONDS)
+            throw IOException()
+        }
+        say("what is on the screen")
+        try { waitFor("Maps") { acts.isNotEmpty() } } finally { rest.countDown() }
+        hears(Phrases.serverFailed.english)
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        assertTrue(asked.last(), "already started" in asked.last() && "open_app" in asked.last())
+        assertEquals(listOf("open Google Maps"), acts.toList())
+    }
+
+    /** The user goes on while the model still thinks, and only then its first action arrives. */
+    private fun lateAction(then: () -> Unit) {
+        val go = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        answers.add {
+            val mine = request!!
+            go.await(25, TimeUnit.SECONDS)
+            begins(maps.first, maps.second, mine)
+            finished.countDown()
+            answer(maps, "done" to "{}")
+        }
+        user("what is on the screen")
+        model("d1", "Describe the screen")
+        waitFor("the first request") { asked.size == 1 }
+        try { then() } finally { go.countDown() }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun liveAnActionThatArrivesAfterAStopNeverStarts() = lateAction {
+        user("cancel")
+        hears(Phrases.stopped.english)
+    }
+
+    @Test fun liveAnActionOfAnOlderRequestNeverStarts() = lateAction {
+        next("reply" to """{"text":"It is ten."}""")
+        user("no, what time is it")
+        model("d2", "Tell the time")
+        hears("It is ten.")
+    }
+
+    /** It was offered in the same moment in which the user stopped it. */
+    @Test fun liveAStopAlsoReachesAnActionThatIsAboutToStart() {
+        val rest = CountDownLatch(1)
+        answers.add { rest.await(25, TimeUnit.SECONDS); answer("done" to "{}") }
+        user("what is on the screen")
+        model("d1", "Describe the screen")
+        waitFor("the first request") { asked.size == 1 }
+        try {
+            var offered = false
+            driver.runOnMainSync {
+                // The main thread is busy with the stop, so the action can only wait behind it.
+                begins(maps.first, maps.second)
+                offered = request!!.begun
+                hearing!!.heard("cancel", "cancel")
+            }
+            assertTrue(offered)
+            hears(Phrases.stopped.english)
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+        } finally { rest.countDown() }
     }
 
     @Test fun liveSwitchingToDrawingDoesNotWaitForTheOldConnection() {
