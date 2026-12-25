@@ -155,18 +155,22 @@ class SkydiveWindows : AccessibilityService() {
     private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
 
     /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
-    internal data class Chat(val window: Int, val typed: String, val heading: String?, /** How many fields that is. */ val fields: Int = 1)
+    internal data class Chat(val window: Int, val typed: String, val heading: String?,
+        /** Every field with its name inside the app and exactly what is in it, so a text that moves from the subject to the message is noticed. */ val fields: List<Pair<String?, String>>) {
+        /** How many of them have a text. */
+        val filled get() = fields.count { it.second.isNotBlank() }
+    }
 
     /** Reads both at once from one window. Null when any part of it is missing, because that could be another name or more text. */
     private fun chat(id: Int, height: Int, end: Long): Chat? {
-        val typed = mutableListOf<String>()
+        val fields = mutableListOf<Pair<String?, String>>()
         var heading: Pair<Int, String>? = null
         val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
             node.isVisibleToUser.also { seen ->
                 val text = node.text?.toString()?.trim().orEmpty()
                 // The address of a browser says where this goes, and nobody wrote it.
                 val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
-                if (seen && node.isEditable && !address) { if (!node.isPassword && !node.isShowingHintText && text.isNotEmpty()) typed.add(text) }
+                if (seen && node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
                 else if (seen && text.isNotEmpty()) {
                     // A pinned message or someone in a group stands below the title.
                     val top = Rect().also(node::getBoundsInScreen).top
@@ -174,7 +178,7 @@ class SkydiveWindows : AccessibilityService() {
                 }
             }
         }
-        return if (all) Chat(id, typed.joinToString("\n"), heading?.second, typed.size) else null
+        return if (all) Chat(id, fields.map { it.second.trim() }.filter(String::isNotEmpty).joinToString("\n"), heading?.second, fields) else null
     }
 
     /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends, or the model says so. */

@@ -99,7 +99,8 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private val turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, said ->
         if (request.isEmpty()) events.nothing() else events.heard(request, said)
         update()
-    }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
+    }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() },
+        owner::yesToCard, owner::remind) {
         update()
         owner.silent()
     }.also {

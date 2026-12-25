@@ -39,6 +39,85 @@ class SpokenActionsTest {
         assertFalse(actions.pending)
     }
 
+    /** The service reports a voice up to 2.4 seconds late. Until then only the microphone knows. */
+    @Test fun nothingRunsBeforeAVoiceCouldBeReported() {
+        val voice = Unreported { now }
+        val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+            { _, done -> told = done }, { false }, Line("refused", "refused"), { voice.left })
+        texts.add("a", line("one"), agreed = true) { log.add("did one") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.begins()
+        advance(2_400)
+        voice.reported()
+        texts.talking(true)
+        assertTrue(log.isEmpty())
+        assertTrue(texts.cancel())
+        texts.talking(false)
+        advance(60_000)
+        assertTrue(log.isEmpty())
+        // A noise is never reported.
+        texts.add("b", line("two"), agreed = true) { log.add("did two") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.begins()
+        advance(Unreported.REPORT_MS - 1)
+        assertTrue(log.isEmpty())
+        advance(1)
+        assertEquals(listOf("did two"), log)
+    }
+
+    @Test fun aVoiceWaitsForItsOwnReport() {
+        val voice = Unreported { now }
+        assertEquals(0, voice.left)
+        voice.begins()
+        // Too soon, so that was an earlier one.
+        advance(200)
+        voice.reported()
+        assertEquals(Unreported.REPORT_MS - 200, voice.left)
+        advance(1_000)
+        voice.reported()
+        assertEquals(0, voice.left)
+        // One noise after another, for no longer than this.
+        val from = now
+        while (now - from < Unreported.LONGEST_MS) { voice.begins(); advance(500) }
+        assertEquals(0, voice.left)
+        // The next one of them starts no new wait.
+        voice.begins()
+        assertEquals(0, voice.left)
+        // After a pause it does.
+        advance(Unreported.REPORT_MS)
+        voice.begins()
+        assertEquals(Unreported.REPORT_MS, voice.left)
+    }
+
+    /** "Yes", and a second later "no, wait". The report of the yes comes when the no is already being said. */
+    @Test fun theReportOfAYesIsNotTheReportOfTheNoAfterIt() {
+        val voice = Unreported { now }
+        voice.begins()
+        advance(1_000)
+        voice.begins()
+        advance(700)
+        voice.reported()
+        assertEquals(Unreported.REPORT_MS - 700, voice.left)
+        advance(600)
+        voice.reported()
+        assertEquals(0, voice.left)
+        // A noise that nobody reported in time is not what a later report is about.
+        voice.begins()
+        advance(Unreported.REPORT_MS)
+        voice.begins()
+        advance(1_300)
+        voice.reported()
+        assertEquals(0, voice.left)
+        // Noises before the yes don't use up the time of the no after it.
+        repeat(20) { voice.begins(); advance(1_000) }
+        assertEquals(0, voice.left)
+        voice.reported()
+        voice.begins()
+        assertEquals(Unreported.REPORT_MS, voice.left)
+    }
+
     /** The words can come after the time is over, and could be a no. */
     @Test fun nothingRunsWhileTheUserTalks() {
         actions.add("a", line("one")) { log.add("did one") }
@@ -55,6 +134,21 @@ class SpokenActionsTest {
         advance(5_000)
         actions.cancel()
         actions.talking(false)
+        advance(60_000)
+        assertFalse("did two" in log)
+    }
+
+    /** The user said yes to a text. The voice can add words to "Texting Dana", and that changes nothing about it. */
+    @Test fun whatTheUserAgreedToRunsAlsoWhenItWasNotReadAsWritten() {
+        actions.add("a", line("one"), agreed = true) { log.add("did one") }
+        read(false)
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        advance(1)
+        assertEquals(listOf("say one", "did one"), log)
+        actions.add("b", line("two"), agreed = true) { log.add("did two") }
+        read(false)
+        assertTrue(actions.cancel())
         advance(60_000)
         assertFalse("did two" in log)
     }

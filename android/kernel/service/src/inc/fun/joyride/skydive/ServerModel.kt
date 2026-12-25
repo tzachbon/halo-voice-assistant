@@ -129,9 +129,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
         if (!enabled) { forgetEarly(); interrupted() }
-        if (!enabled) ears.cancel() else if (ears.steady || task?.isActive != true) ears.listen(language(), switching)
+        if (!enabled) ears.cancel() else if (listens) ears.listen(language(), switching)
         applied()
     }
+
+    /** While Halo works, the phone's own recognizer is off. It is on again while a press waits, because "no, wait" can take that back. */
+    private val listens get() = wanted && (ears.steady || task?.isActive != true || owner.agreeing != null)
 
     override fun loud(level: Float) = owner.heard(DoubleArray(VoiceSpectrum.BANDS) { level.toDouble() })
     // Whether the user said something since Halo listens.
@@ -168,7 +171,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("nothing heard")
         failures = 0
         missed()
-        if (wanted) ears.listen(language(), switching)
+        if (listens) ears.listen(language(), switching)
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
@@ -180,7 +183,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // A missing language or a short network problem. Try again without switching languages.
             failures <= 3 -> scope.launch {
                 delay(500L * failures)
-                if (wanted && task?.isActive != true) ears.listen(language(), switch = false)
+                if (listens) ears.listen(language(), switch = false)
             }
             failures == 4 -> {
                 owner.tell(Phrases.cannotHear)
@@ -225,6 +228,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun go(question: Question) {
         // Taken back before it began.
         if (question.presses && owner.agreeing !== question) return
+        // Unless it still hears the end of a sentence.
+        if (question.presses && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
         // Whether the time ran out before the touch. After it, Halo says itself what came of it.
         var late = false
         val shows = try {
@@ -290,7 +295,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before the card closes, because the answer can be about that.
         // Also while something is unfinished, as long as Halo doesn't work on it now. It stays open, and the model learns about this later.
         val instant = owner.instant(said)
-        owner.answered()
+        // ChatGPT's voice can hand an older request over after it asked something. Without words of the user's, it answers nothing.
+        if (said.isNotEmpty()) owner.answered(late = live)
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val question = owner.question()
@@ -302,6 +308,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (owner.agreeing != null && !closing && lets) {
             first?.cancel()
             owner.rested()
+            if (listens && !ears.steady) ears.listen(language(), switching)
             return
         }
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
@@ -318,7 +325,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         turn {
             if (dropped) {
                 first?.cancel()
-                owner.tell(Phrases.cancelled)
+                // Something can be out already, such as a message, so this doesn't say "Cancelled".
+                owner.tell(Phrases.stopped)
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
             } else if (question != null && question.refused(said)) {
@@ -564,7 +572,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            "remember" -> if (Consent.remembers(heard, call.text("note"))) "said".also { run(command("remember", "note")) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            "remember" -> Consent.remembers(heard, call.text("note"))?.let { "said".also { _ -> run(PhoneCommand("remember", it, "")) } } ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
@@ -681,6 +689,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
+        while (method == "click" && owner.unsure) delay(100)
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         // Before the last look, so that one stays right before the touch.
@@ -690,12 +699,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val height = owner.titleHeight
         var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical"), later = method == "click") } }
         val now = glance?.texts
-        // On a split screen, another app can take the place of the one in the picture while the focus stays where it is.
-        if (now != null) {
-            val x = params.optInt("x", params.optInt("from_x"))
-            val y = params.optInt("y", params.optInt("from_y"))
-            if (owner.window(seen.texts, x, y) != owner.window(now, x, y)) return "skipped".since("another window is in that place now")
-        }
         // Also before the first tap. Only a clock beside it may run on.
         if (method != "click") counting = null
         else if (partly(seen, now!!)) {
@@ -706,9 +709,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             counting = null
             // Comparing took a while, and another button can stand there by now. A page that is still too long is not read once more.
             glance = withContext(Dispatchers.Default) { if (now.any { it.cut }) ax.again(glance!!, points!!) else ax.glance(points!!, height, params.optBoolean("critical")) }
-            // Another window too, on a split screen.
-            val ground = owner.window(seen.texts, params.getInt("x"), params.getInt("y"))
-            if (points!!.first().let { (x, y) -> ax.window(x, y) } != ground || glance.buttons.first()?.window.let { it != null && it != ground }) return "skipped".since("another window is in that place now")
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))
@@ -722,6 +722,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             counting = null
         }
+        // On a split screen, another app can take the place of the one in the picture while the focus stays where it is. Reading takes a while, so this comes last.
+        if (points != null && points.withIndex().any { (i, at) -> Texts.window(seen.texts, at.first, at.second).let { was -> ax.window(at.first, at.second) != was || glance?.buttons?.getOrNull(i)?.window.let { it != null && it != was } } })
+            return "skipped".since("another window is in that place now")
         val ran = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.
