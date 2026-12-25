@@ -1,19 +1,21 @@
 package inc.`fun`.joyride
 
 import inc.`fun`.joyride.skydive.Barrier
+import inc.`fun`.joyride.skydive.Unreported
 import org.junit.Assert.*
 import org.junit.Test
 
 class BarrierTest {
     private var time = 0L
+    private val voice = Unreported { time }
     private var talking = false
     private var wanted = true
     private val asked = mutableListOf<Int>()
     private val results = mutableListOf<Boolean>()
     private val waiting = mutableListOf<Pair<Long, () -> Unit>>()
-    private val barrier = Barrier({ time }, { ms, run -> waiting.add(time + ms to run) }, { asked.add(it) }) { talking }
+    private val barrier = Barrier({ time }, { ms, run -> waiting.add(time + ms to run) }, { asked.add(it) }) { due -> talking || voice.left(due) > 0 }
 
-    private fun pass() = barrier.pass({ wanted }) { results.add(it) }
+    private fun pass() = barrier.pass(time, { wanted }) { results.add(it) }
     private fun pause(ms: Long) {
         val end = time + ms
         while (true) {
@@ -88,5 +90,50 @@ class BarrierTest {
         assertEquals(listOf(true), results)
         barrier.close()
         assertEquals(listOf(true, false), results)
+    }
+
+    /** The watch hears a voice before anyone knows the words. It passed that on before its answer. */
+    @Test fun aVoiceThatNobodyReportedYetHoldsIt() {
+        pass()
+        voice.voice(true)
+        barrier.answered(asked.single(), secure = true)
+        pause(700)
+        voice.voice(false)
+        pause(1_700)
+        assertEquals(emptyList<Boolean>(), results)
+        // 2.4 seconds after it began, the service reports the "no".
+        wanted = false
+        pause(100)
+        assertEquals(listOf(false), results)
+    }
+
+    @Test fun aNoiseOnlyDelaysIt() {
+        pass()
+        voice.voice(true)
+        barrier.answered(asked.single(), secure = true)
+        pause(700)
+        voice.voice(false)
+        pause(2_200)
+        assertEquals(1, asked.size)
+        pause(200)
+        barrier.answered(asked.last(), secure = true)
+        assertEquals(listOf(true), results)
+    }
+
+    /** Otherwise the barrier would give up, and a text that the user agreed to would be lost. */
+    @Test fun noiseAfterNoiseEndsBeforeTheBarrierDoes() {
+        pass()
+        voice.voice(true)
+        barrier.answered(asked.single(), secure = true)
+        while (asked.size == 1) {
+            assertTrue(time < Barrier.LONGEST_MS - Barrier.ANSWER_MS)
+            pause(700)
+            voice.voice(false)
+            pause(100)
+            voice.voice(true)
+        }
+        assertTrue(time >= Unreported.LONGEST_MS)
+        barrier.answered(asked.last(), secure = true)
+        assertEquals(listOf(true), results)
     }
 }

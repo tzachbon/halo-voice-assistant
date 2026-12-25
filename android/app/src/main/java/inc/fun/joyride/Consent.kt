@@ -20,7 +20,8 @@ internal object Consent {
     /**
      * What to save when [speech] itself asks Halo to remember [note], or null. A task can take many steps after "remember that I'm vegan and find me
      * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember".
-     * It is saved with the user's own capitals, because "5 mW" is not "5 MW".
+     * It is saved with the user's own capitals and signs, because "5 mW" is not "5 MW" and a code can end with "!".
+     * ponytail: a "?" at the end is dropped, because it mostly belongs to "can you remember ...?".
      */
     fun remembers(speech: String, note: String): String? {
         val said = plain(speech)
@@ -32,10 +33,11 @@ internal object Consent {
             val after = said.drop(at + wanted.length)
             said.startsWith(wanted, at, ignoreCase = true) && before.endsWith(" ") && before.all { it.isLetter() || it in " ,.!?'" } && after.matches(Regex("[.,!?;:]*(?: \\p{L}.*)?")) &&
                 Regex(REMEMBER).matches(Names.words(before).joinToString(" ", postfix = " ")) && Regex(REST).matches(Names.words(after).joinToString("") { " $it" })
-        }?.let { said.substring(it, it + wanted.length) }
+        }?.let { said.substring(it, it + wanted.length) + spaced(speech).drop(it + wanted.length).takeWhile { sign -> sign == '!' } }
     }
 
-    private fun plain(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
+    private fun spaced(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim()
+    private fun plain(text: String) = spaced(text).trimEnd('.', ',', '!', '?')
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
@@ -91,6 +93,18 @@ internal object Consent {
         return names.any { said == Names.words(it).joinToString(" ") && dial(it) == dial(speech) }
     }
 
+    private val hebrew = Regex("\\p{InHebrew}")
+    private val plain = setOf("כן", "בבקשה", "תודה", "רבה")
+    /**
+     * Whether [speech] can be a yes when the small Hebrew model on the phone wrote it down. It can lose a "no", so "yes, but don't send"
+     * could become "yes, send". So in Hebrew only a bare yes counts, with nothing in it that a lost word could have turned around.
+     * ponytail: "yes... no" can still come out as a bare yes. Only a better Hebrew model solves that, so the settings recommend a tap.
+     */
+    fun certain(speech: String) = !hebrew.containsMatchIn(speech) || Names.words(speech).all(plain::contains)
+
+    /** Whether [speech] may have been meant as a yes, although it is not [certain]. */
+    fun unsure(speech: String) = !certain(speech) && Names.words(speech).firstOrNull() == "כן"
+
     private val goodbye = Regex("^(?:(?:ok|okay|thanks|thank you|please|אוקיי|אוקי|תודה|טוב) )*(?:(?:close|stop|exit|goodbye|good bye|bye)(?: now)? halo|" +
         "close|goodbye|good bye|bye|bye bye|(?:תסגור|תסגרי|סגור|סגרי|תעצור|ביי|להתראות) (?:את )?(?:halo|הלו|היילו)|" +
         "תיסגר|תיסגרי|תסגור|תסגרי|סגור|ביי|ביי ביי|להתראות)(?: (?:please|thanks|thank you|בבקשה|תודה))*$")
@@ -113,9 +127,9 @@ internal object Consent {
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
         "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
 
-    private val again = Regex("^(?:$AGAIN) | (?:$AGAIN)$")
-    /** "I said no" is only a no. "No, I said send it" is not, so it stays as it is. */
-    private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again, "").split(' ')
+    private val again = no.joinToString("|").let { Regex("^((?:$it) (?:(?:$it|${extra.joinToString("|")}) )*)(?:$AGAIN) (?=(?:$it)(?: |$))|^(?:$AGAIN) | (?:$AGAIN)$") }
+    /** "I said no" and "no thanks, I said stop" are only a no. "No, I said send it" and "text her I said no" are not, so they stay as they are. */
+    private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again) { it.groupValues[1] }.split(' ')
 
     /** The same for a no. */
     fun declines(speech: String) = once(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }

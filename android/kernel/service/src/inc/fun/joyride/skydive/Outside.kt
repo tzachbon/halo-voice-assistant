@@ -16,7 +16,7 @@ internal interface Ears : AutoCloseable {
     suspend fun open() {}
     /** Only for one that also talks. See [ServerModel]. */
     fun speak(text: String) = false
-    fun read(line: String, told: ((Boolean) -> Unit)?) = false
+    fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = false
     val reading get() = false
     fun cut() {}
     /** Something it should know but not say. */
@@ -28,6 +28,7 @@ internal interface Ears : AutoCloseable {
 /** Everything a session with the user's own server reaches outside Halo. Only the conversation tests replace it. */
 internal class Outside(
     val ears: (Context, Listener.Events) -> Ears = ::Listener,
+    val own: (Context, Listener.Events) -> Ears = ::PhoneEars,
     val live: (SkydiveForeground, Listener.Events) -> Ears = ::LiveCall,
     val voice: (Context, Handler, VoiceSettings, (String) -> Unit, (String) -> Unit, (String) -> Unit, () -> Unit) -> LabelSpeech.Speaker = ::SystemVoice,
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,

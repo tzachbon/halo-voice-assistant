@@ -12,7 +12,7 @@ android {
         targetSdk = 36
         // Counts by itself and stays far below the phone's. So Android refuses to put this app over Halo on a phone.
         versionCode = 1
-        versionName = "0.13.3"
+        versionName = "0.13.6"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // Shared with the phone: the messages between the two, and the call.

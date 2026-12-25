@@ -1,5 +1,5 @@
 - Fixed: Halo dropped texts that you had said yes to.
-- Changed: your yes counts once Halo has read who gets what. "Send, I said" counts too.
+- Changed: your yes counts from "Should I send it?" on. "Send, I said" counts too.
 - Changed: Halo presses Send after your yes only in messaging and assistant apps. Add others in Settings.
 - Safer: Halo leaves more pay buttons to you.
 - Safer: words after your yes, such as "no wait", still hold Send back.

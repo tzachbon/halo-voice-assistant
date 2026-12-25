@@ -28,8 +28,8 @@ internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 /** A small × at the screen edge that ends the session. It is off by default where Android shows Halo's chip in the status bar. */
 internal enum class CloseButton { ON, OFF }
 
-/** Who sees the screen and does the work, and who listens and talks. Both have the same two choices. */
-internal enum class Provider(val title: String) { CHATGPT("ChatGPT"), SELF("Self-hosted") }
+/** Who sees the screen and does the work, and who listens and talks. [PHONE] can only do the second. */
+internal enum class Provider(val title: String) { CHATGPT("ChatGPT"), SELF("Self-hosted"), PHONE("On this phone") }
 
 internal val Enum<*>.label get() = (this as? Provider)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
@@ -75,7 +75,7 @@ internal class Look(private val context: Context) {
             server.enabled = value == Provider.SELF
         }
 
-    /** ChatGPT is GPT-Live. Otherwise the phone listens, and the user's voice server or the phone reads. */
+    /** ChatGPT is GPT-Live. With SELF the phone's speech app listens, and the user's voice server or the phone reads. With PHONE nothing leaves the phone. */
     var voice: Provider
         get() = pick<Provider>(store.getString("voice", null)) ?:
             // Chosen before there were two settings. OpenAI voice did both jobs.

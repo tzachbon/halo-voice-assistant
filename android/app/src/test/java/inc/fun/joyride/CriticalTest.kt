@@ -22,7 +22,7 @@ class CriticalTest {
             "Cancel my Netflix premium subscription now", "Cancel all my upcoming hotel bookings", "Accept payment", "End subscription", "Cancel account", "Report and block", "Block Dana Levi from calling and texting you", "Get for $4.99",
             "Rent $3.99", "Place bet", "Sell all", "Cash out", "Accept ride", "Leave group", "Exit group", "יציאה מהקבוצה", "Add money", "Invest now", "Cancel Premium", "Cancel auto-renewal", "Cancel trial", "העברת כסף", "הזמנת כרטיסים", "הזמנת מונית", "הזמנת שולחן",
             "Get it for $4.99", "Unlock for $4.99", "Unlock for only US$4.99", "Join for $4.99/month", "Continue for $4.99", "Continue for 4.99 EUR", "Upgrade $4.99", "Get Premium $4.99/month", "שדרג ב-₪19.90", "Upgrade to Premium for $4.99 a month", "Unlock all features for $4.99 a month", "Unlock for USD 4.99", "Unlock for 4.99 dollars", "Unlock for Rs 99",
-            "Download for $4.99", "Add protection for $4.99", "Switch to Pro for $4.99", "Remove ads for $1.99", "Boost for $5", "שדרגו ב-₪19.90", "המשיכו ב-₪19.90", "Schedule message", "Preorder now", "Place trade", "Cancel card", "Move money", "Leave server",
+            "Download for $4.99", "Add protection for $4.99", "Switch to Pro for $4.99", "Remove ads for $1.99", "Boost for $5", "שדרגו ב-₪19.90", "המשיכו ב-₪19.90", "Schedule message", "Preorder now", "Authorize", "Set up autopay", "Turn on auto-renew", "Turn on auto-renewal", "Enable autopay", "Activate autopay", "Enroll in autopay", "Turn on automatic payments", "Set up automatic payments", "Enable recurring payments", "הוראת קבע", "הקמת הוראת קבע", "Set up direct debit", "Sign", "Adopt and sign", "Sign and continue", "Sign here", "קרא וחתום", "Go live", "Start live video", "Start live", "Start live stream", "Start live streaming", "Start live now", "Start live session", "Upgrade for Php 149", "Start broadcast", "Unmatch", "Turn on automatic renewal", "Set up auto payments", "Turn on auto-payments", "Set up recurring donation", "Turn on auto top-up", "Turn on auto-reload", "Set up auto-refill", "Turn on auto-deposit", "Enable auto-invest", "Sign transaction", "Sign with Face ID", "לחתימה", "לחתום", "Share live location", "Unfriend", "Tap to sign", "חתום", "Sign now", "Sign the contract", "E-sign", "Sign document", "Release funds", "Place trade", "Cancel card", "Move money", "Leave server",
             "Renew now", "Deposit $50", "Tip $5", "Charge $5", "Request money", "Wire money", "Leave chat", "Ban user", "Block", "Block user", "תרום עכשיו", "רוקן אשפה",
             "בצע העברה", "ביצוע העברה", "בצע את ההעברה", "לאישור ההעברה", "השלמת הרכישה", "השלם את הרכישה", "לסיום הרכישה", "סיום קנייה", "זימון תור", "ביטול תור", "בטל את התור", "השבה לכולם", "ביטול טיסה", "ביטול הנסיעה",
             "Make a transfer", "Make a donation", "Top up now", "Add funds", "Sell now", "Rent movie", "Request ride", "Request a car", "Clear all data", "Request a refund", "Cancel trip", "Cancel ticket", "Cancel 2 orders", "Cancel flight", "Format SD card", "Wipe data", "Clear storage", "Clear data",
@@ -59,7 +59,7 @@ class CriticalTest {
 
     /** A question can stand in front of what the button does. */
     @Test fun aQuestionDoesNotHideAButton() {
-        for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete", "Photo\nReally delete? This can't be undone", "Photo\nActually delete? This can't be undone", "$4.99", "₪89", "89 ש״ח", "USD 5", "US$4.99", "CA$4.99", "A$4.99", "MX$4.99", "R$ 4,99", "$4.99/month", "$59.99 per year", "$5 a week", "₪19.90 לחודש", "₪19.90 בחודש", "US $4.99", "4,99 \$US", "4,99 $ US", "$4.99 monthly", "4,99 €/mois", "Pay$5", "99 SEK", "SEK 99.00", "SEK 99/month", "Sign up for $9.99", "Claim for $1.99", "Bid for $20", "Bid $20", "Resubscribe for $4.99", "Recharge ₪50", "Reload $25"))
+        for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete", "Photo\nReally delete? This can't be undone", "Photo\nActually delete? This can't be undone", "$4.99", "₪89", "89 ש״ח", "USD 5", "US$4.99", "CA$4.99", "A$4.99", "MX$4.99", "R$ 4,99", "$4.99/month", "$59.99 per year", "$5 a week", "₪19.90 לחודש", "₪19.90 בחודש", "US $4.99", "4,99 \$US", "4,99 $ US", "$4.99 monthly", "4,99 €/mois", "Pay$5", "99 SEK", "SEK 99.00", "SEK 99/month", "Sign up for $9.99", "Claim for $1.99", "Bid for $20", "Bid $20", "Resubscribe for $4.99", "Recharge ₪50", "Reload $25", "PHP 299.00", "Php 149/month"))
             assertTrue(label, Critical.of(listOf(label)))
         for (label in listOf("Are you sure? Go back", "Need help? Open settings", "TOP 10", "5 GB", "3 month", "7 day", "1 week", "Blue shirt $20", "Search for 5 minutes", "Leave a message", "Snooze for 10 min", "Pause for 15 min", "Set a timer for 5 min", "Start 14.30", "Try 5 times", "הזמנת חברים", "Total US$89", "89", "23.40", "Total ₪89", "Cancel download", "Blocked numbers", "Rental cars", "Complete profile", "פרטי הרכישה", "ההעברה שלי", "Start", "Start timer", "Make a list", "Cancel", "Finish setup", "Request desktop site", "Schedule", "Clear", "Clear search", "Continue with Google", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?", "Case for iPhone, $12.99", "Shoes for men, $20", "Toys for kids\n$20")) assertFalse(label, Critical.of(listOf(label)))
     }
@@ -89,19 +89,24 @@ class CriticalTest {
 
     @Test fun ordinaryButtonsAreHalos() {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "Check out what's new", "Check out these photos", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Rent is due tomorrow", "Rent prices rise again in the city", "Block Blast!", "לסגור", "לסיים", "Accept", "End", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
+            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Rent is due tomorrow", "Rent prices rise again in the city", "Block Blast!", "לסגור", "לסיים", "Accept", "End", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Sign in", "Sign out", "View automatic payments", "Automatic payments", "How do automatic payments work?", "Learn about recurring payments", "Learn how automatic payments work", "Manage automatic payments", "Manage recurring payments", "Start live captions", "Start Live Caption", "Start live chat", "Start live view", "Turn on Bluetooth", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy, and a page can repeat any word.
         for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ", "week ")) {
             val long = "book " + text.repeat(5_000)
-            val began = System.nanoTime()
-            Critical.of(long)
-            Critical.of(listOf("Dana", long.drop(5)))
-            Critical.of(listOf(long.drop(5)))
-            Critical.of(listOf("Dana", text.repeat(20_000) + "5"))
-            Critical.slides(long.drop(5))
-            val took = (System.nanoTime() - began) / 1_000_000
-            assertTrue("$text took $took ms", took < 2_000)
+            var took = 0L
+            // The first try can be slow on a busy machine. A pattern that takes too long does so every time.
+            val quick = (1..3).any {
+                val began = System.nanoTime()
+                Critical.of(long)
+                Critical.of(listOf("Dana", long.drop(5)))
+                Critical.of(listOf(long.drop(5)))
+                Critical.of(listOf("Dana", text.repeat(20_000) + "5"))
+                Critical.slides(long.drop(5))
+                took = (System.nanoTime() - began) / 1_000_000
+                took < 2_000
+            }
+            assertTrue("$text took $took ms", quick)
         }
     }
 
@@ -125,7 +130,7 @@ class CriticalTest {
         for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
         for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message", "Resend", "Resend message", "Reply to everyone", "Send all", "Send all mail", "Reply all", "Reply to all")) assertFalse(label, Critical.writes(label))
         for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח", "US$50", "A$20", "R$ 50", "You send $50.00", "Amount $50", "Subtotal $45", "Grand total $45", "50 zł", "100 kr", "Rs 500", "USD50", "$", "₪", "I owe you ₪50", "100 דולר", "SAR 50.00", "EGP 50", "TRY 50", "500 TL", "100 Kč", "50 Ft", "Rp 50.000", "RM 50", "PHP 200", "100 руб", "50 לירות", "Total 900", "Amount: 50.00", "1,234.50", "USD", "שקל", "ש״ח",
-            "You send 5 USD", "Fee 5 CHF", "Wyślij 5 zł", "5 USD", "USD 5", "50 usd", "50 nis", "50 yen", "50 lira", "1 peso", "Euro", "Dollars", "TRY 5", "Send 5 TL", "100元", "100 SEK", "50 lei", "Ksh 50", "Rs.500")) assertTrue(text, Critical.money(text))
+            "You send 5 USD", "Fee 5 CHF", "Wyślij 5 zł", "5 USD", "USD 5", "50 usd", "50 nis", "50 yen", "50 lira", "1 peso", "Euro", "Dollars", "TRY 5", "Send 5 TL", "50 cad", "Php 500", "You send Php 500.00", "500 php", "100元", "100 SEK", "50 lei", "Ksh 50", "Rs.500")) assertTrue(text, Critical.money(text))
         for (text in listOf("", "50", "Dana Levi", "12:30", "3 items", "2 months", "Try again in 5 minutes", "Ron", "See you at 5, Ron", "Lira", "Yen", "ALL", "TRY AGAIN", "Bob 5", "vor 2 Std.", "Treffen am Montag, dem 24. Dezember", "Ab dem 1. Januar", "più che 2", "xxx", "Version 0.13.2", "12.5 km", "3 photos", "24.12.25", "try 5 times", "top 10", "all 3", "5 min", "See you at 5")) assertFalse(text, Critical.money(text))
     }
 
