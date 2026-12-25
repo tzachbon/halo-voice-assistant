@@ -3,7 +3,7 @@ package inc.`fun`.joyride.skydive
 /**
  * GPT-Live says up to 2.4 seconds late that the user talks, and the microphone knows it at once. So nothing goes out until the service
  * had time to report a voice, because it can be a "no, wait". A voice that it never reports was a noise, or Halo's own.
- * ponytail: a "no" that begins while another sound goes on, such as music, has no beginning of its own, so it counts only once it is reported.
+ * ponytail: a "no" that begins during another sound, such as music, or right after it has no beginning of its own, so it counts only once it is reported.
  */
 internal class Unreported(private val now: () -> Long) {
     companion object {
@@ -13,17 +13,24 @@ internal class Unreported(private val now: () -> Long) {
         // One noise after another holds nothing up for longer.
         const val LONGEST_MS = 10_000L
     }
+    // When each voice began that can still be reported, and when the first of them did, or the last report came.
+    private val voices = ArrayDeque<Long>()
     private var since = 0L
-    private var until = 0L
-    private var latest = 0L
     /** How long nothing may go out from now on. */
-    val left get() = maxOf(0L, until - now())
+    val left get() = voices.lastOrNull()?.let { maxOf(0L, minOf(it + REPORT_MS, since + LONGEST_MS) - now()) } ?: 0L
+    private fun forget() { voices.removeAll { now() - it >= REPORT_MS } }
     fun begins() {
-        if (left == 0L) since = now()
-        until = minOf(now() + REPORT_MS, since + LONGEST_MS)
-        latest = now()
+        forget()
+        if (voices.isEmpty()) since = now()
+        voices.add(now())
     }
-    fun reported() { if (now() - latest >= SOONEST_MS) until = 0L }
+    /** It is about the oldest voice. After "yes" and then "no, wait", the report of the yes says nothing about the no. */
+    fun reported() {
+        forget()
+        if (voices.isEmpty() || now() - voices.first() < SOONEST_MS) return
+        voices.removeFirst()
+        since = now()
+    }
 }
 
 /** Calls and messages run one at a time, with time left to cancel. A call has to be read aloud first. A text also runs when that went wrong, because the user said yes to it. */
