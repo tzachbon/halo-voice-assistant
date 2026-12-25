@@ -2,35 +2,23 @@ package inc.`fun`.joyride.skydive
 
 /**
  * GPT-Live says up to 2.4 seconds late that the user talks, and the microphone knows it at once. So nothing goes out until the service
- * had time to report a voice, because it can be a "no, wait". A voice that it never reports was a noise, or Halo's own.
+ * had time to report a voice, because it can be a "no, wait". A report ends no wait, because nobody knows which voice it is about.
  * ponytail: a "no" that begins during another sound, such as music, or right after it has no beginning of its own, so it counts only once it is reported.
  */
 internal class Unreported(private val now: () -> Long) {
     companion object {
         const val REPORT_MS = 3_000L
-        // It is never reported sooner than this, so a report then is about an earlier voice.
-        const val SOONEST_MS = 600L
-        // One noise after another holds nothing up for longer.
+        // One noise after another holds nothing up for longer than this after it was due.
         const val LONGEST_MS = 10_000L
     }
-    // When each voice began that can still be reported, and when the first of them did, or the last report came.
-    private val voices = ArrayDeque<Long>()
-    private var since = 0L
-    /** How long nothing may go out from now on. */
-    val left get() = voices.lastOrNull()?.let { maxOf(0L, minOf(it + REPORT_MS, since + LONGEST_MS) - now()) } ?: 0L
-    private fun forget() { voices.removeAll { now() - it >= REPORT_MS } }
-    fun begins() {
-        forget()
-        if (voices.isEmpty()) since = now()
-        voices.add(now())
-    }
-    /** It is about the oldest voice. After "yes" and then "no, wait", the report of the yes says nothing about the no. */
-    fun reported() {
-        forget()
-        if (voices.isEmpty() || now() - voices.first() < SOONEST_MS) return
-        voices.removeFirst()
-        since = now()
-    }
+    // When the last voice began or a sentence had its last sound, and when the last report came.
+    private var began = -REPORT_MS
+    private var heard = 0L
+    /** How long something still has to wait that was [due] then. */
+    fun left(due: Long) = maxOf(0L, minOf(began + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    fun begins(at: Long = now()) { began = maxOf(began, at) }
+    /** The noises before it are over, so the next voice has its whole time again. */
+    fun reported() { heard = now() }
 }
 
 /** Calls and messages run one at a time, with time left to cancel. A call has to be read aloud first. A text also runs when that went wrong, because the user said yes to it. */
@@ -43,15 +31,15 @@ internal class SpokenActions(
     private val speaking: () -> Boolean,
     /** Said instead of running an action that could not be read aloud. */
     private val refusal: Line,
-    /** How long to wait for the words of a voice that nobody has reported yet. */
-    private val unknown: () -> Long = { 0L }
+    /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
+    private val unknown: (Long) -> Long = { 0L }
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) { var due: Long? = null }
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -170,8 +158,9 @@ internal class SpokenActions(
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
+        val since = next.due ?: now().also { next.due = it }
         if (talking) { due = next; return }
-        val wait = unknown()
+        val wait = unknown(since)
         if (wait > 0) return at(now() + wait) { run(next) }
         ran[next.key] = now()
         queue.removeFirst()

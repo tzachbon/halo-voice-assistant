@@ -683,6 +683,57 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** "Yes" over Halo's own voice and right after it "no". For the microphone all of that is one sound, which began long ago. */
+    @Test fun liveANoRightAfterAYesTakesAPressBack() {
+        fun sound(level: Double) = driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { level }) }
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        repeat(17) { sound(1.0); SystemClock.sleep(200) }
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        // The pause between the two words.
+        sound(0.0)
+        SystemClock.sleep(200)
+        sound(1.0)
+        SystemClock.sleep(700)
+        sound(0.0)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}""")) }
+        SystemClock.sleep(1_200)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** A tap while Halo still reads, and right after it "no". That is too close to Halo's own voice to have a beginning. */
+    @Test fun liveANoRightAfterATapTakesAPressBack() {
+        fun sound(level: Double) = driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { level }) }
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        repeat(17) { sound(1.0); SystemClock.sleep(200) }
+        val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+        sound(1.0)
+        driver.runOnMainSync { assertTrue(send.performClick()) }
+        SystemClock.sleep(400)
+        sound(1.0)
+        sound(0.0)
+        SystemClock.sleep(2_200)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** The same for the Send button of WhatsApp. A noise costs time and no second question. */
     @Test fun liveANoiseOnlyDelaysAWhatsappYes() {
         whatsapp("Dana Levi") { driver.runOnMainSync(::voice) }
