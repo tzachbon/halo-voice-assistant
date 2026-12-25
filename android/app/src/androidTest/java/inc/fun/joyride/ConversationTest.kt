@@ -627,7 +627,7 @@ class ConversationTest {
         mapsAvailable = true
         driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         model("early", "Search the web for Google Maps")
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Search for it"}}""")) }
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Can you search for it?"}}""")) }
         model("late", "Search the web for Google Maps")
         waitFor("the local retry") { acts.size == 3 }
         assertEquals(List(3) { "open Google Maps" }, acts.toList())
@@ -652,7 +652,7 @@ class ConversationTest {
             model("d1", "Describe this screen")
             waitFor("the slow request") { asked.size == 1 }
             next("reply" to """{"text":"Drawing now."}""")
-            user("Draw a horse")
+            user("Okay, draw a horse.")
             hears("Drawing now.")
             assertEquals(1L, finished.count)
         } finally { release.countDown() }

@@ -510,6 +510,29 @@ class LiveTurnsTest {
         assertTrue(told.last())
     }
 
+    @Test fun aCallCanFollowAnotherSentenceWithoutALeadingSpace() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("One moment.")
+        model("turn.done")
+        model("turn.created")
+        talk("Calling Dana")
+        model("turn.done")
+        assertEquals(listOf(true), told)
+    }
+
+    @Test fun okayDoesNotLoseALateAnnouncement() {
+        val live = LiveTurns({ false }, { true }, Consent::closes, { _, _ -> }, {}, { ms, run -> timers.add(ms to run) },
+            {}, { null }, {}) {}
+        val line = "Texting Dana"
+        live.read(line) { told.add(it) }
+        fire(8_000L + line.length * 100L)
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"okay"}}"""))
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+        live.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"Texting Dana"}}"""))
+        assertEquals(listOf(false, false, true), told)
+    }
+
     /** The voice can take longer than Halo waits to begin with it. */
     @Test fun newsThatBeginsLateIsStillHeard() {
         turns.read("Texting Dana") { told.add(it) }

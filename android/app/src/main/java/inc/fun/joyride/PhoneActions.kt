@@ -38,8 +38,11 @@ internal open class PhoneActions(private val context: Context) {
         private val maps = Regex("(?:google |גוגל )?(?:maps|מפות|מפס|מאפס)|googlemaps|מפות גוגל|מפות של גוגל|com google android apps maps")
         private val appWords = Regex("^(?:the |אפליקציית |האפליקציה )| (?:app|application)$")
         private fun mapName(words: String) = Names.words(words).joinToString(" ").replace(appWords, "").takeIf(maps::matches)
-        private val enter = Regex("(?:(?:please|now|can you|could you|בבקשה|עכשיו) )*(?:(?:open|launch|enter|go to|go back to|return to|take me back to|switch to|back to) |(?:ת?פתחי?|ת?חזור|תחזרי|ת?עבור|תעברי|כנס|תיכנס) (?:את |ל|אל )?)(.+?)(?: please| בבקשה)?")
-        private val retry = Regex("(?:please |בבקשה )?(?:search for it|search for the app|find it|look for it|try again|חפש אותה|תחפש אותה|תחפשי אותה|חפש את זה|תחפש את זה|תחפש אותו|נסה שוב)(?: please| on my phone| on the phone| בטלפון| בבקשה)?")
+        private const val BEFORE = "(?:(?:ok|okay|please|now|instead|actually|can you|could you|would you|בבקשה|עכשיו|תוכל|תוכלי|אתה יכול|את יכולה) )*"
+        private val enter = Regex("$BEFORE(?:(?:open|launch|enter|go to|go back to|return to|take me back to|switch to|back to) |(?:ת?פתחי?|ת?חזור|תחזרי|ת?עבור|תעברי|כנס|תיכנס) (?:את |ל|אל )?)(.+?)(?: please| בבקשה)?")
+        private val retry = Regex("$BEFORE(?:search for it|search for the app|find it|look for it|try again|חפש אותה|תחפש אותה|תחפשי אותה|חפש את זה|תחפש את זה|תחפש אותו|נסה שוב)(?: on my phone| on the phone| בטלפון)?(?: please| בבקשה)?")
+        private val drawing = Regex("^$BEFORE(?:draw|ת?ציירי?) ")
+        fun draws(speech: String) = drawing.containsMatchIn(Names.words(speech).joinToString(" "))
 
         /** Only a whole request. "Search for it online" and directions in Maps still go to the model. */
         fun appRequest(speech: String, missing: String?): String? {

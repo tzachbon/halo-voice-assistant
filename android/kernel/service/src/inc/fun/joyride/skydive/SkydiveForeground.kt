@@ -741,9 +741,8 @@ class SkydiveForeground : android.app.Service() {
     internal fun urgent(speech: String): Boolean {
         if (PhoneActions.appRequest(speech, missingApp) != null) return true
         missingApp = null
-        return Consent.closes(speech) || busy && Consent.objects(speech) || drawing.containsMatchIn(speech)
+        return Consent.closes(speech) || busy && Consent.objects(speech) || PhoneActions.draws(speech)
     }
-    private val drawing = Regex("^(?:(?:please|now|instead|actually|can you|could you|בבקשה|עכשיו)\\s+)*(?:draw|ת?ציירי?)\\s+", RegexOption.IGNORE_CASE)
     /** Whether [speech] only takes back what Halo is still working on. */
     internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))
 

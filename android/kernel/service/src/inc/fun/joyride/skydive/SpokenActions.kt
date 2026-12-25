@@ -97,7 +97,12 @@ internal class SpokenActions(
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
                 // More words can follow what sounded like all of it. The time to cancel begins after the last ones.
-                if (read || next.agreed) { next.due = null; if (due === next) due = null; soon(next, CANCEL_MS) } else refuse()
+                if (read || next.agreed) {
+                    next.due = null
+                    if (due === next) due = null
+                    // Further callbacks arrive with the transcript, ahead of its sound.
+                    soon(next, CANCEL_MS + if (next.turn > 0) LiveTurns.TAIL_MS else 0L)
+                } else refuse()
             }
         }
     }

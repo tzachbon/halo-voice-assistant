@@ -31,7 +31,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // The end of a sentence can still be playing this long after its last words arrived as text. In recorded calls it was mostly half a second,
         // and up to one. The service told 0.6 to 2.4 seconds late that the user talks, so a yes after the message is rarely too early. One that began
         // up to about two seconds before its end can count. The microphone would know better, but it also hears Halo's own voice.
-        private const val TAIL_MS = 1_000L
+        const val TAIL_MS = 1_000L
         // A line that it has not begun by then does not come any more.
         private const val BEGIN_MS = 3_000L
 
@@ -251,6 +251,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
             else if (mine.over && mine.said.trimEnd().endsWith("?")) finish(mine, true)
             return
         }
+        // A new voice turn can start without a leading space after "One moment."
+        if (kind == "turn.created" && !mine.question && mine.said.lastOrNull() in listOf('.', '!', '?')) mine.said += " "
         mine.turn++
         if (kind == "turn.done" && !mine.cut && !mine.covered) opens(mine, true)
         if (reading !== mine) return
@@ -299,7 +301,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     heard(it.optString("transcript").trim())
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
-                    if (!asking()) last = null
+                    if (!asking() && (last?.question != false || !pending())) last = null
                     talking = false
                     talks(false)
                 } else heardModel("turn.done", "")

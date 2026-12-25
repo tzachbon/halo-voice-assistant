@@ -12,7 +12,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: when an app doesn't say which of two overlapping buttons is on top, as with Flutter, Halo leaves Send to you.
 - Safer: Halo presses Send only when no other button can lie on top of it, whatever that button is called.
 - Safer: a message with a line or field without words needs a tap, such as a mail with only “?” below its subject.
-- Safer: when ChatGPT's voice changes “Texting Dana” and talks for long, you still have 2.5 seconds to cancel after its last word.
+- Safer: when a late “Texting Dana” starts or more words arrive, Halo restarts the 2.5-second cancellation timer and adds a second for the audio to catch up. The audio can sometimes lag longer.
 - Safer: a “thanks” in the same moment as a tap on Send no longer skips the second question for a WhatsApp message.
 - Fixed: with ChatGPT's voice, Halo could drop a call when the voice said something else right after “Calling Dana”.
 
