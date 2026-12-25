@@ -391,6 +391,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun silent(id: String) = sorter.silent(id)
     /** Whether a sentence is still being sorted, or waits for its turn. */
     val sorting: Boolean get() = sorter.newest != null || behind.waits
+    /** Whether Halo works on something the user said, or may still begin to. */
+    val busy get() = sorting || worker.active
     /** Halo was stopped, so what is still being sorted starts nothing. */
     fun forget() {
         sorter.clear()
