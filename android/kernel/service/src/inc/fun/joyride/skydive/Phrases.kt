@@ -138,6 +138,7 @@ internal object Phrases {
     fun updateWorkflow(title: String) = Line("Should I change your workflow $title?", "לשנות את התהליך $title?")
     fun deleteWorkflow(title: String) = Line("Should I delete your workflow $title?", "למחוק את התהליך $title?")
     fun offerMemory(note: String) = Line("Should I remember this: $note?", "לזכור את זה: $note?")
+    fun offerReplacing(old: String, note: String) = Line("Should I remember this: $note, instead of: $old?", "לזכור את זה: $note, במקום: $old?")
     fun offerForgetting(note: String) = Line("Should I delete this from my memory: $note?", "למחוק את זה מהזיכרון: $note?")
     fun workflowSaved(title: String) = Line("Saved. Next time, just ask for $title.", "נשמר. בפעם הבאה פשוט לבקש $title.")
     fun workflowDeleted(title: String) = Line("Okay, I deleted $title.", "סבבה, מחקתי את $title.")
@@ -148,6 +149,7 @@ internal object Phrases {
     val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
     val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
     val forgetTitle = Line("Delete from memory?", "למחוק מהזיכרון?")
+    val replaceTitle = Line("Replace the first one with the second?", "להחליף את הראשון בשני?")
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")

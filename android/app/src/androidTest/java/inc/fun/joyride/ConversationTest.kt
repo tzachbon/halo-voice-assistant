@@ -4204,6 +4204,21 @@ class ConversationTest {
             say("remember that I am allergic to peanuts")
             waitFor("the note") { memory.notes == listOf("vegan", "allergic to peanuts") }
             assertNull(card())
+            // The model words it in its own way, and the user's words are saved.
+            next("remember" to """{"note":"The user enjoys oat milk"}""")
+            say("remember that I like oat milk")
+            waitFor("the user's words") { memory.notes == listOf("vegan", "allergic to peanuts", "I like oat milk") }
+            // Only a yes removes the older one.
+            for (button in listOf("Cancel", "Save")) {
+                next("remember" to """{"note":"I like soy milk","replaces":"I like oat milk"}""")
+                say("actually I like soy milk now")
+                shows()
+                assertTrue("I like oat milk" in memory.notes)
+                touch(button)
+                gone()
+            }
+            waitFor("the new note") { memory.notes == listOf("vegan", "allergic to peanuts", "I like soy milk") }
+            memory.notes = listOf("vegan", "allergic to peanuts")
             next("forget" to """{"words":"vegan"}""")
             say("forget that I am vegan")
             shows()

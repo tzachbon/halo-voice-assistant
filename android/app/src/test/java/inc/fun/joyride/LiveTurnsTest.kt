@@ -1605,6 +1605,12 @@ class LiveTurnsTest {
         assertEquals(word, LiveTurns.chunks(word).joinToString("").replace(" ", ""))
     }
 
+    @Test fun theVoiceKnowsWhatHaloRemembers() {
+        assertEquals("", LiveCall.about("", emptyList()))
+        val told = LiveCall.body("v=0", about = LiveCall.about("Dana", listOf("I'm vegan"))).getJSONObject("session").getString("instructions")
+        assertTrue(told, "Their name is Dana." in told && "\n- I'm vegan" in told)
+    }
+
     @Test fun theVoiceLearnsWhatWasSaidBefore() {
         assertFalse(LiveCall.body("v=0").getJSONObject("session").has("initial_items"))
         val said = Said()

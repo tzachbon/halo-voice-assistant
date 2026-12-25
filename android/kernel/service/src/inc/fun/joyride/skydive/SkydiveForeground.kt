@@ -580,6 +580,18 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
+    /** Asks whether [note] takes the place of the note [old], which nothing else may remove. Null when there is no such note. */
+    internal fun correctsMemory(old: String, note: String): Unit? {
+        if (active !== this || old.isEmpty()) return null
+        val before = Memory.match(Memory(this).notes, old) ?: return null
+        val clean = Memory.clean(note)
+        if (clean.isEmpty() || clean.equals(before, true)) return null
+        return ask(Phrases.offerReplacing(before, clean), Question(false, null, yes = { Consent.keeps(it, change = true) }) { done ->
+            say(if (Memory(this).replace(before, clean)) Phrases.remembered(clean) else Phrases.notRemembered)
+            done(false)
+        }, Phrases.replaceTitle, "", "$before\n\n$clean", Phrases.save)
+    }
+
     internal fun offerForgetting(words: String) {
         if (active !== this) return
         val note = Memory.match(Memory(this).notes, words) ?: return say(Phrases.notRemembered)

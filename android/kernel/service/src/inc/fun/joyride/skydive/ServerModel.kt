@@ -960,7 +960,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
             // Once something came from outside, or after words that nobody could sort, it asks about every note.
-            "remember" -> Consent.remembers(job.request.said, call.text("note"))?.takeIf { !owner.marked && !job.request.turn.doubted }?.let { "said".also { _ -> run(PhoneCommand("remember", it, ""), job.request) } }
+            "remember" -> owner.correctsMemory(call.text("replaces"), call.text("note"))?.let { "stopped" } ?: (Consent.remembers(job.request.said, call.text("note")) ?: Consent.wants(job.request.said))?.takeIf { !owner.marked && !job.request.turn.doubted }?.let { "said".also { _ -> run(PhoneCommand("remember", it, ""), job.request) } }
                 ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
