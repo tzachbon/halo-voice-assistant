@@ -10,6 +10,7 @@ import android.os.*
 import android.util.Log
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
@@ -83,6 +84,10 @@ class SkydiveForeground : android.app.Service() {
     private var count = 0
     @Volatile var generation = -1L
         private set
+    // The oldest generation since when only the focus moved, inside one window.
+    private var placed = 0L
+    /** The field that Halo's last action tapped, or null when that was something else. */
+    internal var tapped: AccessibilityNodeInfo? = null
     private val locked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = end("Screen locked")
     }
@@ -223,6 +228,8 @@ class SkydiveForeground : android.app.Service() {
         { main.removeCallbacksAndMessages(waiting) },
         { line, told ->
             this.told = shown(line)
+            // Then it doesn't run, so it is still to do.
+            if (line == Phrases.notAnnounced) peer?.unheard()
             controls?.announce(shown(line))
             read(line, told = told)
         },
@@ -241,6 +248,8 @@ class SkydiveForeground : android.app.Service() {
 
     /** The last of Halo's own lines, so a server knows what the user is answering. */
     internal var told = ""
+    /** Whether Halo just asked what to write, so the next words can be a message. */
+    internal val dictating get() = Phrases.whatMessage.let { told == it.english || told == it.hebrew }
 
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
@@ -257,7 +266,7 @@ class SkydiveForeground : android.app.Service() {
     // Whatever is announced while they still talk is cancelled in the same way.
     private val unheard = object : Runnable {
         override fun run() {
-            if (pending) cancel()
+            if (pending) { cancel(); peer?.unheard() }
             main.postDelayed(this, UNHEARD_MS)
         }
     }
@@ -375,6 +384,7 @@ class SkydiveForeground : android.app.Service() {
         }
         if (how == Card.Answer.YES || how == Card.Answer.NO) peer?.note("The user tapped ${how.name.lowercase()} on the card. Say nothing about it.")
         old.answered(how)
+        peer?.sync()
     }
 
     // The question that is being read now.
@@ -391,7 +401,11 @@ class SkydiveForeground : android.app.Service() {
             when (how) {
                 Card.Answer.YES -> { yesAt = if (talking) -1 else talked; peer?.approved(question) }
                 // The user is looking at the screen, and the question can still be on its way to its end.
-                Card.Answer.NO -> if (peer?.talks == true) controls?.announce(shown(Phrases.cancelled)) else say(Phrases.cancelled)
+                Card.Answer.NO -> {
+                    // At a goodbye nothing goes on.
+                    peer?.refused(question.takeUnless { leaving })
+                    if (peer?.talks == true) { told = shown(Phrases.cancelled); controls?.announce(told) } else say(Phrases.cancelled)
+                }
                 Card.Answer.LATE -> say(Phrases.noAnswer)
             }
         })
@@ -472,6 +486,8 @@ class SkydiveForeground : android.app.Service() {
     private var agreed = ""
     private var agreedTo = ""
     private var agreedAt = 0L
+    // Whether Halo opened a WhatsApp chat with a message in this task, after a yes. It doesn't matter whether Halo may press Send there.
+    private var delivered = false
     /** Whether a voice that nobody reported yet could take that yes back, for a tap that was [due] then. */
     internal fun unsure(due: Long) = agreed.isNotEmpty() && unreported.left(due) > 0
     // Whether WhatsApp came to the front since then.
@@ -515,12 +531,13 @@ class SkydiveForeground : android.app.Service() {
         if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
-        val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) }
+        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
+        // Also one that only the model warned about, and that was refused before.
+        val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) } || peer?.stays(window.app, label) == true
         if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
         // "Reply" opens a field or sends what is in it.
         val written = now.chat?.typed?.isBlank() != true
         if (method == "pinch") return kind || written && now.buttons.any { it != null && Critical.writes(it.label) }
-        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
         val sends = Critical.writes(label) && written
         val texts = now.texts
         val row = Texts.row(texts, x, y)
@@ -546,6 +563,9 @@ class SkydiveForeground : android.app.Service() {
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
         }
+        // Beside a button that was just refused, one without a name could do the same.
+        if (!kind && !sends && !p.optBoolean("critical") && left?.app == window.app && (button?.shown == false || button?.label?.isBlank() == true)) return true.also {
+            why = "that button has no name, and Halo just left another one in this app to the user, so it could do the same" }
         // The model says so for a button that Android doesn't name.
         if (!kind && !sends && !p.optBoolean("critical")) return false
         val was = p.optString("row", row)
@@ -556,6 +576,7 @@ class SkydiveForeground : android.app.Service() {
             was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             if (unsure(p.optLong("due", SystemClock.uptimeMillis()))) return true.also { why = "Halo hears a voice, and that could be a no. The user already said yes, so look again and try once more" }
             agreed = ""
+            sending = true
             return false
         }
         controls?.point(x.toFloat(), y.toFloat(), false)
@@ -567,7 +588,34 @@ class SkydiveForeground : android.app.Service() {
         // So does a named one that only the model knows, such as "Kaufen". Without a name it can be the arrow that sends.
         if (button != null && button.known && (Critical.writes(label) || (label.isEmpty() || !button.shown) && Critical.hidden(label)) && askToPress(p, window, button, now, row)) return true
         if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
-        handOver(button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
+        val rest = Left(window.app, button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
+        // After a yes the message is already in its chat, and only that tap is left. Another way would send it twice.
+        if (!(delivered && window.app == Outside.now.whatsapp) && peer?.around(window.app, label, kind || sends) == true) {
+            left = rest
+            why += ". That button stays refused. It is not what the user asked for, so take another way to do the task"
+            return true
+        }
+        handOver(rest)
+        return true
+    }
+
+    /** A button that Halo refused, for when no other way is left. */
+    private class Left(val app: String, val spot: Rect, val x: Int, val y: Int, val label: String, val row: String, val shown: Boolean)
+    private var left: Left? = null
+    /** The user said something, or [another] task begins. */
+    internal fun forget(another: Boolean) {
+        left = null
+        if (another) delivered = false
+    }
+    /** Circles the button that was in the way, and says so, unless the model did. False when it is not in front any more. An app can be slow to tell. */
+    internal suspend fun handLeft(aloud: Boolean = true): Boolean {
+        val it = left ?: return false
+        observe()
+        val there = target?.app == it.app && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            ax.button(it.x, it.y)?.label.orEmpty().replace(Regex("\\s+"), " ").trim() == it.label
+        }
+        if (!there || active !== this || left !== it) return false
+        handOver(it, aloud)
         return true
     }
 
@@ -633,6 +681,7 @@ class SkydiveForeground : android.app.Service() {
                         agreeing = null
                         gesture!!.apply("click", p, w, h) { ok ->
                             Diary.note("agreed press ${if (ok) "done" else "refused"}")
+                            if (ok && active === this) peer?.pressed()
                             if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed)
                             done(ok)
                         }
@@ -660,13 +709,18 @@ class SkydiveForeground : android.app.Service() {
 
     /**
      * Paying, deleting and booking is never pressed by Halo, and neither is anything it can't ask about clearly. It circles the
-     * button around ([x], [y]) instead.
+     * button instead.
      */
-    private fun handOver(spot: Rect, x: Int, y: Int, label: String, row: String, shown: Boolean) {
+    private fun handOver(it: Left, aloud: Boolean = true) {
+        val (x, y) = it.x to it.y
+        val label = it.label
+        val row = it.row
         handed = true
+        left = null
+        Diary.note("handed over")
         // A name that the button only has inside its app says nothing to the user.
-        say(Phrases.yours(if (shown) label else ""))
-        circled(spot, x, y)
+        if (aloud) say(Phrases.yours(if (it.shown) label else ""))
+        circled(it.spot, x, y)
         val mine = ++circle
         val since = SystemClock.uptimeMillis()
         val until = since + ServerModel.MARK_MS
@@ -710,6 +764,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
+        if (card != null || pending) peer?.refused()
         if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 
@@ -816,6 +871,10 @@ class SkydiveForeground : android.app.Service() {
         controls?.dismissGreeting()
         return ax.performGlobalAction(if (key == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)
     }
+    /** Whether [speech] only asks how far Halo is with something. Then nothing may change. */
+    internal fun observes(speech: String) = active === this && peer?.observes(speech) == true
+    /** How far that is, for the voice. */
+    internal fun update() = peer?.update().orEmpty()
     /** Whether [speech] only takes back what Halo is still working on. */
     internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))
 
@@ -871,6 +930,7 @@ class SkydiveForeground : android.app.Service() {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
+                if (opened) delivered = true
                 // The rest of a sentence can be a no, so then Halo asks again before it presses Send. It also does with the phone's own speech
                 // recognition, which hears no "wait" while Halo works.
                 if (opened && yesAt == talked && peer?.talks == true) {
@@ -896,16 +956,18 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "call" -> spoken.add(key, Phrases.calling(person.name)) {
                 // The call needs the microphone.
-                if (actions.call(person.number)) end() else say(Phrases.callFailed)
+                if (actions.call(person.number)) end() else { say(Phrases.callFailed); peer?.sending()?.invoke(false) }
             }
             "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text), agreed = true) {
                 val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)
+                val result = peer?.sending()
                 actions.sms(person.number, command.text) { ok ->
                     if (active === this) {
                         say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                         known()
+                        result?.invoke(ok)
                     }
                 }
             }
@@ -939,12 +1001,17 @@ class SkydiveForeground : android.app.Service() {
         controls?.targetChanged(next != null)
         // Without a usable window, such as on a password field, every action is refused.
         if ((target == null) != (next == null)) Diary.note(if (next == null) "no usable window: ${ax.hidden}" else "window ready")
+        val before = target
         target = next
         targetAt = SystemClock.uptimeMillis()
-        interruptInput()
+        if (!resized && before != null && next != null && before.id == next.id && before.app == next.app) renew() else interruptInput()
     }
 
     fun interruptInput() {
+        renew()
+        placed = generation
+    }
+    private fun renew() {
         generation = if (target == null) -1L else ++serial
         gesture?.cancel()
     }
@@ -983,11 +1050,17 @@ class SkydiveForeground : android.app.Service() {
         return controls?.draw(p, w, h) == true
     }
 
+    // Whether the touch that runs now sends a message that the user said yes to before.
+    private var sending = false
     private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
+        sending = false
         if (active !== this) return done(false)
         observe()
         val window = target ?: return refuse("Android gives Halo no access to the window that is open", done)
-        if (p.optLong("input_window", -1) != generation || w == 0) return refuse("another window opened or the user touched the screen after the picture", done)
+        val epoch = p.optLong("input_window", -1)
+        // The tap just before it moved the focus into exactly the field that it hit. Anything else that changed still counts.
+        val focused = method == "type_text" && epoch >= 0 && epoch >= placed && tapped != null && tapped == window.editor
+        if (epoch != generation && !focused || w == 0) return refuse("another window opened or the user touched the screen after the picture", done)
         // The panel changed on this thread while the tap was on its way.
         if (missesPanel(method, p, panels)) return refuse("Halo's settings panel appeared or went away after the picture", done)
         if (critical(method, p, window)) return refuse(why.ifEmpty { "a button is there that Halo always leaves to the user" }, done)
@@ -1005,7 +1078,7 @@ class SkydiveForeground : android.app.Service() {
                     else refuse("no text field was ready for typing, or it is a password field, which is the user's", done)
                 "press_key" -> if (ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)) done(true)
                     else refuse("Android refused to go back or home", done)
-                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
+                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok && sending) { sending = false; peer?.pressed() }; if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
             }
         } catch (_: Exception) { refuse("something was wrong or missing in the call", done) }
     }
