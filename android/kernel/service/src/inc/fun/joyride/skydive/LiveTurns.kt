@@ -169,6 +169,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     var simple: (String) -> Boolean = { false }
     /** The voice model asked the user something in its own words, so what comes next can be the answer. */
     var asked: () -> Unit = {}
+    /** The user's newest sentence is over, and its words are known. */
+    var passed: () -> Unit = {}
     /** Whether some words of the user only ask how far Halo is with something. */
     var observes: (String) -> Boolean = { false }
     /** How far that is. */
@@ -370,6 +372,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
                     if (!asking() && (last?.question != false || !pending())) last = null
+                    if (id == turn && text.isNotEmpty()) passed()
                     // The user can still be saying the newer sentence, and that can be a "no".
                     if (id == turn) talks(false)
                 } else heardModel("turn.done", "")
@@ -426,7 +429,13 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun heard(text: String, id: String) {
         val older = id != turn
         // The request that waits belongs to the new sentence. This one still arrives by itself.
-        if (older && early && !closes(text)) return
+        if (older && waiting != null && !closes(text)) return
+        // Halo opened Maps already, in the middle of this sentence.
+        if (PhoneActions.appRequest(text, null) != null && released[id]?.any { same(it, text) } == true && !asking() && !pending() && card() == null) {
+            dealt.add(id)
+            if (!older) { waiting?.let { drop(it.first) }; waiting = null; early = false }
+            return
+        }
         val alone = !older && !started && simple(text)
         // The model does it already, so a repeat must not do it once more.
         // For "open", what follows can also be more than a name, such as "the clock and tell me the time".
@@ -448,7 +457,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // Something was said that nobody understood, so a later yes could be about that.
         if (text.isEmpty()) {
             // Even a late handoff can suggest a web search when the user meant the phone.
-            if (waitingForApp() && !pending() && !asking() && card() == null) {
+            if (!older && waitingForApp() && !pending() && !asking() && card() == null) {
                 handled = true
                 append(waiting?.first, SPOKEN, "Ask the user to repeat what they said. Do nothing else.")
             } else waiting?.let { drop(it.first) }
@@ -513,7 +522,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val two = Instant.read(b)
         // "Notes For Me" can be another app than "Notes". Taking a repeat for something new only costs time.
         fun mine(wish: Instant) = " for me" in wish.names.last()
-        return Names.words(a) == Names.words(b) || one != null && one.verb == two?.verb && (one.verb != "open" || Instant.same(one.app, two.app) && mine(one) == mine(two))
+        return Names.words(a) == Names.words(b) || PhoneActions.appRequest(a, null) != null && PhoneActions.appRequest(b, null) != null || one != null && one.verb == two?.verb && (one.verb != "open" || Instant.same(one.app, two.app) && mine(one) == mine(two))
     }
 
     private fun hold(id: String, text: String) {

@@ -391,7 +391,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val app = if (owner.switches(said)) PhoneActions.appRequest(said, owner.missingApp) else null
         // What the user taught Halo was already heeded when the app didn't open.
         val retry = app != null && PhoneActions.appRequest(said, null) == null
-        owner.missingApp = null
+        owner.begins(late = live)
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // Before the card closes, because the answer can be about that.
