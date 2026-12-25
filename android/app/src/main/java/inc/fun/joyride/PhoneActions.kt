@@ -43,7 +43,7 @@ internal open class PhoneActions(private val context: Context) {
         private val retry = Regex("$BEFORE(?:search for it|search for the app|find it|look for it|try again|(?:לחפש|ת?חפשי?) (?:אותה|אותו|את זה)|(?:ת?נס[הי]|לנסות) שוב)(?: on my phone| on the phone| בטלפון)?(?: please| בבקשה)?")
         private val drawing = Regex("$BEFORE(?:draw|ת?ציירי?|לצייר) (.+?)(?: please| בבקשה)?")
         // Only the voice model may have heard what "it" refers to.
-        private val reference = Regex("^(?:it|that|this|him|her|them|one|these|those|the same|אותו|אותה|אותם|אותן|(?:את )?(?:זה|זאת|זו|אלה|אלו))(?: |$)")
+        private val reference = Regex("(?:^| )(?:it|its|that|this|him|his|her|hers|them|their|theirs|ones?|these|those|same|אותו|אותה|אותם|אותן|זה|זאת|זו|אלה|אלו|שלו|שלה|שלהם|שלהן)(?: |$)")
         fun drawingSubject(speech: String) = drawing.matchEntire(Names.words(speech).joinToString(" "))?.groupValues?.get(1)
         fun draws(speech: String) = drawingSubject(speech)?.let { !reference.containsMatchIn(it) } == true
 

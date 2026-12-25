@@ -330,7 +330,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun heard(text: String) {
         // Something was said that nobody understood, so a later yes could be about that.
         if (text.isEmpty()) {
-            waiting?.let { drop(it.first) }
+            // Even a late handoff can suggest a web search when the user meant the phone.
+            if (waitingForApp() && !pending() && !asking() && card() == null) {
+                handled = true
+                append(waiting?.first, SPOKEN, "Ask the user to repeat what they said. Do nothing else.")
+            } else waiting?.let { drop(it.first) }
             waiting = null
             if (pending() || asking() && begun) { handled = true; work("", "") } else unsettle()
             return

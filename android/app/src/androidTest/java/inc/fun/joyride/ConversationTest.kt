@@ -405,9 +405,17 @@ class ConversationTest {
         hears("Opening Maps")
         assertEquals(40, asked.size)
         next("reply" to """{"text":"Checkmate."}""")
-        // No fixed words are needed, and the task is still known.
-        say("yeah, sure, keep playing")
+        // Replace a drawing before it starts. The paused game must survive both switches.
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync {
+            val events = hearing!!
+            hearing = null
+            events.heard("Draw a cat")
+            events.heard("yeah, sure, keep playing")
+        }
         hears("Checkmate.")
+        assertEquals(41, asked.size)
+        assertFalse(asked.last(), "Draw a cat" in asked.last())
         assertTrue(asked.last(), "yeah, sure, keep playing" in asked.last() && "play the game" in asked.last())
         // It counts for one answer only.
         next("reply" to """{"text":"It is ten."}""")

@@ -124,7 +124,8 @@ class LiveTurnsTest {
     @Test fun aDrawingReferenceKeepsTheVoiceModelsSubjectInEitherOrder() {
         val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
             sent::add, { _, _ -> }, {}, { null }, {}) {}
-        for (words in listOf("Draw it.", "Please draw that one", "תצייר אותה בבקשה", "צייר את זה")) for (early in listOf(true, false)) {
+        for (words in listOf("Draw it.", "Please draw that one", "Draw a picture of it", "Draw me one", "Draw two of them",
+            "תצייר אותה בבקשה", "צייר את זה", "צייר לי אותה", "צייר לי את זה")) for (early in listOf(true, false)) {
             work.clear()
             val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"draw","content":[{"text":"Draw a giraffe"}]}}""")
             live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
@@ -132,6 +133,27 @@ class LiveTurnsTest {
             live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
             if (!early) live.event(handoff)
             assertEquals(words, listOf("Draw a giraffe"), work.map { it.first })
+        }
+    }
+
+    @Test fun anUnheardAppRetryAsksAgainWithoutSearchingTheWeb() {
+        val live = LiveTurns({ false }, { false }, Consent::closes, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}, waitingForApp = { true }) {}
+        for (early in listOf(true, false)) {
+            sent.clear()
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"Search the web for Maps"}]}}""")
+            if (early) live.event(handoff)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":""}}"""))
+            val prompt = sent.single()
+            assertEquals("speakable", prompt.getString("channel"))
+            if (early) assertEquals("early", prompt.getString("delegation_item_id"))
+            else assertEquals("session.context.append", prompt.getString("type"))
+            assertTrue("repeat" in prompt.getJSONArray("content").getJSONObject(0).getString("text"))
+            handoff.getJSONObject("item").put("id", "late")
+            live.event(handoff)
+            assertTrue(work.isEmpty())
+            assertEquals("commentary", sent.last().getString("channel"))
         }
     }
 
