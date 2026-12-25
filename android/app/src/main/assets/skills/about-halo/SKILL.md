@@ -34,7 +34,7 @@ Hold the power button, or use the Quick Settings tile or the widget. To stop, sa
 
 # On the user's watch
 - It is new and hardly tried. It needs the watch app, ChatGPT's voice, and "Halo on your watch" turned on in Settings. Holding the watch's button starts it once Halo is its digital assistant app.
-- The phone does the work, also while it is locked. Anything on the phone's screen needs the phone unlocked, and then the user has to ask again.
+- The phone does the work, also while it is locked. Anything on the phone's screen, and alarms and timers, needs the phone unlocked, and then the user has to ask again.
 - Each call and text needs a yes on the watch, also a plain "call Dana".
 - Without a PIN or pattern on the watch, or if it doesn't lock when it is taken off, Halo only answers general questions there.
 - A talk ends after 2 quiet minutes, after 2 hours, when the watch locks or loses the phone, and when the phone rings.

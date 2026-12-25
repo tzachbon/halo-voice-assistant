@@ -74,6 +74,7 @@ class SkydiveForeground : android.app.Service() {
                 Look(context).voice != Provider.CHATGPT -> "Halo on your watch needs ChatGPT's voice. Choose it on your phone under Settings, Providers."
                 // Without it, the service would stop before it is in the foreground, and Android ends the app for that.
                 SkydiveWindows.instance?.canCapture != true -> "Turn on Halo Controls on your phone."
+                HaloUser.working || HaloUser(context).unfinished -> "Open Halo on your phone first."
                 context.getSystemService(AudioManager::class.java)!!.mode != AudioManager.MODE_NORMAL -> "Your phone is in a call."
                 else -> null
             }
@@ -209,7 +210,7 @@ class SkydiveForeground : android.app.Service() {
         val access = SkydiveWindows.instance
         wrist = from
         // Also never with the data of someone who just left.
-        if (access?.canCapture != true || HaloUser.working || HaloUser(this).unfinished) { stopSelf(); return START_NOT_STICKY }
+        if (access?.canCapture != true || HaloUser.working || HaloUser(this).unfinished) { from?.refuse("Open Halo on your phone first."); stopSelf(); return START_NOT_STICKY }
         Diary.open(this)
         Diary.watch(true)
         ax = access

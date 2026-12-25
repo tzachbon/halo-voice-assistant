@@ -130,6 +130,11 @@ class WristTest {
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) { acts.add("sms $number $text"); sent(true) }
     }
 
+    /** Only writes down what would open the clock app. */
+    private fun TestActions(context: Context) = QuickActions(object : android.content.ContextWrapper(context) {
+        override fun startActivity(intent: android.content.Intent) { acts.add("${intent.action}") }
+    })
+
     private fun fake(briefing: String): ServerChat = object : ServerChat("", "", "test", briefing) {
         override fun send(body: JSONObject, wanted: ServerChat.Request): JSONObject {
             asked.add(body.toString())
@@ -157,7 +162,7 @@ class WristTest {
         ServerSettings(context).run { save("https://example.invalid/v1", "test", null); enabled = true }
         Look(context).voice = Provider.CHATGPT
         Memory(context).run { name = "Zelda"; remember("allergic to walnuts") }
-        Outside.now = Outside(plan = { _, briefing -> fake(briefing) }, chat = { _, _, _, briefing -> fake(briefing) }, phone = { TestPhone(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
+        Outside.now = Outside(plan = { _, briefing -> fake(briefing) }, chat = { _, _, _, briefing -> fake(briefing) }, phone = { TestPhone(it) }, quick = { TestActions(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         // The page of these tests plays a messaging app.
         Look(context).sendApps = setOf(context.packageName)
@@ -381,6 +386,21 @@ class WristTest {
         }
         assertTrue("$acts", acts.isEmpty())
         assertNull(watch.card)
+    }
+
+    /** Pausing music needs no screen. The clock app would open behind the lock, where nobody sees whether it took the alarm. */
+    @Test fun aLockedPhonePausesMusicButSetsNoAlarm() {
+        open()
+        next("media" to """{"action":"pause"}""", "reply" to """{"text":"Paused."}""")
+        watch.user("pause the music")
+        watch.hands("d1", "Pause the music")
+        says("Paused.")
+        next("set_alarm" to """{"hour":7,"minute":0}""")
+        watch.user("wake me at seven")
+        watch.hands("d2", "Wake me at seven")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** The user unlocks the phone while the model still thinks. They did not ask for anything on it. */
