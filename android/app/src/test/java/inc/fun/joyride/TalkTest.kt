@@ -70,8 +70,9 @@ class TalkTest {
     @Test fun itsRequestHasOnlyItsOwnToolAndNoPicture() {
         talk.ask(question("What is Rome like?"))
         val body = sent.single().body
-        assertEquals("[\"use_phone\"]", JSONArray(body.getJSONArray("tools").let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function").getString("name") } }).toString())
+        assertEquals("[\"use_phone\",\"past_talks\"]", JSONArray(body.getJSONArray("tools").let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function").getString("name") } }).toString())
         assertEquals("[\"change\"]", JSONArray(body.getJSONArray("tools").getJSONObject(0).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties").keys().asSequence().toList()).toString())
+        assertEquals(setOf("words", "day"), body.getJSONArray("tools").getJSONObject(1).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties").keys().asSequence().toSet())
         assertEquals("auto", body.getString("tool_choice"))
         assertFalse("image" in body.toString())
         assertTrue(body.getJSONArray("messages").getJSONObject(0).getString("content").let { it.startsWith(Talk.PROMPT) && it.length > "\n- Battery: 80%".length && "80%" in it })

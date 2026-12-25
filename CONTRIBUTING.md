@@ -60,7 +60,7 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
 | `SpokenActions.kt`, `Confirmation.kt` | One line at a time, and long answers in pieces. Calls and texts: read aloud, ask, wait, run once |
-| `Said.kt` | What was said in this session, only in memory |
+| `Said.kt` | What was said in this session, only in memory. `Talks.kt` in `android/app/` keeps it on the phone |
 
 The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them.
 

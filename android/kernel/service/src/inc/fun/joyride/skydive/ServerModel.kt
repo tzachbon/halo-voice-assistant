@@ -14,6 +14,7 @@ import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
+import inc.`fun`.joyride.Talks
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -233,7 +234,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     val linger get() = if (live) 2_500L else 0L
 
     // With ChatGPT's voice, every sentence is sorted. A voice of the phone's own hands over nothing, so all it hears is for the phone side.
-    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, { it === job }, ::mark)
+    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, { it === job }, ::mark) { owner.kept?.chatted() }
     override fun handed(id: String) = sorter.handed(id)
     override fun silent(id: String) = sorter.silent(id)
     /** Halo was stopped, so what is still being sorted starts nothing. */
@@ -241,8 +242,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private val quotes = Quotes(owner.said)
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
-    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks,
-        owner::answer, { hear(it, null) }) {
+    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
+        { text, sources -> owner.kept?.answered(); owner.answer(text, sources) }, { hear(it, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.tell(Phrases.questionFailed(mind, refusal(it)))
     }

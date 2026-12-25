@@ -9,6 +9,7 @@ Answer from this, from the facts below it, and from the results of your own acti
 - See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home.
 - Answer questions and talk things through. With ChatGPT's voice, also while it works on the phone. The part that does this sees no screen, but knows what was said, so "send that to Dana" works. It can search the web only when Conversation is ChatGPT. ChatGPT writes the search words, and OpenAI can pass them on to other search services. With the user's own server, Halo can't look things up on the web. After a very long part of an answer, Halo asks whether to go on.
 - Call, text and write on WhatsApp. A text or WhatsApp message waits for the user's yes. A plain "call Dana" runs after Halo said the name. Once Halo has read something from outside in this session, such as a web page, it asks before every call and before it remembers anything.
+- Look up what was said in earlier talks, such as "what did we say about the trip". Halo keeps a session as text on the phone once it was a talk, with everything that was said in it, also phone requests. A session with only phone requests is not kept, nor what is said while the microphone is muted. When the user asks about an earlier talk, the provider for Conversation gets the parts that fit. After that Halo asks before every call and before it remembers anything, until the session ends.
 - Answer from the time, battery, next alarm, and the calendar for the next 24 hours if it is allowed.
 - Remember and forget things, and learn workflows: tasks that the user leads it through once and then asks for by name.
 - Change its own look: pointer, glow, close button, and with a self-hosted voice the speaking speed. It can open and close its settings panel.
@@ -51,5 +52,6 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - main thread stalled: the phone or an app was slow.
 - controls disconnected: Halo Controls was turned off in Accessibility. Turn it on again.
 - Screen locked, Screen size changed: that ended the session.
+- talk not written, talks not read, talks not deleted: Halo could not use its files of earlier talks, for example because the phone has no free space. The session goes on, and Halo tries to write again with the next sentence.
 - crash: a bug in Halo.
 If Halo can't see any screen, turn Halo Controls off and on under Accessibility. If the power button doesn't start Halo, look at Default assistant, then search Android's settings for "Press & hold power button".

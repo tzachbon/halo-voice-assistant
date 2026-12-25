@@ -179,7 +179,8 @@ class ConversationTest {
         begun = true
         voiceBefore = look.getString("voice", null)
         talkBefore = look.getString("talk", null)
-        look.edit().remove("talk").commit()
+        look.edit().remove("talk").remove("keep_talks").commit()
+        Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
         enabled = shell("settings get secure enabled_accessibility_services")
@@ -252,12 +253,12 @@ class ConversationTest {
                 override fun shutdown() {}
             } },
             plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
-            phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { _, _ -> oldTalk })
+            phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) })
         start()
     }
 
-    /** What is found in the talks that Halo kept. */
-    @Volatile private var oldTalk = ""
+    /** What is found in old talks, in place of the ones that Halo kept. */
+    @Volatile private var oldTalk: String? = null
 
     private fun start() {
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
@@ -283,12 +284,14 @@ class ConversationTest {
         // A skipped test changed nothing, so there is nothing to put back.
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
+        val gone = Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         Outside.now = Outside()
         look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
         assertTrue("$wrong", wrong.isEmpty())
+        assertTrue(gone)
         assertFalse("The server was asked too often: $asked and ${talkSide.asked}", tooOften)
     }
 
@@ -697,7 +700,7 @@ class ConversationTest {
         assertTrue("$asked", asked.isEmpty())
         // It can't do anything but hand the request over.
         val tools = JSONObject(talkSide.requests.single()).getJSONArray("tools")
-        assertEquals(listOf("use_phone"), List(tools.length()) { tools.getJSONObject(it).getJSONObject("function").getString("name") })
+        assertEquals(listOf("use_phone", "past_talks"), List(tools.length()) { tools.getJSONObject(it).getJSONObject("function").getString("name") })
     }
 
     /** Neither side ends the work of the other one. */
@@ -2556,5 +2559,136 @@ class ConversationTest {
         textDana()
         say("yes")
         hears("The message to Dana Levi wasn't sent.")
+    }
+
+    // Talks that are kept.
+
+    private fun kept() = Talks.of(context).all()
+    /** The session is over, and all of it that counts is on the phone. */
+    private fun closes() {
+        driver.runOnMainSync { SkydiveForeground.active!!.end() }
+        over()
+        // It waits for the same thread as the writing.
+        assertTrue(Talks.of(context).delete(0).get(10, TimeUnit.SECONDS))
+        said.clear()
+    }
+    private fun again() {
+        closes()
+        for (side in listOf(phoneSide, talkSide)) side.asked.clear()
+        start()
+    }
+
+    /** The second session finds the first and not itself. From then on it asks before a call, also because the old answer came from a web page. */
+    @Test fun liveATalkIsKeptAndFoundAgain() {
+        questionsAreTalk()
+        val question = "What did we say about Rome?"
+        talks("Rome is warm in May.") { put("annotations", JSONArray("""[{"type":"url_citation","url_citation":{"title":"Weather","url":"https://example.com/weather"}}]""")) }
+        user(question)
+        knows("Halo: Rome is warm in May.")
+        waitFor("the talk on the phone") { kept().singleOrNull()?.lines?.any { it.text == "Rome is warm in May." } == true }
+        assertEquals(listOf("https://example.com/weather"), kept().single().lines.flatMap { it.sources }.map { it.url })
+        again()
+        assertFalse(SkydiveForeground.active!!.marked)
+        talks("", "past_talks" to """{"words":"Rome","day":""}""")
+        talks("That it is warm in May.")
+        user(question)
+        knows("Halo: That it is warm in May.")
+        val found = talkSide.results
+        assertTrue(found, found.startsWith(Talks.HEADING) && "Halo: Rome is warm in May." in found)
+        // Once from the first session, and never from the one that is running.
+        assertEquals(found, 1, found.split("You: $question").size - 1)
+        assertTrue(SkydiveForeground.active!!.marked)
+        said.clear()
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        hears("Should I call Robert?")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        closes()
+        assertEquals(listOf(1, 1), kept().map { talk -> talk.lines.count { it.you && it.text == question } })
+        assertFalse(phoneSide.requests.any { Talks.HEADING in it })
+    }
+
+    /** The user interrupts it, and the voice reports only what it said until then. */
+    @Test fun liveAnInterruptedAnswerIsKeptAsSpoken() {
+        sorts = { if (it.endsWith("?")) "ASK" else "TALK" }
+        lasts = 4_000
+        talks("Rome is warm in May. Bring a hat and good shoes.")
+        user("What is Rome like?")
+        hears("Rome is warm in May. Bring a hat and good shoes.")
+        driver.runOnMainSync {
+            begins()
+            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant","transcript":"Rome is warm in"}}"""))
+            ends("tell me something else")
+        }
+        waitFor("the talk on the phone") { kept().singleOrNull()?.lines?.any { it.text == "tell me something else" } == true }
+        closes()
+        val lines = kept().single().lines
+        assertTrue("$lines", lines.any { !it.you && it.text == "Rome is warm in" })
+        assertFalse("$lines", lines.any { "good shoes" in it.text && "warm" in it.text })
+    }
+
+    @Test fun aJobAloneIsNotKept() {
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        closes()
+        assertTrue(kept().isEmpty())
+        // With a question, all of the session is kept, also the job.
+        start()
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        next("discuss" to "{}")
+        talks("Because blue light scatters the most.")
+        say("why is the sky blue")
+        hears("Because blue light scatters the most.")
+        SystemClock.sleep(1_000)
+        closes()
+        val lines = kept().single().lines.map { it.text }
+        assertTrue("$lines", lines.containsAll(listOf("what time is it", "It is ten.", "why is the sky blue", "Because blue light scatters the most.")))
+    }
+
+    /** Turned off, nothing new is written, and the old ones stay. */
+    @Test fun switchedOffNoTalkIsKept() {
+        fun ask() {
+            next("discuss" to "{}")
+            talks("Because blue light scatters the most.")
+            say("why is the sky blue")
+            hears("Because blue light scatters the most.")
+            SystemClock.sleep(1_000)
+        }
+        ask()
+        closes()
+        val before = kept().map { it.id }
+        assertEquals(1, before.size)
+        Look(context).keepTalks = false
+        try {
+            start()
+            ask()
+            closes()
+            assertEquals(before, kept().map { it.id })
+        } finally { look.edit().remove("keep_talks").commit() }
+    }
+
+    /** Also not while a talk is written, looked up and deleted. The words are made up, so nothing else can put them there. */
+    @Test fun liveTheLogHasNoWordOfATalk() {
+        questionsAreTalk()
+        talks("Quibbleford is warm.") { put("annotations", JSONArray("""[{"type":"url_citation","url_citation":{"title":"Snorvale","url":"https://example.com/plimwick"}}]""")) }
+        user("Is Zanthorpe nice?")
+        knows("Halo: Quibbleford is warm.")
+        again()
+        talks("", "past_talks" to """{"words":"Zanthorpe","day":""}""")
+        talks("Yes, Quibbleford is.")
+        user("What did we say about Zanthorpe?")
+        knows("Halo: Yes, Quibbleford is.")
+        assertTrue(talkSide.results, "Quibbleford is warm." in talkSide.results)
+        closes()
+        assertEquals(2, kept().size)
+        assertTrue(Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS))
+        SystemClock.sleep(500)
+        val log = listOf("halo-log.txt", "halo-log-old.txt").map { File(context.getExternalFilesDir(null), it) }.filter(File::exists).joinToString("\n") { it.readText() }
+        assertTrue("Session ended" in log)
+        for (word in listOf("Zanthorpe", "Quibbleford", "Snorvale", "plimwick")) assertFalse(word, log.contains(word, true))
     }
 }

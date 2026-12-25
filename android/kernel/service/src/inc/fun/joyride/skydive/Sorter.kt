@@ -15,7 +15,9 @@ internal class Sorter(
     /** Whether Halo still works on this. */
     private val runs: (Job) -> Boolean,
     /** For the log, so nothing that was said may be in it. */
-    private val note: (String) -> Unit) {
+    private val note: (String) -> Unit,
+    /** Runs for a sentence that is only part of the talk. */
+    private val chat: () -> Unit = {}) {
     companion object {
         const val PROMPT = """You sort what a user says to a voice assistant on their Android phone. Answer with one word only.
 PHONE: anything to do or look up on the phone: a call, a message, an app, a setting, the screen, an alarm, something to remember for later, a workflow, the time, battery or calendar. Also a question about Halo, this assistant, itself: what it can do, how it works, why it stopped or what went wrong.
@@ -70,6 +72,7 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         val word = answer?.trim()?.removeSuffix(".")?.uppercase()
         val lane = Lane.entries.firstOrNull { it.name == word }
         note((if (lane == null) "not sorted" else "sorted $lane") + " in ${now() - mine.since} ms")
+        if (lane == Lane.TALK && !mine.turn.old(round())) chat()
         if (!mine.turn.old(round())) when {
             lane == null -> if (mine.awaited) guess(mine) else {
                 mine.turn.about?.let { it.request.turn.doubted = true }
