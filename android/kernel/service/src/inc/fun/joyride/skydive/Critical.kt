@@ -84,7 +84,7 @@ internal object Critical {
         "התקשר" to "", "התקשרי" to "", "להתקשר" to "", "לחייג" to "", "תשלום" to "", "הרכישה" to "שלי שלך", "קנייה" to "שלי שלך", "הקנייה" to "שלי שלך", "העברה" to "שלי שלך", "ההעברה" to "שלי שלך", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     // Such as "Total ₪89", "89 ש״ח" or "3 items".
-    private val amounts = words("total subtotal grand nis ils usd eur gbp chf dollar dollars euro euros pound pounds month year incl vat shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
+    private val amounts = words("total subtotal grand nis ils usd eur gbp chf dollar dollars euro euros pound pounds per month year week mo yr לחודש לשנה לשבוע incl vat shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
     private val belongs = words("a an the this your my all")
     // In front of such a word these make it a noun.
     private val naming = belongs - "all" + words("new view see open show edit track sort in recent last next previous missed read write create draft blog save comic address audio speed כל מה זה אמצעי אמצעיי פרטי שיטת היסטוריית")
@@ -103,15 +103,19 @@ internal object Critical {
     private val doubtful = words("הזמן אשר התקן")
     // One of the first and then one of the second is a button, and so are the phrases. More can follow, such as "Place order with Visa".
     private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start accept end authorize authorise לבצע לבטל לאשר לסיים להשלים לקבוע לסגור לחדש בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
-    private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים מינוי מינויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
+    private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership premium trial renewal deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים מינוי מינויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
     private fun thing(word: String) = word in things || word in known && word.drop(1) in things
     private val phrases = ("check out now|check out with|proceed to payment|continue to payment|go to payment|make call|place call|continue with paypal|continue with google pay|continue with apple pay|bid now|" +
         "start call|share now|apply now|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|empty trash|empty bin|factory reset|" +
         "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request car|cancel plan|format sd card|" +
-        "cancel account|get for|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
+        "cancel account|get for|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|exit group|leave channel|add money|invest|העברת כסף|העברת כספים|הזמנת|יציאה מהקבוצה|יציאה מקבוצה|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
 
     // "Rent is due tomorrow" is what someone wrote, and "Block Blast!" is a game.
     private val titles = "rent is|rent was|rent prices|block blast".split('|')
+    // "Unlock for $4.99" and "Get it for only US$4.99".
+    private val forPrice = Regex("\\bfor (?:only |just )?\\p{L}{0,3} ?\\p{Sc} ?\\d|\\bfor (?:only |just )?\\d[\\d.,]* ?(?:\\p{Sc}|[A-Z]{3}\\b)", RegexOption.IGNORE_CASE)
+    // In a list, "please buy milk for ₪20" is what someone wrote.
+    private val offering = words("get unlock join continue upgrade start try go")
     private val cancelling = words("cancel בטל ביטול לבטל")
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
@@ -139,7 +143,7 @@ internal object Critical {
         // "Are you sure? Delete" and "Haircut with Dana, Tap to book, 14:30" say it in one of their parts.
         if (parts.size > 1 && of(parts)) return true
         // A price or a number beside the name doesn't make it a row.
-        fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
+        fun amount(text: String) = pieces.findAll(text.replace(country, "")).map { it.value }.filter { it[0].isLetter() }.toList()
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
         val named = texts.filterNot(::amount)
         // "$4.99" alone buys it in many stores.
@@ -225,6 +229,7 @@ internal object Critical {
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
         return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
+            short && forPrice.containsMatchIn(label) && (anywhere && all[0] !in asking || words[0] in offering) ||
             // "Drag to reorder" sorts a list.
             anywhere && !slider && words[0] == "reorder" ||
             words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) ||
@@ -258,6 +263,9 @@ internal object Critical {
     private val local = words("Kč TL Ft Rp RM kr Kr KR Rs руб Ksh KSh lei 元 円 원")
     private val spoken = words("yen lira peso zł kč")
     private val pieces = Regex("\\p{L}+|\\d+")
+    // The country in "US$4.99" and "R$ 4,99". Only these, because "Pay$5" pays.
+    private val country = Regex("\\b(?:US|CA|C|AU|A|NZ|HK|SG|S|MX|R|NT|CN|JP)(?=\\p{Sc})")
+    private val period = words("a per month year week day mo yr לחודש לשנה לשבוע")
     private val cents = Regex("\\d[\\d,.\\s]*[.,]\\d{2}")
     private val date = Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{2}")
     private val time = Regex("(?:[01]?\\d|2[0-3])\\.[0-5]\\d")
@@ -281,10 +289,10 @@ internal object Critical {
             cents.matches(plain) && !date.matches(plain)
     }
 
-    /** Whether [text] is a price and nothing else. "TOP 10" is a list. */
+    /** Whether [text] is a price and nothing else, such as "$4.99/month". "TOP 10" is a list. */
     private fun price(text: String): Boolean {
-        val plain = text.replace(Regex("[\"”״\\p{Cf}]"), "")
-        val all = pieces.findAll(plain).map { it.value }.filter { it[0].isLetter() }.toList()
+        val plain = text.replace(Regex("[\"”״\\p{Cf}]"), "").replace(country, "")
+        val all = pieces.findAll(plain).map { it.value }.filter { it[0].isLetter() && it.lowercase() !in period }.toList()
         return plain.any(Char::isDigit) && all.all { currency(it) && it !in doubled } && (all.isNotEmpty() || plain.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() })
     }
 
