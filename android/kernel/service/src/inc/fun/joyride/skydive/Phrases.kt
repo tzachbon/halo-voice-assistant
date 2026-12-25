@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.CalendarEvent
+import inc.`fun`.joyride.CalendarPlace
 import inc.`fun`.joyride.Names
 import java.lang.Character.UnicodeScript
 
@@ -182,12 +183,14 @@ internal object Phrases {
         }
         return Line(line(java.util.Locale.US, "to", "all day"), line(hebrew, "עד", "כל היום"))
     }
-    fun offerEvent(event: CalendarEvent): Line = moment(event).let {
+    fun offerEvent(event: CalendarEvent, calendar: CalendarPlace): Line = moment(event).let {
         val at = if (event.place.isEmpty()) "" else ", at ${event.place}"
         val there = if (event.place.isEmpty()) "" else ", במקום: ${event.place}"
-        Line("Should I add ${event.title} to your calendar: ${it.english}$at?", "להוסיף ליומן את ${event.title}: ${it.hebrew}$there?")
+        val (to, into) = if (calendar.plain) "your main calendar" to "הראשי שלך" else "the calendar ${calendar.title}" to calendar.title
+        Line("Should I add ${event.title} to $to: ${it.english}$at?", "להוסיף ליומן $into את ${event.title}: ${it.hebrew}$there?")
     }
     val eventTitle = Line("Add this to your calendar?", "להוסיף את זה ליומן?")
+    fun intoCalendar(calendar: String) = Line("Calendar: $calendar", "יומן: $calendar")
     val add = Line("Add", "להוסיף")
     val eventAdded = Line("It's in your calendar.", "זה ביומן.")
     val eventNotAdded = Line("I couldn't add that to your calendar.", "לא הצלחתי להוסיף את זה ליומן.")

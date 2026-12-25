@@ -29,6 +29,12 @@ internal class Turn(val id: String, private var round: Int, val locked: Boolean,
     var doubted = false
     /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
     var away = false
+        private set
+    private var shut = false
+    /** [away] is true now, and [shut] was true at any time in this session. */
+    fun phone(away: Boolean, shut: Boolean) { this.away = away; this.shut = shut }
+    /** Nobody saw these words begin, so they could be from before an unlock. On a phone that was never locked, nothing is. */
+    fun unseen() { away = shut }
     /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
     var number = 0
     /** What Halo began to do for these words. */
@@ -56,8 +62,8 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
 
 /** What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request. */
 internal class Job(val request: Request, val words: String = request.said) {
-    /** Whether it has no phone screen to work with. A yes counts for the screen that was there then. */
-    var away = request.turn.away
+    /** Whether it is from a locked phone. No yes changes that. [Errand.locked] keeps it for the whole task. */
+    val away get() = request.turn.away
 }
 
 /**

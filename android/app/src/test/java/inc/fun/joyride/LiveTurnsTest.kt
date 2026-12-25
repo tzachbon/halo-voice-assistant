@@ -36,7 +36,7 @@ class LiveTurnsTest {
     private var missing = false
     private val asks = Asking { 0 }
     private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
-    private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
+    private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); it.phone(locked, shut); sorter.began() } },
         { card }, { pending }, { Consent.closes(it) || Consent.halts(it) || works && asks.drops(it, live = true) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
         sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ else rested++ },
         { turn -> onCard?.takeIf { turn.question == null || turn.question === shown } }, { reminded++ }, waitingForApp = { missing }) { idle++ }
@@ -543,7 +543,11 @@ class LiveTurnsTest {
             assertTrue("$words $open $holding", holding.isEmpty())
         }
         begins()
+        val older = newest
         begins()
+        // Its words can still be a "no", so it holds until they arrive, or for ten seconds.
+        assertEquals(listOf(older, newest), holding)
+        fire(10_000)
         assertEquals(listOf(newest), holding)
         // After a mute its end can still come, and then it counts until it was sorted.
         turns.rest()
@@ -1984,6 +1988,228 @@ class LiveTurnsTest {
         pending = true
         user("Are you done yet?")
         assertEquals(listOf("Are you done yet?"), requests.map { it.said })
+    }
+
+    /**
+     * Something that waits here as in a session: [turns] says when the user talks and what they said, and [SpokenActions] when it goes out. Every
+     * sentence holds it back with a [Turn] of its own. Only "thanks" lets it go on. Any other words cancel it, and so does nothing at all.
+     */
+    private inner class Texting(agreed: Boolean = true) {
+        var now = 0L
+        var sent = 0
+        private var clock = listOf<Pair<Long, () -> Unit>>()
+        private val unreported = Unreported({ live.overdue }) { now }
+        private val actions: SpokenActions = SpokenActions({ now }, { at, run -> clock = clock + (at to run) }, {}, { _, told -> told(true) }, { false }, Phrases.notAnnounced,
+            unknown = { due -> unreported.left(due) })
+        val waits get() = actions.pending
+        val unsettled get() = actions.unsettled
+        private var talks: (() -> Unit)? = null
+        private fun rests() { talks.also { talks = null }?.invoke() }
+        val live: LiveTurns = LiveTurns({ Turn(it, 0, false, null, null, null, actions.talking()) }, { null }, { actions.pending }, Consent::closes,
+            { if (it.said != "thanks" && !(Status.asks(it.said) && !it.late)) actions.cancel(); if (it.said.isEmpty()) rests(); it.turn.leave() }, { it.turn.leave() }, {}, { false }, Said(), {}, {},
+            { ms, run -> clock = clock + (now + ms to run) }, { on -> if (on) { if (talks == null) talks = actions.talking() } else rests() }, { null }, {}) {}.also { it.observes = Status::asks }
+        init { actions.add("sms", Phrases.notAnnounced, agreed = agreed) { sent++ } }
+        fun turn(what: String, id: String, text: String = "") = live.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        fun pass(ms: Long) {
+            val end = now + ms
+            while (true) {
+                val next = clock.filter { it.first <= end }.minByOrNull { it.first } ?: break
+                clock = clock - next
+                now = maxOf(now, next.first)
+                next.second()
+            }
+            now = end
+        }
+    }
+
+    /** The words of "no, wait" arrive after those of the next sentence. Until then nobody knows them, so a text that was agreed to and a plain call stay. */
+    @Test fun aTextWaitsForTheWordsOfEverySentence() {
+        for (agreed in listOf(true, false)) for (ids in listOf("a" to "b", "" to "")) for (newer in listOf("are you done yet?", "thanks")) for (late in listOf("no, wait", null)) Texting(agreed).run {
+            val what = "$agreed, $ids, $newer, $late"
+            turn("turn.created", ids.first)
+            pass(500)
+            turn("turn.created", ids.second)
+            turn("turn.done", ids.second, newer)
+            pass(4_000)
+            assertEquals(what, 0 to true, sent to waits)
+            // An agreed press and an event wait for the same.
+            assertTrue(what, unsettled && live.overdue)
+            if (late != null) turn("turn.done", ids.first, late)
+            // An end that never comes is no yes, and it holds up nothing for good.
+            pass(60_000)
+            assertEquals(what, 0 to false, sent to waits)
+            assertFalse(what, live.overdue || unsettled)
+        }
+    }
+
+    /** That one was only about how far Halo is, so the text still goes out. */
+    @Test fun aLateStatusQuestionKeepsTheText() = Texting().run {
+        turn("turn.created", "a")
+        turn("turn.created", "b")
+        turn("turn.done", "b", "thanks")
+        pass(4_000)
+        assertEquals(0, sent)
+        turn("turn.done", "a", "are you done yet?")
+        pass(4_000)
+        assertEquals(1 to false, sent to waits)
+    }
+
+    /** Nothing waited when the end got lost. What the user agrees to later is not held up by that. */
+    @Test fun aLostEndHoldsNothingUpLater() {
+        turn("turn.created", "a")
+        user("what time is it")
+        assertTrue(turns.overdue)
+        for (ms in timers.map { it.first }.distinct()) fire(ms)
+        assertFalse(turns.overdue)
+        assertTrue("$work", work.isEmpty())
+    }
+
+    /** The user is in the middle of a third sentence when the first one is given up. That can be a "no" too, so it still holds. */
+    @Test fun aLostSentenceDoesNotReleaseTheOneBeingSaid() = Texting().run {
+        turn("turn.created", "a")
+        pass(500)
+        turn("turn.created", "b")
+        repeat(4) { pass(2_600); live.event(JSONObject().put("type", "input_transcript.added").put("item", JSONObject().put("text", " and"))) }
+        assertFalse("It could have been a no", waits)
+        assertEquals(0, sent)
+        assertFalse(live.overdue)
+        assertTrue(unsettled)
+        turn("turn.done", "b", "thanks")
+        assertFalse(unsettled)
+    }
+
+    /** The microphone closed in the middle of a sentence. When its end never comes, what waits is cancelled before the sentence lets go of it. */
+    @Test fun aMutedSentenceWithoutAnEndIsNoYes() = Texting().run {
+        turn("turn.created", "a")
+        live.rest()
+        pass(60_000)
+        assertEquals(0 to false, sent to waits)
+        assertFalse(unsettled)
+    }
+
+    /** The same handover can come twice after its sentence, also when the user said something else meanwhile. The sentence itself starts the work, once. */
+    @Test fun aLateHandoverRunsOnce() {
+        for ((i, ends) in listOf(true, false).withIndex()) {
+            requests.clear()
+            word = "PHONE"
+            turn("turn.created", "a$i")
+            if (ends) turn("turn.done", "a$i", "set a timer for ten minutes and copy the oven times")
+            word = "TALK"
+            turn("turn.created", "b$i")
+            turn("turn.done", "b$i", "hm")
+            for (id in listOf("d$i", "e$i")) handover(id, "a$i", "Set a timer for ten minutes")
+            handover("f$i", "a$i", "Copy the oven times")
+            // Without its end nobody knows what the user said, so nothing starts.
+            assertEquals(if (ends) listOf("set a timer for ten minutes and copy the oven times") else emptyList<String>(), did)
+        }
+    }
+
+    /** The handover can come even before the service says that the user talks. The sorter has no word for it, so only the handover starts the sentence. */
+    @Test fun aHandoverBeforeItsTurnRunsOnce() {
+        maps()
+        for ((i, words) in listOf("open Google Maps", "open the clock", "set a timer for ten minutes").withIndex()) {
+            requests.clear()
+            handover("d$i", "a$i", words)
+            turn("turn.created", "a$i")
+            assertTrue(did.isEmpty())
+            turn("turn.done", "a$i", words)
+            handover("e$i", "a$i", words)
+            assertEquals(listOf(words), did)
+        }
+    }
+
+    @Test fun aDrawingBeforeItsTurnBeginsOnce() {
+        handover("d", "a", "Draw a horse")
+        turn("turn.created", "a")
+        turn("turn.done", "a", "draw a horse")
+        handover("e", "a", "Draw a horse")
+        assertEquals(listOf("draw a horse"), did)
+    }
+
+    /** As in a session from a watch: the phone has no screen now, and whether that was so at any time. */
+    private var locked = false
+        set(value) { field = value; if (value) shut = true }
+    private var shut = false
+    private val aways get() = requests.map { it.said to it.turn.away }
+
+    /** The first sentence was said to a locked phone. The user unlocks it and says something else, and only then the voice hands the first one over. */
+    @Test fun aLateRequestKeepsTheLockOfItsOwnSentence() {
+        word = "PHONE"
+        locked = true
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what is on my screen")
+        locked = false
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Look at the screen")
+        turn("turn.done", "t2", "and tell me the time")
+        handover("d2", "t2", "Tell the time")
+        assertEquals(listOf("what is on my screen" to true, "and tell me the time" to false), aways)
+    }
+
+    /** It could not be sorted, and it waits for its handover while the phone is unlocked. */
+    @Test fun aRequestThatWaitedKeepsItsLockToo() {
+        locked = true
+        user("what is on my screen")
+        locked = false
+        assertTrue(requests.isEmpty())
+        model("d1", "Look at the screen")
+        assertEquals(listOf("what is on my screen" to true), aways)
+    }
+
+    /** The end of the older sentence comes late. What it can still do depends on when it began. */
+    @Test fun aLateEndKeepsTheLockOfItsOwnSentence() {
+        locked = true
+        turn("turn.created", "t1")
+        locked = false
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "stop")
+        turn("turn.done", "t2", "stop")
+        assertEquals(listOf("stop" to true, "stop" to false), aways)
+    }
+
+    /** The user unlocks the phone while they are still talking. */
+    @Test fun aRequestThatStartsInTheMiddleOfItsSentenceKeepsItsLock() {
+        word = "PHONE"
+        locked = true
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Look at the screen")
+        locked = false
+        turn("turn.done", "t1", "look at the screen")
+        assertEquals(listOf("look at the screen" to true), aways)
+    }
+
+    /** Nobody saw it begin, so it could be from before the unlock. A handover that names no sentence starts nothing, and changes none. */
+    @Test fun aRequestOfAnUnknownSentenceCountsAsLocked() {
+        word = "PHONE"
+        locked = true
+        locked = false
+        handover("d1", "t9", "Look at the screen")
+        model("d2", "Look at the screen", null)
+        model("d3", "Look at the screen", "")
+        assertTrue(requests.isEmpty())
+        turn("turn.done", "t8", "stop")
+        turn("turn.done", "", "stop")
+        assertEquals(listOf("stop" to true, "stop" to true), aways)
+        requests.clear()
+        // Halo saw these begin, also the one without an ID.
+        for (id in listOf("t1", "")) {
+            turn("turn.created", id)
+            turn("turn.done", id, "open the notes")
+        }
+        assertEquals(List(2) { "open the notes" to false }, aways)
+    }
+
+    /** On a phone that was never locked there is nothing to protect, so no sentence may count as locked, also an unknown one. */
+    @Test fun nothingCountsAsLockedOnAPhoneThatStayedOpen() {
+        word = "PHONE"
+        user("hello there")
+        handover("d1", "t9", "Look once more")
+        turn("turn.done", "t8", "stop")
+        turn("turn.done", "", "stop")
+        turn("turn.created", "")
+        turn("turn.done", "", "and again")
+        assertEquals(4, requests.size)
+        assertTrue("$aways", aways.none { it.second })
     }
 
     private companion object {

@@ -156,8 +156,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private fun mark(what: String) = Diary.note(what)
 
-    /** Whether there is no phone screen for [job]. A request from a locked phone never touches it, also when the user unlocks the phone meanwhile. */
-    private fun blind(job: Job? = this.job) = owner.away || job?.away == true
+    /**
+     * Whether there is no phone screen for [job]. What was asked for or agreed to on a locked phone never touches it, also when the user unlocks
+     * the phone meanwhile, and neither does the rest of that task. Only a new one does.
+     */
+    private fun blind(job: Job? = this.job) = owner.away || job?.away == true || errand.locked
 
     private fun forgetEarly() {
         early?.cancel()
@@ -174,7 +177,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     // A task that waits for the user counts as the job too, because "the red one" can be about that.
     override fun stamp(id: String) = Turn(id, owner.round, locked = !owner.trusted, owner.open, job ?: last?.takeIf(::runs), sorter.newest, if (live) owner.hold() else ({})).also {
-        it.away = owner.away || owner.bornAway
+        it.phone(owner.away || owner.bornAway, owner.shut)
         it.number = owner.sentence
     }
     /** Whether Halo works on [job], or something of it is left. */
@@ -253,6 +256,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     val reading get() = ears.reading
     /** Whether it still reads a question. */
     val asks get() = ears.asks
+    val overdue get() = ears.overdue
     /** What is being read is not needed any more. */
     fun cut() = ears.cut()
     /** Something it should know but not say. */
@@ -265,16 +269,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The user said yes to [question] by touch. */
     fun approved(question: Question) {
         mark("approved by touch")
-        // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
-        if (!question.presses || !spoke) tapped()
-        // A yes counts for the screen that is there now.
-        question.job?.away = owner.away
-        agree(question)
+        // The phone can still be hearing the end of a sentence, such as "no, wait". What nobody can undo waits for it.
+        if (question.late == null || !spoke) tapped()
+        agree(question, owner.away)
         turn { go(question) }
     }
 
     /** From the yes on, "no, wait" can take it back. The turn starts a moment later, and those words can come before it. */
-    private fun agree(question: Question) {
+    private fun agree(question: Question, locked: Boolean) {
+        // It only ever adds the lock.
+        if (locked) errand.lock()
         owner.agreeing = question
         owner.carry(true)
         behind.agreed()
@@ -289,21 +293,25 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (job != null && old(job.request) || owner.agreeing !== question) return
             this.job = job
             // A call or text is announced now, and that can be cancelled by itself.
-            if (!question.presses) owner.agreeing = null
+            if (question.late == null) owner.agreeing = null
             // Unless it still hears the end of a sentence.
-            if (question.presses && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
-            withTimeoutOrNull(if (question.presses) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+            if (question.late != null && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
+            withTimeoutOrNull(if (question.late != null) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
                 .also { late = it == null && owner.agreeing === question }
         } finally {
             if (owner.agreeing === question) owner.agreeing = null
             owner.carry(false)
         }
-        if (late) owner.tell(Phrases.notPressed)
+        if (late) question.late?.let { owner.tell(it) }
         // The text or call is announced now.
         if (shows != true && owner.pending) return errand.close(announced = true)
         if (job == null) return
         // Such as a note that was saved in the middle of something else.
-        if (shows != true) { if (shows == false && question.own) rest(job, if (question.worked) "yes to that, and it is done" else "yes to that, but the phone did not take it, and they heard that. Don't try it again"); return }
+        if (shows != true) {
+            // One that was taken back is dealt with where the user said so.
+            if (shows == false && question.own && question.worked != null) rest(job, if (question.worked == true) "yes to that, and it is done" else "yes to that, but the phone did not take it, and they heard that. Don't try it again")
+            return
+        }
         delay(SETTLE_MS)
         // An older sentence can still be on its way through the sorter. It takes nothing back, but until then Halo would ask again.
         withTimeoutOrNull(Outside.now.sorting) { while (owner.unsettled) delay(50) }
@@ -312,6 +320,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** What was announced got cancelled, and nobody knows what the user said. */
     fun unheard() { errand.reopen(); sync() }
+
+    /** Something of Halo's own was saved after the user's yes. */
+    fun proved() = errand.proved()
 
     /** Halo pressed a button that sends, which the user said yes to. */
     fun pressed() = errand.did("the button that sends the message was pressed")
@@ -619,7 +630,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (stop && request.late) request.turn.after?.goesOn(owner.round)
         val parts = Consent.parts(said) && sure(said)
         // "Thanks" while Halo is about to press takes nothing back.
-        val lets = sure(said) && if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
+        val lets = sure(said) && (owner.agreeing?.lets(said, line) ?: Consent.lets(said, line, owner.calling))
         if (owner.agreeing != null && !closing && lets) {
             first?.cancel()
             request.turn.leave()
@@ -639,9 +650,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a no to what Halo asked, or a goodbye. "No, use the second address" only wants it in another way.
         if (closing || refused && !question.own || onlyNo && !aside) over() else if (halted) errand.reopen()
         // Before anything that waited can be said or done.
-        if (agreed != null) { agreed.job?.away = request.turn.away; agree(agreed) }
+        if (agreed != null) agree(agreed, request.turn.away)
         // What is left of the sentence after that is a new request.
-        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed; it.away = request.turn.away; it.number = request.turn.number }, request.lane, said, request.moved) else request
+        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed; it.phone(request.turn.away, request.turn.away); it.number = request.turn.number }, request.lane, said, request.moved) else request
         if (fresh) owner.rested()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
         val asks = !closing && !request.late && !ends && !onlyNo && !refused && agreed == null
@@ -770,7 +781,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun work(job: Job, request: String, first: Deferred<Picture?>?, words: String = job.words, more: Boolean = false, command: Boolean = false, own: String = "") {
         this.job = job
         last = job
-        errand.begin(words, more, command)
+        errand.begin(words, more, command, locked = job.away)
         errand.said(own)
         val mine = errand.task
         val root = errand.words
@@ -978,7 +989,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "read_screen" -> read()
             "keep" -> if (!errand.keep(Errand.line(call.text("text")))) "failed".since("that is more than Halo can keep. Drop what you have used") else "done".also { pages.clear() }
             "plan" -> (a.optJSONArray("parts") ?: JSONArray()).let { all -> if (errand.plan(List(all.length()) { all.optString(it) })) "done" else "not added".since("the list is full") }
-            "mark" -> errand.mark(a.optInt("part"), call.text("state").lowercase())?.let { "not marked".since(it) } ?: "done"
+            "mark" -> errand.mark(a.optInt("part"), call.text("state").lowercase(), blind = seen == null)?.let { "not marked".since(it) } ?: "done"
             "drop" -> Errand.line(call.text("text")).let { text ->
                 if (!errand.drop(text)) "failed".since("nothing like that is kept") else "done".also { chat.another(text.takeIf { it.lowercase() != "all" }) }
             }
@@ -995,7 +1006,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
             // Once something came from outside, or after words that nobody could sort, it asks about every note.
-            "remember" -> Consent.remembers(job.request.said, call.text("note"))?.takeIf { !owner.marked && !job.request.turn.doubted && sure(job.request.said) }?.let { "said".also { _ -> run(PhoneCommand("remember", it, ""), job.request) } }
+            "remember" -> Consent.remembers(job.request.said, call.text("note"))?.takeIf { !owner.marked && !job.request.turn.doubted && sure(job.request.said) }?.let { "said".also { _ -> if (run(PhoneCommand("remember", it, ""), job.request)) errand.proved() } }
                 ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
@@ -1015,12 +1026,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "calendar_read" -> calendar(call)
             "calendar_add" -> if (!CalendarActions(owner).mayAdd) "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
-                else CalendarActions.event(call)?.let(::add)
-                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, and the end is not before the start")
+                else CalendarActions.event(call)?.let { add(it) }
+                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, the end is not before the start, and both times have to exist: in spring the clocks skip an hour")
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "discuss" -> if (job.request.moved) "failed".since("the conversation side gave you this, so answer it yourself")
                 else "finished".also { talk.ask(Request(job.request.turn, Lane.ASK, job.request.said, moved = true)) }
-            "change_setting" -> "said".also { run(command("set", "setting", "value"), job.request) }
+            "change_setting" -> "said".also { if (run(command("set", "setting", "value"), job.request)) errand.proved() }
             // Halo has already said why when nothing opened.
             "open_app" -> {
                 moves++
@@ -1049,10 +1060,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** Halo asks the user, so nothing follows until they answer. Once it is added, this task can't add it again. */
-    private fun add(event: CalendarEvent): String {
+    private suspend fun add(event: CalendarEvent): String {
         val what = Errand.line("${event.title} was added to the calendar for ${event.start}")
         if (errand.happened(what)) return "failed".since("that is in the calendar already")
-        owner.offerEvent(event) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        val place = withContext(Dispatchers.IO) { runCatching { CalendarActions(owner).place() }.getOrNull() }
+            ?: return "stopped".since("no calendar on the phone takes it").also { owner.tell(Phrases.eventNotAdded) }
+        owner.offerEvent(event, place) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
         return "stopped"
     }
 
@@ -1071,7 +1084,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
+    /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front, or when a note or a setting was saved. */
     private suspend fun run(command: PhoneCommand, request: Request): Boolean = suspendCancellableCoroutine { done ->
         owner.run(command, request, { done.isActive }) { if (done.isActive) done.resume(it) }
     }

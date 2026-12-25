@@ -21,6 +21,8 @@ internal interface Ears : AutoCloseable {
     val reading get() = false
     /** Whether it still reads a line that the user needs to its end, such as a question that can be answered already. */
     val asks get() = false
+    /** Whether it still waits for the words of an older sentence. */
+    val overdue get() = false
     fun cut() {}
     /** Something it should know but not say. */
     fun note(text: String) {}

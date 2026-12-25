@@ -50,6 +50,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         it.asked = { owner.asked("?") }
         it.begins = owner::begins
         it.passed = owner::passed
+        it.observes = owner::onlyLooks
     }
 
     /** What comes from the call, wherever it runs. */
@@ -142,6 +143,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
     }
     override val reading get() = turns.talking
     override val asks get() = turns.busy
+    override val overdue get() = turns.overdue
     override fun cut() {
         turns.cut()
         update()

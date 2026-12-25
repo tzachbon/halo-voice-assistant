@@ -57,7 +57,8 @@ internal class LiveTurns(
         const val TAIL_MS = 1_000L
         // A line that it has not begun by then does not come any more.
         private const val BEGIN_MS = 3_000L
-        // A first word that no sentence follows does not hold back a call for longer.
+        // A first word that no sentence follows does not hold back a call for longer. The same goes for a sentence whose words never arrive, once the
+        // next one began. What waits for those is cancelled.
         private const val LOST_MS = 10_000L
         // Without a new word for this long, the voice model has stopped, although its end never came. The user gets twice as long.
         private const val STILL_MS = 5_000L
@@ -200,6 +201,8 @@ internal class LiveTurns(
     var begins: () -> Unit = {}
     /** The user's newest sentence is over, and its words are known. */
     var passed: (Turn) -> Unit = {}
+    /** Whether some words of the user only ask how far Halo is with something. */
+    var observes: (String) -> Boolean = { false }
     // Whether the user has said anything yet. What the voice model asks before that is its greeting.
     private var greeted = false
 
@@ -212,12 +215,23 @@ internal class LiveTurns(
         // What arrived of it so far.
         val heard = StringBuilder()
         var muted = false
+        // Whether Halo gave it up already. Its end can still come.
+        var left = false
     }
     // The newest one. When the next one begins, nothing starts from an older one any more.
     private var now: Sentence? = null
     // The first word of a sentence that has no ID yet. It comes just before that.
     private var word: StringBuilder? = null
     private val unfinished get() = now?.takeIf { it.words == null }
+    // Those that a newer one followed before their words arrived. Such words can be a "no", so each still holds back a call and a text.
+    private val older = mutableListOf<Sentence>()
+    /** Whether the words of an older sentence are still missing. */
+    val overdue get() = older.isNotEmpty()
+    // Whether the user is saying something now.
+    private val speaks get() = word != null || unfinished?.muted == false
+    // Every sentence that began, and those that the voice model handed over before that.
+    private val known = mutableSetOf<String>()
+    private val ahead = mutableSetOf<String>()
 
     /** A line of Halo's that the voice model reads now. */
     private class Reading(val line: String, val message: Boolean, val told: (Boolean) -> Unit) {
@@ -399,34 +413,39 @@ internal class LiveTurns(
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 val id = event.getJSONObject("turn").optString("id")
                 if (id.isNotEmpty() && id == now?.turn?.id) return
-                val lost = unfinished
+                unfinished?.takeUnless { it.left }?.let { mine ->
+                    older.add(mine)
+                    later(LOST_MS) { if (older.remove(mine)) abandon(mine) }
+                }
                 greeted = true
                 // Before the stamp, so that it always counts this sentence too.
                 if (word == null) { begins(); talks(true) }
                 now = Sentence(stamp(id))
+                known.add(id)
+                if (ahead.remove(id)) now!!.turn.handed = true
                 word = null
                 said.open(Said.Who.YOU, id)
                 now!!.let { it.heard.append(event.getJSONObject("turn").optString("transcript")); wait(it) }
-                // Its end never came, and this one holds back a call now.
-                lost?.turn?.leave?.invoke()
                 // It stops talking when the user does.
                 reading?.let { if (it.cut) finish(it, false) else it.turn++ }
             } else event.optJSONObject("turn")?.let(::voices)
             "turn.done" -> event.optJSONObject("turn")?.let {
                 if (it.optString("role") == "user") {
-                    if (it.optString("id") in gone) return
+                    val id = it.optString("id")
+                    if (id in gone) return
                     val text = it.optString("transcript").trim()
-                    val mine = now?.takeIf { now -> now.turn.id == it.optString("id") }
-                    if (mine?.words != null) return
+                    val mine = unfinished?.takeIf { now -> now.turn.id == id }
+                    val before = if (mine == null) older.firstOrNull { old -> old.turn.id == id } else null
+                    if (mine == null && before == null && now?.turn?.id == id) return
                     reading?.let(::expire)
-                    said.close(Said.Who.YOU, it.optString("id"), text)
-                    if (mine != null) heard(mine, text) else late(it.optString("id"), text)
+                    said.close(Said.Who.YOU, id, text)
+                    if (mine != null) heard(mine, text) else late(before, id, text)
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
                     settle()
                     if (mine != null && text.isNotEmpty()) passed(mine.turn)
                     // The user can already be saying the next sentence, and that can be a "no". Halo let go of it with this one, so that has to hold again.
-                    talks(word != null || mine == null && unfinished != null)
+                    talks(speaks)
                 } else ends(it)
             }
             "output_transcript.added" -> event.words.let { voice(it); says(it); heardModel("text", it) }
@@ -436,6 +455,7 @@ internal class LiveTurns(
                 val turn = item.optString("user_bidi_turn_id")
                 // At once, so no line of Halo's can end up with the wrong one.
                 append(id, SILENT, if (silent(turn)) NOTHING else HAS)
+                if (turn.isNotEmpty() && turn !in known) ahead.add(turn)
                 val mine = now?.takeIf { turn.isNotEmpty() && it.turn.id == turn } ?: return
                 val words = mine.words
                 // It can arrive before the sentence is over, and the end can still take everything back.
@@ -489,7 +509,8 @@ internal class LiveTurns(
     /** A sentence without a new word for this long is given up. */
     private fun wait(mine: Sentence) {
         val length = mine.heard.length
-        fun still() = mine.words == null && mine.heard.length == length
+        // An older one has its own time.
+        fun still() = now === mine && mine.words == null && mine.heard.length == length
         // Twice the time of the voice model, because people think while they talk.
         later(STILL_MS) { if (still()) later(STILL_MS) { if (still()) lose(mine) } }
     }
@@ -500,8 +521,7 @@ internal class LiveTurns(
         mine.words = ""
         if (mine.turn.id.isNotEmpty()) gone.add(mine.turn.id)
         said.close(Said.Who.YOU, mine.turn.id, words)
-        // After the next sentence began, or after a mute, nothing waits for this one any more.
-        if (now !== mine || mine.muted) return mine.turn.leave()
+        if (mine.muted) { if (!mine.left) abandon(mine); return }
         reading?.let(::expire)
         if (goOn(words)) on(mine) else {
             val asked = open() != null || pending()
@@ -513,15 +533,37 @@ internal class LiveTurns(
         talks(false)
     }
 
-    /** These words come after the user already began to say something else. They can stop something, but never start or agree to it. */
-    private fun late(id: String, text: String) {
-        val stop = closes(text)
-        // After a goodbye an announced text would still go out, while the user is already saying something else.
-        if (stop || open() != null || pending()) Request(stamp(id), null, if (stop && !pending()) text else "", late = true).let {
-            it.turn.after = unfinished?.turn
-            work(it)
-            if (it.said.isEmpty()) it.turn.leave()
+    /**
+     * The words of this sentence never came, while the user already said something else or after a mute. They could have been a "no", so what
+     * waits is cancelled, and only then does this one let go of it.
+     */
+    private fun abandon(mine: Sentence) {
+        mine.left = true
+        if (now !== mine) {
+            if (mine.turn.id.isNotEmpty()) gone.add(mine.turn.id)
+            said.close(Said.Who.YOU, mine.turn.id, mine.heard.toString())
         }
+        if (pending()) {
+            work(Request(mine.turn, null, "", late = true))
+            // That let go of what the user is saying now, which can be a "no" too.
+            if (speaks) talks(true)
+        }
+        mine.turn.leave()
+    }
+
+    /** These words come after the user already began to say something else. They can stop something, but never start or agree to it. [mine] is null when nobody waited for them. */
+    private fun late(mine: Sentence?, id: String, text: String) {
+        mine?.let(older::remove)
+        val turn = mine?.turn ?: stamp(id).also { it.unseen() }
+        val stop = closes(text)
+        // They only asked how far Halo is, so what waits still goes out. A later yes could be about that question.
+        if (!stop && observes(text)) unsettle()
+        // After a goodbye an announced text would still go out, while the user is already saying something else.
+        else if (stop || open() != null || pending()) {
+            turn.after = unfinished?.turn
+            work(Request(turn, null, if (stop && !pending()) text else "", late = true))
+        }
+        turn.leave()
     }
 
     /** The voice model waits for something, and nobody knows what the user said. */
@@ -533,7 +575,7 @@ internal class LiveTurns(
     }
 
     /** The microphone closed, so the end of what the user is saying may never come. If it still does, it comes soon. */
-    fun rest() { unfinished?.let { mine -> mine.muted = true; later(BEGIN_MS) { if (mine.words == null) mine.turn.leave() } } }
+    fun rest() { unfinished?.let { mine -> mine.muted = true; later(BEGIN_MS) { if (now === mine && mine.words == null) abandon(mine) } } }
 
     /** A sentence is over, so nothing turns the last question around any more. News still can, until what it says is out. */
     private fun settle() { if (open() == null && (last?.question != false || !pending())) last = null }

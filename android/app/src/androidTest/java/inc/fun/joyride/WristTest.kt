@@ -80,16 +80,19 @@ class WristTest {
 
         fun tell(type: String, fill: JSONObject.() -> Unit = {}) { try { Frames.write(to, JSONObject().put("type", type).apply(fill)) } catch (_: IOException) {} }
         private fun event(event: JSONObject) = tell("event") { put("data", event.toString()) }
+        /** The newest sentence of the user. GPT-Live names it in a handover. */
+        var turn = 0
+            private set
         fun user(text: String) {
             began()
-            event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
+            ends(text)
         }
-        fun began() = event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        fun began() = event(JSONObject("""{"type":"turn.created","turn":{"id":"turn${++turn}","role":"user"}}"""))
         /** The end of a sentence whose beginning was already told with [began]. */
-        fun ends(text: String) = event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
+        fun ends(text: String) = event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", "turn$turn").put("role", "user").put("transcript", text)))
         /** Its microphone hears a voice, or that is over. The service reports the words much later. */
         fun voice(on: Boolean) = tell("voice") { put("on", on) }
-        fun hands(id: String, text: String) = event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text))))
+        fun hands(id: String, text: String, from: Int = turn) = event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text)).put("user_bidi_turn_id", "turn$from")))
         fun cut() { to.close(); from.close() }
 
         fun start() {
@@ -132,10 +135,16 @@ class WristTest {
 
     /** What someone says that asks for nothing. Everything else here is for the phone side. */
     private val chatter = setOf("great", "thanks")
+    /** The sorter has no word for this one, so only its handover starts it. */
+    @Volatile private var unsorted = ""
     private fun fake(briefing: String, role: Role): ServerChat = object : ServerChat("", "", "test", briefing, role) {
         override fun send(body: JSONObject, wanted: ServerChat.Call): JSONObject {
-            if (role === Role.SORT) return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content",
-                if (body.getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content").getJSONObject(0).getString("text").substringAfter("The user says: ").substringBefore("\n") in chatter) "TALK" else "PHONE"))))
+            if (role === Role.SORT) {
+                val text = body.getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content").getJSONObject(0).getString("text")
+                val sentence = text.substringAfter("The user says: ").substringBefore("\n")
+                if (sentence == unsorted) throw IOException()
+                return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", if (sentence in chatter) "TALK" else "PHONE"))))
+            }
             asked.add(body.toString())
             val messages = body.getJSONArray("messages")
             pictures.add("image_url" in messages.getJSONObject(messages.length() - 1).toString())
@@ -429,6 +438,49 @@ class WristTest {
         settled()
         assertTrue("$acts", acts.isEmpty())
     }
+
+    /** Nobody could sort the sentence, and GPT-Live hands it over long after it. By then the phone is open. */
+    @Test fun aLateRequestFromALockedPhoneSeesAndOpensNothing() {
+        open()
+        unsorted = "what is on my screen"
+        watch.user(unsorted)
+        waitFor("the beginning") { SkydiveForeground.active?.bornAway == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        next("open_app" to """{"name":"Google Maps"}""")
+        watch.hands("d1", "Look at the screen and open Google Maps")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertFalse("A picture for the old request", pictures.any { it })
+        assertTrue("$acts", acts.isEmpty())
+        // The next sentence is from an open phone, and it is a task of its own.
+        next("reply" to """{"text":"Hello."}""")
+        watch.user("hello there")
+        says("Hello.")
+        assertEquals(false, SkydiveForeground.active?.bornAway)
+        assertTrue("$pictures", pictures.last())
+    }
+
+    /** The rest of a request from a locked phone goes on by itself after the yes. The user unlocked the phone, but did not ask again. */
+    private fun textAndThenMaps(yes: () -> Unit) {
+        open()
+        next("plan" to """{"parts":["text Dana","open Google Maps"]}""", "sms" to """{"who":"Dana","message":"I'm late"}""")
+        watch.user("text Dana I'm late, then open Google Maps")
+        watch.hands("d1", "Text Dana that the user is late, then open Google Maps")
+        waitFor("the question on the watch") { watch.card != null }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        next("open_app" to """{"name":"Google Maps"}""")
+        yes()
+        waitFor("the text") { acts.isNotEmpty() }
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertFalse("A picture for the old request", pictures.any { it })
+    }
+    @Test fun aSpokenYesDoesNotOpenTheScreenForTheRest() = textAndThenMaps { watch.user("yes") }
+    @Test fun aTappedYesDoesNotOpenTheScreenForTheRest() = textAndThenMaps { watch.tell("answer") { put("card", watch.card!!.getInt("id")).put("yes", true) } }
 
     /** The user said yes to a text, and a text needs no screen. */
     @Test fun aLockRightAfterTheYesKeepsTheText() {

@@ -120,7 +120,8 @@
     </plurals>
     <string name="settings_hint">Or tell Halo: “Make your pointer Comet.”</string>
     <string name="reset">Reset Halo</string>
-    <string name="reset_help">Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You sign in and allow access again. This can’t be undone. It doesn’t delete what your Halo user has in the cloud. For that, choose Delete my Halo user first.</string>
+    <string name="reset_help">Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You sign in and allow access again. This can’t be undone.</string>
+    <string name="reset_user">It doesn’t delete what your Halo user has in the cloud. For that, choose Delete my Halo user first.</string>
     <string name="reset_erase">Erase everything</string>
     <string name="reset_setup">Run setup again</string>
     <string name="sign_out">Sign out</string>
