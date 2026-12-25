@@ -79,6 +79,8 @@ class ConversationTest {
     private val phoneSide = Side()
     private val talkSide = Side()
     private val sortSide = Side()
+    /** What goes on without a session. */
+    private val backSide = Side()
     /** What the sorter says about a sentence. */
     @Volatile private var sorts: (String) -> String = { "PHONE" }
     private val asked get() = phoneSide.asked
@@ -151,6 +153,7 @@ class ConversationTest {
             Role.PHONE -> phoneSide
             Role.TALK -> talkSide
             Role.SORT -> sortSide
+            Role.BACK -> backSide
             else -> throw IllegalArgumentException("A side that these tests don't know")
         }
         return object : ServerChat(address, key, model, briefing, role) {
@@ -185,6 +188,7 @@ class ConversationTest {
         talkBefore = look.getString("talk", null)
         look.edit().remove("talk").remove("keep_talks").commit()
         Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
+        noTasks()
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
@@ -298,6 +302,7 @@ class ConversationTest {
         // A skipped test changed nothing, so there is nothing to put back.
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
+        noTasks()
         val gone = Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         Outside.now = Outside()
         look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
@@ -5452,6 +5457,90 @@ class ConversationTest {
         val lines = kept().single().lines
         assertTrue("$lines", lines.any { !it.you && it.text == "Rome is warm in" })
         assertFalse("$lines", lines.any { "good shoes" in it.text && "warm" in it.text })
+    }
+
+    // Tasks that go on without a session.
+
+    private val notes get() = context.getSystemService(android.app.NotificationManager::class.java)!!
+    private fun noTasks() {
+        TaskRun.tasks(context).delete(null)
+        context.getSystemService(android.app.job.JobScheduler::class.java)!!.cancelAll()
+        notes.cancelAll()
+    }
+    private fun task() = TaskRun.tasks(context).all().single()
+    private fun alone(text: String, vararg calls: Pair<String, String>, held: CountDownLatch? = null) = backSide.answers.add {
+        held?.await(20, TimeUnit.SECONDS)
+        (if (calls.isEmpty()) JSONObject("""{"choices":[{"message":{}}]}""") else answer(*calls))
+            .also { it.getJSONArray("choices").getJSONObject(0).getJSONObject("message").put("content", text) }
+    }
+    /** The user leaves the hotels to Halo, and the session ends by itself. */
+    private fun leavesTheHotels() {
+        say("Compare three hotels in Rome and let me know when you're done")
+        hears(Phrases.goesOnAlone.english)
+        over()
+    }
+
+    /** The session is over and another one runs, and the result still comes to the talk that it belongs to. */
+    @Test fun aTaskGoesOnAfterItsSession() {
+        val held = CountDownLatch(1)
+        alone("The second one is the best.", held = held)
+        leavesTheHotels()
+        waitFor("the task") { backSide.asked.size == 1 }
+        assertTrue(backSide.asked.last(), backSide.asked.last().endsWith("Compare three hotels in Rome"))
+        assertEquals(Tasks.State.RUNNING, task().state)
+        said.clear()
+        start()
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        held.countDown()
+        waitFor("the result") { kept().singleOrNull()?.lines?.lastOrNull()?.text == "The second one is the best." }
+        waitFor("its state") { task().run { state == Tasks.State.COMPLETED && told } }
+        waitFor("the notification") { notes.activeNotifications.any { it.tag == "task" && "The second one" in "${it.notification.extras.getCharSequence("android.text")}" } }
+        // It says nothing into the other talk.
+        assertTrue("$said", said.none { "second one" in it })
+        assertTrue(kept().single().outside)
+    }
+
+    /** Without the user, Halo touches, calls and sends nothing. */
+    @Test fun aTaskThatNeedsThePhoneWaitsForTheUser() {
+        alone("", "use_phone" to """{"change":false}""")
+        leavesTheHotels()
+        waitFor("the task to wait") { task().run { state == Tasks.State.WAITING && told } }
+        assertEquals(context.getString(R.string.task_needs_you), kept().single().lines.last().text)
+        waitFor("the notification") { notes.activeNotifications.any { it.tag == "task" } }
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue(asked.isEmpty())
+    }
+
+    /** The connection breaks after the first step. Halo goes on after that step, and doesn't do it again. */
+    @Test fun aTaskGoesOnAfterItsLastStep() {
+        alone("", "past_talks" to """{"words":"hotels","day":""}""")
+        backSide.answers.add { throw IOException() }
+        leavesTheHotels()
+        waitFor("the break") { backSide.asked.size == 2 && task().state == Tasks.State.QUEUED }
+        assertTrue(kept().single().lines.none { !it.you && "best" in it.text })
+        alone("The second one is the best.")
+        driver.runOnMainSync { TaskRun.start(context) {} }
+        waitFor("the result") { task().state == Tasks.State.COMPLETED }
+        assertEquals(3, backSide.asked.size)
+        // It still has what it looked up.
+        assertEquals(1, backSide.requests.last().split("\"past_talks\",\"arguments\"").size - 1)
+        assertTrue(backSide.results.isNotEmpty())
+    }
+
+    /** Nothing comes back once the user deleted the talk. */
+    @Test fun aDeletedTalkEndsItsTask() {
+        val held = CountDownLatch(1)
+        alone("The second one is the best.", held = held)
+        leavesTheHotels()
+        waitFor("the task") { backSide.asked.size == 1 }
+        TaskRun.tasks(context).delete(null)
+        assertTrue(Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS))
+        held.countDown()
+        SystemClock.sleep(1_500)
+        assertTrue(kept().isEmpty() && TaskRun.tasks(context).all().isEmpty())
+        assertTrue(notes.activeNotifications.none { it.tag == "task" })
     }
 
     @Test fun aJobAloneIsNotKept() {
