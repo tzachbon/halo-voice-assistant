@@ -193,6 +193,7 @@ class ConversationTest {
                     return true
                 }
                 override val reading get() = turns!!.busy
+                override val overdue get() = turns!!.overdue
                 override fun cut() = turns!!.cut()
                 override fun close() { hearing = null }
             } },

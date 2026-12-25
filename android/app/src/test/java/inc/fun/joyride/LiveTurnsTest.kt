@@ -398,8 +398,9 @@ class LiveTurnsTest {
         var now = 0L
         var sent = 0
         private var clock = listOf<Pair<Long, () -> Unit>>()
+        private val unreported = Unreported({ now }, { live.overdue })
         private val actions = SpokenActions({ now }, { at, run -> clock = clock + (at to run) }, {}, { _, told -> told(true) }, { false }, Phrases.notAnnounced,
-            { if (live.overdue) Unreported.PAUSE_MS else 0L })
+            { due -> unreported.left(due) })
         val waits get() = actions.pending
         // Only "thanks" lets it go on. Any other words cancel it, and so does nothing at all.
         val live: LiveTurns = LiveTurns({ false }, { actions.pending }, Consent::closes, { _, own -> if (own != "thanks") actions.cancel(); actions.talking(false) }, {},
@@ -489,6 +490,15 @@ class LiveTurnsTest {
             handover("e$i", "a$i", words)
             assertEquals(listOf(words to ""), work)
         }
+    }
+
+    @Test fun aDrawingBeforeItsTurnBeginsOnce() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) }, sent::add, { _, _ -> }, {}, { null }, {}) {}
+        fun turn(what: String, text: String) = live.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", "a").put("transcript", text)))
+        live.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d").put("user_bidi_turn_id", "a").put("content", LiveTurns.content("Draw a horse"))))
+        turn("turn.created", "")
+        turn("turn.done", "draw a horse")
+        assertEquals(listOf("Draw a horse" to ""), work)
     }
 
     /** "Yes" began before the question was open, so it is no answer to it. The card needs a tap then. */
@@ -752,7 +762,9 @@ class LiveTurnsTest {
         turn("turn.done", "t2", "hm")
         handover("d1", "t1", "Copy the oven times")
         handover("d2", "t1", "Text Dana that the user is late")
-        assertEquals(listOf("Copy the oven times" to "", "Text Dana that the user is late" to ""), work)
+        assertEquals(listOf("", ""), work.map { it.second })
+        // The model learns what began already, because the voice can also say the first half again in other words.
+        assertTrue("$work", work.size == 2 && work[1].first.startsWith("Text Dana that the user is late\n") && "\n- Copy the oven times\n" in work[1].first)
     }
 
     /** Halo works, and "no" is reported only while the user already says what they want instead. That must not get lost. */

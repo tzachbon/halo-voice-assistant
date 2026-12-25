@@ -157,6 +157,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         return true
     }
     override val reading get() = turns.busy
+    override val overdue get() = turns.overdue
     override fun cut() {
         turns.cut()
         update()
