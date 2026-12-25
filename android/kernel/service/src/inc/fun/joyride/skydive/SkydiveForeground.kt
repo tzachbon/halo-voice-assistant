@@ -252,6 +252,9 @@ class SkydiveForeground : android.app.Service() {
     /** The last of Halo's own lines, so a server knows what the user is answering. */
     internal var told = ""
 
+    /** Whether Halo just asked what to write, so the next words can be a message. */
+    internal val dictating get() = Phrases.whatMessage.let { told == it.english || told == it.hebrew }
+
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
     internal val asking get() = confirmation.waiting
@@ -265,7 +268,7 @@ class SkydiveForeground : android.app.Service() {
     // Whatever is announced while they still talk is cancelled in the same way.
     private val unheard = object : Runnable {
         override fun run() {
-            if (spoken.pending) cancel()
+            if (spoken.pending) cancel(stopped = false)
             main.postDelayed(this, UNHEARD_MS)
         }
     }
@@ -311,7 +314,13 @@ class SkydiveForeground : android.app.Service() {
         leaving = true
         if (card != null) answer(Card.Answer.NO)
         if (!keep && (spoken.pending || looking > 0)) cancel()
-        spoken.afterwards(sent = keep) { main.postDelayed({ if (leaving) end() }, peer?.linger ?: 0L) }
+        finish(keep)
+    }
+    private fun finish(keep: Boolean) {
+        spoken.afterwards(sent = keep) {
+            // The user can still say something else. Then it depends on what that is.
+            main.postDelayed({ if (leaving) if (spoken.unsettled) finish(keep) else end() }, peer?.linger ?: 0L)
+        }
     }
 
     /** Halo could not hear an answer. A later yes could be about something else, so only a tap counts from here. Silence leaves a card as it is. */
@@ -381,16 +390,19 @@ class SkydiveForeground : android.app.Service() {
         return old
     }
 
+    /** Nobody needs the rest of the question. An announcement that is being read instead has nothing to do with this. */
+    internal fun cutQuestion() {
+        if (reading == null) return
+        reading = null
+        speech?.hush()
+        peer?.cut()
+    }
+
     private fun answer(how: Card.Answer) {
         val old = closeCard() ?: return
         Diary.note("card ${how.name.lowercase()}")
         confirmation.drop()
-        // An announcement that is being read instead has nothing to do with this.
-        if (reading != null) {
-            reading = null
-            speech?.hush()
-            peer?.cut()
-        }
+        cutQuestion()
         if (how == Card.Answer.YES || how == Card.Answer.NO) peer?.note("The user tapped ${how.name.lowercase()} on the card. Say nothing about it.")
         old.answered(how)
     }
@@ -707,21 +719,21 @@ class SkydiveForeground : android.app.Service() {
         if (card != null) answer(Card.Answer.NO) else if (spoken.pending) cancel() else end()
     }
 
-    /** Ends what is about to happen, and all that could still come from it. */
-    private fun cancel() {
+    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. */
+    private fun cancel(stopped: Boolean = true) {
         peer?.halt()
         agreed = ""
         closeCard()
         carrying = false
         spoken.cancel()
         confirmation.drop()
-        round++
+        if (stopped) round++
         // This one replaces the announcement that is still being read.
         told = shown(Phrases.cancelled)
         spoken.urgent { utter(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
         // Last, because this lets go of what waited for those sentences.
-        peer?.forget()
+        if (stopped) peer?.forget()
     }
 
     /** The user says goodbye, so what still waits to be said is dropped. */
@@ -819,7 +831,7 @@ class SkydiveForeground : android.app.Service() {
     private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (!toCall || person.close || request == null || marked || !Consent.plainCall(command.target, request.said)) {
+        if (!toCall || person.close || request == null || marked || turn.doubted || !Consent.plainCall(command.target, request.said)) {
             confirm(command, person, turn)
             return done(false)
         }
@@ -851,8 +863,8 @@ class SkydiveForeground : android.app.Service() {
         // The same person in another spelling or language is still a repeat.
         val key = PhoneCommand(command.verb, person.number, command.text)
         when (command.verb) {
-            // Something can come from outside while this is read aloud. Then nothing goes out before a yes.
-            "call" -> spoken.add(key, Phrases.calling(person.name), { (asked || !marked).also { if (!it) confirm(command, person, turn) } }) {
+            // Something can come from outside while this is read aloud, or a sentence that nobody could sort. Then nothing goes out before a yes.
+            "call" -> spoken.add(key, Phrases.calling(person.name), { (asked || !marked && !turn.doubted).also { if (!it) confirm(command, person, turn) } }) {
                 // The call needs the microphone.
                 if (actions.call(person.number)) end() else say(Phrases.callFailed, keep = true)
             }

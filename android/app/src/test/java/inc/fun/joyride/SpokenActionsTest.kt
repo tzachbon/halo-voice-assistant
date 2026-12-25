@@ -189,6 +189,21 @@ class SpokenActionsTest {
         assertEquals("now", log.last())
     }
 
+    /** "Bye", and right after it something else. Halo must not end before it knows what that was. */
+    @Test fun aGoodbyeWaitsForWhatIsSaidAfterIt() {
+        val more = actions.talking()
+        actions.afterwards { log.add("bye") }
+        assertTrue(log.isEmpty())
+        // It was only "take care".
+        more()
+        assertEquals(listOf("bye"), log)
+        val request = actions.talking()
+        actions.afterwards { log.add("again") }
+        actions.stay()
+        request()
+        assertEquals(listOf("bye"), log)
+    }
+
     @Test fun afterAStopNothingThatWaitedIsSaid() {
         actions.result { log.add("opening"); speaking = true }
         actions.reply("text") { log.add("answer") }

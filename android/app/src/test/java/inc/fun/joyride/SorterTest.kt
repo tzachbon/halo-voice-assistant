@@ -113,6 +113,36 @@ class SorterTest {
     }
 
     /** The job that was running when the user began has ended meanwhile. */
+    /** "Call Dana", then "Robert instead", and nobody knows what that was. Then the call has to ask first. */
+    @Test fun aSentenceThatNobodySortedPutsTheJobInDoubt() {
+        for (fails in listOf<() -> Unit>({ asked.last().answer(null) }, { asked.last().answer("hello") }, { advance(5_000) })) {
+            reset()
+            val turn = job("call Dana").request.turn
+            // Before this sentence stops holding back the call.
+            var inTime = false
+            Turn("t${++count}", round, false, null, running, sorter.newest) { inTime = turn.doubted }.also { sorter.began() }.ends("Robert instead")
+            fails()
+            assertTrue(inTime)
+            assertTrue(started.isEmpty())
+        }
+        // It belongs to the job that the sentence before it became.
+        reset()
+        says("call Dana")
+        val second = begins()
+        asked.last().answer("PHONE")
+        second.ends("Robert instead")
+        asked.last().answer(null)
+        assertTrue(started.single().turn.doubted)
+        // Whatever is known leaves no doubt.
+        for (word in listOf("TALK", "ASK", "PHONE", "CHANGE")) {
+            reset()
+            val turn = job("call Dana").request.turn
+            says("how are you")
+            asked.last().answer(word)
+            assertFalse(word, turn.doubted)
+        }
+    }
+
     @Test fun aHandoverAfterItsJobEndedIsNoCorrection() {
         job("call Dana")
         val turn = says("Robert instead")

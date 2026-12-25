@@ -107,7 +107,7 @@ internal object Consent {
     private const val STOP = "stop|cancel|never ?mind|forget it|עצור|עצרי|תעצור|תעצרי|בטל|בטלי|תבטל|תבטלי|תפסיק|תפסיקי|עזוב|עזבי|תעזוב|תעזבי"
     // These can also take back what was said before them.
     private const val BACK = "no|wait|actually|sorry|לא|רגע|בעצם|סליחה"
-    private const val FILLER = "$BACK|nope|please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|i said|thanks|thank you|can you|could you|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן"
+    private const val FILLER = "$BACK|nope|please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
     private val first = "^(?:(?:$FILLER) )*(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
     // Some words are in both lists. Without "*+", a long row of them would be tried in every combination.
     private val rest = "(?: (?:$FILLER|${(no + extra).joinToString("|")})(?= |$))*+$"
@@ -115,13 +115,16 @@ internal object Consent {
     private val stopOnly = Regex(first + rest)
     // Alone these take something back too, unlike a no, which can answer a question.
     private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|רגע)$rest")
+    // "Don't!" too, but "don't stop" and "don't wait" mean the opposite, so only these may follow.
+    private const val NOT = "(?:dont|don t|do not|אל)(?: (?:no|please|halo|ok|okay|thanks|thank you|now|right now|actually|sorry|בבקשה|תודה|עכשיו|הלו)(?= |$))*+$"
+    private val dont = Regex("^(?:(?:$FILLER) )*$NOT|(?:^| )(?:$BACK) (?:(?:$FILLER) )*$NOT")
     private val stopLast = Regex("(?:^| )(?:$BACK) (?:(?:$FILLER) )*(?:$STOP)$rest")
 
     /** Whether [speech] ends what Halo is doing: "stop", "don't call Dana, text her" or "call Dana, no, stop". A no alone can answer something else. */
-    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) }
+    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
 
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
-    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) }
+    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
 
     // Nothing but these, because such a sentence is not sorted.
     private val on = Regex("(?:go on|go ahead|keep going|carry on|continue|yes|yeah|yep|ok|okay|sure|please|m+ ?hm+|mhm|hm+|mm+|uh huh|" +

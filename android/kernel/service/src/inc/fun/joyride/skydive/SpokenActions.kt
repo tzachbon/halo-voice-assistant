@@ -248,7 +248,7 @@ internal class SpokenActions(
     }
     private var last: (() -> Unit)? = null
 
-    /** Runs [then] once nothing is waiting or being read. With [sent], also not before the results of messages are known. */
+    /** Runs [then] once nothing is waiting or being read, and Halo knows what the user said last. With [sent], also not before the results of messages are known. */
     fun afterwards(sent: Boolean = true, then: () -> Unit) {
         if (!sent) results.clear()
         last = then
@@ -258,7 +258,7 @@ internal class SpokenActions(
     /** Forgets what [afterwards] was going to run. */
     fun stay() { last = null }
 
-    private fun settle() { if (!pending && results.isEmpty() && held.isEmpty() && answer == null && !speaking()) last.also { last = null }?.invoke() }
+    private fun settle() { if (!pending && !unsettled && results.isEmpty() && held.isEmpty() && answer == null && !speaking()) last.also { last = null }?.invoke() }
 
     private fun resume() {
         // The user has something else to decide now.

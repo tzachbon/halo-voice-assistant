@@ -526,7 +526,12 @@ class ConversationTest {
 
     /** The sentence of the user that is newest. GPT-Live names it in a handover. */
     @Volatile private var turn = 0
-    private fun begins() = turns!!.event(JSONObject().put("type", "turn.created").put("turn", JSONObject().put("id", "turn${++turn}").put("role", "user")))
+    /** GPT-Live reports words as they come. The first one arrives just before the sentence. */
+    private fun word(text: String) = turns!!.event(JSONObject().put("type", "input_transcript.added").put("item", JSONObject().put("text", text)))
+    private fun begins() {
+        word(" So")
+        turns!!.event(JSONObject().put("type", "turn.created").put("turn", JSONObject().put("id", "turn${++turn}").put("role", "user")))
+    }
     private fun ends(text: String) =
         turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", "turn$turn").put("role", "user").put("transcript", text)))
     private fun user(text: String) {
@@ -1076,6 +1081,104 @@ class ConversationTest {
             assertNotNull(SkydiveForeground.active)
         }
         lookup = null
+    }
+
+    /** The sorter is down, and the voice model hands nothing over. The words could have been a correction. */
+    @Test fun liveACallAsksFirstAfterWordsThatNobodySorted() {
+        val held = CountDownLatch(1).also { lookup = it }
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        waitFor("the lookup") { lookups > 0 }
+        sorts = { throw IOException() }
+        user("Robert instead")
+        waitFor("the sorter") { sortSide.asked.size == 2 }
+        SystemClock.sleep(500)
+        held.countDown()
+        hears("Should I call Dana Levi?")
+        shows()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertFalse("$said", "Calling Dana Levi" in said)
+        user("yes")
+        over()
+        assertEquals(listOf("call 0501111111"), acts.toList())
+    }
+
+    /** The conversation side needs the phone while a card is open. The user hears that the card is gone, and a later yes sends nothing. */
+    @Test fun liveARequestThatReplacesACardSaysSo() {
+        sorts = { if (it.endsWith("?")) "ASK" else if (it == "yes") "TALK" else "PHONE" }
+        val held = CountDownLatch(1)
+        talks("", "use_phone" to """{"change":false}""", held = held)
+        user("Is there milk on my list?")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        liveTextDana()
+        shows()
+        next("done" to "{}")
+        held.countDown()
+        hears("Cancelled.")
+        gone()
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "Is there milk on my list?" in asked.last() && "already cancelled" in asked.last())
+        user("yes")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Halo gives up the call after 10 seconds of talking, and still does what the sentence was about. */
+    @Test fun liveALongSentenceOverACallIsStillHeard() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        hears("Calling Dana Levi")
+        driver.runOnMainSync { begins() }
+        repeat(6) {
+            SystemClock.sleep(2_000)
+            driver.runOnMainSync { word(" and") }
+        }
+        hears("Cancelled.")
+        next("done" to "{}")
+        driver.runOnMainSync { ends("open the clock and then the calendar and then show me the weather") }
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "open the clock" in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Halo is about to end, and does not know yet what the user said after the goodbye. */
+    @Test fun liveARequestAfterAGoodbyeKeepsHaloOpen() {
+        sorts = { SystemClock.sleep(4_000); if (it == "take care") "TALK" else "PHONE" }
+        next("done" to "{}")
+        user("bye")
+        user("open the clock")
+        waitFor("the request") { asked.size == 1 }
+        settled()
+        assertNotNull(SkydiveForeground.active)
+        user("bye")
+        user("take care")
+        over()
+        assertEquals(1, asked.size)
+    }
+
+    /** Halo asked for the words, so they are no order. */
+    @Test fun liveAMessageCanBeginWithStop() {
+        next("sms" to """{"who":"Dana","message":""}""")
+        user("text Dana")
+        hears(Phrases.whatMessage.english)
+        next("sms" to """{"who":"Dana","message":"Stop by the store"}""")
+        user("Stop by the store")
+        hears("A text to Dana Levi: Stop by the store. Should I send it?")
+        assertFalse("$said", "Cancelled." in said)
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        user("no")
+        hears("Cancelled.")
+        said.clear()
+        next("sms" to """{"who":"Dana","message":""}""")
+        user("text Dana")
+        hears(Phrases.whatMessage.english)
+        // A stop alone still is one.
+        user("never mind")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** Any words are an answer while Halo asks whether to go on, also ones that the sorter takes for small talk. */
@@ -1927,7 +2030,7 @@ class ConversationTest {
 
     /** The contact is still being looked up, and the voice model hands nothing over for the stop. */
     @Test fun liveAStopDuringAContactLookupCallsNobody() {
-        val used = listOf("stop", "no, cancel that", "never mind", "please don't send it", "call Dana, no, stop", "open the clock, actually never mind", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")
+        val used = listOf("stop", "um, stop", "no, don't", "no, cancel that", "never mind", "please don't send it", "call Dana, no, stop", "open the clock, actually never mind", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")
         // More follows the stop, so the server hears these too.
         val more = listOf("cancel the call", "stop calling Dana", "תבטלי את השיחה")
         for ((i, stop) in (used + more).withIndex()) {

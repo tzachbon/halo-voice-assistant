@@ -23,6 +23,8 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     val leave: () -> Unit = {}) {
     /** Whether the voice model waits for something from Halo. */
     var handed = false
+    /** The user said something after it that nobody could sort. It can have been a correction, so a call asks first. */
+    var doubted = false
     /** What Halo began to do for these words. */
     var became: Job? = null
 

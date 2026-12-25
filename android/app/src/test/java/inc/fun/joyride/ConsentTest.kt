@@ -109,10 +109,16 @@ class ConsentTest {
         // They stop only when nothing else is said.
         for (hold in listOf("wait", "hold on", "no, wait", "wait, wait", "רגע", "לא, רגע")) assertTrue(hold, Consent.halts(hold) && Consent.onlyHalts(hold))
         for (other in listOf("I can't wait", "wait, what is the capital of Peru?", "how long do I wait?", "wait for me")) assertFalse(other, Consent.halts(other))
+        // People don't begin with the word itself.
+        for (stop in listOf("um, stop", "uh, stop", "alright, stop", "all right, stop", "so stop", "now stop", "you can stop", "you can stop now", "don't!", "no, don't", "please don't", "um, don't", "don't, please",
+            "call Dana, no, don't", "call Dana, um, actually don't", "אמ, עצור", "טוב, עזבי", "אז תפסיק", "לא, אל")) assertTrue(stop, Consent.halts(stop) && Consent.onlyHalts(stop))
+        for (other in listOf("I don't", "no, I don't", "don't forget it", "don't wait", "no, don't wait", "don't hold on", "don't stop", "so don't stop", "no, don't stop now", "don't worry", "don't you", "um, no", "you can", "so, what now?", "and you?", "right", "אל תשכח", "לא, אל תפסיק", "אז מה עכשיו"))
+            assertFalse(other, Consent.halts(other))
         // Also quickly.
         val row = "no please ".repeat(200)
         assertTrue(Consent.onlyHalts("stop $row"))
         assertFalse(Consent.onlyHalts("stop $row Robert") || Consent.halts("$row Robert"))
+        assertFalse(Consent.halts("so um and now ".repeat(200) + "Robert") || Consent.halts("no don't " + "right now ".repeat(200) + "Robert"))
     }
 
     /** Such a sentence is not sorted, so nothing else may be in it. */

@@ -308,7 +308,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The same goes for one that the conversation side handed over.
         val fresh = !request.moved && (!live || request.lane == null)
         val closing = fresh && Consent.closes(said)
-        val stop = fresh && !closing && Consent.halts(said)
+        // "Stop by the store" can be what the message says.
+        val stop = fresh && !closing && Consent.halts(said) && (Consent.onlyHalts(said) || !owner.dictating)
         if (!closing && !stop && old(request)) {
             mark("that began before a stop")
             // It could still have been a no to something newer.
@@ -327,6 +328,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = known?.line ?: owner.told
         owner.told = ""
+        // It takes the place of a question that the user may just be answering, so they have to hear that.
+        val replaces = !fresh && owner.carding && (paused.isEmpty() || request.moved)
         // A stop also ends the task that was paused, and what the conversation side hands over is no answer to its card.
         val unfinished = if (stop || request.moved || !owner.carding) "" else paused
         paused = ""
@@ -334,6 +337,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val open = owner.question()
+        if (replaces) owner.cutQuestion()
         // A stop is no answer to it, and neither is anything that began under another question or had to be sorted.
         val question = open.takeIf { fresh && !stop && request.turn.answers(it) }
         val first = early
@@ -343,14 +347,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
-        if (halted) owner.cancelPending()
+        if (halted) owner.cancelPending() else if (replaces) owner.tell(Phrases.cancelled)
         // What is left of the sentence after that is a new request.
         val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said, request.moved) else request
         if (fresh) owner.rested()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
         val asks = !closing && !request.late && !(stop && Consent.onlyHalts(said)) && !(halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) &&
             !(question != null && (question.refused(said) || question.agreed(request)))
-        val cancelled = stop || halted || known?.cancelled == true
+        val cancelled = stop || halted || replaces || known?.cancelled == true
         if (asks && live && request.lane == null && unfinished.isEmpty()) {
             // Nothing may come of it, so the user hears that nothing was sent.
             if (question != null) owner.tell(Phrases.cancelled)
