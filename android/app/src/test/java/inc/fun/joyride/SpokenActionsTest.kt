@@ -459,8 +459,11 @@ class SpokenActionsTest {
         assertFalse(old.first())
         old.second(true)
         assertEquals(listOf("say one"), log)
-        advance(SpokenActions.CANCEL_MS)
-        assertNotSame(old, checks.last())
+        // Those words still have to be heard, and then the user has the whole time again.
+        advance(LiveTurns.TAIL_MS + SpokenActions.CANCEL_MS - 1)
+        assertEquals(1, checks.size)
+        advance(1)
+        assertEquals(2, checks.size)
         checks.last().second(true)
         assertEquals(listOf("say one", "did one"), log)
     }
