@@ -43,6 +43,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         val steps = try { read(plan, seen?.list) } catch (e: IllegalArgumentException) { return "failed, ${e.message}" to "" }
         // A sound that is over again counts as well.
         val before = owner.talked
+        // Another app can come to the front already during the first look.
+        app = if (fresh) ax.target()?.app else null
         // As long as nothing has acted, everything has to be as the model saw it.
         val list = seen?.list?.takeIf { fresh }
         val aim = list?.let { steps.first().run { item ?: named(it).singleOrNull() } }
@@ -54,7 +56,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         val saw = if (list == null) emptyList() else steps.mapNotNull { it.item } + listOfNotNull(aim)
         for ((i, step) in steps.withIndex()) {
             if (i > 0) delay(pause)
-            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), steps.getOrNull(i - 1)?.act) { spoke() || owner.talked != before }.run()
+            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
             if (outcome == DONE) continue
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
             return if (outcome == STOPPED || outcome == CARD) STOPPED to reason else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
@@ -62,7 +64,10 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         return DONE to ""
     }
 
-    /** [aim] is the thing in the model's list that the first step is about, and [saw] is what the plan knows from that list. [last] is the step before. */
+    /**
+     * [aim] is the thing in the model's list that the first step is about, and [saw] is what the plan knows from that list.
+     * [last] is the step before, and what this answer did before the plan counts as a tap.
+     */
     private inner class One(private val step: Step, private val seen: ServerModel.Picture?, private val aim: Item?, private val saw: List<Item>,
         private val last: String?, private val talking: () -> Boolean) {
         /** What the first look found, and in which list. A later look must not take something else for it. */
@@ -200,7 +205,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val button = glance.buttons.first()
             if (if (thing.role == ScreenList.FIELD) button != null else button == null || button.window != now.window || button.label != thing.label ||
                     button.spot.run { Spot(left, top, right, bottom) } != thing.spot) return no(COVERED)
-            if (!confirms(thing.label)) return true
+            // A longer second line must not hide what the button says.
+            if (!confirms(thing.label) && !confirms(thing.title)) return true
             val known = seen?.list ?: return never("you got no list of this page, so tap that by its point")
             // The same button again can mean that the next page is still loading.
             if (!now.seen(known, SystemClock.uptimeMillis() - seen.at) || pressed.any { (old, from) -> now.again(old, from) === thing }) return never("look at this page first")

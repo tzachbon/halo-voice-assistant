@@ -135,6 +135,8 @@ class ScreenListTest {
         val before = page(field, menu, words = listOf(word("Menu", 0, x = 200), word("Milk", 0, x = 400)))
         assertSame(field, page(field, words = listOf(word("Milk", 0, x = 400))).again(field, before))
         assertNull(page(field, words = listOf(word("Beer", 0, x = 400))).again(field, before))
+        // The same button with another name is a row that the app uses again.
+        assertNull(page(field, item("button", "Beer", 0, key = menu.key), words = listOf(word("Beer", 0, x = 200), word("Milk", 0, x = 400))).again(field, before))
         // For a button, everything beside it counts.
         assertNull(page(item("button", "Done", 0, x = 0, key = 1), words = emptyList()).again(item("button", "Done", 0, x = 0, key = 1),
             page(item("button", "Done", 0, x = 0, key = 1), menu, words = listOf(word("Menu", 0, x = 200)))))

@@ -1842,6 +1842,23 @@ class ConversationTest {
         }
     }
 
+    /** The second line makes the name longer. */
+    @Test fun aContinueWithASecondLineOnAnUnseenPageWaitsForALook() {
+        fill {
+            button("Open") {
+                page.removeAllViews()
+                page.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    words("Agree and continue")
+                    words("By continuing you accept all of the terms")
+                    setOnClickListener { pressed.add("agreed") }
+                })
+            }
+        }
+        assertEquals("skipped at step 2 of 2: $unseen", plan { listOf(find("Open"), find("Agree and continue")) })
+        assertEquals(listOf("Open"), pressed.toList())
+    }
+
     /** Only the question tells the two pages apart. */
     @Test fun theNextPageOfAWizardIsUnseen() {
         lateinit var question: android.widget.TextView
@@ -1975,6 +1992,7 @@ class ConversationTest {
     private fun LinearLayout.preference(): android.widget.Switch {
         val switch = android.widget.Switch(context).apply { isClickable = false; isFocusable = false }
         addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             words("Bluetooth")
             words("Dana's headphones")
             addView(switch)
@@ -1987,7 +2005,7 @@ class ConversationTest {
         fill { switch = preference() }
         assertEquals("done", plan { listOf(find("Bluetooth")) })
         assertEquals(listOf("Bluetooth"), pressed.toList())
-        assertTrue(list(bodies[bodies.size - 2]), "\"Bluetooth Dana's headphones\" off" in list(bodies[bodies.size - 2]))
+        assertTrue(list(bodies.first()), "\"Bluetooth Dana's headphones\" off" in list(bodies.first()))
         driver.runOnMainSync { assertTrue(switch.isChecked) }
     }
     @Test fun aRowWhoseSwitchWasTurnedMeanwhileStays() {

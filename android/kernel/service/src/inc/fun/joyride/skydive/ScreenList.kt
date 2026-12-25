@@ -85,6 +85,10 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     private fun about(item: Item) = row(item).filterNot { word ->
         item.role == FIELD && items.any { it.role != LIST && it.role != FIELD && it.key !in item.around && it.spot.contains(word.spot) }
     }.joinToString("\n") { it.text }
+    /** Whether a thing beside this field says something else than in [from]. Then the app uses the whole row for something new. */
+    private fun renamed(field: Item, from: ScreenList) = items.any { now ->
+        now.role != LIST && now.key != field.key && field.spot.y in now.spot.top until now.spot.bottom && from.items.any { it.key == now.key && clean(it.label) != clean(now.label) }
+    }
     /** The nearest text at the same height, and the name of a whole box or page only when there is no other. */
     private fun beside(item: Item) = row(item)
         .filter { it.sent && !item.spot.contains(it.spot) && plain(it.text).let { text -> text.isNotEmpty() && text != plain(item.label) } }
@@ -109,7 +113,7 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
         if (window != from.window) return null
         fun ScreenList.like() = all.filter { it.role == old.role && clean(it.label) == clean(old.label) &&
             // Scrolling changes what stands beside a list.
-            (old.role == LIST || Texts.alike(from.about(old), about(it), made - from.made)) }
+            (old.role == LIST || Texts.alike(from.about(old), about(it), made - from.made)) && (old.role != FIELD || !renamed(it, from)) }
         val now = like()
         if (clean(old.label).isEmpty() || now.size > 1 || from.like().size > 1) return now.singleOrNull { it.key == old.key && it.spot == old.spot }
         return now.singleOrNull()?.takeIf { old.role != LIST || it.key == old.key }
