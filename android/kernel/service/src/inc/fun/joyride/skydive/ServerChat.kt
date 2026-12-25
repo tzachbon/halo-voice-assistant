@@ -153,18 +153,23 @@ internal open class ServerChat(private val address: String, private val key: Str
 
     /** Blocks. Sends nothing once [wanted] is false. Android keeps the connection open between requests. */
     open fun send(body: JSONObject, wanted: Request): JSONObject {
+        var broke = false
         try {
             val answer = post(body, wanted)
             val choice = answer.optJSONArray("choices")?.optJSONObject(0)
             val empty = choice?.optJSONObject("message")?.let { it.isNull("tool_calls") && it.isNull("content") && it.isNull("refusal") } == true
             // A thinking model can use up the limit before it answers, and some servers can't stream actions. What began must not run twice.
             if (plain || wanted.begun || choice?.optString("finish_reason") != "length" && !empty) return answer
-        } catch (e: Refused) { if (e.status !in listOf(400, 422) || plain) throw e }
+        } catch (e: Refused) {
+            broke = e.status >= 500
+            if (plain || wanted.begun || !broke && e.status !in listOf(400, 422)) throw e
+        }
         if (!wanted()) throw IOException()
-        plain = true
+        // A server that broke can also just be down for a moment. Only an answer shows that it was the stream.
+        if (!broke) plain = true
         EXTRAS.keys.forEach(body::remove)
         body.put("stream", false)
-        return post(body, wanted)
+        return post(body, wanted).also { plain = true }
     }
 
     internal open fun post(body: JSONObject, wanted: Request): JSONObject {
