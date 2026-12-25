@@ -31,9 +31,20 @@ class ObstacleTest {
         assertTrue(Obstacle.point(emptyList(), "Call", named = true))
     }
 
+    /** Nobody knows every way to say "delete", "post" and "book". So a word that Halo doesn't know means that the button can be the point. */
+    @Test fun aWordThatHaloDoesNotKnowLeavesItToTheUser() {
+        for ((request, label) in listOf("Open the last mail and get rid of it" to "Delete", "open the last mail get rid of it" to "Delete", "put this photo up" to "Post", "get me a slot" to "Confirm",
+            "text Dana I'm late and get rid of the mail" to "Delete", "text Dana I'm late. Get rid of the mail." to "Delete", "open the mail, get rid of it and text Dana I'm late" to "Delete",
+            "תשלח לדנה שאני מאחר ותיפטר מהמייל" to "מחק", "open the chat with Mom" to "Call", "show me the settings" to "Uninstall"))
+            assertTrue("$request $label", Obstacle.point(listOf(request), label, named = true))
+        assertTrue(Obstacle.point(listOf("text Dana I'm late", "and get rid of the mail"), "Delete", named = true))
+        // The button of the message itself still has the safer way.
+        assertFalse(Obstacle.point(listOf("open Texto, find the draft and text Dana I'm late"), "Send", named = true))
+    }
+
     @Test fun aButtonBesideTheTaskIsNotTheEnd() {
         for ((request, label) in listOf("text Dana I'm late" to "Call", "text Dana to call me" to "Call", "please send Dana a message that I'll be late" to "Send", "write to Dana that I pay tomorrow" to "Send",
-            "text Dana I'm late" to "", "can you tell Dana I'm late" to "Senden", "תשלח לדנה הודעה שאני מאחר" to "שלח", "open the chat with Mom" to "Call", "show me the settings" to "Uninstall"))
+            "text Dana I'm late" to "", "can you tell Dana I'm late" to "Senden", "תשלח לדנה הודעה שאני מאחר" to "שלח", "text Dana that the red one is the best" to "Call", "find it and read it" to "Delete", "open it" to "Uninstall"))
             assertFalse("$request $label", Obstacle.point(listOf(request), label, named = label != "Senden" && label.isNotEmpty()))
     }
 

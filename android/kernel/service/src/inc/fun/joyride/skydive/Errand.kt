@@ -139,7 +139,7 @@ internal class Errand {
     }
 
     /** Changes the part with this [number], as in [known]. Why it didn't, or null when it did. The reasons are logged, so none has words of a part. */
-    fun mark(number: Int, state: String): String? {
+    fun mark(number: Int, state: String, blind: Boolean = false): String? {
         val part = parts.getOrNull(number - 1)?.takeIf { it.state != State.DROPPED } ?: return "there is no such part on the list"
         if (part.state == State.DONE) return if (state == "done") null else "that part is done already"
         when (state) {
@@ -171,6 +171,9 @@ internal class Errand {
         proven = if (missed) false else if (read) true else if (acted) changed else proven && !used
         acted = false; read = false; missed = false; used = false
     }
+
+    /** Something that needs no picture worked, such as a saved note. It shows that one part is done. */
+    fun proved() {}
 
     /** An action was interrupted, so nobody knows whether it worked. */
     fun lost() { proven = false }

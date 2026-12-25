@@ -330,6 +330,28 @@ class ConversationTest {
         }
     }
 
+    /** A setting and a note that were really saved count as done without a picture that shows it. One that failed does not. */
+    @Test fun aSettingAndANoteProveThemselves() {
+        val memory = Memory(context)
+        val before = memory.notes
+        val pointer = Look(context).pointer
+        memory.notes = listOf("vegan")
+        try {
+            next("plan" to """{"parts":["the pointer","the other setting","the note"]}""", "change_setting" to """{"setting":"pointer","value":"arrow"}""")
+            next("mark" to """{"part":1,"state":"done"}""", "change_setting" to """{"setting":"wallpaper","value":"red"}""")
+            next("mark" to """{"part":2,"state":"done"}""", "remember" to """{"note":"likes tea"}""")
+            next("mark" to """{"part":3,"state":"done"}""", "mark" to """{"part":2,"state":"failed"}""", "reply" to """{"text":"The wallpaper is yours.","next":"done"}""")
+            say("make your pointer arrow, change the wallpaper and save that about the tea")
+            shows()
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            say("yes")
+            hears("The wallpaper is yours.")
+            assertEquals(listOf("vegan", "likes tea"), memory.notes)
+            for (part in listOf("1. the pointer (done)", "2. the other setting (now)", "3. the note (left)")) assertTrue("$part in ${asked.last()}", part in asked.last())
+            assertEquals("$asked", 4, asked.size)
+        } finally { memory.notes = before; Look(context).pointer = pointer }
+    }
+
     /** A list with a timer and an event is finished without a look at the screen, and the event is added once. */
     @Test fun aListGoesOnAfterAnEvent() {
         assumeTrue(TestCalendar.none(context))
@@ -4146,6 +4168,30 @@ class ConversationTest {
         touch("Send")
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** The arrow beside a refused button can send as well. No gesture that lifts on it may press it, and a scroll that leaves it still works. */
+    @Test fun aNamelessButtonBesideARefusedOneIsNotPressedByAnyGesture() {
+        Look(context).sendApps = emptySet()
+        page()
+        val (x, y) = at("")
+        next(tap("Send"))
+        next("tap" to """{"x":$x,"y":$y}""")
+        next("swipe" to """{"x1":$x,"y1":$y,"x2":${x + 5},"y2":$y}""")
+        next("swipe" to """{"x1":${x - 30},"y1":$y,"x2":${x + 30},"y2":$y}""")
+        next("draw" to """{"strokes":[[[$x,$y],[${x + 2},$y]]]}""")
+        next("draw" to """{"strokes":[[[$x,$y],[$x,${y + 300}],[${x + 2},$y]]]}""")
+        next("zoom" to """{"x":$x,"y":$y,"in":true}""")
+        // Up and away from the button, as a scroll goes.
+        next("swipe" to """{"x1":$x,"y1":$y,"x2":$x,"y2":${y + 300}}""")
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        say("text Dana I'm late")
+        hears(question)
+        assertTrue("$pressed", pressed.isEmpty())
+        val all = results.lines()
+        assertEquals(results, 8, all.size)
+        for (i in 1..6) assertTrue("$i in $results", "could do the same" in all[i])
+        assertEquals(results, "done", all[7])
     }
 
     /** A finger that slides along a wide button and lifts there presses it. */
