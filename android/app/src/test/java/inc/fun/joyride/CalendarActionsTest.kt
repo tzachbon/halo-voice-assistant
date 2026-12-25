@@ -74,6 +74,23 @@ class CalendarActionsTest {
         assertNull(event("""{"title":" ","start":"2026-12-25"}"""))
     }
 
+    /** In New York, 2:00 to 3:00 does not exist on 14 March 2027. Android would get another time than the one the user agreed to. */
+    @Test fun aTimeThatTheClocksSkipIsRefused() {
+        val before = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(newYork))
+            for (skipped in listOf(""""start":"2027-03-14T02:30"""", """"start":"2027-03-14T02:30","end":"2027-03-14T04:00"""", """"start":"2027-03-14T01:30","end":"2027-03-14T02:30""""))
+                assertNull(skipped, event("""{"title":"Lunch",$skipped}"""))
+            // An hour after 1:30 it is 3:30, and the night when the clocks go back has every time.
+            for ((start, end) in listOf("2027-03-14T01:30" to "2027-03-14T03:30", "2027-03-14T03:00" to "2027-03-14T04:00", "2026-11-01T01:30" to "2026-11-01T02:30")) {
+                val event = event("""{"title":"Lunch","start":"$start"}""")!!
+                assertEquals(at(start) to at(end), event.start to event.end)
+                assertTrue(start, CalendarActions.stored(event.end, false, newYork) > CalendarActions.stored(event.start, false, newYork))
+            }
+            assertNotNull("A whole day", event("""{"title":"Trip","start":"2027-03-14"}"""))
+        } finally { java.util.TimeZone.setDefault(before) }
+    }
+
     @Test fun haloAsksWithTheDayAndTheTime() {
         val today = java.time.LocalDate.of(2026, 12, 25)
         assertEquals(Line("Saturday, 26 December, 13:00 to 14:30", "יום שבת, 26 בדצמבר, 13:00 עד 14:30"), Phrases.moment(CalendarEvent("", at("2026-12-26T13:00"), at("2026-12-26T14:30"), false), today))
