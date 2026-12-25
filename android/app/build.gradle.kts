@@ -16,8 +16,8 @@ android {
         applicationId = "dev.tzach.joyride"
         minSdk = 33
         targetSdk = 37
-        versionCode = 42
-        versionName = "0.13.6"
+        versionCode = 43
+        versionName = "0.14.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The public IDs of a Firebase project, for the login. Without them Halo works and leaves the login out.

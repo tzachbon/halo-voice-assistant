@@ -2,6 +2,25 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.14.0
+
+- New: Halo can do longer tasks over several apps. It reads exact text and links from the page, keeps what it needs and types it in the other app.
+- New: when something is in the way, Halo goes back or takes another way by itself. It talks to you only after several ways failed. Paying, posting, deleting, booking and calling stay yours, and Halo looks for no second way to do them.
+- New: ask “How far are you?” or “What's done?” at any time. Halo tells you and goes on with its work. The question answers no card and stops nothing, except with the voice on your phone: there, a Hebrew question right after “Texting Dana” cancels the text, because a “לא” before it can get lost.
+- New: alarms, timers, music, volume and the flashlight work without opening an app.
+- New: ask Halo about any day in your calendar, and add events by voice. Halo reads them back and waits for your yes.
+- New: talk to Halo on a Wear OS watch, also while your phone is locked. It is off until you turn on **Settings → Halo on your watch**, and nobody has tried it on a real watch yet.
+- New: the source code has a login with Google or email, so your name, memory and look can follow you to another phone. This release leaves it out.
+- Changed: with the media volume at zero, a call shows a card and waits for your tap.
+- Faster: when an answer has several actions, Halo goes home, opens an app or highlights something while the rest is still being written.
+- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task. Halo now keeps a list of the parts of a long task, and a correction changes only the part it is about.
+- Fixed: ChatGPT's voice could say that it doesn't know what you mean while Halo was working. It now hears how far the task is. It doesn't get the names of the parts or anything from your screen.
+- Fixed: when you said several things quickly one after the other, a new request could begin before the old one had stopped.
+- Fixed: Halo could drop the first part of what you said when the sentence had a “no” or “not” in it.
+- Fixed: Halo couldn't type right after it tapped a field.
+- Fixed: “open Google Maps” could open it twice, and “search for it” could search the web, when your words arrived late.
+- Fixed: you can remove the voice on your phone, 314 MB, also after you chose another voice. Starting Halo again right away no longer finds too little memory because of the last session.
+
 ## 0.13.6
 
 - New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
