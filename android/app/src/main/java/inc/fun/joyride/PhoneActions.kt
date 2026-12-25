@@ -44,8 +44,8 @@ internal open class PhoneActions(private val context: Context) {
             }
         }
 
-        /** The only one of these app [names] that is called [words]. Never one of two. */
-        fun only(words: String, names: Collection<String>) = names.filter { Instant.same(words, it) }.singleOrNull()
+        /** The only one of these app [names] that [wish] can mean. Never one of two. */
+        fun only(wish: Instant, names: Collection<String>) = names.filter { Instant.same(wish.app, it) || Instant.same(wish.whole, it) }.singleOrNull()
 
         /** Never guess between two people. */
         fun pick(words: String, rows: List<PhoneRow>): Person {
@@ -111,12 +111,12 @@ internal open class PhoneActions(private val context: Context) {
         Memory.clean(app.loadLabel(context.packageManager).toString())
     }
 
-    /** The name of the only app that is called [words]. Null as well until [prepare] has read all names, because nothing may wait for that. */
-    fun named(words: String): String? = if (prepared) only(words, labels.values) else null
+    /** The name of the only app that [wish] can mean. Null as well until [prepare] has read all names, because nothing may wait for that. */
+    fun named(wish: Instant): String? = if (prepared) only(wish, labels.values) else null
     @Volatile private var prepared = false
 
-    /** Whether [name] is still the only app that is called [words]. Not for the main thread. */
-    fun still(words: String, name: String) = only(words, apps().map(::label)) == name
+    /** Whether [name] is still the only app that [wish] can mean. Not for the main thread. */
+    fun still(wish: Instant, name: String) = only(wish, apps().map(::label)) == name
 
     /** Whether [app] is the home screen. */
     fun home(app: String?) = app != null && app == context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),

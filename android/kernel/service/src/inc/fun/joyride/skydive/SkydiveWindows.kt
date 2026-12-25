@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.view.accessibility.*
 import android.view.inputmethod.EditorInfo
 import inc.`fun`.joyride.MainActivity
+import inc.`fun`.joyride.Names
 import inc.`fun`.joyride.StartWidget
 
 class SkydiveWindows : AccessibilityService() {
@@ -165,21 +166,24 @@ class SkydiveWindows : AccessibilityService() {
     private fun chat(id: Int, height: Int, end: Long): Chat? {
         val fields = mutableListOf<Pair<String?, String>>()
         var heading: Pair<Int, String>? = null
+        // An emoji can be a name, and so could an arrow such as "←". It counts only when nothing in words stands there.
+        var sign: Pair<Int, String>? = null
         val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
             node.isVisibleToUser.also { seen ->
                 val text = node.text?.toString()?.trim().orEmpty()
                 // The address of a browser says where this goes, and nobody wrote it.
                 val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
                 if (seen && node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
-                // An arrow drawn as a letter, such as "‹", is no title. An emoji can be one.
+                // An arrow drawn as a letter, such as "‹", is no title.
                 else if (seen && LiveTurns.titles(text)) {
                     // A pinned message or someone in a group stands below the title.
                     val top = Rect().also(node::getBoundsInScreen).top
-                    if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
+                    if (Names.words(text).isEmpty()) { if (top <= height && top < (sign?.first ?: Int.MAX_VALUE)) sign = top to text }
+                    else if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
                 }
             }
         }
-        return if (all) Chat(id, fields.map { it.second.trim() }.filter(String::isNotEmpty).joinToString("\n"), heading?.second, fields) else null
+        return if (all) Chat(id, fields.map { it.second.trim() }.filter(String::isNotEmpty).joinToString("\n"), (heading ?: sign)?.second, fields) else null
     }
 
     /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends, or the model says so. */
@@ -352,7 +356,8 @@ class SkydiveWindows : AccessibilityService() {
             critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))
             if (other !== found) beside = true
         }
-        if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical[0]).copy(sole = false)
+        // Nor Reply before Send. An empty field makes Reply harmless, and Send can still send a picture.
+        if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical.firstOrNull { Critical.users(it.texts, app) } ?: critical[0]).copy(sole = false)
         val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)

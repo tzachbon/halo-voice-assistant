@@ -229,14 +229,14 @@ class SkydiveForeground : android.app.Service() {
         { line, told ->
             this.told = shown(line)
             controls?.announce(shown(line))
-            read(line, told)
+            read(line, told = told)
         },
         { peer?.reading == true || speech?.speaking == true },
         Phrases.notAnnounced, unreported::left)
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
-    private fun read(line: Line, told: (Boolean) -> Unit) {
-        if (peer?.read(shown(line), told) != true) speech?.say(line, told) ?: told(false)
+    private fun read(line: Line, message: Boolean = false, told: (Boolean) -> Unit) {
+        if (peer?.read(shown(line), message, told) != true) speech?.say(line, told) ?: told(false)
     }
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
@@ -251,7 +251,7 @@ class SkydiveForeground : android.app.Service() {
     internal val asking get() = confirmation.waiting
     /** Whether a call or message was announced and can still be cancelled. */
     internal val pending get() = spoken.pending || agreeing != null
-    /** The question whose button Halo is about to press. Words that come now can still take the yes back. */
+    /** The question that the user just said yes to, until Halo has pressed its button or announced the call or text. Words that come now can still take the yes back. */
     internal var agreeing: Question? = null
     /** Whether that is a call. */
     internal val calling get() = (spoken.next as? PhoneCommand)?.verb == "call"
@@ -409,7 +409,7 @@ class SkydiveForeground : android.app.Service() {
         spoken.result {
             // The user went on while this waited for its turn.
             if (asked.current) reading = line
-            if (asked.current) read(line) { read ->
+            if (asked.current) read(line, message = yes == Phrases.send) { read ->
                 // A yes can count before the last words, and a tap then still cuts those.
                 if (reading === line && !(read && peer?.reading == true)) reading = null
                 // Also when only a tap counts, such as after a mute.
@@ -527,9 +527,10 @@ class SkydiveForeground : android.app.Service() {
         // Also one that only the model warned about, and that was refused before.
         val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) } || peer?.stays(window.app, label) == true
         if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
-        if (method == "pinch") return kind
         // "Reply" opens a field or sends what is in it.
-        val sends = Critical.writes(label) && now.chat?.typed?.isBlank() != true
+        val written = now.chat?.typed?.isBlank() != true
+        if (method == "pinch") return kind || written && now.buttons.any { it != null && Critical.writes(it.label) }
+        val sends = Critical.writes(label) && written
         val texts = now.texts
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
@@ -739,7 +740,7 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
-    private fun utter(line: Line) { if (peer?.read(shown(line), null) != true) speech?.say(line) }
+    private fun utter(line: Line) { if (peer?.read(shown(line), false, null) != true) speech?.say(line) }
 
     private fun say(line: Line) {
         told = shown(line)
@@ -809,11 +810,11 @@ class SkydiveForeground : android.app.Service() {
     /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
         if (active !== this || busy || asks || asking || pending || card != null) return null
-        return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it.app) != null }
+        return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it) != null }
     }
 
     /** The app that [wish] means. */
-    internal fun named(wish: Instant) = actions.named(wish.app).orEmpty()
+    internal fun named(wish: Instant) = actions.named(wish).orEmpty()
     /** Whether the page in front can have a button that is called like an app. */
     internal val paged get() = !actions.home(ax.target()?.app)
 
@@ -823,7 +824,7 @@ class SkydiveForeground : android.app.Service() {
      */
     internal fun unclear(wish: Instant, app: String, page: Boolean): Boolean =
         Skills(this).all().let { all -> wish.taught(app, Memory(this).notes, all.flatMap { listOf(it.title, it.description) }) } ||
-            wish.verb == "open" && !actions.still(wish.app, app) ||
+            wish.verb == "open" && !actions.still(wish, app) ||
             page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
 
     /** The window in front, or null on a screen that Halo leaves to the user, such as a password. */

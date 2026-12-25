@@ -23,8 +23,13 @@ class InstantTest {
     }
 
     @Test fun twoAppsWithOneNameAreForTheModel() {
-        assertEquals("Clock", PhoneActions.only("the clock", listOf("Clock", "Clockify", "Maps")))
-        for (names in listOf(listOf("Clock", "Clock"), listOf("Clock", "שעון"), listOf("Maps"))) assertNull("$names", PhoneActions.only("the clock", names))
+        fun only(speech: String, vararg names: String) = PhoneActions.only(Instant.read(speech)!!, names.toList())
+        assertEquals("Clock", only("open the clock", "Clock", "Clockify", "Maps"))
+        for (names in listOf(arrayOf("Clock", "Clock"), arrayOf("Clock", "שעון"), arrayOf("Maps"))) assertNull(names.joinToString(), only("open the clock", *names))
+        // What sounds like a polite end can belong to the name.
+        assertNull(only("open Notes For Me", "Notes", "Notes For Me"))
+        assertEquals("Notes For Me", only("open Notes For Me", "Notes For Me", "Maps"))
+        assertEquals("Notes", only("open notes for me, please", "Notes", "Maps"))
     }
 
     /** The model picks the app when the name can be another one. */

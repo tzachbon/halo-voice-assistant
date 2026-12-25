@@ -153,9 +153,9 @@ class ConversationTest {
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
                 override fun speak(text: String) = said.add(text)
-                override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
+                override fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?): Boolean {
                     said.add(line)
-                    turns!!.read(line, told)
+                    turns!!.read(line, message, told)
                     // It says the first half at once, and the rest a moment later.
                     val text = if (misread && told != null) "Something about that?" else line
                     talk("turn.created")
@@ -601,6 +601,18 @@ class ConversationTest {
         } finally { Memory(context).notes = before }
     }
 
+    /** Halo asked whether to keep going, and the card for that is gone. "Go home" can be the answer. */
+    @Test fun aSimpleRequestAfterTheStepLimitIsForTheModel() {
+        named()
+        waitFor("Halo to listen") { hearing != null }
+        // Forty real steps take more than a minute, and other tests do them.
+        driver.runOnMainSync { hearing!!.javaClass.getDeclaredField("paused").run { isAccessible = true; set(hearing, "play the game") } }
+        next("reply" to """{"text":"Okay."}""")
+        say("go home")
+        hears("Okay.")
+        assertTrue(asked.single(), "go home" in asked.single() && "play the game" in asked.single())
+    }
+
     /** What was announced is cancelled, and the model decides about the new request. */
     @Test fun aSimpleRequestDuringAnAnnouncementIsForTheModel() {
         named()
@@ -810,6 +822,24 @@ class ConversationTest {
         hears("Cancelled.")
         settled()
         assertTrue(acts.isEmpty())
+    }
+
+    /** The words can arrive in the same moment as the tap, before Halo has announced anything. */
+    @Test fun liveWordsRightAfterATapStopAText() {
+        for ((words, sent) in listOf("no, wait" to false, "" to false, "thanks" to true)) {
+            acts.clear()
+            said.clear()
+            liveTextDana()
+            turn("turn.created")
+            val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+            driver.runOnMainSync {
+                assertTrue(send.performClick())
+                turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", words)))
+            }
+            if (sent) hears("Sent.") else hears("Cancelled.")
+            settled()
+            assertEquals(words, if (sent) listOf("sms 0501111111 I'm late") else emptyList<String>(), acts.toList())
+        }
     }
 
     /** The microphone hears a voice. The service tells much later that the user talks. */
@@ -1358,7 +1388,7 @@ class ConversationTest {
     private lateinit var page: LinearLayout
 
     /** A page with a message, three buttons and one that has only a picture. */
-    private fun page() {
+    private fun page(typed: String = "Ten minutes late") {
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         var activity: MainActivity? = null
         waitFor("the page's app") {
@@ -1371,7 +1401,7 @@ class ConversationTest {
             page = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(40, 160, 200, 0)
-                addView(EditText(activity).apply { setText("Ten minutes late") })
+                addView(EditText(activity).apply { setText(typed) })
                 for (name in listOf("Send", "Open", "Pay now", "")) addView(Button(activity).apply {
                     text = name
                     setOnClickListener { pressed.add(name) }
@@ -1441,6 +1471,28 @@ class ConversationTest {
         hears(Phrases.pressed.english)
         settled()
         assertEquals(listOf("Send"), pressed.toList())
+    }
+
+    /** A back button that is drawn as a letter or a sign stands above the name. */
+    @Test fun anArrowIsNotTheNameOfTheChat() {
+        page()
+        driver.runOnMainSync {
+            page.setPadding(40, 100, 200, 0)
+            for ((i, text) in listOf("\u2039", "\u2190", "Dana").withIndex()) page.addView(android.widget.TextView(page.context).apply { this.text = text; textSize = 10f }, i)
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("a question about Dana") { said.any { "Dana: Ten minutes late. Should I send it?" in it } }
+        assertTrue("$said", said.none { "\u2039" in it || "\u2190" in it })
+        say("no")
+        hears("Cancelled.")
+    }
+
+    /** Android also knows currencies that nobody uses any more. The Java on a computer doesn't, so this needs a device. */
+    @Test fun oldCurrenciesAreWords() {
+        for (text in listOf("brb", "plz", "Bad", "MVP")) assertFalse(text, Critical.money(text))
+        for (text in listOf("usd", "Php 500", "50 ils", "EUR", "5 chf")) assertTrue(text, Critical.money(text))
     }
 
     @Test fun aNoOrAnotherTextSendsNothing() {
@@ -1686,6 +1738,22 @@ class ConversationTest {
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         yesThen("go home")
         tookThePressBack(home)
+    }
+
+    /** The same for a text that was not announced yet. Going home never runs around the yes, and leaves nothing armed. */
+    @Test fun goingHomeRightAfterAYesTakesATextBack() {
+        val home = front
+        textDana()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go home")
+        hears("Cancelled.")
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "go home" in asked.last() && "already cancelled" in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNull(SkydiveForeground.active!!.agreeing)
+        assertFalse(SkydiveForeground.active!!.pending)
+        assertEquals(home, front)
     }
 
     /** Says yes to the open question, and [words] before Halo has pressed anything. */
@@ -2054,6 +2122,45 @@ class ConversationTest {
         settled()
         assertEquals("$said", 1, said.size)
         assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Without a text "Reply" only opens a field. A Send in the same place can still send a picture. */
+    @Test fun aSendUnderOrOverAReplyIsTheUsers() {
+        for (above in listOf("Send", "Reply")) {
+            pressed.clear()
+            said.clear()
+            page("")
+            driver.runOnMainSync {
+                for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+                page.addView(android.widget.FrameLayout(page.context).apply {
+                    addView(Button(context).apply { text = "Send"; elevation = if (above == "Send") 20f else 0f; setOnClickListener { pressed.add("Send") } }, 400, 200)
+                    addView(Button(context).apply { text = "Reply"; elevation = if (above == "Reply") 20f else 0f; setOnClickListener { pressed.add("Reply") } }, android.widget.FrameLayout.LayoutParams(300, 160, android.view.Gravity.CENTER))
+                })
+            }
+            SystemClock.sleep(800)
+            next(tap("Reply"))
+            say("reply to it")
+            waitFor("the handover") { handed("Send") }
+            settled()
+            assertNull(card())
+            assertTrue("$above $pressed", pressed.isEmpty())
+        }
+    }
+
+    /** Both fingers of a zoom can stay on a wide button, and lifting them presses it. */
+    @Test fun aZoomOnAReplyWithTextIsRefused() {
+        page()
+        driver.runOnMainSync {
+            for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+            page.addView(Button(context).apply { text = "Reply"; setOnClickListener { pressed.add("Reply") } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 200))
+        }
+        SystemClock.sleep(800)
+        next("zoom" to at("Reply").let { (x, y) -> """{"x":$x,"y":$y,"in":true}""" })
+        next("done" to "{}")
+        say("zoom in on that")
+        waitFor("the refusal") { "left" in results || "leaves" in results }
+        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 

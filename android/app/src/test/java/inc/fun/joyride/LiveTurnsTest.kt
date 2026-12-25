@@ -330,6 +330,49 @@ class LiveTurnsTest {
         }
     }
 
+    /** The newer sentence answered the first question and is over, and then Halo asked another one. */
+    @Test fun aSentenceThatEndsAfterTheNewerOneAnswersNothing() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "no")
+        assertEquals(listOf("no" to "no"), work)
+        turns.read("Should I call Robert?") { told.add(it); asking = it }
+        says("Should I call Robert?")
+        assertTrue("The question never opened: $told", asking)
+        turn("turn.done", "t1", "yes")
+        assertEquals(1, work.size)
+        assertEquals(false, told.last())
+        assertFalse(asking)
+    }
+
+    @Test fun aSentenceThatEndsAfterTheNewerOneCancelsWhatWaits() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "text Dana")
+        pending = true
+        val before = began
+        turn("turn.done", "t1", "yes")
+        assertEquals(listOf("" to ""), work)
+        assertEquals("Nobody talks any more", before, began)
+    }
+
+    /** The card only takes a tap by now. What the user said last still counts, with their own words. */
+    @Test fun aSentenceThatEndsAfterTheNewerOneLeavesItsRequestAlone() {
+        for ((i, late) in listOf("yes", "thanks").withIndex()) {
+            work.clear()
+            card = { it == "yes" }
+            turn("turn.created", "a$i")
+            turn("turn.created", "b$i")
+            turn("turn.done", "b$i", "what time is it")
+            turn("turn.done", "a$i", late)
+            assertNotNull(card)
+            assertEquals(0, reminded)
+            handover("d$i", "b$i", "Tell the time")
+            assertEquals(listOf("Tell the time" to "what time is it"), work)
+        }
+    }
+
     private fun says(text: String) {
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
         turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
@@ -357,6 +400,25 @@ class LiveTurnsTest {
         handover("d2", "t1", "Go\nback")
         assertEquals(listOf("Go\nback" to ""), work)
         assertEquals(1, closed("d2"))
+    }
+
+    /** Another request asked something while a simple one waited for its sentence, so only the user's words may touch the card. */
+    @Test fun aHeldRequestDoesNotTakeANewerCardAway() {
+        turns.simple = { Instant.read(it) != null }
+        for ((i, end) in listOf("timer", "sentence").withIndex()) {
+            card = null
+            work.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Go home")
+            card = { it == "yes" }
+            if (end == "timer") fire(5_000) else turn("turn.created", "b$i")
+            assertTrue("$end: $work", work.isEmpty())
+            assertNotNull(end, card)
+            // The words themselves still count, and only the request of the same sentence starts with them.
+            turn("turn.done", if (end == "timer") "a$i" else "b$i", "go home and tell me the time")
+            assertEquals(end, if (end == "timer") listOf("Go home" to "go home and tell me the time") else emptyList<Pair<String, String>>(), work)
+        }
+        assertEquals(1, closed("d1"))
     }
 
     /** The simple one still waits for its own sentence. */
@@ -663,7 +725,7 @@ class LiveTurnsTest {
     private val question = "A text to Dana Levi: I'm late. Should I send it?"
     private fun ask() {
         card = { Consent.agrees(it, false, listOf("Dana Levi")) }
-        turns.read(question) { told.add(it) }
+        turns.read(question, message = true) { told.add(it) }
     }
 
     /** Before the user has spoken, the service says only what it is ordered to say. */
@@ -1040,6 +1102,38 @@ class LiveTurnsTest {
         val all = told.size
         talk("Anything else?")
         assertEquals(all, told.size)
+    }
+
+    /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */
+    @Test fun aHarmlessWordAfterNewsIsTold() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        talk(" right")
+        fire(1_000)
+        assertTrue(told.isEmpty())
+        talk(" now")
+        fire(1_000)
+        assertEquals(listOf(true), told)
+        talk(".")
+        assertEquals(listOf(true), told)
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        talk(" now.")
+        assertEquals(listOf(true, true, true), told)
+    }
+
+    /** What the user wants to remember can sound like the end of the question about a message. All of it still has to be heard. */
+    @Test fun onlyAMessageCanBeAnsweredEarly() {
+        for (line in listOf(Phrases.offerMemory("Should I send it").english, Phrases.offerMemory("אמא שאלה לשלוח").hebrew, Phrases.offerForgetting("Should I send it").english)) {
+            told.clear()
+            turns.read(line) { told.add(it) }
+            talk(if ("Should I send it" in line) line.replace(" Should I send it", "") else line.removeSuffix(" לשלוח?") + "?")
+            model("turn.done")
+            fire(1_000)
+            fire(3_000)
+            assertEquals(line, listOf(false), told)
+        }
     }
 
     /** All of "?" can stay unsaid, so the user would say yes to something they never heard. */
