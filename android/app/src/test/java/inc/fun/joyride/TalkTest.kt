@@ -326,7 +326,7 @@ class TalkTest {
         val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { chat }, { Sent(it).also(sent::add).answer.await() }, { round }, { "" }, {}, { _, _ -> "" }, { text, sources ->
             said.cite(listOf(text), sources)
             said.close(Said.Who.HALO, "a", text)
-        }, {}, {})
+        }, {}, { _, _ -> })
         talk.ask(question("Will it rain?"))
         sent[0](answer("Yes, it rains. ([example.com](https://example.com/secret-page))") { put("searched", true).put("annotations",
             JSONArray("""[{"type":"url_citation","url_citation":{"title":"Secret title","url":"https://example.com/secret-page"}}]""")) })

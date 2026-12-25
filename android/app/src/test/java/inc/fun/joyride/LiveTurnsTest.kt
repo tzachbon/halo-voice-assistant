@@ -394,6 +394,23 @@ class LiveTurnsTest {
         assertEquals(Triple("no", null, true), requests.single().run { Triple(said, lane, late) })
     }
 
+    /** The user took it back while nothing ran. Neither a late handover nor its late words bring it back. */
+    @Test fun whatWasTakenBackNeverComesBack() {
+        for (no in listOf("no, wait", "no", "\u05dc\u05d0, \u05e8\u05d2\u05e2")) for (late in listOf(false, true)) for (sorted in listOfNotNull("", "TALK", "PHONE".takeIf { late })) {
+            val case = "$no, $sorted, $late"
+            word = sorted.ifEmpty { null }
+            requests.clear()
+            begins()
+            val old = newest
+            if (!late) ends("call Dana")
+            user(no)
+            if (late) ends("call Dana", old)
+            model("d$count", "Call Dana", old)
+            model("e$count", "Call Dana", old)
+            assertTrue("$case: ${requests.map { it.said }}", requests.none { it.said == "call Dana" })
+        }
+    }
+
     /** What waits for the user's words must not run when an older sentence ends late. */
     @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
         turn("turn.created", "t1")

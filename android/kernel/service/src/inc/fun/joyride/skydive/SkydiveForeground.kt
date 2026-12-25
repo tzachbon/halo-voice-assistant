@@ -1169,8 +1169,11 @@ class SkydiveForeground : android.app.Service() {
     internal val sentence get() = questions.count
     /** The user said something. */
     internal fun answered() = questions.answered(live = peer?.talks == true)
-    /** Whether [speech] is a no to what Halo is doing on the phone. A card and an announcement have their own rules, and a no can answer a question. */
-    internal fun dropped(speech: String) = busy && !pending && card == null && !asking && questions.drops(speech, live = peer?.talks == true)
+    /**
+     * Whether [speech] is a no to what Halo is doing on the phone, or is about to do once it was sorted. A card and an announcement have their
+     * own rules, and a no can answer a question.
+     */
+    internal fun dropped(speech: String) = peer?.busy == true && !pending && card == null && !asking && questions.drops(speech, live = peer?.talks == true)
 
     internal var missingApp: String? = null
     // Which sentence asked for that app, and which one ended last. The user can go on before it fails.

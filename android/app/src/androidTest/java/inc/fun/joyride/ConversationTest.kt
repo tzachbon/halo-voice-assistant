@@ -1484,6 +1484,28 @@ class ConversationTest {
         assertEquals(listOf("call 0502222222"), acts.toList())
     }
 
+    /** Nothing runs yet, but the call would begin once it was sorted. So a plain no takes it back, and nobody has to sort that. */
+    @Test fun liveANoWhileSortingTakesTheCallBack() {
+        for ((i, no) in listOf("no", "\u05dc\u05d0").withIndex()) {
+            val thinks = CountDownLatch(1)
+            said.clear()
+            sorts = { if (it == "call Dana") { thinks.await(20, TimeUnit.SECONDS); "PHONE" } else "TALK" }
+            user("call Dana")
+            waitFor("the sorter to be asked") { sortSide.asked.size == i + 1 }
+            val first = "turn$turn"
+            model("d$i", first, "Call Dana")
+            user(no)
+            waitFor("the end of it") { Phrases.cancelled.english in said || Phrases.cancelled.hebrew in said }
+            thinks.countDown()
+            // The voice model comes late with the sentence that was taken back.
+            model("e$i", first, "Call Dana")
+            settled()
+            assertTrue("$asked", asked.isEmpty())
+            assertTrue("$acts", acts.isEmpty())
+            assertEquals(i + 1, sortSide.asked.size)
+        }
+    }
+
     /** The next request must not wait behind a sentence that was stopped. */
     @Test fun liveAStopByTouchEndsTheSorting() {
         val thinks = CountDownLatch(1)
