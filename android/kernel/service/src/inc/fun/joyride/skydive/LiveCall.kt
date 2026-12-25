@@ -242,8 +242,10 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         return true
     }
     override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
+        var was: Boolean? = null
         turns.read(line, told?.let { { ok ->
-            Diary.note(if (ok) "read aloud" else "not read as written")
+            if (ok != was) Diary.note(if (ok) "read aloud" else "not read as written")
+            was = ok
             it(ok)
         } })
         return true

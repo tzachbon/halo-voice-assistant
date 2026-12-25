@@ -203,12 +203,10 @@ class SkydiveForeground : android.app.Service() {
         val now = SystemClock.uptimeMillis()
         if (bands.average() > .12) {
             // The microphone can be off in between.
-            if (now - voiced > 600) {
-                Diary.note("voice begins")
-                if (peer?.talks == true) unreported.begins()
-            }
+            if (now - voiced > Unreported.PAUSE_MS) Diary.note("voice begins")
+            if (peer?.talks == true) unreported.sounds()
             voiced = now
-        } else if (voiced != 0L && now - voiced > 600) {
+        } else if (voiced != 0L && now - voiced > Unreported.PAUSE_MS) {
             Diary.note("voice ended ${now - voiced} ms ago")
             voiced = 0
         }
@@ -283,8 +281,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun rested() {
         main.removeCallbacks(unheard)
         talking = false
-        // The service heard the end of a sentence, and the microphone still hears a voice. That can be the next one.
-        if (SystemClock.uptimeMillis() - voiced < 200 && peer?.talks == true) unreported.begins()
+        unreported.ended()
         spoken.talking(false)
     }
     internal fun cancelPending() { if (active === this && pending) cancel() }
@@ -391,8 +388,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
     private fun ask(line: Line, question: Question, title: Line, place: String, text: String, yes: Line) {
-        // A voice can leave out an emoji or a minus, so the user has to see it.
-        val seen = LiveTurns.silent(line.english)
+        val seen = LiveTurns.seen(line.english, text)
         show(Card(title, place, text, yes, tapOnly = seen) { how ->
             when (how) {
                 Card.Answer.YES -> { yesAt = if (talking) -1 else talked; peer?.approved(question) }
@@ -505,7 +501,8 @@ class SkydiveForeground : android.app.Service() {
         val x = onScreen(p.optInt("x", p.optInt("from_x", -1)), w, screen.width())
         val y = onScreen(p.optInt("y", p.optInt("from_y", -1)), h, screen.height())
         // On a wide button, a finger that slides and lifts still presses it. The fingers can be anywhere along this line.
-        return if (method == "pinch") (1..9).map { screen.width() * it / 10 to y } else listOf(x to y)
+        return if (method == "pinch") ((1..9).map { screen.width() * it / 10 } + SkydiveGesture.fingers(x.toFloat(), screen.width(), p.optBoolean("in")).map { it.first.toInt() }).map { it to y }
+            else listOf(x to y)
     }
     /** How far down the title of a chat can stand. */
     internal val titleHeight get() = screen.height() / 5
@@ -660,7 +657,9 @@ class SkydiveForeground : android.app.Service() {
                     observe()
                     val there = again?.buttons?.firstOrNull()
                     val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app && there.sole &&
-                        there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
+                        there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) } &&
+                        // Reading takes a while, and another window can have come to that place.
+                        there.window.let { it == null || it == ax.window(point[0].first, point[0].second) }
                     if (agreeing !== question || talked != before || unreported.left(due) > 0) return@post press(done)
                     unmark.run()
                     if (!same) {
@@ -682,7 +681,7 @@ class SkydiveForeground : android.app.Service() {
         why = "Halo asked the user first, and presses it itself after a yes"
         question = Question(false, Consent.names(to), "The user said yes, and Halo pressed that button. Don't press it again.", presses = true, act = ::press)
         ask(Phrases.press(app, to, chat.typed, label), question,
-            Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
+            Phrases.pressTitle(label), listOf(app, to.ifEmpty { shown(Phrases.noName) }, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
         circled(button.spot, point[0].first, point[0].second)
         mine = circle
         // The question is about this circle, so it stays as long as the card.

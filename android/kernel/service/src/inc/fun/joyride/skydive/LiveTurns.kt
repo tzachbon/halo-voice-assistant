@@ -69,6 +69,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2010}-\\x{2014}\\x{2212}]\\s?\\p{Sc}?\\s?[.,]?\\d")
         /** Whether a voice could leave something out of [text] that changes what it means. */
         fun silent(text: String) = unsaid.containsMatchIn(text) || minus.containsMatchIn(text)
+        /** Whether the user has to see the question [line] about [text], because a voice can leave some of it out. All of "?" can stay unsaid. */
+        fun seen(line: String, text: String) = silent(line) || text.isNotBlank() && Names.words(text).isEmpty()
+
+        /** Whether [text] can be the name of a chat: a voice says something for it, or the question about it needs a tap. */
+        fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text)
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
@@ -246,9 +251,13 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if ('?' in text && greeted && !quiet) asked()
         val mine = reading ?: return last?.let {
             it.said += text
-            if (!it.holds(kind != "text")) { last = null; it.told(false) }
+            if (!it.holds(kind != "text")) {
+                // A question is closed now. News can go on, and the time to cancel it begins after its last word.
+                if (it.question) last = null
+                it.told(false)
+            }
             // Only a question stays open after its sentence.
-            else if (kind == "turn.done" && !it.line.endsWith("?")) last = null
+            if (kind == "turn.done" && last === it && !it.question) last = null
         } ?: Unit
         if (kind == "text") {
             mine.said += text

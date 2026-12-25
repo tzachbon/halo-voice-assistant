@@ -10,13 +10,25 @@ internal class Unreported(private val now: () -> Long) {
         const val REPORT_MS = 3_000L
         // One noise after another holds nothing up for longer than this after it was due.
         const val LONGEST_MS = 10_000L
+        // A shorter silence belongs to the same sound.
+        const val PAUSE_MS = 600L
     }
-    // When the last voice began, and when the last report came.
+    // When the last voice began or a sentence had its last sound, when the last sound was, and when the last report came.
     private var began = -REPORT_MS
+    private var sounded = -REPORT_MS
     private var heard = 0L
-    /** How long something still has to wait that was [due] then. */
-    fun left(due: Long) = maxOf(0L, minOf(began + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
-    fun begins() { began = now() }
+    /**
+     * How long something still has to wait that was [due] then. A sound around that time can be a "no" that came too soon after another one,
+     * such as Halo's own voice, to have a beginning. Later ones need a beginning, because music would hold everything up.
+     */
+    fun left(due: Long) = maxOf(0L, minOf(maxOf(began, minOf(sounded, due + PAUSE_MS)) + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    /** The microphone hears something. */
+    fun sounds() {
+        if (now() - sounded > PAUSE_MS) began = now()
+        sounded = now()
+    }
+    /** A sentence is over. Its last sound can belong to the next one already, such as "yes" and right after it "no". */
+    fun ended() { began = maxOf(began, sounded) }
     /** The noises before it are over, so the next voice has its whole time again. */
     fun reported() { heard = now() }
 }
@@ -26,7 +38,7 @@ internal class SpokenActions(
     private val now: () -> Long,
     private val at: (Long, () -> Unit) -> Unit,
     private val drop: () -> Unit,
-    /** Reads a line aloud, then says whether all of it was read. */
+    /** Reads a line aloud, then says whether all of it was read. It says so again when more words follow. */
     private val speak: (Line, (Boolean) -> Unit) -> Unit,
     private val speaking: () -> Boolean,
     /** Said instead of running an action that could not be read aloud. */
@@ -39,7 +51,11 @@ internal class SpokenActions(
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) { var due: Long? = null }
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) {
+        var due: Long? = null
+        // Changes with every new time to run, so an older one is over.
+        var turn = 0
+    }
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -80,9 +96,15 @@ internal class SpokenActions(
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
-                if (read || next.agreed) at(now() + CANCEL_MS) { run(next) } else refuse()
+                // More words can follow what sounded like all of it. The time to cancel begins after the last ones.
+                if (read || next.agreed) { next.due = null; if (due === next) due = null; soon(next, CANCEL_MS) } else refuse()
             }
         }
+    }
+
+    private fun soon(next: Waiting, ms: Long) {
+        val mine = ++next.turn
+        at(now() + ms) { if (next.turn == mine) run(next) }
     }
 
     /** Takes the place of the dropped action, so the next announcement waits for it. */
@@ -161,7 +183,7 @@ internal class SpokenActions(
         val since = next.due ?: now().also { next.due = it }
         if (talking) { due = next; return }
         val wait = unknown(since)
-        if (wait > 0) return at(now() + wait) { run(next) }
+        if (wait > 0) return soon(next, wait)
         ran[next.key] = now()
         queue.removeFirst()
         next.action()
