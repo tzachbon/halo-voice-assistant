@@ -69,7 +69,7 @@ internal object Critical {
     // A message can begin with these: "Send me the photos when you are home".
     private val chatty = words("send resend publish tweet שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסום לפרסם")
     // Anywhere in a short label, such as "Agree and pay", or at the start of a long one.
-    private val verbs = chatty + words("pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate approve install " +
+    private val verbs = chatty + words("repost retweet pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate approve install " +
         "שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך התקנה להתקין התקיני")
     private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
@@ -95,7 +95,7 @@ internal object Critical {
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
     private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
-        "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
+        "share now|apply now|authorize payment|move to trash|move to bin|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
@@ -116,7 +116,7 @@ internal object Critical {
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
-        val parts = texts.singleOrNull()?.split("?", ", ", "\n")?.filter(String::isNotBlank).orEmpty()
+        val parts = texts.singleOrNull()?.split(ends)?.filter(String::isNotBlank).orEmpty()
         // "Are you sure? Delete" and "Haircut with Dana, Tap to book, 14:30" say it in one of their parts.
         if (parts.size > 1 && of(parts)) return true
         if (parts.size > 1 && '?' in texts[0] && ", " in texts[0]) return false
@@ -134,18 +134,23 @@ internal object Critical {
     // What can stand in front of what a button does: "Continue to order", "Agree and subscribe" or "Tap here to pay".
     private val opening = words("agree confirm accept continue review proceed finish save verify sign tap click press go request אישור אשר המשך סיים סיום שמור")
 
+    private val question = Regex("\\?")
+    // Where one part of a text ends, as in "This can't be undone. Delete" or "2 items · Pay".
+    private val ends = Regex("[?\n]|[,.:!;] | [·•|–—-] ")
     private val leading = words("yes ok okay sure permanently כן אוקיי אוקי")
 
     /** Whether [text] begins with something critical, also after a question or such an opening. */
     private fun begins(text: String): Boolean {
-        fun any(vararg between: String) = text.split(*between).filter(String::isNotBlank).let { it.size > 1 && it.any(::begins) }
-        if (any("?") || of(text, anywhere = false)) return true
+        fun any(between: Regex) = text.split(between).filter(String::isNotBlank).let { it.size > 1 && it.any(::begins) }
+        if (any(question) || of(text, anywhere = false)) return true
         val all = Names.words(text.replace("&", " and ")).let { if (it.firstOrNull() == "i" && it.getOrNull(1) in opening) it.drop(1) else it }
         // "Yes, order now" or "Permanently delete", and not "Yes, call me".
         val rest = if (all.firstOrNull() in sliding) all.drop(1).dropWhile(ways::contains) else all.dropWhile(leading::contains)
         if (rest.size < all.size) return rest.isNotEmpty() && rest.getOrNull(1) != "me" && begins(rest.joinToString(" "))
         // "I agree, pay now".
-        if (any(", ", "\n")) return true
+        if (any(ends)) return true
+        // "Proceed to secure checkout".
+        if ("checkout" in all && all.size <= LONGEST && all[0] !in asking) return true
         if (all.firstOrNull() !in opening) return false
         // "Go and buy milk" is what someone wrote.
         return (1 until minOf(all.size, 2 * LONGEST)).any { i ->
@@ -167,8 +172,8 @@ internal object Critical {
     /** Whether a button in Android's settings lets an app do more. */
     fun grants(label: String) = Names.words(label).firstOrNull() in granting
 
-    // Samsung keeps its accessibility page in an app of its own.
-    private val settings = setOf("com.android.settings", "com.samsung.accessibility")
+    // Samsung keeps its accessibility page in an app of its own, and Android asks there whether an app may delete photos.
+    private val settings = setOf("com.android.settings", "com.samsung.accessibility", "com.android.providers.media.module", "com.google.android.providers.media.module")
     /** Whether a button with these [texts] in [app] is the user's. */
     fun users(texts: List<String>, app: String?) = of(texts) || app in settings && grants(texts.firstOrNull().orEmpty())
 
@@ -207,7 +212,8 @@ internal object Critical {
                 (1 until words.size).any { i -> does(i) && words[i] !in doubtful && words[i - 1] !in naming })
     }
 
-    private val sending = words("send resend reply שלח שלחי שליחה לשלוח השב השבה")
+    // Not "Resend", which sends an older message and not what is written now.
+    private val sending = words("send reply שלח שלחי שליחה לשלוח השב השבה")
     private val message = sending + belongs + words("message text reply chat prompt email mail now it הודעה את ההודעה תשובה עכשיו")
     /** Whether this button sends what was written, and not "Send money". Halo asks before it presses one. */
     fun writes(label: String) = Names.words(label).let { it.firstOrNull() in sending && it.all(message::contains) } && label.none { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }

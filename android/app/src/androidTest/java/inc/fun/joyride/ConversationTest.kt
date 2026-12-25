@@ -654,6 +654,9 @@ class ConversationTest {
         assertTrue(slow > 0)
         // Not a second try with a new picture.
         assertEquals(1, asked.size)
+        // The page itself was cut for the picture, and not only slow.
+        val log = File(context.getExternalFilesDir(null), "halo-log.txt").readLines()
+        assertTrue(log.takeLast(60).joinToString("\n"), log.drop(log.indexOfLast { " session " in it }).any { "read in part for the picture" in it })
         assertTrue("$said", said.any { "Nine minutes late" in it && "Should I send it?" in it })
         assertTrue("$pressed", pressed.isEmpty())
     }

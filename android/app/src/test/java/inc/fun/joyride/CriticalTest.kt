@@ -14,7 +14,7 @@ class CriticalTest {
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
             "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase", "Ready? Go to checkout", "Done? Tap to pay", "Sure? Permanently delete",
             "Log out & delete my account", "Log out and delete my account", "Leave & delete this group chat", "Clear cache & reset all settings", "Cancel trip & delete my booking",
-            "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
+            "Authorize payment", "Move to trash", "Start free trial", "Cancel membership", "Repost", "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
             "Send $500 to Dana Levi from my checking account", "Send money to Dana Levi right now", "Send 500 to Dana Levi from my checking account",
             "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
@@ -65,7 +65,8 @@ class CriticalTest {
             listOf("Your order", "Agree and pay ₪1,234.50"), listOf("Visa 1234", "Save and pay ₪1,234.50"), listOf("Visa 1234", "Agree and pay ₪89.90 / month"), listOf("Your order", "Agree and pay with Google Pay"), listOf("Visa 1234", "Save and pay 89 Kč"),
             listOf("Dana Levi", "Tap to call"), listOf("Your cart", "Tap to order"),
             // A chat can look the same. Then the user opens it.
-            listOf("Dana, please buy milk, 09:14"), listOf("Your order", "& delete"), listOf("Your order", "Complete & order"), listOf("Visa 1234", "2 & checkout"), listOf("Slide to continue to pay with your saved card"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Adobe", "Sign and send"), listOf("Order Received"), listOf("Your parcel", "Order Received"), listOf("Order Received", "₪89"),
+            listOf("Dana, please buy milk, 09:14"), listOf("This action cannot be undone. Delete account"), listOf("Order total $45.00. Place your order"), listOf("2 items in your cart · Go to checkout"), listOf("Your cart", "Step 3: Pay now"),
+            listOf("Your files", "This can't be undone. Delete"), listOf("Your cart", "Secure checkout"), listOf("Your cart", "Proceed to secure checkout"), listOf("Your order", "& delete"), listOf("Your order", "Complete & order"), listOf("Visa 1234", "2 & checkout"), listOf("Slide to continue to pay with your saved card"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Adobe", "Sign and send"), listOf("Order Received"), listOf("Your parcel", "Order Received"), listOf("Order Received", "₪89"),
             listOf("Your files", "Permanently delete"), listOf("Your files", "OK, delete"), listOf("Your order", "OK, pay"), listOf("Your order", "I agree, pay now"), listOf("Your trip", "Request to book"), listOf("Your order", "Yes, place your order"), listOf("Your order", "Yes, order now"), listOf("Your order", "כן, הזמן עכשיו"), listOf("Your order", "Agree and order by card"), listOf("Your order", "Yes, go to checkout with Google Pay"), listOf("Visa 1234", "Are you sure? Delete"), listOf("Visa 1234", "Continue to subscribe"), listOf("Your order", "Agree & place order"), listOf("Your order", "I agree to the terms and place your order"), listOf("Mom", "Go and pay now", "09:14"), listOf("Mom", "Go and pay rent", "09:14"), listOf("Dad", "dinner and pay later", "09:14"),
             listOf("Haircut with Dana Levi, Tap to book, 14:30"), listOf("2 items in your cart, Go to checkout, ₪89"), listOf("Premium plan for one year, Subscribe"), listOf("Your cart from Wolt, Tap to pay"), listOf("Premium plan for one year\nSubscribe"),
             listOf("Visa 1234", "Save and pay ₪89 with Google Pay"), listOf("Visa 1234", "Save and pay by card"), listOf("ההזמנה שלך", "שמור ושלם באשראי"), listOf("Your order", "I agree to the terms and pay"), listOf("Your order", "Review and book"),
@@ -89,7 +90,7 @@ class CriticalTest {
     @Test fun givingAnAppAccessIsTheUsers() {
         for (label in listOf("Allow", "Allow restricted settings", "Activate this device admin app", "אישור")) assertTrue(label, Critical.grants(label))
         for (label in listOf("", "Turn on Bluetooth", "Don't allow", "Deny", "Display", "Not allowed")) assertFalse(label, Critical.grants(label))
-        for (app in listOf("com.android.settings", "com.samsung.accessibility")) assertTrue(app, Critical.users(listOf("Allow", "Halo Controls"), app))
+        for (app in listOf("com.android.settings", "com.samsung.accessibility", "com.google.android.providers.media.module")) assertTrue(app, Critical.users(listOf("Allow", "Halo Controls"), app))
         for (app in listOf("com.example.browser", null)) assertFalse("$app", Critical.users(listOf("Allow"), app))
         assertTrue(Critical.users(listOf("Pay"), null))
     }
@@ -103,7 +104,7 @@ class CriticalTest {
     /** Halo asks before it presses these. Every other critical button stays the user's. */
     @Test fun onlyAButtonThatSendsTextIsAskedAbout() {
         for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
-        for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message")) assertFalse(label, Critical.writes(label))
+        for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message", "Resend", "Resend message")) assertFalse(label, Critical.writes(label))
         for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח", "US$50", "A$20", "R$ 50", "You send $50.00", "Amount $50", "Subtotal $45", "Grand total $45", "50 zł", "100 kr", "Rs 500", "USD50", "$", "₪", "I owe you ₪50", "100 דולר", "SAR 50.00", "EGP 50", "TRY 50", "500 TL", "100 Kč", "50 Ft", "Rp 50.000", "RM 50", "PHP 200", "100 руб", "50 לירות", "Total 900", "Amount: 50.00", "1,234.50", "USD", "שקל", "ש״ח",
             "You send 5 USD", "Fee 5 CHF", "Wyślij 5 zł", "5 USD", "USD 5", "50 usd", "50 nis", "50 yen", "50 lira", "1 peso", "Euro", "Dollars", "TRY 5", "Send 5 TL", "100元", "50 lei", "Ksh 50", "Rs.500")) assertTrue(text, Critical.money(text))
         for (text in listOf("", "50", "Dana Levi", "12:30", "3 items", "2 months", "Try again in 5 minutes", "Ron", "See you at 5, Ron", "Lira", "Yen", "ALL", "TRY AGAIN", "Bob 5", "Version 0.13.2", "12.5 km", "3 photos", "24.12.25", "try 5 times", "top 10", "all 3", "5 min", "See you at 5")) assertFalse(text, Critical.money(text))

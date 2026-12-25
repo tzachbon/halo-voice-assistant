@@ -10,6 +10,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
 - Safer: when you tap Send on the card and go on talking, Halo waits for the end of your sentence with ChatGPT's voice. “No wait” takes the yes back.
 - Safer: Halo asks before it presses “Reply” when something is written.
+- Safer: Halo leaves Android's question whether an app may delete your photos to you, and a “Resend” button.
 - Fixed: “press it” is a yes when Halo asks whether to press a button.
 - Fixed: a card could leave out a field, such as a website that you typed in.
 - Fixed: with the × at the screen edge turned on, Halo refused to zoom in on anything right beside it.

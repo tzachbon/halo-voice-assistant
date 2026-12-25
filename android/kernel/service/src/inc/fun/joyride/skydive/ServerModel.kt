@@ -539,6 +539,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Also before the first tap. Only a clock beside it may run on.
         if (method != "click") counting = null
         else if (partly(seen, now!!)) {
+            mark("the page was read in part " + if (seen.texts.any { it.cut }) "for the picture" else "now")
             // A long page with a video in it never looks the same, so there the second try goes through as well.
             val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
             if (!same(seen, params.getInt("x"), params.getInt("y"), cut = true) && place != counting) return "skipped".since(MOVED).also { counting = place }
