@@ -1583,6 +1583,8 @@ class ConversationTest {
         user("what is on the screen")
         model("d1", "Describe the screen")
         waitFor("the first request") { asked.size == 1 }
+        // The sorter knows that this is no second request.
+        sorts = { "CHANGE" }
         next("reply" to """{"text":"It is ten."}""")
         user("no, what time is it")
         model("d2", "Tell the time")
@@ -1628,6 +1630,7 @@ class ConversationTest {
         user("copy the oven times from the recipes")
         model("d1", "Copy the oven times from the recipes")
         waitFor("the first request") { asked.size == 1 }
+        sorts = { "CHANGE" }
         next("tap" to """{"x":4,"y":600}""")
         next("reply" to """{"text":"All of them are in."}""")
         user("no soup, only the cakes")
@@ -1943,6 +1946,8 @@ class ConversationTest {
         user("what is on the screen")
         model("d1", "Describe the screen")
         waitFor("the first request") { asked.size == 1 }
+        // The sorter knows that this is no second request.
+        sorts = { "CHANGE" }
         next("reply" to """{"text":"It is ten."}""")
         user("no, what time is it")
         model("d2", "Tell the time")
@@ -2076,6 +2081,379 @@ class ConversationTest {
         settled()
         for (part in listOf("copy the oven times", "no, use the second address")) assertTrue("$part in ${asked.last()}", part in asked.last())
         assertFalse("$said", Phrases.stopped.english in said || "All of them are in." in said)
+    }
+
+    private val second = "count the apps"
+    /** Another request while Halo works. */
+    private fun waits(request: String = second) {
+        user(request)
+        hears(Phrases.doneNext.english)
+    }
+    /** Halo thinks about a text to Dana until [held] is over, and asks about it only then. */
+    private fun thinksOfAText(held: CountDownLatch) {
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("sms" to """{"who":"Dana","message":"I'm late"}""") }
+        user("text Dana I'm late")
+        waitFor("the request") { asked.size == 1 }
+    }
+    /** The next case of a test begins without anything of the last one. */
+    private fun anew(prepare: () -> Unit = {}) {
+        settled()
+        said.clear()
+        asked.clear()
+        acts.clear()
+        sorts = { "PHONE" }
+        prepare()
+    }
+    private fun opens() = waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+    /** The request that waited is on its way, without anything of the first one. */
+    private fun begun(requests: Int) {
+        waitFor("the second request") { asked.size == requests }
+        assertTrue(asked.last(), second in asked.last())
+        for (part in listOf("text Dana", "oven times", "not finished")) assertFalse("$part in ${asked.last()}", part in asked.last())
+    }
+
+    @Test fun liveStopStopsTheJobAndWhatWaits() {
+        for (how in listOf("stop", "no", "button")) {
+            anew()
+            val held = CountDownLatch(1)
+            if (how == "button") thinksOfAText(held) else works(held)
+            waits()
+            if (how == "button") {
+                held.countDown()
+                hears(question)
+                shows()
+                driver.runOnMainSync { SkydiveForeground.active!!.gestureAgain() }
+                gone()
+            } else {
+                user(how)
+                hears(Phrases.stopped.english)
+                held.countDown()
+            }
+            settled()
+            assertEquals("$how: $asked", 1, asked.size)
+            assertTrue("$how: $acts", acts.isEmpty())
+            // Not with the next sentence either.
+            startsNew("what is on the screen")
+            settled()
+            assertEquals("$how: $asked", 2, asked.size)
+        }
+    }
+
+    @Test fun liveDontCallDanaTextHer() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        hears("Calling Dana Levi")
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("don't call Dana, text her that I'm late")
+        hears("Cancelled.")
+        hears(question)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun liveDontCallDanaCallsNobody() {
+        for (moment in listOf("lookup", "announced", "question")) {
+            anew { questionsAreTalk() }
+            val held = CountDownLatch(1)
+            val before = lookups
+            if (moment == "question") {
+                talks("", "use_phone" to """{"change":false}""", held = held)
+                user("Can you call Dana?")
+                waitFor("the question") { talkSide.asked.isNotEmpty() }
+            } else {
+                if (moment == "lookup") lookup = held
+                next("call" to """{"who":"Dana"}""")
+                user("call Dana")
+                if (moment == "lookup") waitFor("the lookup") { lookups > before } else hears("Calling Dana Levi")
+            }
+            val requests = asked.size
+            next("done" to "{}")
+            user("don't call Dana")
+            hears("Cancelled.")
+            held.countDown()
+            lookup = null
+            waitFor("what followed the stop, $moment") { asked.size == requests + 1 }
+            settled()
+            assertTrue("$moment: $acts", acts.isEmpty())
+            assertEquals("$moment: $asked", requests + 1, asked.size)
+            assertNull(card())
+        }
+    }
+
+    /** The one that waits goes on waiting. */
+    @Test fun liveACorrectionReplacesTheJob() {
+        val held = CountDownLatch(1)
+        thinksOfAText(held)
+        waits()
+        held.countDown()
+        hears(question)
+        opens()
+        sorts = { "CHANGE" }
+        next("sms" to """{"who":"Dana","message":"Ten minutes"}""")
+        user("no, tell her ten minutes")
+        hears("A text to Dana Levi: Ten minutes. Should I send it?")
+        for (part in listOf("text Dana I'm late", "no, tell her ten minutes")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        opens()
+        settled()
+        assertEquals("$asked", 2, asked.size)
+        next("done" to "{}")
+        user("yes")
+        hears("Sent.")
+        begun(3)
+        assertEquals(listOf("sms 0501111111 Ten minutes"), acts.toList())
+    }
+
+    /** The call is announced, and something else waits. The correction is about the call, and the words after it are done too. */
+    @Test fun liveACorrectionOfACallLeavesTheOneThatWaits() {
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("call" to """{"who":"Dana"}""") }
+        user("call Dana")
+        waitFor("the request") { asked.size == 1 }
+        // It has to wait before the call is announced, and a second request makes that call ask.
+        waits()
+        held.countDown()
+        hears("Should I call Dana Levi?")
+        opens()
+        user("yes")
+        hears("Calling Dana Levi")
+        sorts = { if (it.endsWith("?")) "ASK" else "CHANGE" }
+        talks("It is ten.")
+        next("call" to """{"who":"Robert"}""")
+        user("Robert instead")
+        user("And what time is it?")
+        hears("Cancelled.")
+        hears("It is ten.")
+        hears("Should I call Robert?")
+        assertTrue(asked.last(), "Robert instead" in asked.last() && "already cancelled" in asked.last())
+        opens()
+        settled()
+        assertEquals("$asked", 2, asked.size)
+        assertTrue("$acts", acts.isEmpty())
+        next("reply" to """{"text":"Two apps."}""")
+        shows()
+        touch("Cancel")
+        begun(3)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** The user began while Halo still worked on it. */
+    @Test fun liveACorrectionOfWhatIsDoneChangesNothing() {
+        val held = CountDownLatch(1)
+        works(held)
+        driver.runOnMainSync { begins() }
+        held.countDown()
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        sorts = { "CHANGE" }
+        driver.runOnMainSync { ends("use the second address") }
+        // It is said only now, because the user was talking.
+        hears("All of them are in.")
+        hears(Phrases.alreadyDone.english)
+        settled()
+        assertEquals("$asked", 1, asked.size)
+    }
+
+    /** Dana's call is still being sorted, begins, or waits behind something else. Only Robert is called. */
+    @Test fun liveRobertInsteadCallsOnlyRobert() {
+        for (sorting in listOf(true, false)) for (behind in listOf(false, true)) {
+            if (!sorting && !behind) continue
+            val case = "sorting $sorting, behind $behind"
+            if (SkydiveForeground.active == null) { said.clear(); start() }
+            anew()
+            val held = CountDownLatch(1)
+            if (behind) works(held)
+            val thinks = CountDownLatch(1)
+            sorts = {
+                if (it == "call Dana" && sorting) thinks.await(4, TimeUnit.SECONDS)
+                when (it) { "um" -> "TALK"; "no, Robert instead" -> "CHANGE"; else -> "PHONE" }
+            }
+            repeat(2) { answers.add { if ("Robert" in asked.last()) answer("call" to """{"who":"Robert"}""") else { SystemClock.sleep(3_000); answer("call" to """{"who":"Dana"}""") } } }
+            user("call Dana")
+            if (sorting) {
+                user("um")
+                driver.runOnMainSync { begins() }
+                thinks.countDown()
+                SystemClock.sleep(500)
+                driver.runOnMainSync { ends("no, Robert instead") }
+            } else {
+                hears(Phrases.doneNext.english)
+                user("no, Robert instead")
+                SystemClock.sleep(500)
+            }
+            held.countDown()
+            hears("Should I call Robert?")
+            opens()
+            settled()
+            assertTrue("$case: $acts", acts.isEmpty())
+            assertFalse("$case: $said", said.any { "Dana Levi" in it })
+            user("yes")
+            over()
+            assertEquals(case, listOf("call 0502222222"), acts.toList())
+            answers.clear()
+        }
+    }
+
+    @Test fun liveASecondJobWaits() {
+        // Behind a running job.
+        var held = CountDownLatch(1)
+        works(held)
+        waits()
+        user("open the calendar")
+        hears(Phrases.oneAtATime.english)
+        settled()
+        assertEquals("$asked", 1, asked.size)
+        next("reply" to """{"text":"Two apps."}""")
+        held.countDown()
+        hears("All of them are in.")
+        hears("Two apps.")
+        begun(2)
+        // Behind a card that opened after it was asked, the yes, and the text.
+        anew()
+        held = CountDownLatch(1)
+        thinksOfAText(held)
+        waits()
+        held.countDown()
+        hears(question)
+        opens()
+        settled()
+        assertEquals("$asked", 1, asked.size)
+        var sentBefore = listOf<String>()
+        answers.add { sentBefore = acts.toList(); answer("reply" to """{"text":"Two apps."}""") }
+        user("yes")
+        hears("Two apps.")
+        begun(2)
+        assertEquals(listOf("sms 0501111111 I'm late"), sentBefore)
+        // The first one fails.
+        anew()
+        held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); throw IOException() }
+        user("copy the oven times into my notes")
+        waitFor("the request") { asked.size == 1 }
+        waits()
+        next("reply" to """{"text":"Two apps."}""")
+        held.countDown()
+        hears(Phrases.serverFailed.english)
+        begun(2)
+        // The user says no to it.
+        anew()
+        held = CountDownLatch(1)
+        thinksOfAText(held)
+        waits()
+        held.countDown()
+        hears(question)
+        shows()
+        next("reply" to """{"text":"Two apps."}""")
+        touch("Cancel")
+        begun(2)
+        // A new request under the card takes its place, and the one that waits still runs after it.
+        anew()
+        held = CountDownLatch(1)
+        thinksOfAText(held)
+        waits()
+        held.countDown()
+        hears(question)
+        opens()
+        next("reply" to """{"text":"It is ten."}""")
+        next("reply" to """{"text":"Two apps."}""")
+        user("what time is it")
+        hears("It is ten.")
+        hears("Two apps.")
+        assertEquals("$asked", 3, asked.size)
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Halo's own question, or a card, keeps its place only as long as the user can answer it. */
+    @Test fun liveASecondJobOutlastsAQuestion() {
+        for (card in listOf(false, true)) {
+            anew()
+            val held = CountDownLatch(1)
+            if (card) thinksOfAText(held) else {
+                answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"Which cook book is it?","next":"wait"}""") }
+                user("copy the oven times into my notes")
+                waitFor("the request") { asked.size == 1 }
+            }
+            waits()
+            held.countDown()
+            hears(if (card) question else "Which cook book is it?")
+            SystemClock.sleep(22_000)
+            assertEquals("$asked", 1, asked.size)
+            next("reply" to """{"text":"Two apps."}""")
+            begun(2)
+        }
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** What the user says after that yes takes it back, so Halo asks again. The second request waits for that too. */
+    @Test fun liveASecondJobWaitsForAWhatsappMessage() {
+        whatsapp("Dana Levi") { user(second) }
+        waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
+        opens()
+        assertEquals("$asked", 2, asked.size)
+        next("done" to "{}")
+        next("reply" to """{"text":"Two apps."}""")
+        user("yes")
+        hears("Two apps.")
+        assertEquals(listOf("Send"), pressed.toList())
+        assertTrue(asked.last(), second in asked.last() && "WhatsApp that" !in asked.last())
+    }
+
+    /** The model of the first one can't use the words of the second one. */
+    @Test fun liveAWaitingCallNeedsItsOwnWords() {
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("call" to """{"who":"Dana"}""") }
+        user("what is on the screen")
+        waitFor("the request") { asked.size == 1 }
+        waits("call Dana")
+        held.countDown()
+        hears("Should I call Dana Levi?")
+        opens()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        // This no can be about both.
+        next("call" to """{"who":"Dana"}""")
+        user("no")
+        waitFor("the second question") { said.count { it == "Should I call Dana Levi?" } == 2 }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        user("stop")
+        hears("Cancelled.")
+        // Nothing else is in the way, so its own words are enough.
+        anew()
+        val other = CountDownLatch(1)
+        works(other)
+        waits("call Dana")
+        next("call" to """{"who":"Dana"}""")
+        other.countDown()
+        hears("Calling Dana Levi")
+        over()
+        assertEquals(listOf("call 0501111111"), acts.toList())
+    }
+
+    /** The first card closes while the user says yes to it. The second request opens its own one. */
+    @Test fun liveAYesIsNoneForTheSecondJob() {
+        val held = CountDownLatch(1)
+        thinksOfAText(held)
+        waits("text Robert on my way")
+        held.countDown()
+        hears(question)
+        shows()
+        opens()
+        driver.runOnMainSync { begins() }
+        touch("Cancel")
+        gone()
+        settled()
+        // Nothing begins while the user is still talking.
+        assertEquals("$asked", 1, asked.size)
+        next("sms" to """{"who":"Robert","message":"On my way"}""")
+        sorts = { "TALK" }
+        driver.runOnMainSync { ends("yes") }
+        hears("A text to Robert: On my way. Should I send it?")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        opens()
+        user("yes")
+        hears("Sent.")
+        assertEquals(listOf("sms 0502222222 On my way"), acts.toList())
     }
 
     @Test fun liveANoWhenNothingRunsDoesNothing() {

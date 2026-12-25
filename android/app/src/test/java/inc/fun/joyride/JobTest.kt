@@ -126,4 +126,72 @@ class JobTest {
         advance(100)
         assertFalse(started.single().request.turn.doubted)
     }
+
+    private val running = job("copy the oven times")
+    private val waiting = job("call Dana")
+    private fun way(lane: Lane, about: Job? = running, waits: Job? = null, takes: Boolean = false, busy: Boolean = true) =
+        Way.of(lane, about, waits, takes, busy) { it === running || it === waits }
+
+    @Test fun aSecondRequestWaitsAndAThirdDoesNot() {
+        assertEquals(Way.NOW, way(Lane.PHONE, about = null, busy = false))
+        assertEquals(Way.WAIT, way(Lane.PHONE))
+        assertEquals(Way.FULL, way(Lane.PHONE, waits = waiting))
+        // The first one is over, and the second one is about to begin.
+        assertEquals(Way.WAIT, way(Lane.PHONE, waits = waiting, busy = false))
+    }
+
+    @Test fun aCorrectionChangesTheRightOne() {
+        assertEquals(Way.NOW, way(Lane.CHANGE))
+        assertEquals(Way.NOW, way(Lane.CHANGE, waits = waiting))
+        // "No, Robert instead" after "call Dana", which waits. What runs goes on.
+        assertEquals(Way.CHANGE, way(Lane.CHANGE, about = waiting, waits = waiting))
+        assertEquals(Way.CHANGE, way(Lane.CHANGE, about = waiting, waits = waiting, busy = false))
+        // Halo asked something, so nothing runs, and the job is still open.
+        assertEquals(Way.NOW, way(Lane.CHANGE, waits = waiting, busy = false))
+    }
+
+    /** It must not land in the other one. */
+    @Test fun aCorrectionOfWhatIsOverChangesNothing() {
+        val over = job("open the clock")
+        for (busy in listOf(true, false)) for (waits in listOf(null, waiting)) assertEquals("$busy", Way.OVER, way(Lane.CHANGE, about = over, waits = waits, busy = busy))
+        // Without a job before it, it is a request like any other.
+        assertEquals(Way.NOW, way(Lane.CHANGE, about = null, busy = false))
+        assertEquals(Way.WAIT, way(Lane.CHANGE, about = null))
+    }
+
+    /** Under a card, or instead of an announced call. The one that waits stays where it is. */
+    @Test fun whatClosesACardTakesItsPlace() {
+        for (lane in listOf(Lane.PHONE, Lane.CHANGE)) for (waits in listOf(null, waiting)) for (about in listOf(null, running))
+            assertEquals("$lane", Way.NOW, way(lane, about = about, waits = waits, takes = true))
+        // "Call Dana" was still being sorted when the user said "no, Robert instead" under the card.
+        assertEquals(Way.CHANGE, way(Lane.CHANGE, about = waiting, waits = waiting, takes = true))
+        assertEquals(Way.NOW, way(Lane.PHONE, about = waiting, waits = waiting, takes = true))
+    }
+
+    /** Kept text, refused buttons and own words never reach another request. A correction is the same task. */
+    @Test fun twoJobsShareNothing() {
+        running.errand.begin(running.words, more = false)
+        running.errand.said(running.request.said)
+        running.errand.keep("Plum cake: 35 minutes")
+        running.obstacle.refuse("app", "Senden", null)
+        assertTrue(waiting.errand.kept.isEmpty() && waiting.errand.own.isEmpty())
+        assertFalse(waiting.obstacle.stays("app", "Senden"))
+        assertEquals(listOf("call Dana"), waiting.own)
+        val changed = Job(job("only the cakes").request, "both", running)
+        assertEquals(listOf("Plum cake: 35 minutes"), changed.errand.kept)
+        assertTrue(changed.obstacle.stays("app", "Senden"))
+        // The errand has the first words already.
+        assertEquals(listOf("only the cakes"), changed.own)
+        // One that did not begin yet has its words only here.
+        assertEquals(listOf("call Dana", "no, Robert instead"), Job(job("no, Robert instead").request, "both", waiting).own)
+    }
+
+    /** Its contact can still be looked up when another job has its place. */
+    @Test fun whatWasReplacedDoesNothingMore() {
+        val turn = running.request.turn
+        assertFalse(turn.old(0))
+        turn.over = true
+        assertTrue(turn.old(0))
+        assertFalse(waiting.request.turn.old(0))
+    }
 }

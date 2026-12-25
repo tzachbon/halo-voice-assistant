@@ -29,12 +29,23 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     var doubted = false
     /** What Halo began to do for these words. */
     var became: Job? = null
+    /** Another request was going on or waiting too, and nobody can be sure which one these words are about. */
+    var other: Job? = null
+    /** The card that was on the screen, also when it could not be answered aloud yet. */
+    var card: Any? = null
+    /** They closed a card or an announced call, or answered what Halo asked. So their work comes in the place of that. */
+    var takes = false
+    /** What came of these words was replaced. Unlike a stop, that ends nothing else. */
+    var over = false
 
     /** The job that these words can be about: what the last sentence before them became, or else what ran when they began. */
     val about: Job? get() = generateSequence(before) { it.before }.firstNotNullOfOrNull { it.became } ?: job
 
     /** Whether Halo was stopped since then. [now] is the round that counts now. Whatever is old does nothing. */
-    fun old(now: Int) = round != now
+    fun old(now: Int) = over || round != now
+
+    /** Nobody knows what these words changed, so every call that they can be about asks first. */
+    fun doubt() { for (each in listOfNotNull(about, job, other)) each.request.turn.doubted = true }
 
     /** Whether these words can answer the question that is [open] now. A yes that began under one card can't answer the next one. */
     fun answers(open: Any?) = open != null && open === question
@@ -53,7 +64,11 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
 internal class Job(val request: Request, val words: String = request.said,
     /** The one that this goes on with. Both are the same task, so they share what is known about it. No other job ever sees that. */
     from: Job? = null) {
+    /** What the user said for it and its [errand] doesn't have yet. */
+    val own: List<String> = from?.takeIf { it.errand.own.isEmpty() }?.own.orEmpty() + request.said
     val errand: Errand = from?.errand ?: Errand()
+    /** All of the task until now, also before its work began. */
+    val all get() = errand.words.ifEmpty { words }
     val obstacle: Obstacle = from?.obstacle ?: Obstacle()
     private val holds = mutableSetOf<Any>()
     /** Whether something of it is still going on, so nothing else may begin. */
@@ -62,6 +77,36 @@ internal class Job(val request: Request, val words: String = request.said,
     fun hold(): () -> Unit = Any().also(holds::add).let { mine -> { holds.remove(mine) } }
     /** It was stopped, so nothing holds it any more. */
     fun stop() = holds.clear()
+}
+
+/** What becomes of a sentence that is work for the phone. */
+internal enum class Way {
+    /** It begins now, in the place of what is going on. */
+    NOW,
+    /** It waits for its turn. */
+    WAIT,
+    /** It changes the words of the request that waits. */
+    CHANGE,
+    /** One is running and one waits already. */
+    FULL,
+    /** What it corrects is over. */
+    OVER;
+
+    companion object {
+        /**
+         * [about] is the job that the sentence can be about, and [takes] is true when it closed a card or an announced call, or was said under
+         * the card that is open. [busy]: something is still going on.
+         */
+        fun of(lane: Lane?, about: Job?, waiting: Job?, takes: Boolean, busy: Boolean, runs: (Job) -> Boolean) = when {
+            // Also when it closed a card of the other one.
+            lane == Lane.CHANGE && about != null && about === waiting -> CHANGE
+            takes -> NOW
+            lane == Lane.CHANGE && about != null -> if (runs(about)) NOW else OVER
+            waiting == null -> if (busy) WAIT else NOW
+            // The one that waits is about to begin, so this is the next one.
+            else -> if (busy) FULL else WAIT
+        }
+    }
 }
 
 /** The one request that waits until Halo is done with what it works on. */
@@ -114,6 +159,11 @@ internal class Behind(
 
     /** The user finished this sentence, and it is not known yet where it belongs. */
     fun ended(turn: Turn) { finished.add(turn) }
+    /** Whether this sentence is older than what is under way, and could only take that back by mistake. */
+    fun older(turn: Turn): Boolean {
+        finished.remove(turn)
+        return turn in older && delivering()
+    }
     /** The user said yes to something. */
     fun agreed() {
         older.addAll(finished)
