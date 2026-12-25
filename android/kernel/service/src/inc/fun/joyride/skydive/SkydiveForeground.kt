@@ -251,6 +251,8 @@ class SkydiveForeground : android.app.Service() {
         if (!marked) kept?.outside()
         marked = true
     }
+    /** What Halo did in the earlier part of this talk, for the first request, so that it does nothing twice. */
+    internal var acts = emptyList<String>()
     // The talk that the user chose, or null for the one that was used last.
     private var wanted: Long? = null
     /** The talk that this session goes on with, or null for a new one. It reads files, so not on the main thread. When that takes too long, a new one begins. */
@@ -282,6 +284,7 @@ class SkydiveForeground : android.app.Service() {
         val look = Look(this)
         val talks = Talks.of(this)
         marked = talk?.outside == true
+        acts = talk?.acts.orEmpty().takeLast(10)
         kept = if (talk == null) talks.keep(said) { look.keepTalks } else talks.goOn(said, talk) { look.keepTalks }
         Diary.note(if (talk == null) "a new talk" else "goes on with a talk")
     }

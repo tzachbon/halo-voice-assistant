@@ -161,7 +161,7 @@
     <string name="workflow_invalid">Enter a new name and the steps. A SKILL.md file needs a valid name and some text.</string>
     <string name="talks">Talks</string>
     <string name="keep_talks">Keep my talks</string>
-    <string name="talks_help">Halo keeps what you and it say as text on this phone, also what you ask it to do, such as the words of a message. What you say while the microphone is muted is not kept.\n\nTalks stay until you delete them. Halo goes on with the last one when you start it again. Choose New talk to begin without it. Ask “what did we say about the trip?” and Halo looks here. %1$s then gets the parts that fit.</string>
+    <string name="talks_help">Halo keeps what you and it say as text on this phone, also what you ask it to do, such as the words of a message, and which actions it took. Pictures of your screen, the text of pages and what it typed for you are not kept. What you say while the microphone is muted is not kept.\n\nTalks stay until you delete them. Halo goes on with the last one when you start it again. Choose New talk to begin without it. Ask “what did we say about the trip?” and Halo looks here. %1$s then gets the parts that fit.</string>
     <string name="talks_on">New talks are kept here.</string>
     <string name="talks_off">New talks are not kept. The ones below stay until you delete them.</string>
     <string name="no_talks">No talks yet.</string>

@@ -5558,6 +5558,22 @@ class ConversationTest {
         assertTrue(notes.activeNotifications.none { it.tag == "task" })
     }
 
+    /** Halo was closed after it opened an app. The next session is told once that this happened. */
+    @Test fun whatWasDoneIsKnownInTheNextSession() {
+        next("open_app" to """{"name":"NoSuchApp"}""", "done" to "{}")
+        say("open the garden program and water the roses")
+        waitFor("the action on the phone") { kept().singleOrNull()?.acts?.any { it.startsWith("open_app") } == true }
+        settled()
+        again(goesOn = true)
+        for (known in listOf(true, false)) {
+            next("reply" to """{"text":"It is ten."}""")
+            said.clear()
+            say("what time is it")
+            hears("It is ten.")
+            assertEquals(asked.last(), known, "never repeat it on your own" in asked.last() && "open_app" in asked.last())
+        }
+    }
+
     /** Every session is a talk, also one with only something for the phone. */
     @Test fun aJobIsKeptToo() {
         next("reply" to """{"text":"It is ten."}""")

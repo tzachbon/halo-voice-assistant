@@ -797,6 +797,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             mark(if (seen == null) "asking without a picture" else "asking")
             // Only now, because the user can go on while the picture is taken, and then the next request still needs these lines.
             if (round == 0) quotes.before(job.request).let { text = it + text; brief = it + brief }
+            if (owner.acts.isNotEmpty()) {
+                text = "What you did on the phone in the earlier part of this talk. It is over, so never repeat it on your own:\n" + owner.acts.joinToString("\n") { "- $it" } + "\n\n" + text
+                owner.acts = emptyList()
+            }
             val since = if (meanwhile.isEmpty()) "" else "(Since your last turn, Halo did this for the user without you:$meanwhile)\n\n"
             meanwhile = ""
             val body = chat.ask("$since$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data, "$since$brief")
@@ -831,6 +835,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome.startsWith("failed") || outcome == "stopped" || outcome == "skipped") dropped = true
                 chat.result(call, outcome + reason + if (owner.told == before) "" else ". Halo told the user: ${owner.told}")
+                owner.kept?.did(call.name, call.arguments, outcome)
                 told++
             } } finally {
                 // An interrupted answer would otherwise make the server refuse the next request.

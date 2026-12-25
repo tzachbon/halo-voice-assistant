@@ -484,6 +484,28 @@ class TalksTest {
         assertEquals(4, texts.single().size)
     }
 
+    /** The next session knows what is done already. A page that was read and a text that was typed are not kept. */
+    @Test fun whatHaloDidIsKeptWithItsTalk() {
+        begin()
+        keeping.did("sms", JSONObject().put("who", "Dana"), "stopped")
+        assertTrue(files.isEmpty())
+        you("text Dana I'm late")
+        keeping.did("type_text", JSONObject().put("text", "hunter2"), "done")
+        keeping.did("read_screen", JSONObject(), "secret page")
+        halo("Sent.")
+        on = false
+        keeping.did("open_app", JSONObject().put("name", "Maps"), "done")
+        on = true
+        keeping.end()
+        val talk = talks.last().get()!!
+        assertEquals(listOf("text Dana I'm late", "Sent."), talk.lines.map { it.text })
+        assertEquals(listOf("sms {\"who\":\"Dana\"}: stopped", "type_text: done"), talk.acts)
+        val file = File(folder, files.single()).readText()
+        for (word in listOf("hunter2", "secret page", "Maps")) assertFalse(word, word in file)
+        // It is nothing that was said, so no search finds it.
+        assertEquals(Talks.NONE, find("stopped"))
+    }
+
     @Test fun deletingATalkThatGoesOnEndsIt() {
         talk("Rome?", "Yes.")
         goOn()

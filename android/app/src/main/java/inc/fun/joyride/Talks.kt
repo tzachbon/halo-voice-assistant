@@ -34,6 +34,11 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         const val DAY = "failed, because day has to look like 2026-12-24, or be empty"
         // A line of its own in the file.
         private const val OUTSIDE = "{\"outside\":true}"
+        // These only read, plan or answer. What they hold, such as the text of a page, is not kept.
+        private val SILENT = setOf("reply", "done", "discuss", "plan", "mark", "keep", "drop", "read_screen", "highlight", "about_halo", "use_workflow")
+        // It can be a password.
+        private val SECRET = setOf("type_text")
+        private fun act(line: String) = if (!line.startsWith("{\"did\":")) null else runCatching { JSONObject(line).run { getString("did") + optString("with").let { if (it.isEmpty()) "" else " $it" } + ": " + getString("outcome") } }.getOrNull()
         private const val BROKEN = "failed, because the old talks can't be read right now"
         private const val MOST = 3
         private const val LONGEST = 6_000
@@ -85,7 +90,9 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     /** One talk. Its [id] is when it began, in milliseconds. */
     class Kept(val id: Long, val lines: List<Line>,
         /** Whether a model read something in it that others wrote. That still counts when the talk goes on. */
-        val outside: Boolean = false) {
+        val outside: Boolean = false,
+        /** What Halo did on the phone in it, the newest last. */
+        val acts: List<String> = emptyList()) {
         /** What the user said first, for a list. Empty when nothing in it can be read. */
         val first get() = (lines.firstOrNull { it.you } ?: lines.firstOrNull())?.text.orEmpty().take(200).dropLastWhile(Char::isHighSurrogate)
         /** When something was said in it last. */
@@ -109,9 +116,10 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     // One file or line that can't be read hides no other one.
     private fun load(id: Long): Kept {
         var outside = false
-        val lines = runCatching { file(id).useLines { all -> all.mapNotNull { line -> if (line == OUTSIDE) outside = true; Line.of(line) }.toList() } }
+        val acts = mutableListOf<String>()
+        val lines = runCatching { file(id).useLines { all -> all.mapNotNull { line -> if (line == OUTSIDE) outside = true; act(line)?.let(acts::add); Line.of(line) }.toList() } }
         // When it can't be read, nobody knows.
-        return Kept(id, lines.getOrDefault(emptyList()), outside || lines.isFailure)
+        return Kept(id, lines.getOrDefault(emptyList()), outside || lines.isFailure, acts)
     }
 
     /** All of them, newest first, also the one that is running. It reads files, so not on the main thread. */
@@ -251,6 +259,18 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
             if (id != null) save(emptyList())
         }
 
+        /** Halo carried out the action [name] for a model, and this came of it. */
+        fun did(name: String, arguments: JSONObject, outcome: String) {
+            if (name in SILENT || !keeps()) return
+            val with = if (name in SECRET) "" else arguments.toString().take(300)
+            // Built by hand, so that the first name in it is always the same.
+            val line = "{\"did\":${JSONObject.quote(name)},\"with\":${JSONObject.quote(with)},\"outcome\":${JSONObject.quote(outcome.take(200))}}"
+            worker.execute {
+                if (!dropped) acts.add(line)
+                if (id != null) save(emptyList())
+            }
+        }
+
         /** The session is over. A line that is still being said has no end any more, so it is left out. */
         fun end() {
             said.finished = {}
@@ -273,6 +293,8 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
             private set
         // Whether the file still has to learn that. See [Kept.outside].
         private var marked = false
+        // What Halo did and the file doesn't have yet.
+        private val acts = mutableListOf<String>()
         private var dropped = false
         private var failed = false
         // What could not be written yet, such as while the disk is full.
@@ -286,6 +308,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         internal fun drop() {
             dropped = true
             waiting.clear()
+            acts.clear()
         }
 
         private fun save(next: List<Line>) {
@@ -295,7 +318,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
                 folder.mkdirs()
                 val mine = id ?: generateSequence(waiting.first().at) { it + 1 }.first { !file(it).exists() }.also { id = it }
                 if (size < 0) size = file(mine).let { if (it.exists()) it.readBytes().lastIndexOf('\n'.code.toByte()) + 1L else 0L }
-                val bytes = ((if (marked) "$OUTSIDE\n" else "") + waiting.joinToString("") { it.json() + "\n" }).toByteArray()
+                val bytes = ((if (marked) "$OUTSIDE\n" else "") + waiting.joinToString("") { it.json() + "\n" } + acts.joinToString("") { it + "\n" }).toByteArray()
                 RandomAccessFile(file(mine), "rw").use {
                     // Half a line is there when the disk was full last time.
                     it.setLength(minOf(size, it.length()))
@@ -306,6 +329,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
                 waiting.lastOrNull()?.let { file(mine).setLastModified(it.at) }
                 marked = false
                 waiting.clear()
+                acts.clear()
                 failed = false
             } catch (e: Exception) {
                 if (!failed) note("talk not written: " + e.javaClass.simpleName)
