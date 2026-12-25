@@ -11,6 +11,7 @@ import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
@@ -45,6 +46,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
         private const val ACTION_MS = 5_000L
+        // Reading a slow page once more takes up to 12 seconds, and the user can still be talking.
+        private const val PRESS_MS = 20_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
     }
@@ -105,6 +108,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var failures = 0
     // What Halo was doing when it asked whether to keep going. It counts for the next thing the user says.
     private var paused = ""
+    // Results such as "Sent." still belong in the next model request after a local command.
+    private var meanwhile = ""
 
     private fun mark(what: String) = Diary.note(what)
 
@@ -117,9 +122,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     fun setRecording(enabled: Boolean, applied: () -> Unit) {
         wanted = enabled
         if (!enabled) { forgetEarly(); interrupted() }
-        if (!enabled) ears.cancel() else if (ears.steady || task?.isActive != true) ears.listen(language(), switching)
+        if (!enabled) ears.cancel() else if (listens) ears.listen(language(), switching)
         applied()
     }
+
+    /** While Halo works, the phone's own recognizer is off. It is on again while a press waits, because "no, wait" can take that back. */
+    private val listens get() = wanted && (ears.steady || task?.isActive != true || owner.agreeing != null)
 
     override fun loud(level: Float) = owner.heard(DoubleArray(VoiceSpectrum.BANDS) { level.toDouble() })
     // Whether the user said something since Halo listens.
@@ -156,7 +164,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("nothing heard")
         failures = 0
         missed()
-        if (wanted) ears.listen(language(), switching)
+        if (listens) ears.listen(language(), switching)
     }
     override fun failed(code: Int) {
         mark("speech recognition failed: $code")
@@ -168,7 +176,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // A missing language or a short network problem. Try again without switching languages.
             failures <= 3 -> scope.launch {
                 delay(500L * failures)
-                if (wanted && task?.isActive != true) ears.listen(language(), switch = false)
+                if (listens) ears.listen(language(), switch = false)
             }
             failures == 4 -> {
                 owner.tell(Phrases.cannotHear)
@@ -186,8 +194,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
     /** Whether it has a voice of its own, so the phone's voice says nothing. */
     val talks get() = live
-    /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. */
-    fun read(line: String, told: ((Boolean) -> Unit)?) = live && ears.read(line, told)
+    /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. [message]: it asks whether to send one. */
+    fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = live && ears.read(line, message, told)
     val reading get() = ears.reading
     /** What is being read is not needed any more. */
     fun cut() = ears.cut()
@@ -201,12 +209,29 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The user said yes to [question] by touch. */
     fun approved(question: Question) {
         mark("approved by touch")
-        tapped()
+        // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
+        if (!question.presses || !spoke) tapped()
+        arm(question)
         turn { go(question) }
     }
 
+    /** From the yes on, "no, wait" can take it back. The turn starts a moment later, and those words can come before it. */
+    private fun arm(question: Question) { owner.agreeing = question }
+
     private suspend fun go(question: Question) {
-        val shows = withTimeoutOrNull(ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+        // Taken back before it began.
+        if (owner.agreeing !== question) return
+        // A call or text is announced now, and that can be cancelled by itself.
+        if (!question.presses) owner.agreeing = null
+        // Unless it still hears the end of a sentence.
+        if (question.presses && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
+        // Whether the time ran out before the touch. After it, Halo says itself what came of it.
+        var late = false
+        val shows = try {
+            withTimeoutOrNull(if (question.presses) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+                .also { late = it == null && owner.agreeing === question }
+        } finally { if (owner.agreeing === question) owner.agreeing = null }
+        if (late) owner.tell(Phrases.notPressed)
         if (shows != true) return
         delay(SETTLE_MS)
         work("${question.after} Do what is left of the request, if anything: $doing", null, doing)
@@ -227,8 +252,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
+        val app = PhoneActions.appRequest(said, owner.missingApp)
+        owner.missingApp = null
         val unfinished = paused
-        paused = ""
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
@@ -237,25 +263,43 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         val closing = Consent.closes(said)
+        // "Thanks" while Halo is about to press takes nothing back.
+        val lets = if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
+        if (owner.agreeing != null && !closing && lets) {
+            first?.cancel()
+            owner.rested()
+            if (listens && !ears.steady) ears.listen(language(), switching)
+            return
+        }
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
-        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
+        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !lets
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
-        val dropped = question == null && owner.dropped(said)
+        val dropped = question == null && !halted && owner.dropped(said)
+        val cancelled = halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))
+        val refused = question?.refused(said) == true
+        val agreed = question?.takeIf { !refused && it.agreed(said) }
+        if (agreed != null) arm(agreed)
         owner.rested()
+        // A correction can cancel this turn before the picture is ready. Keep results until chat.ask records them.
+        if (dropped || cancelled || refused || agreed != null || closing) paused = "" else {
+            if (halted) meanwhile += "Halo already cancelled what it was about to do.\n\n"
+            else if (line.isNotEmpty()) meanwhile += "Halo told the user: $line\n\n"
+        }
         turn {
             if (dropped) {
                 first?.cancel()
-                owner.tell(Phrases.cancelled)
-            } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+                // Something can be out already, such as a message, so this doesn't say "Cancelled".
+                owner.tell(Phrases.stopped)
+            } else if (cancelled) {
                 first?.cancel()
-            } else if (question != null && question.refused(said)) {
+            } else if (refused) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
-            } else if (question != null && question.agreed(said)) {
+            } else if (agreed != null) {
                 // The server has no part in this, so it cannot change who or what.
                 first?.cancel()
-                go(question)
+                go(agreed)
             } else if (closing) {
                 // Works also when the server does not.
                 first?.cancel()
@@ -263,7 +307,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+            } else if (app != null) {
+                first?.cancel()
+                moves++
+                run(PhoneCommand("open", app, ""))
+            } else work(text + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
         }
@@ -272,6 +320,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun turn(body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
+        if (last?.isActive == true) mark("request interrupted")
         // Before anything else runs, so a contact that is still being looked up is not called any more.
         last?.cancel()
         task = scope.launch {
@@ -309,7 +358,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            val done = if (meanwhile.isEmpty()) "" else "${meanwhile}The user: "
+            val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            meanwhile = ""
+            paused = ""
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
@@ -366,9 +418,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** Stopping the session or waiting too long also ends the transfer. */
     private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(ANSWER_MS) {
-        val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
+        // A blocking read can outlive disconnect. Only this turn may consume its answer.
+        val request = ServerChat.Request { isActive }
+        val answer = scope.async(Dispatchers.IO) { chat.send(body, request) }
         try { answer.await() } catch (e: CancellationException) {
-            withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
+            answer.cancel()
+            scope.launch(NonCancellable + Dispatchers.IO) { runCatching { request.connection?.disconnect() } }
             throw e
         }
     } ?: throw IOException()
@@ -396,7 +451,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            "remember" -> if (Consent.remembers(heard, call.text("note"))) "said".also { run(command("remember", "note")) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            "remember" -> Consent.remembers(heard, call.text("note"))?.let { "said".also { _ -> run(PhoneCommand("remember", it, "")) } } ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
@@ -429,9 +484,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
-            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
+            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text").replace(ToolCall.tags, "")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
-            else -> "failed"
+            else -> "failed".since("Halo has no tool with that name")
         }
     }
 
@@ -499,7 +554,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun partly(seen: Picture, now: List<Texts>) = (seen.texts + now).any { it.cut }
 
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
-    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)) } }
+    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("cut", seen.texts.any { it.cut }) } }
 
     // The row where only a number had changed when the last tap was skipped.
     private var counting: String? = null
@@ -510,26 +565,24 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
+        val due = SystemClock.uptimeMillis()
+        while (method == "click" && owner.unsure(due)) delay(100)
+        params.put("due", due)
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         val height = owner.titleHeight
         var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical"), later = method == "click") } }
         val now = glance?.texts
-        // On a split screen, another app can take the place of the one in the picture while the focus stays where it is.
-        if (now != null) {
-            val x = params.optInt("x", params.optInt("from_x"))
-            val y = params.optInt("y", params.optInt("from_y"))
-            if (owner.window(seen.texts, x, y) != owner.window(now, x, y)) return "skipped".since("another window is in that place now")
-        }
         // Also before the first tap. Only a clock beside it may run on.
         if (method != "click") counting = null
         else if (partly(seen, now!!)) {
+            mark("the page was read in part " + if (seen.texts.any { it.cut }) "for the picture" else "now")
             // A long page with a video in it never looks the same, so there the second try goes through as well.
             val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
             if (!same(seen, params.getInt("x"), params.getInt("y"), cut = true) && place != counting) return "skipped".since(MOVED).also { counting = place }
             counting = null
-            // Comparing took a while, and another button can stand there by now.
-            glance = withContext(Dispatchers.Default) { ax.again(glance!!, points!!) }
+            // Comparing took a while, and another button can stand there by now. A page that is still too long is not read once more.
+            glance = withContext(Dispatchers.Default) { if (now.any { it.cut }) ax.again(glance!!, points!!) else ax.glance(points!!, height, params.optBoolean("critical")) }
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))
@@ -543,6 +596,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             counting = null
         }
+        // On a split screen, another app can take the place of the one in the picture while the focus stays where it is. Reading takes a while, so this comes last.
+        if (points != null && points.withIndex().any { (i, at) -> Texts.window(seen.texts, at.first, at.second).let { was -> ax.window(at.first, at.second) != was || glance?.buttons?.getOrNull(i)?.window.let { it != null && it != was } } })
+            return "skipped".since("another window is in that place now")
         val ran = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.
