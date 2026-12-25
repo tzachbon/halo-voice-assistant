@@ -361,7 +361,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     override fun finished(request: Request) {
         // The voice model can have asked something while they were still saying this.
-        owner.answered(late = true)
+        owner.answered()
         // While Halo asks whether to keep going, any words are about that task.
         val answer = goingOn && owner.carding
         if (old(request)) return heard(request)
@@ -415,7 +415,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val fresh = !request.moved && (!live || request.lane == null)
         val closing = fresh && Consent.closes(said)
         // "Stop by the store" can be what the message says.
-        val stop = fresh && !closing && Consent.halts(said) && (Consent.onlyHalts(said) || !owner.dictating)
+        // Before the question of the voice is over, because a no can be the answer to that.
+        val dropped = fresh && !closing && owner.dropped(said)
+        val stop = dropped || fresh && !closing && Consent.halts(said) && (Consent.onlyHalts(said) || !owner.dictating)
+        // Whether nothing is left to do after it.
+        val ends = stop && (dropped || Consent.onlyHalts(said))
         if (!closing && !stop && old(request)) {
             mark("that began before a stop")
             // It could still have been a no to something newer.
@@ -445,7 +449,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Also while something is unfinished, as long as Halo doesn't work on it now. It stays open, and the model learns about this later.
         // One that had to be sorted could not be done at once when the user said it, so it is for the model.
         val instant = if (fresh) owner.instant(said) else null
-        if (fresh && said.isNotEmpty()) owner.answered(late = live)
+        if (fresh && said.isNotEmpty()) owner.answered()
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val open = owner.question()
@@ -480,7 +484,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said, request.moved) else request
         if (fresh) owner.rested()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
-        val asks = !closing && !request.late && !(stop && Consent.onlyHalts(said)) && !onlyNo && !refused && agreed == null
+        val asks = !closing && !request.late && !ends && !onlyNo && !refused && agreed == null
         val cancelled = stop || halted || replaces || known?.cancelled == true
         if (asks && live && request.lane == null && !answers && instant == null) {
             // Nothing may come of it, so the user hears that nothing was sent.
@@ -497,7 +501,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         request.turn.became = mine
         turn(mine) {
             // A sentence that came too late only stops, also when more follows in it.
-            if (stop && (Consent.onlyHalts(said) || request.late)) {
+            if (ends || stop && request.late) {
                 first?.cancel()
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()

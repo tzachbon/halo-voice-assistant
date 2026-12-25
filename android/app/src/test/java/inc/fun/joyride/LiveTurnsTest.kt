@@ -28,10 +28,13 @@ class LiveTurnsTest {
     private val lines get() = said.since(0, 1_000).map { it.toString() }
     /** What the sorter says. Without a word it always fails, so that only a handover starts something. */
     private var word: String? = null
+    /** Whether Halo works on the phone now. */
+    private var works = false
+    private val asks = Asking { 0 }
     private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
     private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
-        { card }, { pending }, { Consent.closes(it) || Consent.halts(it) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
-        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ },
+        { card }, { pending }, { Consent.closes(it) || Consent.halts(it) || works && asks.drops(it, live = true) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
+        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) { began++; asks.began() } },
         { turn -> onCard?.takeIf { turn.question == null || turn.question === shown } }, { reminded++ }) { idle++ }
     private fun act(request: Request) { requests.add(request); asking = false; pending = false; onCard = null }
     /** What is a yes to the card on the screen, also when only a tap counts any more. */
@@ -310,6 +313,63 @@ class LiveTurnsTest {
             assertEquals(words, listOf(words to null), requests.map { it.said to it.lane })
             assertFalse(requests.single().late)
         }
+    }
+
+    private fun asks(text: String) {
+        turns.asked = { asks.asked("?") }
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"id":"v${++count}","role":"assistant"}}"""))
+        talk(text)
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"id":"v$count","role":"assistant"}}"""))
+    }
+
+    /** It counts at once, and nobody sorts it. */
+    @Test fun aNoStopsWhatHaloWorksOn() {
+        works = true
+        user("no")
+        assertEquals(listOf("no" to null), requests.map { it.said to it.lane })
+        assertTrue(holding.isEmpty())
+        // More than a no is a change, and that is for the sorter.
+        word = "CHANGE"
+        user("no, use the second address")
+        assertEquals("no, use the second address" to Lane.CHANGE, requests.last().run { said to lane })
+        // While nothing runs, a no is small talk.
+        requests.clear()
+        word = "TALK"
+        works = false
+        user("no")
+        assertTrue(requests.isEmpty())
+    }
+
+    /** The voice asked it in its own words, so this is the answer to that, and Halo goes on. */
+    @Test fun aNoToTheVoicesOwnQuestionStopsNothing() {
+        works = true
+        word = "TALK"
+        user("how are you")
+        asks("Fine. Do you like soup?")
+        user("no")
+        assertTrue(requests.isEmpty())
+    }
+
+    /** The user was already saying no when the voice asked something. */
+    @Test fun aQuestionThatComesAfterTheNoBeganChangesNothing() {
+        works = true
+        word = "TALK"
+        user("how are you")
+        hears()
+        asks("Do you like soup?")
+        begins()
+        ends("no")
+        assertEquals(listOf("no"), requests.map { it.said })
+    }
+
+    /** It ends after the next sentence began. It still stops, and starts nothing. */
+    @Test fun aLateNoOnlyStops() {
+        works = true
+        begins()
+        val old = newest
+        begins()
+        ends("no", old)
+        assertEquals(Triple("no", null, true), requests.single().run { Triple(said, lane, late) })
     }
 
     /** The sentence starts the work, not the handover. */

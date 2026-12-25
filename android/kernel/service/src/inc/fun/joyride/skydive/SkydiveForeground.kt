@@ -299,6 +299,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun spoke() {
         agreed = ""
         talked++
+        questions.began()
         if (talking == null) talking = spoken.talking()
         unreported.reported()
         main.removeCallbacks(unheard)
@@ -899,26 +900,19 @@ class SkydiveForeground : android.app.Service() {
     private var busy = false
     internal val working get() = busy
     internal fun working(on: Boolean) { busy = on; controls?.working(on) }
-    /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye or a stop. */
-    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech)
+    /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, a stop, or a no to what it is doing. */
+    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) || dropped(speech)
 
-    private var asksUntil = 0L
-    // What [talked] was at that question.
-    private var askedAt = 0
-    /** Whether Halo's last words held a question, so what comes next can be the answer, also when it sounds like a request. */
-    private val asks get() = SystemClock.uptimeMillis() < asksUntil
-    /** Halo said [text]. Nobody answers a question much later. What it says after that, such as "Sent.", does not take the question back. */
-    internal fun asked(text: String) {
-        if ('?' !in text) return
-        asksUntil = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
-        askedAt = talked
-    }
-    /** The user said something. With [late], they can have begun before the question, and that is no answer. */
-    internal fun answered(late: Boolean) { if (!late || talked != askedAt) asksUntil = 0L }
+    private val questions = Asking(SystemClock::uptimeMillis)
+    internal fun asked(text: String) = questions.asked(text)
+    /** The user said something. */
+    internal fun answered() = questions.answered(live = peer?.talks == true)
+    /** Whether [speech] is a no to what Halo is doing on the phone. A card and an announcement have their own rules, and a no can answer a question. */
+    internal fun dropped(speech: String) = busy && !pending && card == null && !asking && questions.drops(speech, live = peer?.talks == true)
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works, asks something or sorts what they said before, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
-        if (active !== this || busy || asks || asking || pending || card != null || peer?.sorting == true) return null
+        if (active !== this || busy || questions.waits || asking || pending || card != null || peer?.sorting == true) return null
         return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it.app) != null }
     }
 

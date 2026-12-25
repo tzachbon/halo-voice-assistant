@@ -2007,6 +2007,82 @@ class ConversationTest {
         assertFalse(asked.last(), "text Dana" in asked.last())
     }
 
+    /** Halo works on the phone until [held] is over. */
+    private fun works(held: CountDownLatch) {
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"All of them are in."}""") }
+        user("copy the oven times into my notes")
+        waitFor("the request") { asked.size == 1 }
+    }
+
+    /** Nobody asked anything, so it is about what Halo does. The sorter has no part in it, and the task is over. */
+    @Test fun liveANoStopsWhatHaloWorksOn() {
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { SystemClock.sleep(4_000); "TALK" }
+        val from = SystemClock.uptimeMillis()
+        user("no")
+        hears(Phrases.stopped.english)
+        assertTrue(SystemClock.uptimeMillis() - from < 2_000)
+        assertFalse("${sortSide.asked}", sortSide.asked.any { "The user says: no" in it })
+        held.countDown()
+        settled()
+        assertFalse("$said", "All of them are in." in said || "Cancelled." in said)
+        assertEquals(1, asked.size)
+        sorts = { "PHONE" }
+        startsNew("what is on the screen")
+    }
+
+    /** The voice asked something while Halo works, and this is the answer. */
+    @Test fun liveANoToTheVoicesOwnQuestionLeavesTheTask() {
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { "TALK" }
+        driver.runOnMainSync { talk("turn.created"); talk("Do you like soup?"); talk("turn.done") }
+        user("no")
+        settled()
+        assertTrue("$said", said.isEmpty())
+        held.countDown()
+        hears("All of them are in.")
+        assertEquals(1, asked.size)
+    }
+
+    /** The user had already begun when the voice asked. */
+    @Test fun liveAQuestionAfterTheNoBeganSavesNoTask() {
+        val held = CountDownLatch(1)
+        works(held)
+        driver.runOnMainSync {
+            begins()
+            talk("turn.created"); talk("Do you like soup?"); talk("turn.done")
+            ends("no")
+        }
+        hears(Phrases.stopped.english)
+        held.countDown()
+        settled()
+        assertFalse("$said", "All of them are in." in said)
+    }
+
+    /** More than a no changes the task, which goes on. */
+    @Test fun liveANoWithMoreInItIsAChange() {
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { "CHANGE" }
+        next("reply" to """{"text":"The second one it is."}""")
+        user("no, use the second address")
+        hears("The second one it is.")
+        held.countDown()
+        settled()
+        for (part in listOf("copy the oven times", "no, use the second address")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        assertFalse("$said", Phrases.stopped.english in said || "All of them are in." in said)
+    }
+
+    @Test fun liveANoWhenNothingRunsDoesNothing() {
+        sorts = { "TALK" }
+        user("no")
+        settled()
+        assertTrue("$said $asked", said.isEmpty() && asked.isEmpty())
+        assertNotNull(SkydiveForeground.active)
+    }
+
     /** What Halo did at once before the stop is no news for the next request either. */
     @Test fun liveAStopForgetsWhatWasDoneMeanwhile() {
         named()

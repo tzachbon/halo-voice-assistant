@@ -1,5 +1,7 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
+
 /** Where a sentence of the user belongs. */
 internal enum class Lane {
     /** A job on the phone. */
@@ -83,4 +85,28 @@ internal class Behind(
     }
     /** Halo was stopped, so nothing that waits may start. */
     fun clear() { waiting = null }
+}
+
+/** Whether Halo or its voice asked something that the user can be answering now. Nobody answers a question much later. */
+internal class Asking(private val now: () -> Long) {
+    private var until = 0L
+    // How often the user began to talk, now and at that question.
+    private var talked = 0
+    private var at = 0
+
+    /** What the user says next can be the answer, also when it sounds like a request. */
+    val waits get() = now() < until
+    /** Halo said [text]. What it says after a question, such as "Sent.", does not take that back. */
+    fun asked(text: String) {
+        if ('?' !in text) return
+        until = now() + Confirmation.ANSWER_MS + text.length * 100L
+        at = talked
+    }
+    fun began() { talked++ }
+    /** With a voice that hears the user all the time, they can have begun before the question. Then their words are no answer to it. */
+    private fun heard(live: Boolean) = !live || talked != at
+    /** The user said something. */
+    fun answered(live: Boolean) { if (heard(live)) until = 0L }
+    /** Whether [speech] is only a no, and not the answer to a question. */
+    fun drops(speech: String, live: Boolean) = Consent.drops(speech) && !(waits && heard(live))
 }

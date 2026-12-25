@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConsentTest {
+    /** "Don't stop" has two words of a no in it, and means the opposite. */
+    @Test fun onlyANoDropsWhatHaloWorksOn() {
+        for (no in listOf("no", "nope", "no, thanks", "not that", "no, don't", "no, stop", "I said no", "\u05dc\u05d0", "\u05dc\u05d0, \u05ea\u05d5\u05d3\u05d4")) assertTrue(no, Consent.drops(no))
+        for (other in listOf("don't stop", "no, don't stop", "do not cancel it", "never stop", "don't wait", "don't forget", "\u05d0\u05dc \u05ea\u05d1\u05d8\u05dc", "\u05d0\u05dc \u05ea\u05e9\u05db\u05d7",
+            "no, use the second address", "I don't know", "no, Rome is nicer", "thanks", "")) assertFalse(other, Consent.drops(other))
+    }
+
     /** Before a call runs, anything new the user says stops it. */
     @Test fun anythingNewStopsWhatIsAboutToRun() {
         val line = "Calling Dana Levi"
