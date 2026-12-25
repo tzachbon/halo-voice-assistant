@@ -464,19 +464,21 @@ class ConversationTest {
         assertEquals("model, stream, store, instructions, input, tools, tool_choice, parallel_tool_calls, reasoning", PlanChat.request(body).keys().asSequence().joinToString())
     }
 
-    /** Such as a password screen. Then there is no picture, and Halo says why. */
+    /** Android hides a password field from Halo. Then there is no picture, and Halo says why. */
     @Test fun aScreenThatHaloCannotUseIsAskedAboutWithoutAPicture() {
         page()
-        val window = (page.context as MainActivity).window
-        driver.runOnMainSync { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) }
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().single().run {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                requestFocus()
+            }
+        }
         hiddenScreen = true
-        try {
-            waitFor("no usable window") { SkydiveWindows.instance?.target() == null }
-            next("reply" to """{"text":"I can't see this one."}""")
-            say("what is this")
-            hears("I can't see this one.")
-            assertTrue(asked.last(), ServerChat.HIDDEN in asked.last())
-        } finally { driver.runOnMainSync { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) } }
+        waitFor("the password field") { SkydiveWindows.instance?.run { target() == null && hidden == "password field" } == true }
+        next("reply" to """{"text":"I can't see this one."}""")
+        say("what is this")
+        hears("I can't see this one.")
+        assertTrue(asked.last(), ServerChat.HIDDEN in asked.last())
     }
 
     /** A game needs far more rounds than the conversation keeps, so the request has to come along. */
