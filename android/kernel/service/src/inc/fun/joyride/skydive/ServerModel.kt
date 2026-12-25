@@ -317,6 +317,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !lets
+        // "No" right after a yes to a note is about that note, and not about the task it came in between.
+        val aside = halted && owner.agreeing?.own == true
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && !halted && owner.dropped(said)
@@ -324,7 +326,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (agreed != null) arm(agreed)
         owner.rested()
         // Such as a no to what Halo asked, or a goodbye. "No, use the second address" only wants it in another way.
-        if (dropped || closing || question?.refused(said) == true && !question.own || halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) errand.close()
+        if (dropped || closing || question?.refused(said) == true && !question.own || halted && !aside && (Consent.refuses(said, true) || Consent.refuses(said, false))) errand.close()
         else if (halted) errand.reopen()
         turn {
             if (dropped) {
@@ -333,6 +335,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.tell(Phrases.stopped)
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
+                if (aside) rest("no to that after all, so leave it")
             } else if (question != null && question.refused(said)) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)

@@ -490,6 +490,31 @@ class ConversationTest {
         assertFalse(asked.last(), "Sent." in asked.last())
     }
 
+    /** "Yes" and right after it "no" to a note. Nothing is saved, and the task that it came in between goes on. */
+    @Test fun aNoRightAfterAYesToANoteKeepsTheTask() {
+        page()
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        try {
+            next("tap" to """{"x":4,"y":600}""")
+            next("remember" to """{"note":"likes tea"}""")
+            say("copy the oven times")
+            shows()
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            waitFor("Halo to listen") { hearing != null }
+            next("reply" to """{"text":"All of them are in.","next":"done"}""")
+            driver.runOnMainSync {
+                val events = hearing!!
+                events.heard("yes")
+                events.heard("no")
+            }
+            hears("All of them are in.")
+            assertEquals(listOf("vegan"), memory.notes)
+            assertTrue(asked.last(), "copy the oven times" in asked.last())
+        } finally { memory.notes = before }
+    }
+
     /** Halo paused after many steps. "Go home" is done in between, and the task still knows everything afterwards. */
     @Test fun aSimpleRequestKeepsAPausedTask() {
         next("keep" to """{"text":"Plum cake: 35 minutes"}""")

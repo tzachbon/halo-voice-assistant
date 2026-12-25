@@ -479,7 +479,7 @@ class SkydiveForeground : android.app.Service() {
     private var agreedTo = ""
     private var agreedAt = 0L
     // Whether Halo opened a WhatsApp chat with a message in this task, after a yes. It doesn't matter whether Halo may press Send there.
-    private var written = false
+    private var delivered = false
     /** Whether a voice that nobody reported yet could take that yes back, for a tap that was [due] then. */
     internal fun unsure(due: Long) = agreed.isNotEmpty() && unreported.left(due) > 0
     // Whether WhatsApp came to the front since then.
@@ -580,7 +580,7 @@ class SkydiveForeground : android.app.Service() {
         if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
         val rest = Left(window.app, button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
         // After a yes the message is already in its chat, and only that tap is left. Another way would send it twice.
-        if (!(written && window.app == Outside.now.whatsapp) && peer?.around(window.app, label, kind || sends) == true) {
+        if (!(delivered && window.app == Outside.now.whatsapp) && peer?.around(window.app, label, kind || sends) == true) {
             left = rest
             why += ". That button stays refused. It is not what the user asked for, so take another way to do the task"
             return true
@@ -595,7 +595,7 @@ class SkydiveForeground : android.app.Service() {
     /** The user said something, or [another] task begins. */
     internal fun forget(another: Boolean) {
         left = null
-        if (another) written = false
+        if (another) delivered = false
     }
     /** Circles the button that was in the way, and says so, unless the model did. False when it is not in front any more. An app can be slow to tell. */
     internal suspend fun handLeft(aloud: Boolean = true): Boolean {
@@ -893,7 +893,7 @@ class SkydiveForeground : android.app.Service() {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
-                if (opened) written = true
+                if (opened) delivered = true
                 // The rest of a sentence can be a no, so then Halo asks again before it presses Send. It also does with the phone's own speech
                 // recognition, which hears no "wait" while Halo works.
                 if (opened && yesAt == talked && peer?.talks == true) {
