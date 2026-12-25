@@ -24,11 +24,14 @@ import com.google.android.gms.wearable.Wearable
 import inc.`fun`.joyride.skydive.CallLine
 import inc.`fun`.joyride.skydive.Frames
 import inc.`fun`.joyride.skydive.LivePeer
+import inc.`fun`.joyride.skydive.VoiceSpectrum
+import inc.`fun`.joyride.skydive.Voiced
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import org.webrtc.audio.JavaAudioDeviceModule
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.Executors
@@ -102,7 +105,7 @@ class WatchCall : Service() {
             }
             override fun event(text: String) = tell("event") { put("data", text) }
             override fun lost() = tell("lost")
-        }, software = true).also { this.peer = it }
+        }, ::loud, software = true).also { this.peer = it }
         Thread(::connect, "Halo-connect").start()
         scope.launch {
             try { val offer = peer.offer(); tell("offer") { put("sdp", offer) } }
@@ -111,6 +114,18 @@ class WatchCall : Service() {
         }
         main.postDelayed(noVoice, VOICE_MS)
         return START_NOT_STICKY
+    }
+
+    private val voiced = Voiced()
+    private var spectrum: VoiceSpectrum? = null
+    /** Whether the user can be heard now. */
+    @Volatile private var hears = false
+    /** On the microphone's own thread. The same writer as everything else, so the phone knows about a voice before the next answer to its ping. */
+    private fun loud(samples: JavaAudioDeviceModule.AudioSamples) {
+        if (closed || samples.channelCount != 1) return
+        val meter = spectrum?.takeIf { it.rate == samples.sampleRate } ?: VoiceSpectrum(samples.sampleRate).also { spectrum = it }
+        val bands = meter.add(samples.data) ?: return
+        voiced.hears(if (hears) bands.average() else 0.0, SystemClock.uptimeMillis())?.let { on -> tell("voice") { put("on", on) } }
     }
 
     private val noVoice = Runnable { end(getString(R.string.no_voice)) }
@@ -159,7 +174,10 @@ class WatchCall : Service() {
                 try { peer?.answer(message.optString("sdp")) } catch (e: CancellationException) { throw e } catch (_: Exception) { end(getString(R.string.no_voice)) }
             }
             "send" -> runCatching { JSONObject(message.optString("data")) }.getOrNull()?.let { peer?.send(it) }
-            "sound" -> peer?.sound(mic = message.optBoolean("mic") && !muting, speaker = message.optBoolean("speaker"))
+            "sound" -> {
+                hears = message.optBoolean("mic") && !muting
+                peer?.sound(mic = hears, speaker = message.optBoolean("speaker"))
+            }
             "state" -> {
                 val state = message.optString("name")
                 // What was on its way before the phone knew about the mute must not open the microphone again.
@@ -193,7 +211,10 @@ class WatchCall : Service() {
     internal fun answer(card: Asked, yes: Boolean) = tell("answer") { put("card", card.id).put("yes", yes) }
     internal fun mute(on: Boolean) {
         muting = on
-        if (on) peer?.sound(mic = false, speaker = true)
+        if (on) {
+            hears = false
+            peer?.sound(mic = false, speaker = true)
+        }
         tell("mute") { put("on", on) }
         show(Shown(shown.state, shown.line, shown.card, on))
     }

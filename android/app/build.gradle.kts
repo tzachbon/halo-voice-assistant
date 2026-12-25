@@ -19,6 +19,7 @@ android {
     sourceSets.named("main") {
         java.directories.add("../kernel/service/src")
         kotlin.directories.add("../kernel/service/src")
+        java.directories.add("../kernel/link/src")
         kotlin.directories.add("../kernel/link/src")
     }
     compileOptions {

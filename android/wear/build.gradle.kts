@@ -16,7 +16,10 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // Shared with the phone: the messages between the two, and the call.
-    sourceSets.named("main") { kotlin.directories.add("../kernel/link/src") }
+    sourceSets.named("main") {
+        java.directories.add("../kernel/link/src")
+        kotlin.directories.add("../kernel/link/src")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
