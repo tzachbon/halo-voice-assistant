@@ -13,9 +13,12 @@ internal class Unreported(private val now: () -> Long) {
         // A shorter silence belongs to the same sound.
         const val PAUSE_MS = 600L
     }
+    // The watch says only when a voice begins and when it is over, so in between it sounds all the time.
+    private var on = false
     // When the last voice began or a sentence had its last sound, when the last sound was, and when the last report came.
     private var began = -REPORT_MS
     private var sounded = -REPORT_MS
+        get() = if (on) now() else field
     private var heard = 0L
     /**
      * How long something still has to wait that was [due] then. A sound around that time can be a "no" that came too soon after another one,
@@ -26,6 +29,12 @@ internal class Unreported(private val now: () -> Long) {
     fun sounds() {
         if (now() - sounded > PAUSE_MS) began = now()
         sounded = now()
+    }
+    /** The same from the watch. It says that a voice is over [PAUSE_MS] after the last sound. */
+    fun voice(on: Boolean) {
+        if (on == this.on) return
+        this.on = on
+        if (on) began = now() else sounded = now() - PAUSE_MS
     }
     /** A sentence is over. Its last sound can belong to the next one already, such as "yes" and right after it "no". */
     fun ended() { began = maxOf(began, sounded) }
@@ -44,7 +53,9 @@ internal class SpokenActions(
     /** Said instead of running an action that could not be read aloud. */
     private val refusal: Line,
     /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
-    private val unknown: (Long) -> Long = { 0L }
+    private val unknown: (Long) -> Long = { 0L },
+    /** The last check before an action runs, for a user whose words can still be on their way. It learns when that was due and whether the action is still wanted. */
+    private val pass: ((due: Long, wanted: () -> Boolean, done: (Boolean) -> Unit) -> Unit)? = null
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
@@ -118,10 +129,10 @@ internal class SpokenActions(
     }
 
     /** Takes the place of the dropped action, so the next announcement waits for it. */
-    private fun refuse() {
-        val notice = Waiting(Any(), refusal) {}
+    private fun refuse(line: Line = refusal) {
+        val notice = Waiting(Any(), line) {}
         queue[0] = notice
-        speak(refusal) {
+        speak(line) {
             if (queue.firstOrNull() === notice) {
                 queue.removeFirst()
                 proceed()
@@ -188,12 +199,18 @@ internal class SpokenActions(
         }
     }
 
-    private fun run(next: Waiting) {
+    private fun run(next: Waiting, passed: Boolean = false) {
         if (queue.firstOrNull() !== next) return
         val since = next.due ?: now().also { next.due = it }
         if (talking) { due = next; return }
         val wait = unknown(since)
         if (wait > 0) return soon(next, wait)
+        if (pass != null && !passed) {
+            // It stays the first in the queue, so a no still finds it there. When more words follow, this answer came too early.
+            val mine = ++next.turn
+            val wanted = { queue.firstOrNull() === next && next.turn == mine }
+            return pass(since, wanted) { ok -> if (wanted()) if (ok) run(next, passed = true) else refuse(Phrases.watchSilent) }
+        }
         ran[next.key] = now()
         queue.removeFirst()
         next.action()

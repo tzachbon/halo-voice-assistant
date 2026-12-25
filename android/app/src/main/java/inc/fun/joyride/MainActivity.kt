@@ -687,6 +687,16 @@ class MainActivity : ComponentActivity() {
         }, back = ::goBack)
     }
 
+    private fun askWatch() {
+        val on = WristService.on(this)
+        dialog = AlertDialog.Builder(this).setTitle(R.string.watch).setMessage(R.string.watch_help).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(if (on) R.string.turn_off else R.string.turn_on) { _, _ ->
+                // A session can have begun meanwhile, and then this could be Halo's own touch.
+                if (live) stopFirst() else WristService.turn(this, !on)
+                refresh()
+            }.show()
+    }
+
     private fun askReset() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.reset).setMessage(R.string.reset_help)
             .setNegativeButton(android.R.string.cancel, null)
@@ -800,6 +810,7 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.default_assistant, { getString(if (isAssistant) R.string.app_name else R.string.not_set_up) }, personal = true) {
                     if (isAssistant) openAssistantSettings() else show(Page.ASSISTANT)
                 },
+                Setting(R.string.watch, { getString(if (WristService.on(this)) R.string.on else R.string.off) }, personal = true, shown = { WristService.available(this) }) { askWatch() },
                 Setting(R.string.add_widget) { addWidget() },
                 Setting(R.string.add_tile) { addTile() },
                 Setting(R.string.copy_log, personal = true) { copySession() }),

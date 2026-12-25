@@ -164,4 +164,12 @@ class ServerChatTest {
         for (bad in listOf("http://example.com/v1", "example.com/v1", "https://", "https://user:pass@example.com", "https://example.com?key=1", ""))
             assertNull(bad, ServerSettings.clean(bad))
     }
+
+    /** On a locked phone, a new tool is refused until someone adds it here on purpose. */
+    @Test fun whatSeesOrTouchesTheScreenIsRefusedWithoutOne() {
+        val all = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp"), all - ServerChat.BLIND_TOOLS)
+        assertEquals("These are no tools any more", emptySet<String>(), ServerChat.BLIND_TOOLS - all)
+        assertEquals(setOf("reply", "done", "close"), ServerChat.HARMLESS)
+    }
 }

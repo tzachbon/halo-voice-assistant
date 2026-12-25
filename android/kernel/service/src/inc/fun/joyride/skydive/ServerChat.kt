@@ -207,6 +207,18 @@ A workflow is a task that the user taught you once and can ask for by its name. 
         const val HIDDEN = "(No picture this time: Halo can't use the screen that is open. Android hides some, such as sign-in and password " +
             "screens. If the request needs the screen, say that this one is hidden from you and that the user has to finish or close it first.)"
 
+        /** For a session from the user's watch while there is no phone screen. */
+        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps or write on WhatsApp now. " +
+            "Everything else works: answers, call, sms, what you remember, workflows without the screen, and Halo's settings. If the request needs the screen, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        /** What works without a screen. Anything else is refused then, also a tool that is new and that nobody thought about here. */
+        val BLIND_TOOLS = setOf("reply", "done", "close", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting")
+
+        /** Takes the place of the briefing on a watch without a PIN, which could be on anyone's wrist. */
+        const val STRANGER = "\n\nThis time the user talks through a watch without a PIN, so you don't know who it is. You can only answer general questions, with reply. " +
+            "You can't use the phone, and you know nothing about its owner. When they ask for either, say that the watch needs a PIN or pattern for that."
+        val HARMLESS = setOf("reply", "done", "close")
+        val FEW: JSONArray by lazy { JSONArray(List(TOOLS.length(), TOOLS::getJSONObject).filter { it.getJSONObject("function").getString("name") in HARMLESS }) }
+
         /** The name of an action for the log, never a word that a server made up. */
         fun known(name: String) = if (List(TOOLS.length()) { TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.contains(name)) name else "other"
 

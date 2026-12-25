@@ -30,9 +30,9 @@ If you changed a session, a screen, the overlay or the glow, also run the device
 
 ```sh
 # Set ANDROID_SERIAL first
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
 # All of them
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
 ```
 
 The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServerTest` needs a real voice server. `FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
@@ -45,6 +45,8 @@ The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServe
 |---|---|
 | `android/app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
 | `android/kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `android/app/` |
+| `android/kernel/link/` | What the phone and the watch app share: their messages, and the call with ChatGPT's voice |
+| `android/wear/` | The watch app. It has the same app ID as Halo on the phone, so never install it on a phone |
 | `docs/` | The website (`index.html`) and developer notes |
 
 In `android/kernel/service/src/inc/fun/joyride/skydive/`:
@@ -74,8 +76,8 @@ Contributions are under the [MIT License](LICENSE).
 
 ## Release (maintainer)
 
-1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
+1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. Give the watch app in `android/wear/build.gradle.kts` the same `versionName`, and its own `versionCode` plus one. `ReleaseTest` says which notes are missing.
 2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./android/scripts/release.sh`. It tests, signs and verifies.
-3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `android/app/build/outputs/apk/release/`.
+3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk`, `halo-watch-<version>.wear.zip` and their `.sha256` files from `android/app/build/outputs/apk/release/`. Never attach the watch app as an APK, because Obtainium could then install it on a phone in place of Halo.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.
