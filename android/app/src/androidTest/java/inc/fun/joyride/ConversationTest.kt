@@ -621,6 +621,24 @@ class ConversationTest {
         assertEquals(listOf("call 0502222222"), acts.toList())
     }
 
+    /** The next request must not wait behind a sentence that was stopped. */
+    @Test fun liveAStopByTouchEndsTheSorting() {
+        val thinks = CountDownLatch(1)
+        sorts = { if (it == "call Dana") thinks.await(20, TimeUnit.SECONDS); "PHONE" }
+        user("call Dana")
+        waitFor("the sorter to be asked") { sortSide.asked.size == 1 }
+        driver.runOnMainSync { SkydiveForeground.active!!.stopAll() }
+        next("call" to """{"who":"Robert"}""")
+        val from = SystemClock.uptimeMillis()
+        user("call Robert")
+        waitFor("the next sentence to be sorted") { sortSide.asked.size == 2 }
+        // Otherwise it would wait until the time for the first one is over.
+        assertTrue(SystemClock.uptimeMillis() - from < Role.SORT.limit / 2)
+        thinks.countDown()
+        over()
+        assertEquals(listOf("call 0502222222"), acts.toList())
+    }
+
     /** The voice model can say that it will remember, and then hand nothing over. */
     @Test fun liveWhatTheVoiceKeepsIsDoneToo() {
         val memory = Memory(context)
