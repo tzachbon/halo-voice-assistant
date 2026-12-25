@@ -10,8 +10,7 @@ let env
 const good = { version: 1, name: 'Sam', notes: 'likes tea\nאוהב קפה', look: { pointer: 'HALO' } }
 const google = { firebase: { sign_in_provider: 'google.com' }, email_verified: true }
 const password = verified => ({ firebase: { sign_in_provider: 'password' }, email_verified: verified })
-const now = () => Math.floor(Date.now() / 1000)
-const as = (uid, token = google, iat = now()) => env.authenticatedContext(uid, { iat, ...token }).firestore()
+const as = (uid, token = google) => env.authenticatedContext(uid, token).firestore()
 const mine = (db, uid = 'sam') => doc(db, 'users', uid)
 
 before(async () => {
@@ -89,14 +88,4 @@ test('no app reaches anything else, such as its own connections or what lies bel
     await assertFails(setDoc(place, good))
     await assertFails(deleteDoc(place))
   }
-})
-
-test('an old login changes what is there, but starts nothing new', async () => {
-  // Firebase gives no new login to a deleted user, and accepts the old one for up to an hour.
-  const old = as('sam', google, now() - 360)
-  await assertFails(setDoc(mine(old), good))
-  await assertSucceeds(setDoc(mine(as('sam')), good))
-  await assertSucceeds(updateDoc(mine(old), { name: 'x' }))
-  await assertSucceeds(deleteDoc(mine(old)))
-  await assertFails(setDoc(mine(old), good))
 })

@@ -262,15 +262,20 @@ class SetupTest {
 
     /** Android ended Halo in the middle of a log out. */
     @Test fun aStartFinishesClearingThePhone() = withSetup(true, false, true) {
-        assumeTrue(PhoneCopy(context).run { bare && owner == null })
+        // Other tests leave a look behind. Anything else belongs to someone.
+        val look = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+        val before = look.all
+        look.edit().clear().commit()
         try {
+            assumeTrue(PhoneCopy(context).run { bare && owner == null })
             Memory(context).run { name = "Dana"; notes = listOf("likes tea") }
             PhoneCopy(context).startLeaving()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.awaitText(context.getString(if (HaloUser(context).available) R.string.user_title else R.string.providers_first))
                 assertTrue(PhoneCopy(context).run { bare && !leaving })
             }
-        } finally { PhoneCopy(context).wipe() }
+            PhoneCopy(context).wipe()
+        } finally { look.edit().apply { for ((key, value) in before) if (value is String) putString(key, value) else if (value is Boolean) putBoolean(key, value) }.commit() }
     }
 
     /** Android's Back does what the arrow does, and turning the phone keeps the address. */

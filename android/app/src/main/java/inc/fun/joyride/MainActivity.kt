@@ -884,6 +884,8 @@ class MainActivity : ComponentActivity() {
 
     private fun begin() {
         pendingStart = false
+        // Starting again clears the phone first.
+        if (user.unfinished) return recreate()
         if (!needsLogin && !live && !HaloUser.working) {
             if (!connected) message = getString(R.string.controls_timeout)
             else startForegroundService(Intent(this, SkydiveForeground::class.java))
@@ -958,6 +960,8 @@ class MainActivity : ComponentActivity() {
         private var signInError: String? = null
         private var dropped = false
         private var message = ""
+
+        internal val inFront get() = visible.value != null
 
         /** At once, or when Halo is in front again. */
         internal fun whenVisible(run: (MainActivity) -> Unit) { HaloUser.scope.launch { run(visible.filterNotNull().first()) } }

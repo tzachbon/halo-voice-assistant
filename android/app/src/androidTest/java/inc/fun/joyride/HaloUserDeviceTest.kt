@@ -46,9 +46,12 @@ class HaloUserDeviceTest {
         live()
         phone.take("first")
         phone.wipe()
-        for (name in listOf("halo_user", "account", "memory", "look", "voice", ServerSettings.ANSWERS, ServerSettings.SPEECH)) assertEquals(name, emptyMap<String, Any>(), prefs(name).all)
+        for (name in listOf("account", "memory", "look", "voice", ServerSettings.ANSWERS, ServerSettings.SPEECH)) assertEquals(name, emptyMap<String, Any>(), prefs(name).all)
+        assertEquals("Only that someone left", mapOf("left" to true), prefs("halo_user").all)
         assertTrue(Skills(context).all().isEmpty())
         assertTrue(phone.bare && phone.owner == null && !phone.leaving)
+        phone.own("second")
+        assertFalse("A login from now on counts", phone.left)
         assertFalse("Setup starts again", prefs("setup").getBoolean("finished", false))
         assertTrue("With the login", prefs("setup").getBoolean("needs_user", false))
     }
@@ -84,6 +87,16 @@ class HaloUserDeviceTest {
         assertFalse(phone.foreign("second"))
         assertFalse("That was the first person's wish", phone.deleting)
         assertEquals("They kept it", listOf("likes tea"), Memory(context).notes)
+    }
+
+    @Test fun aCorrectedAddressIsNotAnotherPerson() {
+        live()
+        phone.own("typo")
+        phone.release("typo")
+        assertFalse(phone.foreign("right"))
+        phone.own("right")
+        assertEquals("right", phone.owner)
+        assertEquals(listOf("likes tea"), Memory(context).notes)
     }
 
     @Test fun nobodyIsAskedAboutAnEmptyPhone() {

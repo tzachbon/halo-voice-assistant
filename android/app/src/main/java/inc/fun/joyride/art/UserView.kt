@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
 internal fun loginError(failure: Throwable): Int? = when (failure) {
     is GetCredentialCancellationException, is kotlinx.coroutines.CancellationException -> null
     is NoCredentialException -> R.string.user_error_no_google
+    // Firebase answered, so it is not the connection.
+    is inc.`fun`.joyride.CloudCopy.Refused -> R.string.user_error
     is FirebaseNetworkException, is java.io.IOException -> R.string.user_error_offline
     is FirebaseTooManyRequestsException -> R.string.user_error_often
     is FirebaseAuthException -> when (failure.errorCode) {

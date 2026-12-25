@@ -410,12 +410,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             } ?: "There is no such workflow. Tell the user."
             in QuickActions.NAMES -> Outside.now.quick(ax).run(call).let {
                 it.line?.let(owner::tell)
-                when {
-                    it.done -> if (it.note.isEmpty()) "done" else "done, ${it.note}"
-                    it.line != null -> "stopped".since(it.note)
-                    // Only the call was wrong, so the user doesn't have to repeat anything.
-                    else -> "failed".since(it.note)
-                }
+                // The model goes on after a failure: it corrects a wrong call, or does the rest of the request.
+                if (!it.done) "failed".since(it.note) else if (it.note.isEmpty()) "done" else "done, ${it.note}"
             }
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }

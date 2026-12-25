@@ -26,7 +26,7 @@ Run every `./gradlew` command in `android/`. CI runs these on every pull request
 ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 ```
 
-If you changed `firestore.rules` or the sync, also run `npm ci && npm test && npm run sync` in `functions/`. CI does. It needs Node 24 and starts Firebase's emulator, never a real project.
+If you changed `firestore.rules` or the sync, also run `npm ci && npm test && npm run sync` in `functions/`. CI does. It needs Node 22 or later and starts Firebase's emulator, never a real project.
 
 One test class: `./gradlew testDebugUnitTest --tests '*CriticalTest'`.
 

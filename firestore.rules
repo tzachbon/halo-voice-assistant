@@ -24,9 +24,7 @@ service cloud.firestore {
           && text(d.look.get('speed', ''), 20) && text(d.look.get('close_button', ''), 20);
       }
       allow get, delete: if owner();
-      allow update: if owner() && valid(request.resource.data);
-      // A login still works for up to an hour after its user was deleted. Firebase gives no new one then, so an old one can't start again.
-      allow create: if owner() && valid(request.resource.data) && request.time.toMillis() - request.auth.token.iat * 1000 < 300000;
+      allow create, update: if owner() && valid(request.resource.data);
     }
   }
 }

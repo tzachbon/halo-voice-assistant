@@ -15,7 +15,7 @@ import org.json.JSONArray
 import kotlin.math.roundToInt
 
 /** What Halo does at once, without opening an app or tapping through one. */
-internal open class QuickActions(private val context: Context) {
+internal class QuickActions(private val context: Context) {
     /**
      * [line] is said to the user: what is being set, or what is in the way. [note] is for the model: what Halo knows happened, or what was wrong
      * with the call. Not [done] without a [line] means that the model can correct it itself.
@@ -55,7 +55,7 @@ internal open class QuickActions(private val context: Context) {
         }
     }
 
-    open fun run(call: ToolCall): Result = when (call.name) {
+    fun run(call: ToolCall): Result = when (call.name) {
         "set_alarm" -> alarm(call)
         "set_timer" -> timer(call)
         "media" -> media(call.text("action").lowercase())

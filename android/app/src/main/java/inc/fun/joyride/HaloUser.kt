@@ -50,11 +50,13 @@ internal class PhoneCopy(private val context: Context) {
     val bare get() = read() == Synced.EMPTY && SERVERS.all { prefs(it).all.isEmpty() } && !ChatLogin(context).signedIn && Skills(context).all().isEmpty()
 
     /** Without a last copy nothing counts as forgotten, also when the cloud copy was deleted meanwhile. */
-    fun take(uid: String) = store.edit().putString("uid", uid).remove("last").remove("deleting").apply()
+    fun take(uid: String) = store.edit().putString("uid", uid).remove("last").remove("deleting").remove("left").apply()
     /** Whether this came with another login than [uid]. Only the user knows whether that was them too. */
     fun foreign(uid: String) = owner != null && owner != uid && !bare
     /** What is here joins the first person who logs in. Anything from another login stays [foreign] until the user answers. */
     fun own(uid: String) { if (owner != uid && !foreign(uid)) take(uid) }
+    /** [uid] does not exist any more, and what is here stays with whoever logs in next. */
+    fun release(uid: String) { if (owner == uid) store.edit().remove("uid").remove("last").apply() }
     fun forgetLast() = store.edit().remove("last").apply()
 
     /** A Halo that was new when it asked for a login asks again at the next start. */
@@ -89,8 +91,10 @@ internal class PhoneCopy(private val context: Context) {
         for (name in SERVERS + listOf("account", "memory", "look", "voice")) check(prefs(name).edit().clear().commit())
         check(Skills(context).clear())
         prefs("setup").edit().remove("finished").remove("providers").remove("asked_user").putBoolean("needs_user", true).commit()
-        store.edit().clear().commit()
+        store.edit().clear().putBoolean("left", true).commit()
     }
+    /** Cleared, and nobody has logged in since. */
+    val left get() = store.getBoolean("left", false)
 
     private companion object { val SERVERS = listOf(ServerSettings.ANSWERS, ServerSettings.SPEECH) }
 }
@@ -165,13 +169,19 @@ internal class HaloUser(private val context: Context) {
     }
 
     /** Ends the login and touches nothing else. */
-    suspend fun stepBack() = turn.withLock { auth.signOut() }
+    suspend fun stepBack() = turn.withLock {
+        auth.signOut()
+        phone.askAgain()
+    }
 
     /** For a mistyped address. What is on the phone stays. False when Firebase wants a fresh login for it, so that address stays registered. */
     suspend fun discard(): Boolean = turn.withLock {
         // The link was opened after all, so this is a real user.
         if (check()) return true
+        val uid = current!!.uid
         val gone = try { await(current!!.delete()); true } catch (_: FirebaseAuthRecentLoginRequiredException) { false }
+        // They created that user a moment ago, so it is still their own data and nobody has to be asked.
+        if (gone) phone.release(uid)
         auth.signOut()
         phone.askAgain()
         gone
@@ -218,7 +228,10 @@ internal class HaloUser(private val context: Context) {
             if (current?.uid != uid) return null
             val fits = result.copy == null || phone.apply(before, result.copy)
             outcome = if (fits) result.outcome else Outcome.TOO_LONG
-            if (outcome == Outcome.GONE) auth.signOut()
+            if (outcome == Outcome.GONE) {
+                auth.signOut()
+                phone.askAgain()
+            }
             outcome
         } catch (e: Exception) {
             outcome = null
@@ -288,7 +301,8 @@ internal class HaloUser(private val context: Context) {
          */
         fun pickerGone() {
             val open = picking?.takeIf { it.isActive } ?: return
-            scope.launch { delay(3_000); open.cancel() }
+            // Turning the phone brings Halo to the front for a moment too, behind a picker that is still open.
+            scope.launch { delay(3_000); if (MainActivity.inFront) open.cancel() }
         }
         // They go on when a screen closes, so none stops halfway because of that.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineName("Halo user"))
@@ -321,14 +335,21 @@ internal class HaloUser(private val context: Context) {
             scope.launch {
                 runCatching { HaloUser(app).sync() }.onFailure { Log.w("Joyride", "Not synced: " + it.javaClass.simpleName) }
                 // Settings shows it too, but nobody would look there.
-                val long = outcome == Outcome.TOO_LONG && before != Outcome.TOO_LONG && SkydiveForeground.active == null
-                MainActivity.update(if (long) app.getString(R.string.user_too_long_help) else null)
+                val news = if (outcome == before || SkydiveForeground.active != null) null else when (outcome) {
+                    Outcome.TOO_LONG -> R.string.user_too_long_help
+                    Outcome.GONE -> R.string.user_gone
+                    else -> null
+                }
+                MainActivity.update(news?.let(app::getString))
             }
         }
 
         // The values are public. The database rules protect the data, not these.
         private fun app(context: Context) = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
             .setProjectId(context.getString(R.string.firebase_project)).setApplicationId(context.getString(R.string.firebase_app))
-            .setApiKey(context.getString(R.string.firebase_key)).build())
+            .setApiKey(context.getString(R.string.firebase_key)).build()).also {
+            // Firebase saves a sign-out a moment later, and Android can have ended Halo before that.
+            if (PhoneCopy(context).left) FirebaseAuth.getInstance(it).signOut()
+        }
     }
 }

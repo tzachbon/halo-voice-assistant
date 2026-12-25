@@ -27,6 +27,7 @@
     <string name="user_too_long">Memory is too long to sync</string>
     <string name="user_unfinished">Deletion isn’t finished</string>
     <string name="user_too_long_help">Your phones together remember more than Halo can hold, so nothing is synced. Shorten the list under Memory.</string>
+    <string name="user_gone">Your Halo user was deleted on another phone, so nothing is synced any more. What is on this phone stays.</string>
     <string name="user_synced">Name, memory and look are synced.</string>
     <string name="user_log_out">Log out</string>
     <string name="user_log_out_help">This clears your memory, workflows, look, servers and ChatGPT sign-in from this phone. What is synced comes back when you log in. Workflows, servers and the ChatGPT sign-in don’t. Phone access stays, because Android gives it to the app.</string>

@@ -144,7 +144,7 @@ class SyncTest {
         val uid = "sam${System.nanoTime()}"
         // The emulator takes unsigned logins.
         val token = part("""{"alg":"none"}""") + "." + part("""{"sub":"$uid","user_id":"$uid","aud":"demo-halo","iss":"https://securetoken.google.com/demo-halo",""" +
-            """"iat":${System.currentTimeMillis() / 1000},"exp":9999999999,"auth_time":0,"firebase":{"sign_in_provider":"google.com","identities":{}}}""") + "."
+            """"iat":0,"exp":9999999999,"auth_time":0,"firebase":{"sign_in_provider":"google.com","identities":{}}}""") + "."
         val cloud = CloudCopy("demo-halo", uid, { true }) { path, body ->
             val request = URL("http://$host/v1/projects/demo-halo/databases/(default)/documents$path").openConnection() as HttpURLConnection
             request.requestMethod = "POST"
