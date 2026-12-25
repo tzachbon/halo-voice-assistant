@@ -27,7 +27,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -102,9 +101,10 @@ class ConversationTest {
         }
     }
 
-    /** Halo's own, but the clock app never opens. */
+    /** Halo's own, but the clock app never opens, and the camera is always taken. */
     private fun testActions(context: Context) = QuickActions(object : android.content.ContextWrapper(context) {
         override fun startActivity(intent: Intent) { acts.add("${intent.action} ${intent.extras?.run { keySet().sorted().joinToString { "${it.substringAfterLast('.')}=${get(it)}" } }}") }
+        override fun getSystemService(name: String): Any? = if (name == Context.CAMERA_SERVICE) null else super.getSystemService(name)
     })
 
     @Volatile private var tooOften = false
@@ -266,9 +266,8 @@ class ConversationTest {
         assertTrue(results, "done. Halo told the user: Setting a timer for 10 minutes." in results)
     }
 
-    /** An emulator has no flash. The user hears that, and the rest still happens. */
+    /** The user hears that the flashlight doesn't work, and the rest still happens. */
     @Test fun whatThePhoneRefusesDoesNotDropTheRest() {
-        assumeFalse(context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_FLASH))
         next("flashlight" to """{"on":true}""")
         next("reply" to """{"text":"And now the rest."}""")
         say("turn on the flashlight and tell me the rest")
