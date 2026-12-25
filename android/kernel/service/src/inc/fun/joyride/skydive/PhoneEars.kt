@@ -45,8 +45,10 @@ internal class PhoneEars(private val context: Context, private val events: Liste
             AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(PhoneEngine.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
-                .setBufferSizeInBytes(PhoneEngine.RATE * 4).build().also { it.startRecording() }
+                .setBufferSizeInBytes(PhoneEngine.RATE * 4).build()
         } catch (_: RuntimeException) { null }
+        // When this fails, it is not recording, and is released below.
+        runCatching { record?.startRecording() }
         if (record?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             record?.release()
             return events.failed(SpeechRecognizer.ERROR_AUDIO)

@@ -46,11 +46,16 @@ internal class PhoneVoice(private val context: Context) {
 
     fun download() {
         remove()
+        val started = mutableListOf<Long>()
+        // Android can have no storage for the files, or its downloads can be turned off.
+        val all = try {
+            for (part in PARTS) started.add(downloads.enqueue(DownloadManager.Request(Uri.parse(part.address)).setTitle(context.getString(R.string.own_voice_download_title))
+                .setAllowedOverMetered(false).setAllowedOverRoaming(false).setDestinationInExternalFilesDir(context, "voice", part.name)))
+            true
+        } catch (_: RuntimeException) { false }
+        if (!all && started.isNotEmpty()) downloads.remove(*started.toLongArray())
         // Not in the background: Halo can be closed right after this, and would then not know its own downloads.
-        store.edit().putString("downloads", PARTS.joinToString(",") {
-            downloads.enqueue(DownloadManager.Request(Uri.parse(it.address)).setTitle(context.getString(R.string.own_voice_download_title))
-                .setAllowedOverMetered(false).setAllowedOverRoaming(false).setDestinationInExternalFilesDir(context, "voice", it.name)).toString()
-        }).commit()
+        store.edit().apply { if (all) putString("downloads", started.joinToString(",")) else putBoolean("failed", true) }.commit()
     }
 
     /** Reads every file, so not for the main thread. */
