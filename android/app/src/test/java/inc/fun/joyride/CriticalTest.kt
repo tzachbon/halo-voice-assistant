@@ -14,7 +14,7 @@ class CriticalTest {
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
             "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase", "Ready? Go to checkout", "Done? Tap to pay", "Sure? Permanently delete",
             "Log out & delete my account", "Log out and delete my account", "Leave & delete this group chat", "Clear cache & reset all settings", "Cancel trip & delete my booking",
-            "Authorize payment", "Move to trash", "Start free trial", "Cancel membership", "Repost", "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
+            "Authorize payment", "Authorise payment", "Move to trash", "Move 3 items to trash", "Move to Recycle Bin", "Start free trial", "Start 7-day free trial", "Start your 7-day free trial", "Proceed to secure payment", "Cancel membership", "Repost", "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
             "Send $500 to Dana Levi from my checking account", "Send money to Dana Levi right now", "Send 500 to Dana Levi from my checking account",
             "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
@@ -65,7 +65,7 @@ class CriticalTest {
             listOf("Your order", "Agree and pay ₪1,234.50"), listOf("Visa 1234", "Save and pay ₪1,234.50"), listOf("Visa 1234", "Agree and pay ₪89.90 / month"), listOf("Your order", "Agree and pay with Google Pay"), listOf("Visa 1234", "Save and pay 89 Kč"),
             listOf("Dana Levi", "Tap to call"), listOf("Your cart", "Tap to order"),
             // A chat can look the same. Then the user opens it.
-            listOf("Dana, please buy milk, 09:14"), listOf("This action cannot be undone. Delete account"), listOf("Order total $45.00. Place your order"), listOf("2 items in your cart · Go to checkout"), listOf("Your cart", "Step 3: Pay now"),
+            listOf("Dana, please buy milk, 09:14"), listOf("Your files", "Swipe for more, Delete account"), listOf("Trip to Rome. Instantly book, 2 guests"), listOf("Ready? Great, let's pay"), listOf("Yes, I want to delete my account"), listOf("This action cannot be undone. Delete account"), listOf("Order total $45.00. Place your order"), listOf("2 items in your cart · Go to checkout"), listOf("Your cart", "Step 3: Pay now"),
             listOf("Your files", "This can't be undone. Delete"), listOf("Your cart", "Secure checkout"), listOf("Your cart", "Proceed to secure checkout"), listOf("Your order", "& delete"), listOf("Your order", "Complete & order"), listOf("Visa 1234", "2 & checkout"), listOf("Slide to continue to pay with your saved card"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Adobe", "Sign and send"), listOf("Order Received"), listOf("Your parcel", "Order Received"), listOf("Order Received", "₪89"),
             listOf("Your files", "Permanently delete"), listOf("Your files", "OK, delete"), listOf("Your order", "OK, pay"), listOf("Your order", "I agree, pay now"), listOf("Your trip", "Request to book"), listOf("Your order", "Yes, place your order"), listOf("Your order", "Yes, order now"), listOf("Your order", "כן, הזמן עכשיו"), listOf("Your order", "Agree and order by card"), listOf("Your order", "Yes, go to checkout with Google Pay"), listOf("Visa 1234", "Are you sure? Delete"), listOf("Visa 1234", "Continue to subscribe"), listOf("Your order", "Agree & place order"), listOf("Your order", "I agree to the terms and place your order"), listOf("Mom", "Go and pay now", "09:14"), listOf("Mom", "Go and pay rent", "09:14"), listOf("Dad", "dinner and pay later", "09:14"),
             listOf("Haircut with Dana Levi, Tap to book, 14:30"), listOf("2 items in your cart, Go to checkout, ₪89"), listOf("Premium plan for one year, Subscribe"), listOf("Your cart from Wolt, Tap to pay"), listOf("Premium plan for one year\nSubscribe"),
@@ -79,11 +79,17 @@ class CriticalTest {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "Check out what's new", "Check out these photos", "23.40", "Remove ads and more", "Sent", "Payments",
             "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
             assertFalse(label, Critical.of(label))
-        // A very long text must not keep the phone busy.
-        val began = System.nanoTime()
-        Critical.of("book " + "word ".repeat(20_000))
-        for (text in listOf("yes ", "yes? ", "yes, ", "and ", "I agree, ")) Critical.of(listOf("Dana", text.repeat(12_000)))
-        assertTrue(System.nanoTime() - began < 5_000_000_000)
+        // A very long text must not keep the phone busy, and a page can repeat any word.
+        for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ")) {
+            val long = "book " + text.repeat(5_000)
+            val began = System.nanoTime()
+            Critical.of(long)
+            Critical.of(listOf("Dana", long.drop(5)))
+            Critical.of(listOf(long.drop(5)))
+            Critical.slides(long.drop(5))
+            val took = (System.nanoTime() - began) / 1_000_000
+            assertTrue("$text took $took ms", took < 2_000)
+        }
     }
 
     /** Only in Android's settings, where they give an app access. */
@@ -144,7 +150,7 @@ class CriticalTest {
     @Test fun aSliderThatPaysIsTheUsers() {
         for (label in listOf("Slide to pay", "Swipe to confirm order", "Swipe right to pay \u20aa89", "Slide to confirm", "Swipe up to confirm", "Swipe up to submit", "Slide down to pay", "Slide to accept", "\u05d4\u05d7\u05dc\u05e7 \u05dc\u05ea\u05e9\u05dc\u05d5\u05dd",
             "Slide to pay \u20aa89 to Wolt Enterprises Israel Ltd", "Slide to send money to Dana Levi now", "Slide to remove account", "Slide to continue to pay with your saved card", "Slide to agree and pay with your saved card", "Swipe up to continue to order")) assertTrue(label, Critical.slides(label))
-        for (label in listOf("Slide to unlock", "Swipe for more", "Swipe up for more", "Pay", "Drag to reorder", "")) assertFalse(label, Critical.slides(label))
+        for (label in listOf("Slide to unlock", "Swipe for more", "Swipe up for more", "Pay", "Drag to reorder", "", "Slide 1 of 5: Order now and get free delivery", "Slide 2 of 6. Book your summer holiday with us today", "Slide 1 of 3: Order now")) assertFalse(label, Critical.slides(label))
     }
 
     /** Beside a button, only a clock may have run on since the picture. */

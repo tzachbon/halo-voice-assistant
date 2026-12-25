@@ -92,19 +92,23 @@ internal object Critical {
     private val always = words("purchase transfer subscribe")
     private val looking = words("our what whats how these new more some")
     // These are also "the time", "which" and "the device", so they only count at the start.
+    // "Start your 7-day free trial" and "Proceed to secure payment".
+    private val between = words("day days week month secure items item files photos selected")
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
     private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
-        "share now|apply now|authorize payment|move to trash|move to bin|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
+        "share now|apply now|authorize payment|authorise payment|move to trash|move to bin|move to recycle bin|want to delete|want to cancel|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
     private val touching = words("tap click press הקש הקישי לחץ לחצי")
+    // "Slide 1 of 5: Order now" is a banner that is swiped to the next one.
+    private val page = Regex("^\\W*\\w+ \\d+ (?:of|/|מתוך) ?\\d")
     private val fillers = words("here to כאן כדי")
     private val ways = words("to the right left up down כדי ימינה שמאלה למעלה למטה")
     /** A slider that does something critical. Halo never moves one, because the slide itself is the user's yes. */
-    fun slides(label: String) = Names.words(label).let { it.firstOrNull() in sliding && (of(listOf(label)) || it.any { word -> word in setOf("accept", "approve", "לאישור", "לאשר") }) }
+    fun slides(label: String) = Names.words(label).let { it.firstOrNull() in sliding && !page.containsMatchIn(label) && (of(listOf(label)) || it.any { word -> word in setOf("accept", "approve", "לאישור", "לאשר") }) }
 
     /**
      * Whether the name of a button gives away that it does something critical.
@@ -116,6 +120,8 @@ internal object Critical {
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
+        // Cut at more signs, the first part can lose the word that counts in it.
+        if (texts.size == 1 && texts[0].split("?", ", ", "\n").filter(String::isNotBlank).let { it.size > 1 && ends.containsMatchIn(texts[0]) && of(it) }) return true
         val parts = texts.singleOrNull()?.split(ends)?.filter(String::isNotBlank).orEmpty()
         // "Are you sure? Delete" and "Haircut with Dana, Tap to book, 14:30" say it in one of their parts.
         if (parts.size > 1 && of(parts)) return true
@@ -137,7 +143,7 @@ internal object Critical {
     private val question = Regex("\\?")
     // Where one part of a text ends, as in "This can't be undone. Delete" or "2 items · Pay".
     private val ends = Regex("[?\n]|[,.:!;] | [·•|–—-] ")
-    private val leading = words("yes ok okay sure permanently כן אוקיי אוקי")
+    private val leading = words("i lets yes ok okay sure permanently כן אוקיי אוקי")
 
     /** Whether [text] begins with something critical, also after a question or such an opening. */
     private fun begins(text: String): Boolean {
@@ -145,7 +151,9 @@ internal object Critical {
         if (any(question) || of(text, anywhere = false)) return true
         val all = Names.words(text.replace("&", " and ")).let { if (it.firstOrNull() == "i" && it.getOrNull(1) in opening) it.drop(1) else it }
         // "Yes, order now" or "Permanently delete", and not "Yes, call me".
-        val rest = if (all.firstOrNull() in sliding) all.drop(1).dropWhile(ways::contains) else all.dropWhile(leading::contains)
+        // All at once, because a page can repeat such a word thousands of times.
+        val rest = if (all.firstOrNull() in sliding) all.dropWhile { it in sliding || it in ways || it in leading } else all.dropWhile(leading::contains)
+        if (rest.size < all.size && all[0] in sliding && any(ends)) return true
         if (rest.size < all.size) return rest.isNotEmpty() && rest.getOrNull(1) != "me" && begins(rest.joinToString(" "))
         // "I agree, pay now".
         if (any(ends)) return true
@@ -198,7 +206,7 @@ internal object Critical {
         // "Log out & delete my account" says two things.
         val short = words.count { it != "and" } <= LONGEST
         // "Place my order" is "place order".
-        val begin = words.take(LONGEST).filterIndexed { i, word -> i == 0 || word !in belongs }.joinToString(" ")
+        val begin = words.take(2 * LONGEST).filterIndexed { i, word -> i == 0 || word !in belongs && word !in between }.take(LONGEST).joinToString(" ")
         fun does(i: Int) = loose[words[i]]?.contains(words.getOrNull(i + 1)) == false
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
