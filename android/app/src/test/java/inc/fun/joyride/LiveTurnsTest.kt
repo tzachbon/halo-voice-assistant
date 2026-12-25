@@ -250,12 +250,14 @@ class LiveTurnsTest {
         turn("turn.created", "t1")
         handover("d1", "t1", "Open Notes")
         fire(5_000)
+        // The user's own sentence starts it, because the voice model may never hand the longer name over.
         turn("turn.done", "t1", "open Notes For Me")
+        assertEquals(2, work.size)
+        assertTrue("$work", work[0] == "Open Notes" to "" && work[1].first.startsWith("open Notes For Me\n") && work[1].second == "open Notes For Me")
         handover("d2", "t1", "Open Notes, please")
-        assertEquals(1, work.size)
-        assertEquals(1, closed("d2"))
         handover("d3", "t1", "Open Notes For Me")
-        assertEquals(listOf("Open Notes" to "", "Open Notes For Me" to "open Notes For Me"), work)
+        assertEquals(2, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
     }
 
     @Test fun aRepeatedPartCountsOnce() {

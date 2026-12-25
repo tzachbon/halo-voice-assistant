@@ -427,7 +427,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (agreed != null) arm(agreed)
         owner.rested()
         // Such as a no to what Halo asked, or a goodbye. "No, use the second address" only wants it in another way.
-        if (dropped || closing || refused && question?.own != true || cancelled && !aside) errand.close()
+        if (dropped || closing || refused && !question.own || cancelled && !aside) errand.close()
         else if (halted) errand.reopen()
         // A correction can cancel this turn before the picture is ready. Keep results until chat.ask records them.
         if (dropped || cancelled || refused || agreed != null || closing) paused = false else {
@@ -445,7 +445,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             } else if (refused) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
-                if (question?.own == true) rest("no to that, so leave it")
+                if (question.own) rest("no to that, so leave it")
             } else if (agreed != null) {
                 // The server has no part in this, so it cannot change who or what.
                 first?.cancel()
