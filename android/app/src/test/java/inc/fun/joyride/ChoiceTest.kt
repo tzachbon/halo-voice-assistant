@@ -95,4 +95,18 @@ class ChoiceTest {
         val guide = AboutHalo.guide(File(root, "android/app/src/main/assets/skills/about-halo/SKILL.md").readText())
         assertTrue(strings.getValue("talk") in guide)
     }
+
+    /** Only a search by ChatGPT exists, and its words can leave OpenAI. */
+    @Test fun everyTextSaysWhoSearchesTheWeb() {
+        for (letters in all) for (who in Provider.entries) {
+            val mine = choice(letters)
+            val text = mine.shares(who).joinToString(" ") { strings.getValue(name(it)) }
+            assertEquals("$letters $who: $text", mine.talk == who, "search the web" in text && "search services" in text && "ChatGPT" in text)
+        }
+        for (file in listOf("README.md", "docs/index.html", "SECURITY.md", "fastlane/metadata/android/en-US/full_description.txt", "android/app/src/main/assets/skills/about-halo/SKILL.md")) {
+            val text = File(root, file).readText()
+            assertTrue(file, "search the web" in text && "search services" in text)
+            assertFalse(file, "can't search the web yet" in text)
+        }
+    }
 }

@@ -24,13 +24,13 @@ internal class Role(val prompt: String, val tools: JSONArray,
     val limit: Long,
     /** How long a connection may stay silent. A server is silent until its whole answer is ready. */
     val silence: Int,
-    /** Whether it may search the web. No request uses it yet. */
+    /** Whether it may search the web. Only the ChatGPT plan can, so a server is never asked to. */
     val search: Boolean = false) {
     companion object {
         /** Sees the screen and uses the phone. */
         val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
         /** Talks with the user, and never gets a picture. [Talk] adds the tools of its own. */
-        val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
+        val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000, search = true)
         /** Says with one word where a sentence of the user belongs. */
         val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
     }

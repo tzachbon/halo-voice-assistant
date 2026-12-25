@@ -21,7 +21,7 @@ Read this before you install. What goes where depends on your [providers](#provi
 | | Gets |
 |---|---|
 | **Vision and intelligence** | What you ask for as text (ChatGPT's voice can answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, what was said in the session, and what Halo says itself, such as matching contact names |
-| **Conversation** | Your questions as text, what you and Halo said in the session, which can mention contacts and what is on your screen, Halo's memory and the facts about your day, but no picture |
+| **Conversation** | Your questions as text, what you and Halo said in the session, which can mention contacts and what is on your screen, Halo's memory and the facts about your day, but no picture. Only ChatGPT can search the web for an answer. It writes the search words from your question and what else it got, and OpenAI can pass them on to other search services, with roughly where you are |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, and everything Halo says, including names, messages and answers about your screen. A small ChatGPT model also gets each sentence of yours as text, with the request that Halo works on and the two lines said before it, to tell whether it is work for Halo |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 
@@ -83,7 +83,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **The last tap is yours.** Halo never presses buttons that post, pay, delete, order or book, nor similar ones such as Submit, Confirm, Call, Remove, Transfer, Approve or Install, nor Allow in Android's settings. It gets everything ready, circles the button, says that the last tap is yours, and stops. The same goes for a button that only the model warned about, when no text was written. Say “go on” if there is more to do after your tap. For a WhatsApp message that you already said yes to, Halo presses Send without asking again. Halo never moves a slider such as “Slide to pay”. It asks you to do it.
 - **What Halo can miss.** It finds these buttons by their name in English or Hebrew, and asks the model to point out the rest. If neither notices, Halo presses the button like any other. That can happen with a button that has only a picture or an unusual name. Other taps, swipes and typing don't ask.
 - **Text on the screen can trick it.** A page, a message or a notification can hold instructions that steer the model. It could then tap, type or share something you didn't ask for, such as your memory or your calendar. Halo tells the model to ignore such text, but that doesn't always work. Watch Halo on pages you don't trust, and hold the power button to stop it.
-- **Questions.** Ask about anything. With ChatGPT's voice, you can do that also while Halo does something on the phone. The part of Halo that answers sees no screen and can't use the phone, but it knows what was said, so “send that to Dana” works afterwards. After a very long part of an answer, Halo asks whether to go on. Once Halo has read something from outside for an answer, such as a web page, it asks before every call and before it remembers anything, until the session ends. Halo can't search the web yet.
+- **Questions.** Ask about anything. With ChatGPT's voice, you can do that also while Halo does something on the phone. The part of Halo that answers sees no screen and can't use the phone, but it knows what was said, so “send that to Dana” works afterwards. After a very long part of an answer, Halo asks whether to go on. Once Halo has read something from outside for an answer, such as a web page, it asks before every call and before it remembers anything, until the session ends. When ChatGPT is your provider for conversation, it can search the web for an answer, such as the news or the weather. Halo doesn't read links aloud, and a web page can make an answer wrong. With your own server, Halo can't look things up on the web.
 - **Apps.** Say “open Spotify”, then ask for what you want to do there. Halo can also draw in a paint app, zoom, and circle something on the screen: “where do I tap?”
 - **Questions about Halo.** Ask “what can you do?” or “what was the problem?”. Halo looks at its own guide, settings and log, and tells you why it stopped and what you can do.
 - **Memory.** Say “remember…” or “forget…”, or open **Settings → Memory** in Halo. Halo saves at once only what you said yourself after “remember”. Before it saves anything else or deletes a note, it asks you. You can add your name there.
@@ -99,7 +99,7 @@ Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** three
 
 - **Vision and intelligence** sees your screen and does the work.
 - **Voice** listens and talks to you.
-- **Conversation** answers your questions. It gets no picture of your screen.
+- **Conversation** answers your questions. It gets no picture of your screen. Only ChatGPT can search the web here.
 
 | Vision and intelligence | Voice | Conversation | You need |
 |---|---|---|---|

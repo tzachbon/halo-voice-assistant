@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.ChatCredentials
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -70,5 +71,144 @@ class PlanChatTest {
         assertEquals("I can't help with that.", chat.read(no).single().text("text"))
         val other = JSONObject("""{"choices":[{"message":{"content":null,"refusal":"No."}}]}""")
         assertEquals("No.", chat.read(other).single().text("text"))
+    }
+
+    /** The plan's service without a network. It refuses the first requests with [refusals]. */
+    private class Plan(role: Role, vararg refusals: Int) : PlanChat({ refresh -> ChatCredentials.stored(JSONObject().put("access_token", if (refresh) "new" else "old")) }, "", role) {
+        private val left = refusals.toMutableList()
+        val sent = mutableListOf<JSONObject>()
+        val tokens = mutableListOf<String>()
+        override fun post(body: JSONObject, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+            sent.add(JSONObject(body.toString()))
+            tokens.add(credentials.token)
+            left.removeFirstOrNull()?.let { throw Refused(it) }
+            return JSONObject("""{"choices":[{"message":{"content":"Fine."}}]}""")
+        }
+        fun ask() = send(ask("Will it rain?", null).apply { if (role === Role.TALK) put("tools", Talk.TOOLS).put("tool_choice", "auto") }) { true }
+    }
+    private val search = """{"type":"web_search","external_web_access":true,"search_context_size":"low"}"""
+    private fun tools(request: JSONObject) = request.optJSONArray("tools")?.objects().orEmpty()
+
+    @Test fun onlyTheConversationSearchesTheWeb() {
+        val talk = Plan(Role.TALK).apply { ask() }.sent.single()
+        assertEquals(listOf("function", "web_search"), tools(talk).map { it.getString("type") })
+        assertEquals(plain(JSONObject(search)), plain(tools(talk).last()))
+        assertEquals("auto", talk.getString("tool_choice"))
+        assertEquals("medium", talk.getJSONObject("reasoning").getString("effort"))
+        for (role in listOf(Role.PHONE, Role.SORT)) {
+            val request = Plan(role).apply { ask() }.sent.single()
+            assertFalse("web_search" in request.toString() || "external_web_access" in request.toString())
+            assertEquals(role.tools.length(), tools(request).size)
+        }
+        // A server of the user's own is never asked for one. It knows that it has to say so.
+        val own = ServerChat("https://example.com/v1", "", "some-model", "", Role.TALK).ask("Will it rain?", null).put("tools", Talk.TOOLS)
+        assertFalse("web_search" in own.toString())
+        assertTrue("If you can't search, say that you can't look it up" in own.toString())
+    }
+
+    @Test fun aRefusedSearchIsAskedOnceMoreWithoutIt() {
+        val plan = Plan(Role.TALK, 400)
+        plan.ask()
+        assertEquals(listOf(1, 0), plan.sent.map { all -> tools(all).count { it.getString("type") == "web_search" } })
+        val (first, second) = plan.sent
+        // Nothing else is different, but it has to say that it couldn't look.
+        assertTrue(second.getString("instructions").startsWith(first.getString("instructions")))
+        assertTrue("say that you couldn't look it up" in second.getString("instructions"))
+        assertFalse("say that you couldn't look it up" in first.toString())
+        for (field in listOf("input", "model", "reasoning", "store", "stream", "tool_choice")) assertEquals(field, plain(first.get(field)), plain(second.get(field)))
+        assertEquals(listOf("use_phone"), tools(second).map { it.getString("name") })
+        // The next question may search again.
+        plan.ask()
+        assertEquals("web_search", tools(plan.sent.last()).last().getString("type"))
+    }
+
+    @Test fun nothingElseIsAskedAgain() {
+        fun refused(plan: Plan) = assertThrows(ServerChat.Refused::class.java) { plan.ask() }.status
+        for (status in listOf(403, 404, 422, 429, 500, 503)) Plan(Role.TALK, status).let {
+            assertEquals(status, refused(it))
+            assertEquals("$status", 1, it.sent.size)
+        }
+        Plan(Role.TALK, 400, 400).let {
+            assertEquals(400, refused(it))
+            assertEquals(2, it.sent.size)
+        }
+        // The other sides have nothing to leave out.
+        for (role in listOf(Role.PHONE, Role.SORT)) Plan(role, 400).let {
+            assertEquals(400, refused(it))
+            assertEquals(1, it.sent.size)
+        }
+        // A new sign-in is still tried, with the search.
+        Plan(Role.TALK, 401).let {
+            it.ask()
+            assertEquals(listOf("old", "new"), it.tokens)
+            assertTrue(it.sent.all { request -> tools(request).last().getString("type") == "web_search" })
+        }
+    }
+
+    private val searched = item("""{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","queries":["secret words"]}}""")
+    private fun note(title: String, url: String) = JSONObject().put("type", "url_citation").put("start_index", 0).put("end_index", 1).put("title", title).put("url", url)
+    private fun said(text: String, vararg notes: Any?) = item(JSONObject().put("id", "msg_1").put("type", "message").put("role", "assistant").put("status", "completed")
+        .put("content", JSONArray().put(JSONObject().put("type", "output_text").put("text", text).put("annotations", JSONArray(notes.toList())))).toString())
+    private fun message(vararg lines: String) = PlanChat.answer(sequenceOf(*lines) + done).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+    private fun sources(message: JSONObject) = message.optJSONArray("annotations")?.objects().orEmpty().map { it.getJSONObject("url_citation") }.map { it.getString("title") to it.getString("url") }
+
+    @Test fun anAnswerNamesWhereItComesFrom() {
+        val a = "Weather" to "https://example.com/weather"
+        val b = "Forecast" to "https://example.com/forecast"
+        val one = message(searched, said("Yes, it will rain.", note(a.first, a.second), note(b.first, b.second)))
+        assertTrue(one.getBoolean("searched"))
+        assertEquals(listOf(a, b), sources(one))
+        assertEquals("Yes, it will rain.", one.getString("content"))
+        // Of the search itself, nothing is kept.
+        assertFalse("secret words" in one.toString())
+        val two = message(searched, said("Yes.", note(a.first, a.second)), searched, said("Take an umbrella.", note(b.first, b.second)))
+        assertEquals(listOf(a, b), sources(two))
+        assertEquals("Yes.\nTake an umbrella.", two.getString("content"))
+    }
+
+    @Test fun aSearchCountsWithoutASource() {
+        for (lines in listOf(arrayOf(searched, said("Yes.")), arrayOf(searched, item("""{"type":"message","content":[{"type":"output_text","text":"Yes."}]}""")),
+            arrayOf(item("""{"type":"web_search_call","status":"failed"}"""), said("I don't know.")), arrayOf(searched, tap))) message(*lines).let {
+            assertTrue(it.getBoolean("searched"))
+            assertFalse(it.has("annotations"))
+        }
+        message(said("Fine.")).let { assertFalse(it.has("searched") || it.has("annotations")) }
+    }
+
+    /** The answer is still good. What can't be read of its sources is left out. */
+    @Test fun aBrokenNoteIsLeftOut() {
+        val message = message(searched, said("Yes.", JSONObject(), "text", JSONObject.NULL, JSONObject().put("type", "url_citation"), note("Null", "").put("url", JSONObject.NULL),
+            note("Number", "").put("url", 5), note("Empty", ""), JSONObject().put("type", "file_citation").put("url", "https://example.com/file"),
+            JSONObject().put("type", "url_citation").put("title", JSONObject.NULL).put("url", "https://example.com/untitled"), note("Weather", "https://example.com/weather")))
+        assertEquals("Yes.", message.getString("content"))
+        assertEquals(listOf("" to "https://example.com/untitled", "Weather" to "https://example.com/weather"), sources(message))
+        assertTrue(message(said("Yes.", JSONObject())).getBoolean("searched"))
+        val odd = message(item("""{"type":"message","content":[{"type":"output_text","text":"Yes.","annotations":"none"}]}"""))
+        assertEquals("Yes.", odd.getString("content"))
+    }
+
+    /**
+     * What the service answered on 24 December 2026 to a question about mortgages. The order of the items, the text, the titles and the addresses are
+     * recorded, without one tracking field. The events around them, the IDs and the positions weren't, so they follow OpenAI's documentation.
+     */
+    @Test fun aRecordedAnswerWithASearch() {
+        val loans = "https://www.consumerfinance.gov/owning-a-home/explore/understand-the-different-kinds-of-loans-available/?utm_source=openai"
+        val booklet = "https://files.consumerfinance.gov/f/documents/cfpb_charm-booklet-web.pdf_202610.pdf?utm_source=openai#page=3"
+        val text = "I’d lean toward **fixed** if you plan to keep the mortgage for years or a higher payment would stretch your budget. It keeps your principal-and-interest " +
+            "payment predictable, though taxes and insurance can still change, as the Consumer Financial Protection Bureau notes. ([consumerfinance.gov]($loans))\n\n" +
+            "A **variable—or adjustable—rate** is worth considering if the initial savings are substantial and you could comfortably afford the maximum payment allowed " +
+            "under the loan. It may also suit a shorter ownership period, but don’t depend on being able to sell or refinance before the rate rises. " +
+            "([files.consumerfinance.gov]($booklet))\n\nWhat rates have you been offered, how long is the variable rate initially fixed, and how long do you expect to keep the home?"
+        fun cited(title: String, url: String) = text.indexOf("([", text.indexOf(url) - 40).let { note(title, url).put("start_index", it).put("end_index", text.indexOf("))", it) + 2) }
+        val message = message("event: response.output_item.done", item("""{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"search","queries":["fixed or adjustable rate mortgage"]}}"""), "",
+            said(text, cited("Understand the different kinds of loans available | Consumer Financial Protection Bureau", loans), cited("Adjustable-Rate Mortgages", booklet)), "")
+        assertTrue(message.getBoolean("searched"))
+        assertEquals(listOf("Understand the different kinds of loans available | Consumer Financial Protection Bureau" to loans, "Adjustable-Rate Mortgages" to booklet), sources(message))
+        assertEquals(text, message.getString("content"))
+        assertEquals("I’d lean toward fixed if you plan to keep the mortgage for years or a higher payment would stretch your budget. It keeps your principal-and-interest " +
+            "payment predictable, though taxes and insurance can still change, as the Consumer Financial Protection Bureau notes.\n" +
+            "A variable—or adjustable—rate is worth considering if the initial savings are substantial and you could comfortably afford the maximum payment allowed " +
+            "under the loan. It may also suit a shorter ownership period, but don’t depend on being able to sell or refinance before the rate rises.\n" +
+            "What rates have you been offered, how long is the variable rate initially fixed, and how long do you expect to keep the home?", Talk.clean(text))
     }
 }

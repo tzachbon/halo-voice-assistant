@@ -244,4 +244,97 @@ class TalkTest {
         sent.last()(answer("Warm."))
         assertEquals(listOf("said Warm."), log)
     }
+
+    /** The first call was done, and the user stopped Halo during the second. */
+    @Test fun aStopBetweenTwoCallsLeavesNoneWithoutAResult() {
+        val first = CompletableDeferred<String>()
+        found = first
+        talk.ask(question("What did we say about Rome and Paris?"))
+        sent[0](answer("", pastTalks, "past_talks" to """{"words":"Paris","day":""}"""))
+        val second = CompletableDeferred<String>()
+        found = second
+        first.complete("Rome was warm.")
+        assertEquals("looked up Paris, ", log.last())
+        talk.stop()
+        second.complete("Too late")
+        talk.ask(question("Are you there?"))
+        val ids = sent[1].messages.flatMap { message -> message.optJSONArray("tool_calls")?.let { all -> List(all.length()) { all.getJSONObject(it).getString("id") } }.orEmpty() }
+        assertEquals(2, ids.size)
+        assertEquals(ids, sent[1].messages.filter { it.getString("role") == "tool" }.map { it.getString("tool_call_id") })
+        assertEquals("Rome was warm.", sent[1].results[0])
+        assertTrue(sent[1].results[1], sent[1].results[1].startsWith("stopped"))
+    }
+
+    /** As the ChatGPT plan answers it: the search first, then the phone. The search named no source. */
+    @Test fun aSearchBeforeThePhoneMarksTheSessionFirst() {
+        talk.ask(question("send Dana the weather"))
+        sent[0](PlanChat.answer(sequenceOf("""{"type":"web_search_call","status":"completed"}""", """{"type":"function_call","call_id":"c1","name":"use_phone","arguments":"{\"change\":false}"}""")
+            .map { """data: {"type":"response.output_item.done","item":$it}""" } + """data: {"type":"response.completed"}"""))
+        assertEquals(listOf("marked", "phone"), log)
+        assertEquals("send Dana the weather", passed.single().said)
+    }
+
+    private fun spoken(text: String): String {
+        log.clear()
+        talk.ask(question("Will it rain?"))
+        sent.last()(answer(text))
+        return log.single().removePrefix("said ")
+    }
+
+    @Test fun linksAndMarkdownAreNotReadAloud() {
+        for ((written, said) in listOf(
+            "It rains, says the [Weather Service](https://example.com/weather?a=1)." to "It rains, says the Weather Service.",
+            "It rains, says [the city](https://example.com/wiki/Rome_(city) \"Rome\"), all day." to "It rains, says the city, all day.",
+            // A source behind a sentence, as ChatGPT writes it.
+            "It rains. ([example.com](https://example.com/a?utm_source=openai)) Stay in." to "It rains. Stay in.",
+            "It rains ([example.com](https://example.com/a), [news.example.org](https://news.example.org/b))." to "It rains.",
+            "According to [example.com](https://example.com/a), it rains." to "According to example.com, it rains.",
+            "It rains [1][2], they say [[3]](https://example.com/a)." to "It rains, they say.",
+            "Look at https://example.com/a/b?c=d. Or at www.example.com/x, or <https://example.org>!" to "Look at. Or at, or!",
+            "It is on news.example.com/2026/rain now." to "It is on now.",
+            "# Rome\n\n- **Warm:** 30 degrees.\n* *Very* sunny.\n+ __Dry__ and ~~cold~~ `hot`.\n\n---\n> Bring _water_." to "Rome\nWarm: 30 degrees.\nVery sunny.\nDry and cold hot.\nBring water.",
+            "***Really*** warm, **more *or* less**." to "Really warm, more or less.",
+            "| Day | Rain |\n|---|:---:|\n| Friday | yes |" to "Day, Rain\nFriday, yes",
+            "```kotlin\nval a = 1\n```" to "val a = 1",
+            "ראש הממשלה היא **סנאה טקאיצ'י**, לפי האתר הרשמי. ([example.com](https://example.com/a))" to "ראש הממשלה היא סנאה טקאיצ'י, לפי האתר הרשמי.",
+            "ב**רומא** חם." to "ברומא חם."))
+            assertEquals(said, spoken(written))
+    }
+
+    /** What only looks like Markdown or an address is part of the answer. */
+    @Test fun ordinaryWordsStayAsTheyAre() {
+        for (text in listOf("2 * 3 * 4 is 24, and 2*3*4 too.", "2 ** 3 is 8.", "It is -5 degrees, about 23.5 at 9 a.m. in the U.S.", "Their site is example.com.", "Write to dana@example.com.",
+            "10. That is how many play.", "Use snake_case_names and Node.js/React (Node.js).", "Yes and/or no (maybe).", "It costs $5 [or so].", "It is #1.", "One.\nTwo.", "👍"))
+            assertEquals(text, spoken(text))
+    }
+
+    /** The session waits for this, so a strange answer must not hold it up. */
+    @Test(timeout = 10_000) fun cleaningIsQuick() {
+        for (part in listOf("[", "[a", "[a](", "(", "([a.com](", " ", "\n", "*", "**a", "*a ", "_a ", "|", "`", "~~a", "a.", "www.", "a://", "> ", "- ", "https://example.com/")) Talk.clean(part.repeat(20_000))
+    }
+
+    /** Silence would leave the user waiting. */
+    @Test fun anAnswerThatIsOnlyAnAddressFails() {
+        for (text in listOf("https://example.com/a", "([example.com](https://example.com/a))", "https://example.com/a.")) assertEquals("failed IOException", spoken(text))
+    }
+
+    /** The phone side learns what was said, and nothing else about where it came from. */
+    @Test fun noTitleOrAddressReachesThePhoneSide() {
+        val said = Said()
+        val quotes = Quotes(said)
+        val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { chat }, { Sent(it).also(sent::add).answer.await() }, { round }, { "" }, {}, { _, _ -> "" }, { text, sources ->
+            said.cite(listOf(text), sources)
+            said.close(Said.Who.HALO, "a", text)
+        }, {}, {})
+        talk.ask(question("Will it rain?"))
+        sent[0](answer("Yes, it rains. ([example.com](https://example.com/secret-page))") { put("searched", true).put("annotations",
+            JSONArray("""[{"type":"url_citation","url_citation":{"title":"Secret title","url":"https://example.com/secret-page"}}]""")) })
+        assertEquals(listOf(Said.Source("Secret title", "https://example.com/secret-page")), said.since(0, 1_000).single().sources)
+        val request = quotes.before(question("send that to Dana"))
+        assertTrue(request, request.endsWith("> Halo: Yes, it rains.\n\n"))
+        assertTrue(request, listOf("Secret", "secret", "example", "http").none { it in request })
+        // The next request of the conversation side has no title either.
+        talk.ask(question("And tomorrow?"))
+        assertFalse("Secret title" in sent[1].body.toString())
+    }
 }
