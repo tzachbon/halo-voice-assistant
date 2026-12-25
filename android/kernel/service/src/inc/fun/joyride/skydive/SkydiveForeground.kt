@@ -29,7 +29,9 @@ import inc.`fun`.joyride.StartWidget
 import inc.`fun`.joyride.Talks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 
@@ -73,6 +75,28 @@ class SkydiveForeground : android.app.Service() {
         private const val CARRY_MS = 10_000L
         // Longer than most pages need. After that the model is hardly slower.
         private const val LOOK_MS = 500L
+
+        // Handed over to the service, because a connection doesn't fit into an intent.
+        private var arriving: Wrist? = null
+        /** Starts a session for the watch at the other end of [wrist], or tells it why not. Main thread. */
+        internal fun start(context: Context, wrist: Wrist) {
+            val why = when {
+                active != null || arriving != null -> "Halo is already busy on your phone."
+                Look(context).voice != Provider.CHATGPT -> "Halo on your watch needs ChatGPT's voice. Choose it on your phone under Settings, Providers."
+                // Without it, the service would stop before it is in the foreground, and Android ends the app for that.
+                SkydiveWindows.instance?.canCapture != true -> "Turn on Halo Controls on your phone."
+                context.getSystemService(AudioManager::class.java)!!.mode != AudioManager.MODE_NORMAL -> IN_CALL
+                else -> null
+            }
+            if (why != null) return wrist.refuse(why)
+            arriving = wrist
+            try { context.startForegroundService(Intent(context, SkydiveForeground::class.java).setAction("watch")) }
+            catch (e: RuntimeException) {
+                Log.w("Joyride", "Could not start for the watch: " + e.javaClass.simpleName)
+                arriving = null
+                wrist.refuse("Your phone didn't let Halo start. Open Halo there once.")
+            }
+        }
     }
     private val main = Handler(Looper.getMainLooper())
     private val deadline = Runnable { end("Connection timed out") }
@@ -103,20 +127,77 @@ class SkydiveForeground : android.app.Service() {
     /** The field that Halo's last action tapped, or null when that was something else. */
     internal var tapped: AccessibilityNodeInfo? = null
     private val locked = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = end("Screen locked")
+        override fun onReceive(context: Context, intent: Intent) = if (wrist == null) end("Screen locked") else look()
+    }
+
+    /** The watch that this session came from. Null when it runs on the phone alone. */
+    internal var wrist: Wrist? = null
+        private set
+    /** Whether there is no phone screen to work with, because it is off or locked. A session without a watch ends then, so there it stays false. */
+    internal var away = false
+        private set
+    /** What [away] was when the user began to speak last. Each sentence takes it along in its [Turn]. */
+    internal var bornAway = false
+        private set
+    /** Whether anything personal is allowed. A watch without a PIN could be on anyone's wrist. */
+    internal val trusted get() = wrist?.secure != false
+    private var awake: PowerManager.WakeLock? = null
+
+    /** What the watch asks of this session. */
+    internal val watch = object : Wrist.Host {
+        override fun tapped(yes: Boolean) = answer(if (yes) Card.Answer.YES else Card.Answer.NO)
+        override fun mute(on: Boolean) = setMicrophoneMuted(on)
+        override fun again() = gestureAgain()
+        override fun over(reason: String?) = end(reason)
+        override val talking get() = spoken.unsettled
+    }
+
+    /** The phone may have been locked, unlocked, or its screen gone off or on. Android doesn't announce every unlock, so this also runs whenever it matters. */
+    private fun look() {
+        if (wrist == null) return
+        val now = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked || !getSystemService(PowerManager::class.java)!!.isInteractive
+        if (active !== this || now == away) return
+        away = now
+        Diary.note(if (now) "no phone screen" else "phone screen")
+        if (now) {
+            // A press that was agreed to belongs to a screen that nobody sees any more.
+            if (agreeing != null) cancel(stopped = false)
+            agreed = ""
+            hideScreen()
+        } else {
+            showScreen()
+            // The talk already runs, so the phone must not say that it is connecting.
+            if (microphone?.connected == true) controls?.run { connected(null); show(if (muted == true) Aura.MUTED else Aura.LISTENING) }
+        }
+        observe()
+    }
+
+    private fun showScreen() {
+        if (controls != null || !trusted) return
+        screen.set(ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds)
+        controls = SkydiveOverlays(ax, BANNER_MS, ::interruptInput, keepOn = wrist == null) { end() }.also { gesture = SkydiveGesture(ax, screen, it) }
+    }
+
+    private fun hideScreen() {
+        gesture?.cancel()
+        gesture = null
+        controls?.close()
+        controls = null
+        w = 0
+        h = 0
     }
     // A new one for each session, because Android can start the next one in this same service.
     private var quiet = Quiet(0)
-    /** ChatGPT must not hear the user's side of a phone call. Halo's own voice is a call to Android too, but another kind. */
-    private val calls = AudioManager.OnModeChangedListener { if (it == AudioManager.MODE_IN_CALL) end(IN_CALL) }
+    /** ChatGPT must not hear the user's side of a phone call. Halo's own voice is a call to Android too, but another kind. During a session from a watch it isn't here, so only a call changes anything. */
+    private val calls = AudioManager.OnModeChangedListener { if (it == AudioManager.MODE_IN_CALL || wrist != null && it != AudioManager.MODE_NORMAL) end(IN_CALL) }
     private val stillThere = object : Runnable {
         override fun run() {
             if (active !== this@SkydiveForeground) return
             // Each of these ends by itself. A contact is looked up, and an agreed press is made, only while a request runs.
             // A request that waits begins as soon as nothing else is going on. While that is a sentence, the time for that counts.
             val works = busy || peer?.waits == true && !spoken.unsettled || peer?.held == true || card != null || spoken.pending || peer?.answering == true || peer?.reading == true || speech?.speaking == true
-            val why = ending(quiet, SystemClock.uptimeMillis(), Outside.now.quiet(), works, spoken.unsettled)
-            if (why != null) end(getString(why), timedOut = true) else main.postDelayed(this, QUIET_MS)
+            val why = ending(quiet, SystemClock.uptimeMillis(), Outside.now.quiet(wrist != null), works, spoken.unsettled)
+            if (why != null) { if (wrist == null) end(getString(why), timedOut = true) else end() } else main.postDelayed(this, QUIET_MS)
         }
     }
     override fun onBind(intent: Intent?) = null
@@ -129,8 +210,15 @@ class SkydiveForeground : android.app.Service() {
             else muted?.let { setMicrophoneMuted(!it) }
             return START_NOT_STICKY
         }
-        if (active != null) return START_NOT_STICKY
+        val from = if (intent?.action == "watch") arriving.also { arriving = null } else null
+        if (active != null) { from?.refuse("Halo is already busy on your phone."); return START_NOT_STICKY }
         val access = SkydiveWindows.instance
+        wrist = from
+        // Android can start the next session in this same service.
+        away = false
+        bornAway = false
+        controls = null
+        gesture = null
         if (access?.canCapture != true) { stopSelf(); return START_NOT_STICKY }
         Diary.open(this)
         Diary.watch(true)
@@ -138,11 +226,26 @@ class SkydiveForeground : android.app.Service() {
         ax.dismissEndAlert()
         val manager = getSystemService(NotificationManager::class.java)!!
         manager.createNotificationChannel(NotificationChannel("session", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
-        startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        try {
+            // The microphone is on the watch then, and Android would not give the phone's to a session that starts in the background.
+            startForeground(1, notification(), if (from == null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } catch (e: RuntimeException) {
+            if (from == null) throw e
+            Diary.note("the watch could not start Halo: ${e.javaClass.simpleName}")
+            from.refuse("Your phone didn't let Halo start. Open Halo there once.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         microphone = SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = {
                 if (active === this) {
+                    wrist?.state(when (it) {
+                        R.string.microphone_muted, R.string.connecting_muted -> "muted"
+                        R.string.speaking -> "speaking"
+                        R.string.listening -> "listening"
+                        else -> "connecting"
+                    })
                     controls?.show(when (it) {
                         R.string.microphone_muted, R.string.connecting_muted -> Aura.MUTED
                         R.string.speaking -> Aura.SPEAKING
@@ -160,20 +263,26 @@ class SkydiveForeground : android.app.Service() {
         } }?.also { it.idle = { spoken.idle() } }
         quiet = Quiet(SystemClock.uptimeMillis(), Outside.now.longest())
         said = Said { muted == true }.apply { stirs = { quiet.stir(SystemClock.uptimeMillis()) } }
-        kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks } }
+        kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks && trusted } }
         marked = false
         current.value = this
-        registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            if (from != null) { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
+        }, RECEIVER_NOT_EXPORTED)
         getSystemService(AudioManager::class.java)!!.addOnModeChangedListener(mainExecutor, calls)
         try {
             // One that began before this reports no change.
             if (getSystemService(AudioManager::class.java)!!.mode == AudioManager.MODE_IN_CALL) { end(IN_CALL); return START_NOT_STICKY }
-            screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
-            controls = SkydiveOverlays(ax, BANNER_MS, ::interruptInput) { end() }
-            gesture = SkydiveGesture(ax, screen, controls!!)
+            screen = Rect(ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds)
+            if (from != null) {
+                awake = getSystemService(PowerManager::class.java)!!.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "halo:watch").apply { acquire(Quiet.LONGEST_MS) }
+                away = true
+                look()
+            } else showScreen()
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
-            check(ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            // From the watch, the phone stays as it is.
+            check(from != null || ax.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
             // Comparing names is slow the first time, so do it before the user asks for someone.
             Thread(actions::prepare).start()
             val server = ServerSettings(this)
@@ -209,8 +318,9 @@ class SkydiveForeground : android.app.Service() {
         val setup = getSharedPreferences("setup", MODE_PRIVATE)
         val first = setup.getBoolean("first_call", false)
         if (first) setup.edit().remove("first_call").apply()
-        val greeting = Memory(this).name.let { if (first) Phrases.firstCall(it) else Phrases.greeting(it) }
+        val greeting = (if (trusted) Memory(this).name else "").let { if (first) Phrases.firstCall(it) else Phrases.greeting(it) }
         controls?.connected(shown(greeting), stay = first)
+        wrist?.line(shown(greeting))
         // Speak first, so the microphone opens only once the greeting has ended.
         utter(greeting)
         microphone?.connect()
@@ -274,11 +384,18 @@ class SkydiveForeground : android.app.Service() {
         { main.removeCallbacksAndMessages(waiting) },
         { line, told ->
             this.told = shown(line)
-            controls?.announce(shown(line))
+            caption(shown(line))
             read(line, told)
         },
         { peer?.reading == true || speech?.speaking == true },
-        Phrases.notAnnounced, { peer?.talks != true }, { card != null || carrying }, unreported::left)
+        Phrases.notAnnounced, { peer?.talks != true }, { card != null || carrying }, unreported::left,
+        { wanted, done -> wrist?.barrier?.pass(wanted, done) ?: done(true) })
+
+    /** Shows what Halo says, on the phone and on the watch. */
+    private fun caption(text: String) {
+        controls?.announce(text)
+        wrist?.line(text)
+    }
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
     private fun read(line: Line, told: (Boolean) -> Unit) {
@@ -434,6 +551,7 @@ class SkydiveForeground : android.app.Service() {
         controls?.ask(next, voiceSettings.language, if (hearing && !next.tapOnly) Phrases.tapOrTalk else Phrases.tapToAnswer, { touching }) {
             answer(if (it) Card.Answer.YES else Card.Answer.NO)
         }
+        wrist?.ask(next, voiceSettings.language)
         moved()
         // Longer than it takes to read it. Once it was read, the time starts again.
         expire(SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + (next.text.length + next.title.english.length + next.place.length) * 100L)
@@ -449,6 +567,7 @@ class SkydiveForeground : android.app.Service() {
         main.removeCallbacks(late)
         unmark.run()
         controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
+        wrist?.ask(null, "")
         moved()
         // What waited for it goes on, but not before whatever is said about it now.
         main.post { if (active === this) spoken.idle() }
@@ -490,7 +609,7 @@ class SkydiveForeground : android.app.Service() {
                 Card.Answer.NO -> {
                     // At a goodbye nothing goes on.
                     peer?.refused(question.takeUnless { leaving })
-                    if (peer?.talks == true) { told = shown(Phrases.cancelled); controls?.announce(told) } else say(Phrases.cancelled)
+                    if (peer?.talks == true) { told = shown(Phrases.cancelled); caption(told) } else say(Phrases.cancelled)
                 }
                 Card.Answer.LATE -> say(Phrases.noAnswer)
             }
@@ -594,6 +713,15 @@ class SkydiveForeground : android.app.Service() {
         val there = next.app == Outside.now.whatsapp
         if (inChat && !there) agreed = ""
         inChat = there
+    }
+
+    /** Hears out the watch before a press that the user already agreed to, so a late "no" still counts. The look at the screen comes after this. */
+    internal suspend fun hearOut() {
+        val watch = wrist ?: return
+        if (agreed.isEmpty()) return
+        val ok = suspendCancellableCoroutine { done -> watch.barrier.pass({ active === this && done.isActive }) { if (done.isActive) done.resume(it) } }
+        // Then Halo asks about that button instead.
+        if (!ok) agreed = ""
     }
 
     /** What stands beside a point of the picture. */
@@ -748,6 +876,8 @@ class SkydiveForeground : android.app.Service() {
         lateinit var question: Question
         var mine = 0
         var due = 0L
+        // What [talked] was when the watch had nothing more to say.
+        var passed = -1
         fun press(done: (Boolean) -> Unit) {
             if (due == 0L) due = SystemClock.uptimeMillis()
             // The request ended, or the user took the yes back.
@@ -755,13 +885,25 @@ class SkydiveForeground : android.app.Service() {
             if (active !== this || agreeing !== question) { if (mine == circle) unmark.run(); return done(false) }
             // The user can tap in the middle of a sentence, and the rest of it can be a no.
             if (spoken.unsettled || unreported.left(due) > 0) { main.postDelayed({ press(done) }, 100); return }
+            // First the words that are still on their way from the watch, then the look at the screen, with nothing between that look and the touch.
+            val watch = wrist
+            if (watch != null && passed != talked) {
+                val heard = talked
+                return watch.barrier.pass({ active === this && agreeing === question }) { ok ->
+                    if (ok) passed = heard else if (agreeing === question) {
+                        agreeing = null
+                        say(Phrases.notPressed)
+                    }
+                    press(done)
+                }
+            }
             val before = talked
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
                 main.post {
                     observe()
                     val there = again?.buttons?.firstOrNull()
-                    val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app && there.sole &&
+                    val same = active === this && !away && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app && there.sole &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) } &&
                         // Reading takes a while, and another window can have come to that place.
                         there.window.let { it == null || it == ax.window(point[0].first, point[0].second) }
@@ -862,7 +1004,7 @@ class SkydiveForeground : android.app.Service() {
             utter(line)
         }
         // The card already shows its own question.
-        if (about?.title !== line) controls?.announce(shown(line))
+        if (about?.title !== line) caption(shown(line)) else wrist?.line(shown(line))
     }
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
@@ -886,7 +1028,7 @@ class SkydiveForeground : android.app.Service() {
         // This one replaces the announcement that is still being read.
         told = shown(line)
         spoken.urgent { utter(line) }
-        controls?.announce(told)
+        caption(told)
         // Last, because this lets go of what waited for those sentences.
         if (stopped) peer?.forget()
     }
@@ -923,7 +1065,7 @@ class SkydiveForeground : android.app.Service() {
             if (first) {
                 said.cite(pieces, sources)
                 // Not earlier, because it can wait behind a card.
-                controls?.announce(part)
+                caption(part)
             }
             first = false
             if (peer?.read(piece, null) != true) {
@@ -945,7 +1087,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     private var busy = false
     internal val working get() = busy
-    internal fun working(on: Boolean) { busy = on; controls?.working(on) }
+    internal fun working(on: Boolean) { busy = on; controls?.working(on); if (on) wrist?.state("working") else if (muted == false) wrist?.state("listening") }
     /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, a stop, or a no to what it is doing. */
     internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) || dropped(speech)
 
@@ -960,7 +1102,11 @@ class SkydiveForeground : android.app.Service() {
     /** Whether the user can still answer what Halo asked. */
     internal val awaits get() = SystemClock.uptimeMillis() < asks
     /** The user begins a sentence. */
-    internal fun begins() = questions.began()
+    internal fun begins() {
+        questions.began()
+        look()
+        bornAway = away
+    }
     /** The user said something. */
     internal fun answered() {
         questions.answered(live = peer?.talks == true)
@@ -971,7 +1117,7 @@ class SkydiveForeground : android.app.Service() {
         if (active === this) spoken.result(after = after) {
             if (over()) return@result
             utter(line)
-            controls?.announce(shown(line))
+            caption(shown(line))
         }
     }
     internal val closing get() = leaving
@@ -980,7 +1126,8 @@ class SkydiveForeground : android.app.Service() {
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works, asks something or sorts what they said before, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
-        if (active !== this || busy || questions.waits || asking || pending || card != null || peer?.sorting == true || peer?.waits == true) return null
+        // On a locked phone, and for a watch without a PIN, the model's tools are checked one by one.
+        if (active !== this || away || !trusted || busy || questions.waits || asking || pending || card != null || peer?.sorting == true || peer?.waits == true) return null
         return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it.app) != null }
     }
 
@@ -1003,7 +1150,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** The user asked for this key in their own words, so it needs no picture first. False when Halo may not, or when [seen] is not in front any more. */
     internal fun press(key: String, seen: Pair<Int, String>?): Boolean {
-        if (active !== this) return false
+        if (active !== this || away) return false
         // Halo's own panel lies over the app, so that is what the user wants to leave.
         if (key == "back" && controls?.settings(false) == true) return true.also { moved() }
         val now = front ?: return false
@@ -1035,6 +1182,7 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
             "open" -> {
+                if (away) return tell(Phrases.unlockFirst)
                 val app = actions.open(target) ?: return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
@@ -1061,7 +1209,7 @@ class SkydiveForeground : android.app.Service() {
     private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (!toCall || person.close || request == null || marked || turn.doubted || !Consent.plainCall(command.target, request.said)) {
+        if (!toCall || person.close || request == null || wrist != null || marked || turn.doubted || !Consent.plainCall(command.target, request.said)) {
             confirm(command, person, turn)
             return done(false)
         }
@@ -1100,7 +1248,7 @@ class SkydiveForeground : android.app.Service() {
             // Something can come from outside while this is read aloud, or a sentence that nobody could sort. Then nothing goes out before a yes.
             "call" -> spoken.add(key, Phrases.calling(person.name), goes = { (asked || !marked && !turn.doubted).also { if (!it) confirm(command, person, turn) } }) {
                 // The call needs the microphone.
-                if (actions.call(person.number)) end() else say(Phrases.callFailed, keep = true)
+                if (actions.call(person.number, locked = away)) end() else say(Phrases.callFailed, keep = true)
             }
             "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text), agreed = true) {
                 val known = spoken.sending()
@@ -1113,7 +1261,8 @@ class SkydiveForeground : android.app.Service() {
                     }
                 }
             }
-            "whatsapp" -> if (actions.whatsapp(person.number, command.text)) {
+            // The phone can have been locked since the question.
+            "whatsapp" -> if (away) say(Phrases.unlockFirst) else if (actions.whatsapp(person.number, command.text)) {
                 panel(false)
                 return true
             } else say(Phrases.noWhatsapp)
@@ -1128,6 +1277,7 @@ class SkydiveForeground : android.app.Service() {
 
     fun observe() {
         if (active !== this) return
+        look()
         val bounds = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val resized = bounds != screen
         val next = runCatching { ax.target() }.getOrNull()
@@ -1238,6 +1388,8 @@ class SkydiveForeground : android.app.Service() {
         getSystemService(AudioManager::class.java)!!.removeOnModeChangedListener(calls)
         peer?.close()
         kept?.end()
+        wrist?.finish(reason.orEmpty())
+        awake?.takeIf { it.isHeld }?.release()
         val pillShown = try {
             timedOut && reason != null && controls?.showEndPill(reason) == true
         } catch (e: RuntimeException) {

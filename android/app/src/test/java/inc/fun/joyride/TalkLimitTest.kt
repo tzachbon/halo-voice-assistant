@@ -12,7 +12,7 @@ import java.io.IOException
 
 /** When a talk ends by itself. [QuietTest] has the clock alone. */
 class TalkLimitTest {
-    private val limit = Outside().quiet()
+    private val limit = Outside().quiet(false)
     private val quiet = Quiet(0, Outside().longest())
     private fun over(seconds: Long, limit: Long = this.limit, busy: Boolean = false, talking: Boolean = false) = ending(quiet, seconds * 1_000, limit, busy, talking)
 
@@ -22,8 +22,8 @@ class TalkLimitTest {
     }
 
     @Test fun twoQuietMinutesEndItWithoutAScreen() {
-        assertNull(over(119, Quiet.AWAY_MS))
-        assertEquals(R.string.pill_timeout, over(121, Quiet.AWAY_MS))
+        assertNull(over(119, Outside().quiet(true)))
+        assertEquals(R.string.pill_timeout, over(121, Outside().quiet(true)))
     }
 
     @Test fun workKeepsItOpenAndStartsTheTimeAgain() {

@@ -98,8 +98,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 check(ax.canCapture)
                 withContext(Dispatchers.IO) {
                     collected = Outside.now.clock()
-                    chat = chat(plan, Briefing.collect(owner), Role.PHONE)
-                    talkChat = chat(mind, Briefing.collect(owner, workflows = false), Role.TALK)
+                    chat = chat(plan, if (owner.trusted) Briefing.collect(owner) else ServerChat.STRANGER, Role.PHONE)
+                    talkChat = chat(mind, if (owner.trusted) Briefing.collect(owner, workflows = false) else ServerChat.STRANGER, Role.TALK)
                 }
                 ears.open()
                 owner.connected()
@@ -140,6 +140,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private fun mark(what: String) = Diary.note(what)
 
+    /** Whether there is no phone screen for [job]. A request from a locked phone never touches it, also when the user unlocks the phone meanwhile. */
+    private fun blind(job: Job? = this.job) = owner.away || job?.away == true
+
     private fun forgetEarly() {
         early?.cancel()
         early = null
@@ -153,7 +156,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         applied()
     }
 
-    // A session ends when the phone is locked, so nobody speaks to a locked one.
     // A task that waits for the user counts as the job too, because "the red one" can be about that.
     // With two of them, words are about the one that the user asked for last, unless Halo just asked or announced something for the other one.
     override fun stamp(id: String): Turn {
@@ -161,7 +163,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val current = job ?: last?.takeIf { owner.carding || owner.pending } ?: listOf(last, paused).firstOrNull { it?.errand?.open == true }
         val waiting = next.job
         val about = if (owner.carding || owner.pending || asking) current ?: waiting else waiting ?: current
-        return Turn(id, owner.round, locked = false, owner.open, about, sorter.newest, if (live) owner.hold() else ({})).also {
+        return Turn(id, owner.round, locked = !owner.trusted, owner.open, about, sorter.newest, if (live) owner.hold() else ({})).also {
+            it.away = owner.away || owner.bornAway
             it.card = owner.shownCard
             it.other = if (about === current) waiting else current
         }
@@ -277,6 +280,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
         if (!question.presses || !spoke) tapped()
         agree(question)
+        question.job?.away = owner.away
         turn { go(question) }
     }
 
@@ -546,7 +550,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before the card closes, because the answer can be about that.
         // Also while something is unfinished, as long as Halo doesn't work on it now. It stays open, and the model learns about this later.
         // One that had to be sorted could not be done at once when the user said it, so it is for the model.
-        val instant = if (fresh) owner.instant(said) else null
+        val instant = if (fresh && !request.turn.away) owner.instant(said) else null
         val asked = fresh && asking
         if (fresh && said.isNotEmpty()) owner.answered()
         // That picture shows the card.
@@ -578,10 +582,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a no to what Halo asked, or a goodbye. "No, use the second address" only wants it in another way.
         if (closing || refused && !question.own || onlyNo) over() else if (halted) last?.errand?.reopen()
         // Before anything that waited can be said or done.
-        if (agreed != null) agree(agreed)
+        if (agreed != null) { agreed.job?.away = request.turn.away; agree(agreed) }
         // What is left of the sentence after that is a new request.
         val waiting = this.next.job
-        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, waiting?.takeIf { it === request.turn.about }, request.turn.takeIf { halted }, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said, request.moved) else request
+        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, waiting?.takeIf { it === request.turn.about }, request.turn.takeIf { halted }, leave = request.turn.leave).also { it.handed = request.turn.handed; it.away = request.turn.away }, request.lane, said, request.moved) else request
         // Its work comes in the place of what it closed.
         next.turn.takes = request.turn.takes || halted || closed
         if (fresh) owner.rested()
@@ -733,7 +737,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (round == 0) quotes.before(job.request).let { text = it + text; brief = it + brief }
             val since = if (meanwhile.isEmpty()) "" else "(Since your last turn, Halo did this for the user without you:$meanwhile)\n\n"
             meanwhile = ""
-            val body = chat.ask("$since$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data, "$since$brief")
+            val body = chat.ask("$since$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: if (!owner.trusted) "" else if (blind(job)) ServerChat.LOCKED else ServerChat.HIDDEN), seen?.data, "$since$brief")
+            if (!owner.trusted) body.put("tools", ServerChat.FEW)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
@@ -780,19 +785,20 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // "Remember that I'm vegan" can come in the middle of something longer.
             if (over || said && !errand.open) return
             delay(SETTLE_MS)
-            next = picture(acted = true) ?: return owner.tell(Phrases.cannotSee)
-            front = page(next!!)
+            next = picture(acted = true)
+            if (next == null && !blind(job) && owner.trusted) return owner.tell(Phrases.cannotSee)
+            front = next?.let(::page)
             // What was refused or skipped led nowhere.
-            obstacle.moved(ran, front!!)
+            front?.let { obstacle.moved(ran, it) }
             // A long task can outlast the conversation that is kept.
-            text = "The screen now. The request was: $root" + errand.hint + known()
-            brief = "The screen then."
+            text = (if (next == null) "" else "The screen now. ") + "The request was: $root" + errand.hint + known()
+            brief = if (next == null) "Halo went on without the screen." else "The screen then."
             // Marks and workflows do not count as moves, and a typed word changes little.
-            if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" } && idle(seen, next!!)) {
+            if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" } && next != null && idle(seen, next!!)) {
                 mark("nothing changed")
                 text += "\n\n(Your actions changed nothing that Halo can see. Look closely before you say that it worked.)"
             }
-            if (circles(next!!)) {
+            if (next?.let { circles(it) } == true) {
                 mark("going in circles")
                 text += "\n\n(You saw this same page several times now without getting further. Don't repeat what you did. Try another way, " +
                     "ask what only the user can know, with next wait, or when several ways failed, use next stuck.)"
@@ -867,6 +873,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val a = call.arguments
         if (old(job.request)) return "stopped".since("the user stopped it")
         if (!call.complete) return "failed".since("something was missing in the call")
+        // A model can name a tool that it was not given.
+        if (!owner.trusted && call.name !in ServerChat.HARMLESS) return "failed".since("the watch has no PIN, so Halo can only answer general questions")
+        if (blind(job) && call.name !in ServerChat.BLIND_TOOLS) return "stopped".also { owner.tell(Phrases.unlockFirst) }
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
             "reply" -> {
@@ -886,9 +895,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> {
                 owner.observe()
-                if (seen == null) return "stopped".also { owner.tell(Phrases.cannotSee) }
+                if (seen == null && !blind(job)) return "stopped".also { owner.tell(Phrases.cannotSee) }
                 // The next picture lets the model ask again.
-                if (outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
+                if (seen != null && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), job.request)
                 "stopped"
             }
@@ -1012,6 +1021,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun input(job: Job, method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed".since(BLIND)
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
+        if (method == "click") owner.hearOut()
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
         val due = SystemClock.uptimeMillis()
@@ -1071,6 +1081,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** After Halo [acted], an app can still be opening, which is worth waiting for. */
     private suspend fun picture(acted: Boolean = false): Picture? {
+        if (blind() || !owner.trusted) return null
         val end = SystemClock.uptimeMillis() + OPENING_MS
         var left = 3
         var opening = false

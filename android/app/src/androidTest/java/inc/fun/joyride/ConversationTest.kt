@@ -136,7 +136,7 @@ class ConversationTest {
             return if (!from.toString().contains("/filter/")) people
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
         }
-        override fun call(number: String) = acts.add("call $number")
+        override fun call(number: String, locked: Boolean) = acts.add("call $number")
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
             acts.add("sms $number $text")
@@ -271,7 +271,7 @@ class ConversationTest {
     }
 
     /** How long a talk stays open in silence. Halo looks every 5 seconds. */
-    @Volatile private var quietFor = Outside().quiet()
+    @Volatile private var quietFor = Outside().quiet(false)
     /** How many minutes ago everything before this seems to be. */
     @Volatile private var older = 0L
     /** How long one lasts in any case. It counts for the next session. */
@@ -5403,7 +5403,7 @@ class ConversationTest {
         return there
     }
     private fun anotherSession() {
-        quietFor = Outside().quiet()
+        quietFor = Outside().quiet(false)
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         over()
         said.clear()
@@ -5436,7 +5436,7 @@ class ConversationTest {
         twoLooks()
         assertNotNull(SkydiveForeground.active)
         assertTrue("$said", said.isEmpty())
-        quietFor = Outside().quiet()
+        quietFor = Outside().quiet(false)
         job.countDown()
         hears("There are two apps.")
         said.clear()

@@ -1,48 +1,15 @@
 package inc.`fun`.joyride.skydive
 
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.ChatLogin
-import inc.`fun`.joyride.Consent
 import kotlinx.coroutines.*
 import org.json.JSONObject
-import org.webrtc.*
-import org.webrtc.PeerConnection.*
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.io.IOException
 import java.net.URL
-import java.nio.ByteBuffer
-import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
-
-internal open class PeerEvents : Observer {
-    val gathered = CompletableDeferred<Unit>()
-    override fun onIceGatheringChange(state: IceGatheringState) {
-        if (state == IceGatheringState.COMPLETE) gathered.complete(Unit)
-    }
-    override fun onIceConnectionChange(state: IceConnectionState) {}
-    override fun onIceConnectionReceivingChange(value: Boolean) {}
-    override fun onIceCandidate(candidate: IceCandidate) {}
-    override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) {}
-    override fun onSignalingChange(state: SignalingState) {}
-    override fun onAddStream(stream: MediaStream) {}
-    override fun onRemoveStream(stream: MediaStream) {}
-    override fun onDataChannel(channel: DataChannel) {}
-    override fun onRenegotiationNeeded() {}
-}
-
-internal class Description : SdpObserver {
-    private val result = CompletableDeferred<SessionDescription?>()
-    override fun onCreateSuccess(value: SessionDescription) { result.complete(value) }
-    override fun onSetSuccess() { result.complete(null) }
-    override fun onCreateFailure(message: String) { result.completeExceptionally(IllegalStateException()) }
-    override fun onSetFailure(message: String) = onCreateFailure(message)
-    suspend fun await() = withTimeout(10_000) { result.await() }
-}
 
 /**
  * Listens and talks with GPT-Live through the user's ChatGPT plan. It hears the user while it speaks, so they can interrupt.
@@ -52,13 +19,6 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     class Refused(val status: Int) : IOException()
 
     companion object {
-        // WebRTC sets itself up once for the whole app.
-        private var initialized = false
-        @Synchronized private fun initialize(context: android.content.Context) {
-            if (initialized) return
-            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).setEnableInternalTracer(false).createInitializationOptions())
-            initialized = true
-        }
         private const val URL_ = "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas"
         private const val MODEL = "gpt-live-1.1-codex"
         private const val PROMPT = """You are the voice of Halo, an assistant on the user's Android phone. The user is not looking at the screen. Talk like a friend who knows a lot. Keep phone things to one short sentence. When the user wants to talk something through, take the time it needs, have an opinion, and ask back. Never read out lists, links or symbols. Speak the language the user speaks, Hebrew or English, and switch when they do.
@@ -72,15 +32,6 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     override val steady get() = true
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-live") }.asCoroutineDispatcher()
-    private val sound = owner.getSystemService(AudioManager::class.java)!!
-    private val before = sound.mode
-    private var factory: PeerConnectionFactory? = null
-    private var pc: PeerConnection? = null
-    private var source: AudioSource? = null
-    private var mic: AudioTrack? = null
-    private var device: JavaAudioDeviceModule? = null
-    private var channel: DataChannel? = null
     @Volatile private var pending: HttpsURLConnection? = null
     @Volatile private var closed = false
     private var wanted = false
@@ -100,82 +51,32 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         it.begins = owner::begins
     }
 
-    private fun send(event: JSONObject) {
-        if (!closed) channel?.send(DataChannel.Buffer(ByteBuffer.wrap(event.toString().toByteArray()), false))
-    }
-
-    private fun lost() = main.post { if (!closed) owner.end("Connection lost") }
-
-    private val link = object : PeerEvents() {
-        override fun onConnectionChange(state: PeerConnectionState) {
-            Diary.note("live link " + state.name.lowercase())
-            if (state == PeerConnectionState.FAILED || state == PeerConnectionState.CLOSED) lost()
+    /** What comes from the call, wherever it runs. */
+    private val news = object : CallLine.Events {
+        override fun opened() { opened.complete(Unit) }
+        override fun event(text: String) {
+            Diary.note("live " + Diary.kinds(text))
+            val event = runCatching { JSONObject(text) }.getOrNull() ?: return
+            main.post {
+                if (closed) return@post
+                turns.event(event)
+                // A question can also end because time ran out.
+                update()
+            }
         }
+        override fun lost() { main.post { if (!closed) owner.end("Connection lost") } }
     }
+    // The watch holds the call itself, so the sound never crosses the connection between the two.
+    private val call: CallLine = owner.wrist?.also { it.begin(owner.watch, news) } ?: LivePeer(owner.applicationContext, news, ::loud) { Diary.note("live link $it") }
+
+    private fun send(event: JSONObject) { if (!closed) call.send(event) }
 
     override suspend fun open() {
-        withContext(worker) {
-            initialize(owner.applicationContext)
-            val device = JavaAudioDeviceModule.builder(owner.applicationContext).setSamplesReadyCallback(::loud).createAudioDeviceModule()
-            this@LiveCall.device = device
-            device.setSpeakerMute(true)
-            val f = try { PeerConnectionFactory.builder().setAudioDeviceModule(device).createPeerConnectionFactory() } finally { device.release() }
-            factory = f
-            val peer = checkNotNull(f.createPeerConnection(RTCConfiguration(emptyList()).apply {
-                sdpSemantics = SdpSemantics.UNIFIED_PLAN
-                bundlePolicy = BundlePolicy.MAXBUNDLE
-            }, link))
-            pc = peer
-            // Halo's own voice comes out of the same phone, so it has to be taken out of what the microphone hears.
-            source = f.createAudioSource(MediaConstraints().apply {
-                for (name in listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl"))
-                    mandatory.add(MediaConstraints.KeyValuePair(name, "true"))
-            })
-            mic = f.createAudioTrack("mic", source).apply { setEnabled(false) }
-            peer.addTrack(mic, listOf("halo"))
-            channel = peer.createDataChannel("oai-events", DataChannel.Init()).apply {
-                registerObserver(object : DataChannel.Observer {
-                    override fun onBufferedAmountChange(previous: Long) {}
-                    override fun onStateChange() {
-                        when (state()) {
-                            DataChannel.State.OPEN -> opened.complete(Unit)
-                            DataChannel.State.CLOSED -> lost()
-                            else -> Unit
-                        }
-                    }
-                    override fun onMessage(buffer: DataChannel.Buffer) {
-                        if (buffer.binary || buffer.data.remaining() > 65_536) return
-                        val text = Charsets.UTF_8.decode(buffer.data).toString()
-                        Diary.note("live " + Diary.kinds(text))
-                        val event = runCatching { JSONObject(text) }.getOrNull() ?: return
-                        main.post {
-                            if (closed) return@post
-                            turns.event(event)
-                            // A question can also end because time ran out.
-                            update()
-                        }
-                    }
-                })
-            }
-            val offer = Description().also { peer.createOffer(it, MediaConstraints()) }.await()!!
-            Description().also { peer.setLocalDescription(it, offer) }.await()
-            withTimeoutOrNull(3_000) { link.gathered.await() }
-            val answer = signal(peer.localDescription.description)
-            if (closed) throw CancellationException()
-            Description().also { peer.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }.await()
-        }
+        val offer = call.offer()
+        val answer = withContext(Dispatchers.IO) { Outside.now.trade?.invoke(offer) ?: signal(offer) }
+        if (closed) throw CancellationException()
+        call.answer(answer)
         withTimeout(10_000) { opened.await() }
-        speaker()
-    }
-
-    /** Echo cancelling needs call mode, which would otherwise play from the earpiece. */
-    private fun speaker() {
-        if (closed) return
-        sound.mode = AudioManager.MODE_IN_COMMUNICATION
-        val private = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET)
-        val all = sound.availableCommunicationDevices
-        (all.firstOrNull { it.type in private } ?: all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER })?.let(sound::setCommunicationDevice)
     }
 
     private fun signal(sdp: String): String {
@@ -216,9 +117,8 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     private fun update() {
         if (closed) return
-        mic?.setEnabled(wanted)
-        // The last step before the speaker, so nothing that was already on its way is heard either.
-        device?.setSpeakerMute(turns.quiet || !(wanted || owner.muted == true))
+        // Nothing that was already on its way is heard either.
+        call.sound(mic = wanted, speaker = !turns.quiet && (wanted || owner.muted == true))
     }
 
     override fun listen(language: String, switch: Boolean) {
@@ -251,22 +151,8 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         if (closed) return
         send(JSONObject().put("type", "session.close"))
         closed = true
-        mic?.setEnabled(false)
-        device?.setSpeakerMute(true)
-        sound.clearCommunicationDevice()
-        sound.mode = before
-        val request = pending
-        CoroutineScope(worker).launch {
-            runCatching {
-                request?.disconnect()
-                channel?.unregisterObserver()
-                channel?.dispose()
-                pc?.dispose()
-                mic?.dispose()
-                source?.dispose()
-                factory?.dispose()
-            }.onFailure { Log.w("Joyride", "Live cleanup failed: " + it.javaClass.simpleName) }
-            worker.close()
-        }
+        call.close()
+        // Closing the connection can block, and this runs on the main thread.
+        pending?.let { Thread { it.disconnect() }.start() }
     }
 }

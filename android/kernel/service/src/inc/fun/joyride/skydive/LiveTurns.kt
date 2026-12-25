@@ -382,9 +382,10 @@ internal class LiveTurns(
                 val id = event.getJSONObject("turn").optString("id")
                 if (id.isNotEmpty() && id == now?.turn?.id) return
                 val lost = unfinished
+                if (word == null) begins()
                 now = Sentence(stamp(id))
                 greeted = true
-                if (word == null) { begins(); talks(true) }
+                if (word == null) talks(true)
                 word = null
                 said.open(Said.Who.YOU, id)
                 now!!.let { it.heard.append(event.getJSONObject("turn").optString("transcript")); wait(it) }

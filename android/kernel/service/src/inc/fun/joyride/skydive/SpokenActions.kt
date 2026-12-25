@@ -54,7 +54,9 @@ internal class SpokenActions(
     /** Whether a card is open, or Halo is doing what the user agreed to there. Then only its own lines are said. */
     private val asks: () -> Boolean = { false },
     /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
-    private val unknown: (Long) -> Long = { 0L }
+    private val unknown: (Long) -> Long = { 0L },
+    /** The last check before an action runs, for a user whose words can still be on their way. It learns whether the action is still wanted. */
+    private val pass: ((wanted: () -> Boolean, done: (Boolean) -> Unit) -> Unit)? = null
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
@@ -99,6 +101,8 @@ internal class SpokenActions(
         var due: Long? = null
         // Changes with every new time to run, so an older one is over.
         var turn = 0
+        var passing = false
+        var passed = false
     }
 
     private val queue = ArrayDeque<Waiting>()
@@ -220,7 +224,7 @@ internal class SpokenActions(
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
                 // More words can follow what sounded like all of it. The time to cancel begins after the last ones.
-                if (read || next.agreed) { next.due = null; if (due === next) due = null; soon(next, CANCEL_MS) } else refuse()
+                if (read || next.agreed) { next.due = null; next.passed = false; if (due === next) due = null; soon(next, CANCEL_MS) } else refuse()
             }
         }
     }
@@ -231,10 +235,10 @@ internal class SpokenActions(
     }
 
     /** Takes the place of the dropped action, so the next announcement waits for it. */
-    private fun refuse() {
-        val notice = Waiting(Any(), refusal) {}
+    private fun refuse(line: Line = refusal) {
+        val notice = Waiting(Any(), line) {}
         queue[0] = notice
-        speak(refusal) {
+        speak(line) {
             if (queue.firstOrNull() === notice) {
                 queue.removeFirst()
                 proceed()
@@ -340,6 +344,19 @@ internal class SpokenActions(
         if (unsettled) { due = next; return }
         val wait = unknown(since)
         if (wait > 0) return soon(next, wait)
+        if (pass != null && !next.passed) {
+            // It stays the first in the queue, so a no still finds it there.
+            if (next.passing) return
+            next.passing = true
+            val mine = next.turn
+            return pass({ queue.firstOrNull() === next }) { ok ->
+                next.passing = false
+                // More of the announcement was read meanwhile, so the user gets the whole time to cancel again.
+                val same = next.turn == mine
+                next.passed = ok && same
+                if (queue.firstOrNull() === next) if (!ok) refuse(Phrases.watchSilent) else if (same) run(next) else soon(next, CANCEL_MS)
+            }
+        }
         queue.removeFirst()
         if (next.goes()) {
             ran[next.key] = now()

@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telephony.PhoneNumberUtils
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -166,7 +167,19 @@ internal open class PhoneActions(private val context: Context) {
         return names[index].takeIf { start(intent) }
     }
 
-    open fun call(number: String) = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+    /** Over a [locked] phone, Android itself has to start the call, because Halo can't open a screen there. */
+    open fun call(number: String, locked: Boolean = false): Boolean {
+        val to = Uri.fromParts("tel", number, null)
+        if (!locked) return start(Intent(Intent.ACTION_CALL, to))
+        if (context.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return false
+        return try {
+            context.getSystemService(TelecomManager::class.java)!!.placeCall(to, null)
+            true
+        } catch (e: RuntimeException) {
+            Log.w("Joyride", "Could not call: " + e.javaClass.simpleName)
+            false
+        }
+    }
 
     /** Only fills in the message. Halo presses Send, because WhatsApp offers no way to send for the user. */
     open fun whatsapp(number: String, text: String): Boolean {

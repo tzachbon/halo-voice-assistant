@@ -37,14 +37,16 @@ internal class Outside(
     val whatsapp: String = "com.whatsapp",
     /** How long a sentence of the user waits to be sorted, in milliseconds. */
     val sorting: Long = Role.SORT.limit,
-    /** How long a talk stays open while nobody speaks and nothing runs, in milliseconds. A function, because that can change during a talk. */
-    val quiet: () -> Long = { 600_000L },
+    /** How long a talk stays open while nobody speaks and nothing runs, in milliseconds. True when there is no screen that shows that Halo still listens. */
+    val quiet: (Boolean) -> Long = { if (it) Quiet.AWAY_MS else 600_000L },
     /** How long one can last in any case. */
     val longest: () -> Long = { Quiet.LONGEST_MS },
     /** What time it is. */
     val clock: () -> ZonedDateTime = ZonedDateTime::now,
     /** Finds old talks by words and day, in place of the ones that Halo kept. */
-    val talks: (suspend (String, String) -> String)? = null
+    val talks: (suspend (String, String) -> String)? = null,
+    /** Trades what a call with GPT-Live needs to know, with the user's sign-in. Null for the real service. */
+    val trade: ((String) -> String)? = null
 ) {
     companion object { var now = Outside() }
 }

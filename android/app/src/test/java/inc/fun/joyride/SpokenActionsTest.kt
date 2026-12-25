@@ -1060,4 +1060,71 @@ class SpokenActionsTest {
             assertEquals(if (after) listOf("line", "the rest") else listOf("line"), log)
         }
     }
+
+    /** The last check for a user whose words can still be on their way. */
+    private var checks = listOf<Pair<() -> Boolean, (Boolean) -> Unit>>()
+    private val careful = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+        { line, done -> log.add("say ${line.english}"); told = done }, { speaking }, Line("refused", "refused"), pass = { wanted, done -> checks = checks + (wanted to done) })
+    private fun announced() {
+        careful.add("a", line("one")) { log.add("did one") }
+        read()
+        advance(SpokenActions.CANCEL_MS)
+    }
+
+    @Test fun theLastCheckComesAfterTheTimeToCancel() {
+        announced()
+        advance(60_000)
+        assertEquals(listOf("say one"), log)
+        val (wanted, done) = checks.single()
+        assertTrue(wanted())
+        done(true)
+        assertEquals(listOf("say one", "did one"), log)
+    }
+
+    @Test fun aNoDuringTheLastCheckCancels() {
+        announced()
+        val (wanted, done) = checks.single()
+        assertTrue(careful.pending)
+        assertTrue(careful.cancel())
+        assertFalse(wanted())
+        done(true)
+        advance(60_000)
+        assertEquals(listOf("say one"), log)
+    }
+
+    @Test fun withoutTheLastCheckNothingRunsAndTheUserHearsIt() {
+        announced()
+        checks.single().second(false)
+        assertEquals(listOf("say one", "say " + Phrases.watchSilent.english), log)
+        read()
+        advance(60_000)
+        assertFalse(careful.pending)
+        assertFalse("did one" in log)
+    }
+
+    /** What was checked can wait again while the user talks, and then it isn't checked by an old answer. */
+    @Test fun talkingDuringTheLastCheckIsHeardOut() {
+        announced()
+        val rested = careful.talking()
+        checks.single().second(true)
+        assertEquals(listOf("say one"), log)
+        rested()
+        assertEquals("did one", log.last())
+    }
+
+    /** The voice went on with the line, so the user knows only now what goes out. */
+    @Test fun moreWordsDuringTheLastCheckGiveTheWholeTimeAgain() {
+        careful.add("a", line("one")) { log.add("did one") }
+        told(true)
+        advance(SpokenActions.CANCEL_MS)
+        told(true)
+        // The check takes longer than that time.
+        advance(SpokenActions.CANCEL_MS + 1_000)
+        checks[0].second(true)
+        assertEquals(listOf("say one"), log)
+        advance(SpokenActions.CANCEL_MS)
+        checks[1].second(true)
+        assertEquals("did one", log.last())
+        assertFalse(careful.pending)
+    }
 }

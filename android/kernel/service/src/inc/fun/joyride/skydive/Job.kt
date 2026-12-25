@@ -18,7 +18,9 @@ internal enum class Lane {
  * What was true when the user began to speak: [round] grows with every stop, [question] was open, and [job] was running.
  * Words count only for what the user knew when they said them.
  */
-internal class Turn(val id: String, val round: Int, val locked: Boolean, val question: Any?, val job: Job?,
+internal class Turn(val id: String, val round: Int,
+    /** Nothing personal and no action is allowed, because this could be anyone. */
+    val locked: Boolean, val question: Any?, val job: Job?,
     /** The sentence that was still being sorted then. */
     private val before: Turn? = null,
     /** From here on, these words hold back no call and no text any more. Only the first time counts. */
@@ -35,6 +37,8 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     var card: Any? = null
     /** They closed a card or an announced call, or answered what Halo asked. So their work comes in the place of that. */
     var takes = false
+    /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
+    var away = false
     /** What came of these words was replaced. Unlike a stop, that ends nothing else. */
     var over = false
 
@@ -70,6 +74,8 @@ internal class Job(val request: Request, val words: String = request.said,
     /** All of the task until now, also before its work began. */
     val all get() = errand.words.ifEmpty { words }
     val obstacle: Obstacle = from?.obstacle ?: Obstacle()
+    /** Whether it has no phone screen to work with. A yes counts for the screen that was there then. */
+    var away = request.turn.away
     /** The user said something else while it ran. */
     var talked = false
     /** Halo said something for it, so the user knows how it went. */
