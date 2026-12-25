@@ -1517,6 +1517,45 @@ class ConversationTest {
         turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", from).put("content", LiveTurns.content(text))))
     }
 
+    /** The first request begins while the user already says "no, wait". Only the end of that sentence lets the call go out. */
+    @Test fun liveAnOlderRequestDoesNotEndTheHold() {
+        waitFor("Halo to listen") { hearing != null }
+        for ((i, words) in listOf("no, wait", "thanks").withIndex()) {
+            next("call" to """{"who":"Dana"}""")
+            turn("turn.created", "a$i", "")
+            turn("turn.created", "b$i", "")
+            turn("turn.done", "a$i", "call Dana")
+            model("d$i", "a$i", "Call Dana")
+            waitFor("the announcement") { said.count { it == "Calling Dana Levi" } == i + 1 }
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+            // The model hears about the thanks.
+            if (i == 1) next("done" to "{}")
+            turn("turn.done", "b$i", words)
+            if (i == 0) hears("Cancelled.") else waitFor("the call") { acts.isNotEmpty() }
+            if (i == 0) settled()
+            assertEquals(words, if (i == 0) emptyList<String>() else listOf("call 0501111111"), acts.toList())
+        }
+    }
+
+    /** Work begins after five seconds, and the user still talks when they tap Send. The rest of that sentence can be a no. */
+    @Test fun liveAnEarlyRequestDoesNotEndTheHold() {
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        next("done" to "{}")
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "a", "")
+        model("d1", "a", "Text Dana that the user is late")
+        shows()
+        touch("Send")
+        gone()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        turn("turn.done", "a", "text Dana I'm late, no, wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     /** The user already says "search for it" when the words of the first sentence arrive. */
     @Test fun liveALateTranscriptKeepsTheMissingApp() {
         mapsAvailable = false
