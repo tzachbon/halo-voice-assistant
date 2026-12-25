@@ -5,6 +5,8 @@ internal class Errand {
     companion object {
         // Everything that is kept goes out with each picture.
         private const val KEPT = 6_000
+        // What such a command takes, and how it ends.
+        private val COMMAND = setOf("go_home", "go_back", "open_app", "reply", "done")
         private val CONTACT = setOf("call", "sms", "whatsapp")
         // What a user can want in the middle of something else.
         private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting")
@@ -28,8 +30,11 @@ internal class Errand {
     val kept: List<String> get() = notes
     private val notes = mutableListOf<String>()
 
-    /** With [more], these words go on with the last errand. */
-    fun begin(words: String, more: Boolean) {
+    // Whether nothing was done since then but a command such as "go home".
+    private var aside = false
+    /** With [more], these words go on with the last errand. [command]: they are only something like "go home", which is done at once. */
+    fun begin(words: String, more: Boolean, command: Boolean = false) {
+        aside = more && command
         this.words = words
         joined = more
         open = true
@@ -53,11 +58,13 @@ internal class Errand {
      * [announced]: a call or text is about to run. [told]: what Halo said about it.
      */
     fun after(call: ToolCall, outcome: String, first: Boolean, over: Boolean, announced: Boolean, told: String) {
+        if (call.name !in COMMAND) aside = false
         when {
             outcome == "finished" -> {
-                open = call.name == "reply" && call.waits
-                waiting = open
-                if (open) asked(call.text("text"))
+                waiting = call.name == "reply" && call.waits
+                // "Go home" in the middle of copying is done, and the copying is not.
+                open = waiting || aside && call.name != "close"
+                if (waiting) asked(call.text("text"))
             }
             // It was all that the user wanted, or it came in between. Then the rest is still left.
             call.name in ASIDE -> if (first && !joined && !over && (outcome == "said" || outcome == "stopped")) open = false

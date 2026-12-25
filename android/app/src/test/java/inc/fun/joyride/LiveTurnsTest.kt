@@ -114,6 +114,146 @@ class LiveTurnsTest {
         assertTrue(work.last().first, work.last().first.startsWith("Go back and tell me the time") && "already began" in work.last().first)
     }
 
+    /** A repeat can come after another request began the same way. */
+    @Test fun everyEarlyRequestIsRemembered() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        fire(5_000)
+        turn("turn.created", "t2")
+        handover("d2", "t2", "Go home")
+        fire(5_000)
+        assertEquals(listOf("Go back" to "", "Go home" to ""), work)
+        handover("d3", "t1", "Go back")
+        handover("d4", "t2", "Go home")
+        assertEquals(2, work.size)
+        assertEquals(listOf(1, 1), listOf(closed("d3"), closed("d4")))
+        handover("d5", "t1", "Go back and tell me the time")
+        assertTrue(work.last().first, work.last().first.startsWith("Go back and tell me the time") && "already began" in work.last().first)
+    }
+
+    /** The time of the last sentence must not run out on this one, also when neither has an ID. */
+    @Test fun everySentenceGetsItsOwnFiveSeconds() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "")
+        handover("d1", "", "Go back")
+        turn("turn.done", "", "go back")
+        turn("turn.created", "")
+        handover("d2", "", "Go home")
+        val (first, second) = timers.filter { it.first == 5_000L }
+        first.second()
+        assertEquals(listOf("go back" to "go back"), work)
+        second.second()
+        assertEquals("Go home" to "", work.last())
+        assertEquals(2, work.size)
+    }
+
+    /** The words of "go home" are not those of the mail, and Halo would go home once more. */
+    @Test fun aLateRequestDoesNotGetOtherWords() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        turn("turn.created", "t2")
+        handover("d1", "t2", "Return to the start page of the phone")
+        turn("turn.done", "t2", "go home")
+        handover("d2", "t1", "Read the mail")
+        // It waited for the end of its sentence, and that was simple.
+        assertEquals(listOf("go home" to "go home", "Read the mail" to ""), work)
+    }
+
+    /** The model did it in other words, and the voice hands it over once more. */
+    @Test fun aSimpleSentenceThatTheModelDidIsNotRepeated() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back to the previous screen")
+        turn("turn.done", "t1", "go back")
+        handover("d2", "t1", "Go back to the previous screen")
+        turn("turn.created", "t2")
+        handover("d3", "t1", "Go back")
+        assertEquals(listOf("go back" to "go back"), work)
+        assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+    }
+
+    @Test fun aRequestInTwoPartsStaysWhole() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        handover("d2", "t1", "Tell the time")
+        assertTrue(work.isEmpty())
+        turn("turn.done", "t1", "go back and tell me the time")
+        assertEquals(listOf("go back and tell me the time\n(The voice model understood: Go back\nTell the time)" to "go back and tell me the time"), work)
+        turns.done()
+        assertEquals(listOf(1, 1), listOf(closed("d1"), closed("d2")))
+    }
+
+    /** "Open the clock" began after five seconds, and what is left of the sentence is no name. */
+    @Test fun theRestAfterAnAppStillCounts() {
+        turns.simple = { Instant.read(it)?.app in listOf("the clock", "the clock app") }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open the clock")
+        fire(5_000)
+        turn("turn.done", "t1", "open the clock and tell me the time")
+        handover("d2", "t1", "Tell the time")
+        // The end of the sentence brought the rest, also if the voice model had never handed it over.
+        assertEquals(listOf("", "open the clock and tell me the time"), work.map { it.second })
+        assertTrue(work.last().first, work.last().first.startsWith("open the clock and tell me the time") && "\n- Open the clock\n" in work.last().first)
+        // Without more, it is a repeat.
+        turn("turn.created", "t2")
+        handover("d3", "t2", "Open the clock app")
+        fire(5_000)
+        turn("turn.done", "t2", "open the clock, please")
+        handover("d4", "t2", "Show the clock")
+        assertEquals(3, work.size)
+        assertEquals(1, closed("d4"))
+    }
+
+    /** Halo works or has just asked something, so nothing is simple. The voice splits the sentence into two requests. */
+    @Test fun theSecondHalfOfAnOpenSentenceStillCounts() {
+        turns.simple = { false }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Open the WhatsApp chat with Dana")
+        turn("turn.done", "t1", "open WhatsApp and text Dana I'm late")
+        handover("d2", "t1", "Text Dana that the user is late")
+        // Halo waited for the whole sentence, so the second half is in it.
+        assertEquals(listOf("open WhatsApp and text Dana I'm late\n(The voice model understood: Open the WhatsApp chat with Dana)" to "open WhatsApp and text Dana I'm late"), work)
+    }
+
+    @Test fun aRequestBeforeItsSentenceIsNotDoneTwice() {
+        turns.simple = { Instant.read(it) != null }
+        handover("d1", "t1", "Go back")
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "go back")
+        assertEquals(listOf("Go back" to ""), work)
+    }
+
+    @Test fun aSimpleRequestClosesTheOneBefore() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "that one again")
+        // The sentence is over, so there is nothing to wait for.
+        handover("d1", "t1", "Go back")
+        assertEquals(listOf("Go back" to "that one again"), work)
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "go home")
+        assertEquals(2, work.size)
+        assertEquals(1, closed("d1"))
+    }
+
+    @Test fun aRepeatedPartCountsOnce() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go back")
+        handover("d2", "t1", "Tell the time")
+        handover("d3", "t1", "Go back")
+        fire(5_000)
+        assertEquals(listOf("Go back\nTell the time" to ""), work)
+        handover("d4", "t1", "Go back")
+        handover("d5", "t1", "Tell the time")
+        assertEquals(1, work.size)
+        handover("d6", "t1", "Go back and tell the time")
+        assertTrue(work.last().first, work.last().first.startsWith("Go back and tell the time") && "already began" in work.last().first)
+    }
+
     /** The simple one still waits for its own sentence. */
     @Test fun aSimpleRequestSurvivesALateOne() {
         turns.simple = { Instant.read(it) != null }
@@ -202,6 +342,11 @@ class LiveTurnsTest {
         user("text Dana")
         says("What should I write to Dana?")
         assertEquals(1, asked)
+        // The user tapped No, so nobody hears the rest.
+        turns.read("Should I send it?") {}
+        turns.cut()
+        says("Should I send it?")
+        assertEquals(1, asked)
     }
 
     @Test fun workComesWithTheUsersOwnWords() {
@@ -222,7 +367,7 @@ class LiveTurnsTest {
         model("d1", "Copy the oven times from the recipes and write them in my notes")
         busy = work.isNotEmpty()
         ends("but do not take the soup")
-        assertEquals(listOf("Copy the oven times from the recipes and write them in my notes" to "but do not take the soup"), work)
+        assertEquals(listOf("but do not take the soup\n(The voice model understood: Copy the oven times from the recipes and write them in my notes)" to "but do not take the soup"), work)
     }
 
     /** The voice model names an earlier sentence, or puts more into its words. Only the sentence itself is the user's. */
@@ -250,6 +395,30 @@ class LiveTurnsTest {
         assertTrue(work.last().first, work.last().first.startsWith("copy the oven times and then write them in my notes") && "already began" in work.last().first && "Copy the oven times" in work.last().first)
         handover("d2", "t1", "Write them in the notes")
         assertEquals(2, work.size)
+    }
+
+    /** The user already said the next thing, so Halo has no words of the older sentence any more. */
+    @Test fun theSecondHalfOfAnOlderSentenceStillCounts() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "copy the oven times and text Dana that I'm late")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "hm")
+        handover("d1", "t1", "Copy the oven times")
+        handover("d2", "t1", "Text Dana that the user is late")
+        assertEquals(listOf("Copy the oven times" to "", "Text Dana that the user is late" to ""), work)
+    }
+
+    /** While Halo works, "go home" is no instant command. It reaches the model once, in the user's own words. */
+    @Test fun aCommandInTheMiddleOfATaskArrivesOnce() {
+        turns.simple = { false }
+        for ((i, words) in listOf("go home", "go back", "open the clock").withIndex()) {
+            work.clear()
+            turn("turn.created", "t$i")
+            handover("d$i", "t$i", "The user wants to $words")
+            turn("turn.done", "t$i", words)
+            handover("e$i", "t$i", "The user wants to $words")
+            assertEquals(listOf("$words\n(The voice model understood: The user wants to $words)" to words), work)
+        }
     }
 
     @Test fun aSentenceThatIsHandedOverAgainStartsOnce() {

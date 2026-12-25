@@ -45,34 +45,42 @@ internal data class Instant(val verb: String, val app: String = "") {
             }
         }
 
-        private val all = Regex("apps?|ה?אפליקצי(?:ה|ות|ית)")
-        private val anything = Regex("anything|everything|something|כלום|משהו|הכול|הכל|דבר")
-        private val opening = Regex("open(?:s|ed|ing)?|launch(?:es|ed|ing)?|ש?פות[חל]\\S*|ל?פתוח|ת?פתחי?|פתיחה")
+        private val anything = Regex("anything|everything|something|apps?|ה?אפליקציה|ה?אפליקציות|כלום|משהו|הכול|הכל|דבר")
+        private val opening = Regex("open(?:s|ed|ing)?|launch(?:es|ed|ing)?|ש?פות[חל]\\S*|ל?פתוח|[תי]?פתחי?|פתיחה")
         private val asking = Regex("ask|asks|asking|confirm|check|permission|ת?שאלי?|לשאול|אישור|רשות|לאשר")
-        private val meaning = Regex("say|says|saying|mean|means|meaning|call|כש?אני|אומר|אומרת|אגיד|הכוונה|מתכוון|מתכוונת|זה|זאת|אומר")
+        private val limits = Regex("before|never|dont|do|not|no|without|unless|always|first|לפני|אל|לא|בלי|תמיד|קודם")
+        // "The gym is open until nine" is no limit.
+        private val ends = Regex("until|only|עד|רק")
         private val homes = Regex("home|[הבל]?בית|הביתה")
         private val backs = Regex("back|אחורה|חזור|חזרה|תחזור|תחזרי")
+        // Many people save these, and they change nothing about "go home".
+        private val address = Regex("(?<!\\p{L})(?:home address|from home|כתובת ה?בית|מהבית)(?!\\p{L})")
         // "בשעון" is "in the clock".
         private val prefix = Regex("^[הבלמשכו]")
 
         /**
-         * Whether one of the user's [notes] is about this, such as "music means Spotify". Those are for the model, which knows them all.
-         * [app] is only the user's own words for it. [label] is what it is called on the phone. Not for the main thread.
+         * Whether the user's [notes] or [workflows] can be about this, such as "music means Spotify". Those are for the model, which knows
+         * them all. When in doubt they are, because that only takes longer. [label] is what the app is called on the phone. Not for the main thread.
          */
-        fun Instant.taught(label: String, notes: List<String>) = notes.any { note ->
-            val words = Names.words(note)
-            val topic = when (verb) { "open" -> opening; "home" -> homes; else -> backs }
-            // "Ask me before you open anything" or "before going back".
-            if (words.any(asking::matches) && words.any { topic.matches(it) || anything.matches(it) }) true
-            // "Home means Waze" is about it, and "my home address" is not.
-            else if (verb != "open") Regex("(?:^| )(?:${if (verb == "home") HOME else BACK})(?: |$)").containsMatchIn(words.joinToString(" ")) ||
-                words.any(meaning::matches) && words.any(topic::matches)
-            else words.any(all::matches) || (1..maxOf(3, Names.words(label).size)).any { size -> words.windowed(size).any { run ->
-                listOf(run.joinToString(" ")).flatMap { listOf(it, it.replace(prefix, "")) }.any { same(it, label) || same(it, app) || same(app, it) } } }
+        fun Instant.taught(label: String, notes: List<String>, workflows: List<String> = emptyList()): Boolean {
+            fun about(text: String): Boolean {
+                val words = Names.words(text)
+                if (verb != "open") return Names.words(words.joinToString(" ").replace(address, "")).any((if (verb == "home") homes else backs)::matches)
+                return (1..maxOf(3, Names.words(label).size)).any { size -> words.windowed(size).any { run ->
+                    run.joinToString(" ").let { listOf(it, it.replace(prefix, "")) }.any { same(it, label) || same(it, app) || same(app, it) } } }
+            }
+            // "Never open anything without my okay", or "always ask first".
+            fun limited(note: String) = Names.words(note).let { words ->
+                val asks = words.any(asking::matches)
+                val general = words.any(anything::matches)
+                (asks || words.any(limits::matches) || general && words.any(ends::matches)) && (general || verb == "open" && words.any(opening::matches)) ||
+                    asks && words.any { it == "first" || it == "קודם" }
+            }
+            return notes.any { about(it) || limited(it) } || workflows.any(::about)
         }
 
         // Not at every space: the status bar always says something like "Phone three bars".
-        private val parts = Regex("[,:()\\n\\d]|\\b(?:button|tab)\\b", RegexOption.IGNORE_CASE)
+        private val parts = Regex("[,:()\\n\\d]|(?<!\\p{L})(?:button|tab|icon|menu|open|go to|show|כפתור|לחצן|כרטיסייה|תפריט|סמל|פתח|פתיחת|מעבר אל)(?!\\p{L})", RegexOption.IGNORE_CASE)
         /** Whether [text] on a page is a button or tab called [label], such as "Messages, 3 unread". */
         fun shows(text: String, label: String) = same(text, label) || text.split(parts).any { same(it, label) }
     }

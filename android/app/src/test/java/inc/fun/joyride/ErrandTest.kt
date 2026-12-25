@@ -68,6 +68,29 @@ class ErrandTest {
         assertFalse(errand.open)
     }
 
+    /** "Go home" in the middle of copying is done at once. The copying is not done, and what was kept stays. */
+    @Test fun aCommandInTheMiddleDoesNotEndIt() {
+        for (tool in listOf("go_home", "go_back", "open_app")) for (end in listOf("done" to "{}", "reply" to """{"text":"Okay.","next":"done"}""")) {
+            copying()
+            errand.begin(errand.words + "\nThen the user said: go home", more = true, command = true)
+            after(tool, "done", first = true)
+            after(end.first, "finished", end.second, first = true)
+            assertTrue("$tool ${end.first}", errand.open)
+            assertEquals(1, errand.kept.size)
+            // The model went on with the copying and finished it.
+            errand.begin(errand.words + "\nThen the user said: go home", more = true, command = true)
+            after(tool, "done", first = true)
+            after("type_text", "done")
+            after(end.first, "finished", end.second)
+            assertFalse("$tool ${end.first}", errand.open)
+        }
+        // Alone, there is nothing else.
+        errand.begin("go home", more = false, command = true)
+        after("go_home", "done", first = true)
+        after("done", "finished", first = true)
+        assertFalse(errand.open)
+    }
+
     @Test fun whatWasUsedMakesRoom() {
         errand.begin("copy", more = false)
         val long = "a".repeat(3_500)

@@ -739,10 +739,11 @@ class SkydiveForeground : android.app.Service() {
     private var asksUntil = 0L
     /** Whether Halo's last words held a question, so what comes next can be the answer, also when it sounds like a request. */
     private val asks get() = SystemClock.uptimeMillis() < asksUntil
-    /** Halo said [text]. Nobody answers a question much later. */
+    /** Halo said [text]. Nobody answers a question much later. What it says after that, such as "Sent.", does not take the question back. */
     internal fun asked(text: String) {
-        asksUntil = if ('?' in text) SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L else 0L
+        if ('?' in text) asksUntil = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
     }
+    internal fun answered() { asksUntil = 0L }
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
@@ -760,14 +761,19 @@ class SkydiveForeground : android.app.Service() {
      * has its own "Settings". Not for the main thread.
      */
     internal fun unclear(wish: Instant, app: String, page: Boolean): Boolean =
-        wish.taught(app, Memory(this).notes + Skills(this).all().flatMap { listOf(it.title, it.description) }) ||
+        Skills(this).all().let { all -> wish.taught(app, Memory(this).notes, all.flatMap { listOf(it.title, it.description) }) } ||
+            wish.verb == "open" && !actions.still(wish.app, app) ||
             page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
 
-    /** The user asked for this key in their own words, so it needs no picture first. False on a screen that Halo leaves to the user, such as a password. */
-    internal fun press(key: String): Boolean {
+    /** The window in front, or null on a screen that Halo leaves to the user, such as a password. */
+    internal val front get() = observe().let { target?.run { id to app } }
+
+    /** The user asked for this key in their own words, so it needs no picture first. False when Halo may not, or when [seen] is not in front any more. */
+    internal fun press(key: String, seen: Pair<Int, String>?): Boolean {
         if (active !== this) return false
-        observe()
-        if (target == null) return false
+        val now = front ?: return false
+        // Another app would go back instead.
+        if (key == "back" && now != seen) return false
         controls?.work()
         unmark.run()
         controls?.dismissGreeting()

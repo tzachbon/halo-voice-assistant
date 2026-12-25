@@ -112,6 +112,9 @@ internal open class PhoneActions(private val context: Context) {
     fun named(words: String): String? = if (prepared) labels.values.filter { Instant.same(words, it) }.singleOrNull() else null
     @Volatile private var prepared = false
 
+    /** Whether [name] is still the only app that is called [words]. Not for the main thread. */
+    fun still(words: String, name: String) = apps().map(::label).filter { Instant.same(words, it) }.singleOrNull() == name
+
     /** Whether [app] is the home screen. */
     fun home(app: String?) = app != null && app == context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
         PackageManager.ResolveInfoFlags.of(0))?.activityInfo?.packageName

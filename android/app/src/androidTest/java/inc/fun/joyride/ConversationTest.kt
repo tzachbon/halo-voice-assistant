@@ -420,6 +420,24 @@ class ConversationTest {
         assertTrue(asked.single(), "Open the clock, please" in asked.single())
     }
 
+    /** The task waits for the user, and "go home" runs at once without ending it. */
+    @Test fun aSimpleRequestKeepsAnUnfinishedTask() {
+        named()
+        val home = front
+        next("keep" to """{"text":"Plum cake: 35 minutes"}""", "open_app" to """{"name":"Clock"}""")
+        next("reply" to """{"text":"Unlock the notes first.","next":"wait"}""")
+        say("copy the oven times into my notes")
+        hears("Unlock the notes first.")
+        waitFor("the clock") { front == clock }
+        say("go home")
+        waitFor("the home screen") { front == home }
+        assertEquals("$asked", 2, asked.size)
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        say("okay, go on")
+        hears("All of them are in.")
+        for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes", "go home")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
     /** "Open the clock" can mean what the page itself shows. */
     @Test fun aPageThatShowsTheSameNameIsForTheModel() {
         named()
@@ -441,6 +459,18 @@ class ConversationTest {
         hears("Okay.")
         settled()
         assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun goingBackRunsAtOnce() {
+        named()
+        val home = front
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        // A window that is still opening changes once more.
+        SystemClock.sleep(1_500)
+        say("go back")
+        waitFor("the home screen") { front == home }
+        assertTrue("$asked", asked.isEmpty())
     }
 
     @Test fun moreThanASimpleRequestIsForTheModel() {

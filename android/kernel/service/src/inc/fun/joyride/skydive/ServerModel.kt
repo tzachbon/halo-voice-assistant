@@ -272,8 +272,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // Before the card closes, because the answer can be about that.
-        val instant = if (errand.open) null else owner.instant(said)
-        owner.asked("")
+        // Also while something is unfinished, as long as Halo doesn't work on it now. It stays open, and the model learns about this later.
+        val instant = owner.instant(said)
+        owner.answered()
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val question = owner.question()
@@ -326,7 +327,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val whole = if (said.isEmpty() || said in text) text else "$text\n(In the user's own words: $said)"
                 val news = if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $whole" else if (line.isEmpty()) whole else "Halo told the user: $line\n\nThe user: $whole"
                 if (errand.open) work("$news\n\n(This task is not finished: ${errand.words}\nWhat the user says now adds to it, corrects it or answers you, so go on from where you are. " +
-                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true)
+                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(said) != null)
                 else work(news, first, whole)
             }
         }
@@ -340,10 +341,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val said = heard
         val app = if (wish.verb == "open") owner.named(wish) else ""
         val page = wish.verb == "open" && owner.paged
+        val seen = owner.front
         if (withContext(Dispatchers.Default) { owner.unclear(wish, app, page) }) return false
         mark("instant ${wish.verb}")
         // Halo has already said why when no app opened.
-        val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb)
+        val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb, seen)
         if (ran) meanwhile += "\n- $said"
         return ran || wish.verb == "open"
     }
@@ -378,9 +380,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** [root] is what the user asked for, when [request] says more. With [more], it goes on with the last task. */
-    private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request, more: Boolean = false) {
-        errand.begin(root, more)
+    /** [root] is what the user asked for, when [request] says more. With [more], it goes on with the last task, and [command] is something like "go home" in the middle of it. */
+    private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request, more: Boolean = false, command: Boolean = false) {
+        errand.begin(root, more, command)
         if (!more) { workflow = ""; chat.another() }
         pages.clear()
         counting = null
