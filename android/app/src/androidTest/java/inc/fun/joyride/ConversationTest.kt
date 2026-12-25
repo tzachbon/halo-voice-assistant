@@ -1859,6 +1859,54 @@ class ConversationTest {
         assertEquals(listOf("Continue"), pressed.toList())
     }
 
+    /** With something else in between, in two plans, or after a tap by its point. */
+    @Test fun aContinueOfTheSameAnswerIsNotPressedTwice() {
+        fill { words("Keep the light on?"); button("Continue"); button("Open") }
+        assertEquals("skipped at step 3 of 3: $unseen", plan { listOf(find("Continue"), find("Open"), find("Continue")) })
+        assertEquals(listOf("Continue", "Open"), pressed.toList())
+        for (first in listOf({ steps(find("Continue")) }, { tap("Continue") })) {
+            rest()
+            pressed.clear()
+            assertEquals("skipped at step 1 of 1: $unseen", result(go({ listOf(first(), steps(find("Continue"))) }), 1))
+            assertEquals(listOf("Continue"), pressed.toList())
+        }
+    }
+
+    /** The touch would go to the bar. */
+    @Test fun aThingUnderABarIsNotPressed() {
+        fill {
+            addView(android.widget.FrameLayout(context).apply {
+                addView(Button(context).apply { text = "More"; counts() }, 200, 120)
+                addView(Button(context).apply { text = "Continue"; counts() }, 700, 200)
+            })
+        }
+        for (make in listOf({ find("More") }, { item("button \"More\"") })) {
+            assertSkipped(1, 1, plan { listOf(make()) })
+            rest()
+            assertTrue("$pressed", pressed.isEmpty())
+        }
+    }
+
+    /** Another tap would untick it. */
+    @Test fun aStepLeavesABoxThatWasTickedMeanwhile() {
+        for (make in listOf({ find("Milk") }, { item("checkbox \"Milk\"") })) {
+            lateinit var box: android.widget.CheckBox
+            fill { box = android.widget.CheckBox(context).apply { text = "Milk" }.also(::addView) }
+            assertSkipped(1, 1, plan { listOf(make()).also { onMain { box.isChecked = true } } })
+            rest()
+            driver.runOnMainSync { assertTrue(box.isChecked) }
+        }
+    }
+
+    /** The model saw it beside Dana. */
+    @Test fun aNameThatBelongsToAnotherRowByNowIsNotPressed() {
+        lateinit var person: android.widget.TextView
+        fill { person = row("Dana") { button("Archive") } }
+        assertSkipped(1, 1, plan { listOf(find("Archive")).also { onMain { person.text = "Robert" } } })
+        rest()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     @Test fun anOkWithoutAListNeedsAPoint() {
         fill { button("OK") }
         val window = (page.context as MainActivity).window
@@ -1896,6 +1944,10 @@ class ConversationTest {
             assertEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
         }
         assertTrue("$pressed", pressed.isEmpty())
+        // The home screen comes to the front first, and the steps are not for that.
+        val request = go({ listOf("go_home" to "{}", "open_app" to """{"name":"Settings"}""", steps(find("Marzipan"))) })
+        assertEquals("skipped at step 1 of 1: nothing here is called Marzipan", result(request, 2))
+        assertEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
     }
 
     @Test fun backClosesWhatAStepOpened() {

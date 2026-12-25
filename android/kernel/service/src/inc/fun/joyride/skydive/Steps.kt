@@ -20,28 +20,33 @@ internal typealias Last = suspend () -> Proof?
 /** One step of a plan. It aims at an [item] of the list that the model got, at a name to [find], or at neither. */
 internal class Step(val act: String, val item: Item?, val find: String?, val text: String, val critical: Boolean) {
     val scrolls get() = act == Steps.DOWN || act == Steps.UP
+    /** Everything in [list] that has the name to [find]. */
+    fun named(list: ScreenList) = list.find(find.orEmpty(), act == Steps.TYPE).filter { (it.role == ScreenList.LIST) == scrolls }
 }
 
 /**
  * Runs several steps of one answer, and looks at the screen before each. It decides only where to aim. Everything goes through [input],
- * where the usual checks are. [spoke] says whether the user talks now.
+ * where the usual checks are. [spoke] says whether the user talks now. [fresh]: nothing in this answer has acted since the picture. [pressed] is
+ * everything that this answer has pressed, each with the list it was in.
  */
-internal class Steps(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val pause: Long, private val spoke: () -> Boolean,
+internal class Steps(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val pause: Long, private val fresh: Boolean,
+    private val pressed: MutableList<Pair<Item, ScreenList>>, private val spoke: () -> Boolean,
     private val look: suspend () -> ServerModel.Picture?,
     /** What came of it, and why. */
     private val input: suspend (method: String, seen: ServerModel.Picture, aimed: Boolean, last: Last, fill: JSONObject.() -> Unit) -> Pair<String, String>) {
-
-    /** What the last tap pressed, and the list it was in. */
-    private var pressed: Pair<Item, ScreenList>? = null
 
     /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw. */
     suspend fun run(plan: JSONArray?, seen: ServerModel.Picture?): Pair<String, String> {
         val steps = try { read(plan, seen?.list) } catch (e: IllegalArgumentException) { return "failed, ${e.message}" to "" }
         // A sound that is over again counts as well.
         val before = owner.talked
+        // As long as nothing has acted, everything has to be as the model saw it.
+        val list = seen?.list?.takeIf { fresh }
+        val aim = list?.let { steps.first().run { item ?: named(it).singleOrNull() } }
+        val saw = if (list == null) emptyList() else steps.mapNotNull { it.item } + listOfNotNull(aim)
         for ((i, step) in steps.withIndex()) {
             if (i > 0) delay(pause)
-            val (outcome, reason) = One(step, seen) { spoke() || owner.talked != before }.run()
+            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList()) { spoke() || owner.talked != before }.run()
             if (outcome == DONE) continue
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
             return if (outcome == STOPPED || outcome == CARD) STOPPED to reason else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
@@ -49,7 +54,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         return DONE to ""
     }
 
-    private inner class One(private val step: Step, private val seen: ServerModel.Picture?, private val talking: () -> Boolean) {
+    /** [aim] is the thing in the model's list that the first step is about, and [saw] is what the plan knows from that list. */
+    private inner class One(private val step: Step, private val seen: ServerModel.Picture?, private val aim: Item?, private val saw: List<Item>,
+        private val talking: () -> Boolean) {
         /** What the first look found, and in which list. A later look must not take something else for it. */
         private var first: Pair<Item, ScreenList>? = null
         private var why = ""
@@ -89,7 +96,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                         focusing = step.act == TYPE
                         val (x, y) = list.point(thing.spot)
                         act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(picture.texts, x, y)).put("critical", step.critical))
-                            .also { if (it.first == DONE) pressed = thing to list }
+                            .also { if (it.first == DONE) pressed.add(thing to list) }
                     }
                 }
                 if (outcome == DONE && focusing) {
@@ -106,8 +113,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         private fun thing(list: ScreenList): Item? {
             val found = when {
                 step.item != null -> list.again(step.item, seen!!.list!!)
-                step.find != null -> list.find(step.find, step.act == TYPE).filter { (it.role == ScreenList.LIST) == step.scrolls }
-                    .also { if (it.size > 1) never("several things are called ${step.find}") }.singleOrNull()
+                step.find != null -> step.named(list).also { if (it.size > 1) never("several things are called ${step.find}") }.singleOrNull()
                 step.scrolls -> list.only(ScreenList.LIST)
                 else -> list.only(ScreenList.FIELD, FOCUSED)
             }
@@ -118,7 +124,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 step.scrolls -> "there is not exactly one list here, so say which one"
                 else -> "no field has the focus"
             })
-            else if (first?.let { (old, from) -> list.again(old, from) === found } == false) no("it is about something else by now")
+            else if (first?.let { (old, from) -> list.again(old, from) === found } == false || aim != null && list.again(aim, seen!!.list!!) !== found)
+                no("it is about something else by now")
+            else if (saw.any { old -> list.again(old, seen!!.list!!)?.let { it.chosen != old.chosen } == true }) never("something was turned on, off or chosen after the picture")
             else return found
             return null
         }
@@ -178,7 +186,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             if (!confirms(thing.label)) return true
             val known = seen?.list ?: return never("you got no list of this page, so tap that by its point")
             // The same button again can mean that the next page is still loading.
-            if (!now.seen(known, SystemClock.uptimeMillis() - seen.at) || pressed?.let { (old, from) -> now.again(old, from) === thing } == true) return never("look at this page first")
+            if (!now.seen(known, SystemClock.uptimeMillis() - seen.at) || pressed.any { (old, from) -> now.again(old, from) === thing }) return never("look at this page first")
             return true
         }
 
@@ -210,7 +218,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         private const val UNREAD = "Halo could not read all of the page"
         private const val DISABLED = "it can't be used right now"
         private const val ELSEWHERE = "that field doesn't have the focus"
-        private const val COVERED = "something else is in that place"
+        private const val COVERED = "something else is in that place too, so tap it by its point if you see it"
         private const val MOST = 8
         private const val LONGEST = 8_192
         // How long a step waits for its thing after the first look.

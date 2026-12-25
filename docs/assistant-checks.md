@@ -26,6 +26,8 @@
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only after a yes to that text on that page, and never beside an amount of money | `CriticalTest`, `ConversationTest` |
+| AC25 | The list of buttons and fields leaves out every field that an app marks as a password, and there is none for an app that allows no screenshots or a page that Halo did not read completely. No name from the screen is in Halo's log | `ScreenListTest`, `ConversationTest` |
+| AC26 | Each of several steps is checked on a new reading of the page right before it. A plan ends when the user talks, a card is open or the thing is missing, covered, changed or there twice, and it presses OK, Yes, Continue or Allow only on a page that the model has seen | `StepsTest`, `ConversationTest` |
 
 ## Android facts
 

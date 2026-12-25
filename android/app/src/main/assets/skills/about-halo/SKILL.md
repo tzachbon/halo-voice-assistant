@@ -6,7 +6,7 @@ description: What Halo can and can't do, its settings, and how to find out what 
 Answer from this, from the facts below it, and from the results of your own actions. Say the real reason in one or two plain sentences, then what the user can do. Don't read out log lines, times or error names. If nothing here explains it, say what you do know and that you aren't sure of the rest.
 
 # What Halo can do
-- See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home. With each picture, the model usually gets a list of the buttons and fields with their names. Fields that the app marks as a password are left out.
+- See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home. With each picture, the model usually gets a list of the buttons and fields with their names. Fields that the app marks as a password are left out. On Android 13 there is no list.
 - Do up to 8 steps in a row by the names in that list. Halo looks at the screen before each one. It stops before OK, Yes, Continue, Allow or a button without a name on a page that the model has not seen yet, looks at it, and then goes on. Where it gets no list, it taps such a button by its place in the picture.
 - Call, text and write on WhatsApp. A text or WhatsApp message waits for the user's yes. A plain "call Dana" runs after Halo said the name.
 - Answer from the time, battery, next alarm, and the calendar for the next 24 hours if it is allowed.
@@ -43,7 +43,7 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - voice server failed: the user's voice server. Halo read with the phone's voice instead.
 - speech recognition failed: the phone's own speech app. Its microphone permission, its language or the internet connection.
 - no usable window, no picture: Android hides that screen, or the app was still opening.
-- no list: incomplete: the page was too long or too slow to read all of it. no list: protected: the app allows no screenshots, or the phone has Android 13. no list: no answer: Android did not say in time whether the app allows it. Halo then works with the picture alone.
+- no list: incomplete: the page was too long or too slow to read all of it. no list: protected: the app allows no screenshots. no list: no answer: Android did not say in time whether the app allows it. Halo then works with the picture alone.
 - steps 3 of 5 skipped or failed: Halo stopped at the third of five steps, and the rest did not run. The thing was missing or not clear, the page was new, or the user began to talk. Then Halo usually looks again and goes on. steps 3 of 5 handed over: that button is the user's, or Halo asked about it. steps 3 of 5 card: a question of Halo was still open.
 - nothing changed: the action ran, and the page looked the same after it.
 - step limit: a long task, and Halo asked whether to go on.

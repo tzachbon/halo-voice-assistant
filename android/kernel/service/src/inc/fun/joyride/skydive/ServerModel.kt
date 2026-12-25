@@ -2,6 +2,7 @@ package inc.`fun`.joyride.skydive
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Base64
@@ -48,6 +49,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val UNHEARD_MS = 10_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
+        // Then the app that is in front is probably there to stay.
+        private const val OTHER_MS = 2_000L
     }
 
     /** [list] is null when Halo could not read all of the page, or the app allows no screenshots. */
@@ -316,7 +319,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
-            left = null
+            opening = false
+            pressed.clear()
             var over = false
             var dropped = false
             var said = false
@@ -379,8 +383,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     // Why the last action did not run, in one of Halo's own sentences. It is logged, so it never holds anything from the screen.
     private var why = ""
-    // The window that was in front when this answer opened an app.
-    private var left: Int? = null
+    // Whether this answer opened an app.
+    private var opening = false
+    // Everything that this answer pressed, each with the list it was in.
+    private val pressed = mutableListOf<Pair<Item, ScreenList>>()
+    // The sound that the user began with this count of SkydiveForeground.talked led to nothing.
+    private var unheard = -1
     private fun String.since(reason: String) = also { why = reason }
 
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
@@ -417,13 +425,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // Halo has already said why when nothing opened.
             "open_app" -> {
                 moves++
-                left = ax.target()?.id
+                opening = true
                 if (run(command("open", "name"))) "done" else "stopped"
             }
-            "tap" -> input("click", seen, true) { at(seen!!, a) }
+            "tap" -> input("click", seen, true) { at(seen!!, a) }.also { if (it == "done") pressed(seen!!, a) }
             "tap_critical" -> input("click", seen, true) {
                 at(seen!!, a).put("critical", true)
-            }
+            }.also { if (it == "done") pressed(seen!!, a) }
             "swipe" -> input("drag", seen, true) {
                 put("from_x", a.getInt("x1")).put("from_y", a.getInt("y1")).put("to_x", a.getInt("x2")).put("to_y", a.getInt("y2"))
             }
@@ -441,23 +449,41 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "steps" -> {
                 if (seen == null) return "failed".since(BLIND)
                 owner.observe()
-                // The app that was open stays in front for a moment, and it can have a button with the same name. Some apps open a window of another one.
-                if (left != null && withTimeoutOrNull(OPENING_MS) { while (ax.target().let { it == null || it.id == left && it.app != owner.opened }) delay(BETWEEN_MS) } == null)
-                    return "skipped".since("the app was still opening")
+                if (opening && !opened()) return "skipped".since("the app that you opened is not in front")
                 // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
                 if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
-                val (outcome, reason) = Steps(owner, ax, BETWEEN_MS, { spoke }, { picture(acted = true, send = false) }) { method, now, aimed, last, fill ->
+                val (outcome, reason) = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, { spoke && owner.talked != unheard }, { picture(acted = true, send = false) }) { method, now, aimed, last, fill ->
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
                 }.run(a.optJSONArray("steps"), seen)
                 // What the user says now can end the request, so no new one starts meanwhile.
                 // Sometimes nothing comes of a sound.
-                withTimeoutOrNull(UNHEARD_MS) { while (spoke) delay(BETWEEN_MS) }
+                withTimeoutOrNull(UNHEARD_MS) { while (spoke && owner.talked != unheard) delay(BETWEEN_MS) } ?: run { unheard = owner.talked }
                 // Every other reason is in the outcome, which can hold a name from the screen. This one is logged.
                 outcome.since(reason)
             }
             else -> "failed"
         }
+    }
+
+    /** Remembers what a tap by its point pressed. */
+    private fun pressed(seen: Picture, a: JSONObject) {
+        val (x, y) = owner.points("click", a).firstOrNull() ?: return
+        seen.list?.run { at(x, y)?.let { pressed.add(it to this) } }
+    }
+
+    /** Waits until the app that Halo opened is in front. Another one can be there first, or stay, and it can have a button with the same name. */
+    private suspend fun opened(): Boolean {
+        val end = SystemClock.uptimeMillis() + OPENING_MS
+        var other = Long.MAX_VALUE
+        while (SystemClock.uptimeMillis() < end) {
+            val app = ax.target()?.app
+            if (app != null && app == owner.opened) return true
+            if (app == null) other = Long.MAX_VALUE else if (other == Long.MAX_VALUE) other = SystemClock.uptimeMillis()
+            if (other != Long.MAX_VALUE && SystemClock.uptimeMillis() - other > OTHER_MS) return false
+            delay(BETWEEN_MS)
+        }
+        return false
     }
 
     /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
@@ -605,7 +631,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val at = SystemClock.uptimeMillis()
             val (texts, list) = if (epoch < 0) emptyList<Texts>() to null else withContext(Dispatchers.Default) {
                 val until = at + SkydiveWindows.READ_MS
-                ax.texts(until) to ScreenReader.read(ax, until, note = send)
+                // Before Android 14, nobody can tell whether the list may be sent. Halo's own steps still need it.
+                ax.texts(until) to if (send && Build.VERSION.SDK_INT < 34) null else ScreenReader.read(ax, until, note = send)
             }
             // Both pictures at once, because the second one only tells whether the list may be sent.
             val (shot, sendable) = if (epoch < 0) null to false else coroutineScope {

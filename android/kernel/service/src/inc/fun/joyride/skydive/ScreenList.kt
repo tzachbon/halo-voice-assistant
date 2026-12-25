@@ -12,14 +12,20 @@ internal data class Spot(val left: Int, val top: Int, val right: Int, val bottom
 /** A text outside of fields. [sent] is false when it only helps to compare pages and must stay on the phone. */
 internal class Word(val spot: Spot, val text: String, val sent: Boolean)
 
-/** A thing that can be pressed, typed into or scrolled. [key] says whether the app shows it with the same view, which can be about something else by now. */
-internal class Item(val role: String, val label: String, val state: String, val enabled: Boolean, val spot: Spot, val key: Any)
+/**
+ * A thing that can be pressed, typed into or scrolled. [key] says whether the app shows it with the same view, which can be about something else
+ * by now. [around] has the keys of everything that it is in.
+ */
+internal class Item(val role: String, val label: String, val state: String, val enabled: Boolean, val spot: Spot, val key: Any, val around: Collection<Any> = emptyList()) {
+    /** What another tap would undo. */
+    val chosen get() = state.split(", ").filter { it == "on" || it == "off" || it == "selected" }
+}
 
 /**
  * The whole focused window. There is none for a part of it, because something with the same name could be in the rest.
  * [above] is where other windows cover it, and [point] is the middle of a place in the picture. Never log anything of it but numbers.
  */
-internal class ScreenList(val window: Int, items: List<Item>, private val words: List<Word>, private val above: List<Spot>, val point: (Spot) -> Pair<Int, Int>) {
+internal class ScreenList(val window: Int, private val items: List<Item>, private val words: List<Word>, private val above: List<Spot>, val point: (Spot) -> Pair<Int, Int>) {
     companion object {
         const val LIST = "list"
         const val FIELD = "field"
@@ -103,8 +109,11 @@ internal class ScreenList(val window: Int, items: List<Item>, private val words:
     }
 
     private fun smallest(x: Int, y: Int, list: Boolean) = if (covered(x, y)) null else all.filter { (it.role == LIST) == list && it.spot.contains(x, y) }.minByOrNull { it.spot.area }
-    /** What a touch would press or type into. */
-    fun at(x: Int, y: Int): Item? = smallest(x, y, list = false)
+    // ponytail: this also refuses a round button that floats over a list, and the model taps that by its point. Compare getDrawingOrder if that happens a lot.
+    /** What a touch would press or type into. Nobody knows that where two things overlap and neither is in the other, such as a bar over a list. */
+    fun at(x: Int, y: Int): Item? = smallest(x, y, list = false)?.takeIf { top ->
+        items.none { it !== top && it.role != LIST && it.spot.contains(x, y) && it.key !in top.around && top.key !in it.around }
+    }
     /** What a swipe that starts here would scroll. */
     fun scrollAt(x: Int, y: Int): Item? = smallest(x, y, list = true)
 

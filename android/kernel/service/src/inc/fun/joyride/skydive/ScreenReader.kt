@@ -62,7 +62,7 @@ internal object ScreenReader {
         val shown = parts.filter { it.seen && !it.secret }
         val items = shown.filter { !it.holds && it.spot.right > it.spot.left && it.spot.bottom > it.spot.top }.mapNotNull { part ->
             val role = role(part.node) ?: return@mapNotNull null
-            Item(role, name(ax, part.node, role, shown, end) ?: return null, state(part.node, role, part.spot), part.node.isEnabled, part.spot, part.node)
+            Item(role, name(ax, part.node, role, shown, end) ?: return null, state(part.node, role, part.spot), part.node.isEnabled, part.spot, part.node, part.around.drop(1).map { it.node }.toList())
         }
         val words = shown.filter { it.plain }.flatMap { part ->
             listOfNotNull(part.node.text, part.node.contentDescription).filter(CharSequence::isNotBlank).map { Word(part.spot, it.toString(), part.sent) }

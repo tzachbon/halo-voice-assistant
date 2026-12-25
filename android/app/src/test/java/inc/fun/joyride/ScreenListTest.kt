@@ -8,8 +8,8 @@ class ScreenListTest {
     private val more = "(There is more than this list shows.)"
 
     private fun spot(x: Int, y: Int, width: Int = 100, height: Int = 40) = Spot(x, y, x + width, y + height)
-    private fun item(role: String, label: String, y: Int, state: String = "", x: Int = 200, key: Any = "$role $label $x $y", spot: Spot = spot(x, y)) =
-        Item(role, label, state, true, spot, key)
+    private fun item(role: String, label: String, y: Int, state: String = "", x: Int = 200, key: Any = "$role $label $x $y", spot: Spot = spot(x, y), around: List<Any> = emptyList()) =
+        Item(role, label, state, true, spot, key, around)
     private fun word(text: String, y: Int, x: Int = 0, sent: Boolean = true) = Word(spot(x, y), text, sent)
     /** The picture is half as big as the screen. */
     private fun page(vararg items: Item, words: List<Word> = emptyList(), above: List<Spot> = emptyList(), window: Int = 7) =
@@ -166,18 +166,29 @@ class ScreenListTest {
 
     @Test fun aTouchGoesToTheSmallestThing() {
         val row = item("button", "Row", 0, spot = Spot(0, 0, 500, 100))
-        val switch = item("switch", "", 0, spot = Spot(200, 20, 300, 80))
+        val switch = item("switch", "", 0, spot = Spot(200, 20, 300, 80), around = listOf(row.key))
         val page = page(switch, row, item("list", "", 0, spot = Spot(210, 30, 290, 70)), above = listOf(Spot(400, 0, 500, 100)))
         assertSame(switch, page.at(250, 50))
         assertSame(row, page.at(10, 50))
         for ((x, y) in listOf(450 to 50, 10 to 100, 500 to 50)) assertNull(page.at(x, y))
     }
 
+    /** Such as a bar over a list. Android doesn't say which one gets the touch. */
+    @Test fun aTouchWhereTwoThingsOverlapGoesToNeither() {
+        val more = item("button", "More", 0, spot = Spot(0, 0, 100, 100))
+        val page = page(more, item("button", "Continue", 0, spot = Spot(0, 40, 500, 200)), item("list", "", 0, spot = Spot(0, 0, 500, 900)))
+        assertNull(page.at(50, 50))
+        assertSame(more, page.at(50, 20))
+        // Exactly over it.
+        assertNull(page(more, item("button", "Pay", 0, spot = Spot(0, 0, 100, 100))).at(50, 50))
+    }
+
     /** Android gives a touch to the inner one. The reader finds it after the outer one. */
     @Test fun ofTwoThingsInOnePlaceTheInnerOneCounts() {
-        val field = item("field", "Search", 0)
-        val list = item("list", "", 0)
-        val page = page(item("button", "Box", 0), list, field)
+        val box = item("button", "Box", 0)
+        val list = item("list", "", 0, around = listOf(box.key))
+        val field = item("field", "Search", 0, around = listOf(box.key, list.key))
+        val page = page(box, list, field)
         assertEquals("$head\n1 list\n2 field \"Search\"", page.text)
         assertSame(field, page.at(250, 20))
         assertSame(list, page.scrollAt(250, 20))
