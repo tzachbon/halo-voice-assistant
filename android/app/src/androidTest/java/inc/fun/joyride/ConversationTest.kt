@@ -2339,6 +2339,8 @@ class ConversationTest {
         }
         give("I tried the clock and a new message. The Send button is left for you.")
         say("text Dana I'm late")
+        // Each round has its own time, because a slow phone needs longer than fifteen seconds for all of them.
+        for (round in 1..8) waitFor("round $round") { asked.size >= round }
         hears("I tried the clock and a new message. The Send button is left for you.")
         settled()
         assertFalse("$said", "You have to do it." in said)
