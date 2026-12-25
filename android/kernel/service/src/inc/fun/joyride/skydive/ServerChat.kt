@@ -301,10 +301,12 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             "screens. If the request needs the screen, say that this one is hidden from you and that the user has to finish or close it first.)"
 
         /** For a session from the user's watch while there is no phone screen. */
-        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, write on WhatsApp, set alarms or timers, control sound or the flashlight, or use the calendar tools now. " +
-            "Everything else works: answers, call, sms, what you remember, workflows without the screen, and Halo's settings. If the request needs any of that, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, set alarms or timers, or write on WhatsApp now. " +
+            "Everything else works: answers, call, sms, the calendar, media, volume, flashlight, what you remember, workflows without the screen, and Halo's settings. If the request needs the screen, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        // ponytail: set_alarm and set_timer open the clock app, and nobody has seen yet that it takes them behind a lock. A missing alarm is worse than unlocking the phone.
         /** What works without a screen. Anything else is refused then, also a tool that is new and that nobody thought about here. */
-        val BLIND_TOOLS = setOf("reply", "done", "close", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting")
+        val BLIND_TOOLS = setOf("reply", "done", "close", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting",
+            "media", "volume", "flashlight", "calendar_read", "calendar_add")
 
         /** Takes the place of the briefing on a watch without a PIN, which could be on anyone's wrist. */
         const val STRANGER = "\n\nThis time the user talks through a watch without a PIN, so you don't know who it is. You can only answer general questions, with reply. " +

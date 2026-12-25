@@ -110,7 +110,7 @@ You need ChatGPT's voice, Google Play services on the phone, and a watch with We
 3. Turn on wireless debugging on the watch, connect with `adb`, and run `adb -s <watch> install halo-watch.apk`. Then turn wireless debugging off again.
 4. Open Halo on the watch, allow the microphone, and choose Halo as the digital assistant app. Then holding the button opens it.
 
-- **The phone does the work**, also while it is locked in your pocket: answers, memory, calls and texts. Anything on its screen needs the phone unlocked. Otherwise Halo says “Unlock your phone and ask me again”, and nothing starts later by itself.
+- **The phone does the work**, also while it is locked in your pocket: answers, memory, calls, texts, music, volume, the flashlight and the calendar. Anything on its screen, and alarms and timers, needs the phone unlocked. Otherwise Halo says “Unlock your phone and ask me again”, and nothing starts later by itself.
 - **Each call and text needs your yes** on the watch, aloud or by a tap, also after a plain “call Dana”. If the watch doesn't answer, is locked or loses the phone, nothing goes out.
 - **It ends** when you tap Stop, after 2 minutes in which nobody says anything, when the watch locks, when the connection breaks, or when the phone rings. The longest talk is 2 hours. Your arm can be down meanwhile.
 - **Obtainium** doesn't update the watch app. Update both when you update one.
