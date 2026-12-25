@@ -531,6 +531,8 @@ class ConversationTest {
             activity!!.setContentView(page)
         }
         waitFor("the page") { page.isLaidOut && SkydiveWindows.instance?.target()?.app == context.packageName }
+        // Right after its start, an emulator can be too slow for Halo to read the page. Then Halo refuses a tap and the model has to look again.
+        waitFor("a page that can be read") { SkydiveWindows.instance!!.texts().none { it.cut } }
         SystemClock.sleep(1_000)
     }
     /** The middle of a button, in the pixels of the picture that the server gets. */
