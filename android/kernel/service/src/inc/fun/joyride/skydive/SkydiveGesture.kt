@@ -13,6 +13,7 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Touches the screen for the user. Main thread only. */
 internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen: Rect,
@@ -28,14 +29,17 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         // Android can't take back a stroke, so a long one is drawn in pieces of about this length.
         private const val DRAW_PIECE_MS = 700L
 
-        /** Where the two fingers of a zoom land and lift around [x]. Both stay on the screen, clear of its edges, where Android has gestures of its own. */
+        /**
+         * Where the two fingers of a zoom land and lift around [x]. Both stay on the screen, clear of its edges, where Android has gestures of its own.
+         * Whole pixels, because Android rounds a touch.
+         */
         internal fun fingers(x: Float, width: Int, closer: Boolean): List<Pair<Float, Float>> {
             val edge = width * .08f
             val most = width * .3f
             val middle = x.coerceIn(edge + most, width - edge - most)
             val near = width * .06f
             val (from, to) = if (closer) near to most else most to near
-            return listOf(-1, 1).map { side -> middle + side * from to middle + side * to }
+            return listOf(-1, 1).map { side -> (middle + side * from).roundToInt().toFloat() to (middle + side * to).roundToInt().toFloat() }
         }
     }
     private val main = Handler(Looper.getMainLooper())
