@@ -620,7 +620,8 @@ class MainActivity : ComponentActivity() {
             if (brain == Provider.SELF) add(Connection(R.string.your_server, server.model, if (server.enabled) R.string.ready else R.string.not_set_up) { show(Page.SERVER) })
             if (voice == Provider.SELF) add(Connection(R.string.voice_server, if (speech.enabled) speech.voice else getString(R.string.phone_reads),
                 if (speech.enabled) R.string.ready else R.string.off) { show(Page.VOICE_SERVER) })
-            if (voice == Provider.PHONE) add(Connection(R.string.own_voice_title, "", if (ownVoice.ready) R.string.ready else R.string.not_set_up) { show(Page.OWN_VOICE) })
+            // Also with another voice, so the user can still remove the files or stop the download.
+            if (voice == Provider.PHONE || ownVoice.state().first != PhoneVoice.State.MISSING) add(Connection(R.string.own_voice_title, "", if (ownVoice.ready) R.string.ready else R.string.not_set_up) { show(Page.OWN_VOICE) })
             if (brain == Provider.CHATGPT || voice == Provider.CHATGPT) add(Connection(R.string.chatgpt, "", if (login.signedIn) R.string.signed_in else R.string.not_signed_in))
         }
     }

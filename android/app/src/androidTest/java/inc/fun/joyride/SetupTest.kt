@@ -338,6 +338,35 @@ class SetupTest {
         }
     } }
 
+    /** The files of the voice on the phone can also be removed while another voice is chosen. */
+    @Test fun theVoiceOnThePhoneCanBeRemovedLater() = withSetup(true, true, true) { withoutProviders {
+        assumeTrue(PhoneVoice(context).state().first == PhoneVoice.State.MISSING)
+        val store = context.getSharedPreferences("phone_voice", Context.MODE_PRIVATE)
+        store.edit().putBoolean("failed", true).commit()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                for (name in listOf("Settings", context.getString(R.string.providers))) {
+                    scenario.awaitText(name)
+                    scenario.onActivity { a ->
+                        a.controls().filterIsInstance<TextView>().first { it.text.toString() == name }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+                    }
+                }
+                scenario.awaitText(context.getString(R.string.own_voice_title))
+                scenario.onActivity { a ->
+                    a.controls().filterIsInstance<TextView>().first { it.text.toString() == context.getString(R.string.own_voice_title) }.let { ((it.parent as View).parent as View).performClick() }
+                }
+                scenario.awaitText(context.getString(R.string.own_voice_failed))
+                scenario.onActivity { a ->
+                    a.button(context.getString(R.string.own_voice_remove)).performClick()
+                    a.controls().single { it.contentDescription == "Back" }.performClick()
+                }
+                scenario.awaitText(context.getString(R.string.providers_who))
+                scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == context.getString(R.string.own_voice_title) }) }
+            }
+            assertEquals(PhoneVoice.State.MISSING, PhoneVoice(context).state().first)
+        } finally { store.edit().clear().commit() }
+    } }
+
     /** They picked their own server, signed in for the voice and closed Halo before the server was set up. */
     @Test fun aSetupThatWasLeftHalfwayAsksAgain() = withSetup(true, true) { withoutProviders {
         setup.edit().remove("providers").commit()
