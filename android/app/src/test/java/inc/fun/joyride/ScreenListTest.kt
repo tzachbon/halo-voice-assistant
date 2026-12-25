@@ -215,6 +215,19 @@ class ScreenListTest {
         assertNull(page(more, item("button", "Pay", 0, spot = Spot(0, 0, 100, 100))).at(50, 50))
     }
 
+    /** Such as the name in Google's Contacts, which keeps its place under the bar with Save. */
+    @Test fun whatIsScrolledOutOfItsListIsNotThere() {
+        val save = item("button", "Save", 0, spot = Spot(400, 0, 500, 100))
+        val list = item("list", "", 0, spot = Spot(0, 100, 500, 900))
+        val gone = item("field", "First name", 0, spot = Spot(0, 20, 500, 110), around = listOf(list.key))
+        val half = item("field", "Last name", 0, spot = Spot(0, 60, 500, 180), around = listOf(list.key))
+        val page = page(save, gone, half, list)
+        assertSame(save, page.at(450, 50))
+        assertSame(half, page.at(250, 150))
+        assertNull(page.at(100, 80))
+        assertEquals(listOf("1 button \"Save\"", "2 field \"Last name\"", "3 list"), page.text.lines().drop(1))
+    }
+
     /** Android gives a touch to the inner one. The reader finds it after the outer one. */
     @Test fun ofTwoThingsInOnePlaceTheInnerOneCounts() {
         val box = item("button", "Box", 0)

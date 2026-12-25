@@ -59,7 +59,7 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
 
     init {
         val twins = all.groupingBy { it.role to plain(it.label) }.eachCount()
-        val free = all.filterNot { covered(it.spot.x, it.spot.y) }
+        val free = all.filter { !covered(it.spot.x, it.spot.y) && reaches(it, it.spot.x, it.spot.y) }
         fun twin(item: Item) = twins.getValue(item.role to plain(item.label)) > 1
         // Equal things can stand beside equal texts too.
         val places = free.map { item -> (if (twin(item)) beside(item) else null)?.let { Triple(item.role, plain(item.label), it) } }
@@ -81,6 +81,8 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     }
 
     private fun covered(x: Int, y: Int) = above.any { it.contains(x, y) }
+    /** Whether [item] is there at this point. What is scrolled out of its list can keep its place, under a bar beside the list. */
+    private fun reaches(item: Item, x: Int, y: Int) = item.spot.contains(x, y) && items.none { it.role == LIST && it.key in item.around && !it.spot.contains(x, y) }
     private fun row(item: Item) = words.filter { item.spot.y in it.spot.top until it.spot.bottom }
     /** What the row says. The buttons beside a field can go away when it gets the focus, as in a browser. */
     private fun about(item: Item) = row(item).filterNot { word ->
@@ -120,11 +122,11 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
         return now.singleOrNull()?.takeIf { old.role != LIST || it.key == old.key }
     }
 
-    private fun smallest(x: Int, y: Int, list: Boolean) = if (covered(x, y)) null else all.filter { (it.role == LIST) == list && it.spot.contains(x, y) }.minByOrNull { it.spot.area }
+    private fun smallest(x: Int, y: Int, list: Boolean) = if (covered(x, y)) null else all.filter { (it.role == LIST) == list && reaches(it, x, y) }.minByOrNull { it.spot.area }
     // ponytail: this also refuses a round button that floats over a list, and the model taps that by its point. Compare getDrawingOrder if that happens a lot.
     /** What a touch would press or type into. Nobody knows that where two things overlap and neither is in the other, such as a bar over a list. */
     fun at(x: Int, y: Int): Item? = smallest(x, y, list = false)?.takeIf { top ->
-        items.none { it !== top && it.role != LIST && it.spot.contains(x, y) && it.key !in top.around && top.key !in it.around }
+        items.none { it !== top && it.role != LIST && reaches(it, x, y) && it.key !in top.around && top.key !in it.around }
     }
     /** What a swipe that starts here would scroll. */
     fun scrollAt(x: Int, y: Int): Item? = smallest(x, y, list = true)
