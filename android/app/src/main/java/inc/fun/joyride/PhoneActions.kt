@@ -160,6 +160,7 @@ internal open class PhoneActions(private val context: Context) {
     open fun call(number: String, locked: Boolean = false): Boolean {
         val to = Uri.fromParts("tel", number, null)
         if (!locked) return start(Intent(Intent.ACTION_CALL, to))
+        if (context.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return false
         return try {
             context.getSystemService(TelecomManager::class.java)!!.placeCall(to, null)
             true
