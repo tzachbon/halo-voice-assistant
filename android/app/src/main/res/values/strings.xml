@@ -86,6 +86,9 @@
     <string name="settings_look">Look</string>
     <string name="settings_answers">Answers</string>
     <string name="settings_phone">On this phone</string>
+    <string name="copy_log">Copy last session log</string>
+    <string name="log_empty">No session log yet. Start a session first.</string>
+    <string name="log_failed">Couldn’t copy the session log. Try again.</string>
     <string name="settings_account">Account</string>
     <string name="microphone">Microphone</string>
     <string name="on">On</string>
@@ -99,6 +102,11 @@
     <string name="not_allowed">Not allowed</string>
     <string name="phone_access">Calls, texts and calendar</string>
     <string name="default_assistant">Default assistant</string>
+    <string name="send_apps">Send after your yes</string>
+    <plurals name="apps">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
     <string name="voice_sample_live">Stop Halo to hear a sample.</string>
     <string name="halo_tapping">Halo is tapping right now, and it can’t change the microphone. Try again.</string>
     <string name="stop_first">Stop Halo first. It can’t change this itself.</string>

@@ -224,8 +224,8 @@ class SetupTest {
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
-                assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.default_assistant,
-                    R.string.switch_account, R.string.sign_out, R.string.reset),
+                assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.send_apps, R.string.default_assistant,
+                    R.string.copy_log, R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }
         }
@@ -493,6 +493,47 @@ class SetupTest {
         ActivityScenario.launch(MainActivity::class.java).use { it.awaitText("Start") }
     }
 
+    /** Common messengers are on from the start. No browser and no mail app is, and the user's own choice stays. */
+    @Test fun theUserChoosesWhereHaloMaySend() = withSetup(true, true, true) {
+        val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+        val before = store.getStringSet("send_apps", null)?.toSet()
+        store.edit().remove("send_apps").commit()
+        assertTrue(Look(context).sendApps.containsAll(listOf("com.whatsapp", "org.telegram.messenger", "com.openai.chatgpt")))
+        for (app in listOf("com.android.chrome", "org.mozilla.firefox", "com.google.android.gm", "com.paypal.android.p2pmobile", context.packageName)) assertFalse(app, app in Look(context).sendApps)
+        fun lists() = WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<android.widget.ListView>().filter { it.isShown }
+        try {
+            Page.open { page ->
+                fun press(text: String): Boolean {
+                    var found = false
+                    page.onActivity { a -> a.controls().filterIsInstance<TextView>().firstOrNull { it.text.toString() == text }?.let {
+                        found = true
+                        (if (it.hasOnClickListeners()) it else it.parent as View).performClick()
+                    } }
+                    return found
+                }
+                fun wait(what: String, ready: () -> Boolean) {
+                    val end = SystemClock.uptimeMillis() + 15_000
+                    while (!ready()) { assertTrue("Never saw $what", SystemClock.uptimeMillis() < end); SystemClock.sleep(100) }
+                }
+                wait("Settings") { press(context.getString(R.string.settings)) }
+                // A second tap while the names are read must not open a second list.
+                wait("the setting") { press(context.getString(R.string.send_apps)) }
+                press(context.getString(R.string.send_apps))
+                wait("the apps") { var there = false; page.onActivity { there = lists().any { it.count > 0 } }; there }
+                SystemClock.sleep(1_500)
+                page.onActivity {
+                    val list = lists().single()
+                    val off = (0 until list.count).first { !list.isItemChecked(it) }
+                    list.performItemClick(list.adapter.getView(off, null, list), off, list.adapter.getItemId(off))
+                    WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<Button>().single { it.isShown && it.text.toString() == context.getString(android.R.string.ok) }.performClick()
+                }
+                wait("the choice") { store.contains("send_apps") }
+                assertTrue(Look(context).sendApps.contains("com.whatsapp"))
+                assertEquals(1, (store.getStringSet("send_apps", null)!! - Look.MESSENGERS).size)
+            }
+        } finally { store.edit().apply { if (before == null) remove("send_apps") else putStringSet("send_apps", before) }.commit() }
+    }
+
     @Test fun settingsHoldEverythingAndGoBackHome() = withSetup(true, true, true) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             fun MainActivity.row(title: String) = controls().filterIsInstance<TextView>().single { it.text.toString() == title && it.parent is LinearLayout &&
@@ -510,7 +551,7 @@ class SetupTest {
             }
             scenario.onActivity { a ->
                 for (title in (if (Look(context).voice == Provider.SELF) listOf(context.getString(R.string.phone_voice), "Speaking speed") else emptyList()) + listOf("Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
-                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
+                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Copy last session log", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.
                 assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == "Microphone" })

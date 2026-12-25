@@ -13,16 +13,16 @@ import javax.net.ssl.HttpsURLConnection
  * OpenAI's plan endpoint speaks the Responses format and always streams, so both directions are translated here.
  */
 internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials, briefing: String) : ServerChat("", "", MODEL, briefing) {
-    override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+    override fun send(body: JSONObject, wanted: Request): JSONObject {
         val request = request(body).toString().toByteArray()
         return try { post(request, login(false), wanted) }
-        catch (e: Refused) { if (e.status == 401) post(request, login(true), wanted) else throw e }
+        catch (e: Refused) { if (e.status == 401 && wanted()) post(request, login(true), wanted) else throw e }
     }
 
-    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: Request): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL(ADDRESS).openConnection() as HttpsURLConnection
-        active = request
+        wanted.connection = request
         // A redirect could carry the sign-in and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000

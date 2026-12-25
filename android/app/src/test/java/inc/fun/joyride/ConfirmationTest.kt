@@ -54,6 +54,16 @@ class ConfirmationTest {
         assertSame(second, confirmation.take())
     }
 
+    /** Halo says once that it needs a tap, also when more of the question arrives. */
+    @Test fun aQuestionThatNeedsATapIsOver() {
+        val asked = confirmation.ask(first)
+        asked.read()
+        asked.unread()
+        assertFalse(asked.current)
+        asked.read()
+        assertNull(confirmation.take())
+    }
+
     @Test fun anOldQuestionExpires() {
         confirmation.ask(first).read()
         now += 30_000
