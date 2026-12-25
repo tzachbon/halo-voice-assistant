@@ -1144,6 +1144,38 @@ class ConversationTest {
         assertTrue(results, "Soup\nSoup for four\nCake\nCake for four\n\u05de\u05e8\u05e7\n\u05e2\u05d5\u05d2\u05d4\n" in results)
     }
 
+    /** Jetpack Compose says that the box around an Android view can't be seen. What stands in it is read and typed into, and the box's own words are not. */
+    @Test fun whatStandsInAnUnseenBoxIsReadAndTypedInto() {
+        page()
+        fun View.unseen() = apply {
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.isVisibleToUser = false
+                }
+            }
+        }
+        lateinit var second: EditText
+        driver.runOnMainSync {
+            second = EditText(page.context).apply { hint = "Minutes" }
+            page.addView(LinearLayout(page.context).apply {
+                orientation = LinearLayout.VERTICAL
+                contentDescription = "words of the box"
+                addView(android.widget.TextView(context).apply { text = "Plum cake: 35" })
+                addView(android.widget.TextView(context).apply { text = "not on the screen" }.unseen())
+                addView(second)
+            }.unseen(), 0)
+        }
+        reads()
+        assertTrue(results, "Plum cake: 35" in results)
+        for (hidden in listOf("words of the box", "not on the screen")) assertFalse("$hidden in $results", hidden in results)
+        next("tap" to field(second), "type_text" to """{"text":"35"}""")
+        next("done" to "{}")
+        say("fill in the minutes")
+        waitFor("the last picture") { asked.size == 4 }
+        driver.runOnMainSync { assertEquals(results, "35", second.text.toString()) }
+    }
+
     /** A web page says where a link goes in its own way. */
     @Test fun theLinksOfAWebPageAreRead() {
         page()

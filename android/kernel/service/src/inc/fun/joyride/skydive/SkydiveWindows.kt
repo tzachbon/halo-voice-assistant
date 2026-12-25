@@ -152,6 +152,13 @@ class SkydiveWindows : AccessibilityService() {
         return SystemClock.uptimeMillis() <= end
     }
 
+    /**
+     * Whether something on the screen can be inside a [node] that says it can't be seen. Jetpack Compose says so about the box around every
+     * Android view in it, such as Google's pay button.
+     */
+    private fun holds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+        .intersect(getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds)
+
     // In Chrome and most others, Samsung Internet and Firefox.
     private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
 
@@ -230,6 +237,7 @@ class SkydiveWindows : AccessibilityService() {
         /** Whether there is a password field in it. Then its own text can repeat what stands there. */
         var secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
         val around get() = generateSequence(this) { it.inside }
+        val seen = node.isVisibleToUser
     }
 
     /**
@@ -258,7 +266,7 @@ class SkydiveWindows : AccessibilityService() {
         val open = ArrayDeque(listOfNotNull(window.root?.let { Part(it, null) }))
         while (open.isNotEmpty() && parts.size < NODES && SystemClock.uptimeMillis() < end) {
             val part = open.removeLast()
-            if (!part.node.isVisibleToUser) continue
+            if (!part.seen && !holds(part.node)) continue
             parts.add(part)
             if (part.secret) part.around.forEach { it.secret = true }
             else readingOrder((0 until part.node.childCount).mapNotNull(part.node::getChild)) { child ->
@@ -267,7 +275,7 @@ class SkydiveWindows : AccessibilityService() {
         }
         val used = mutableSetOf<Part>()
         class Shown(val part: Part, val words: String, val drawn: Boolean, val link: String)
-        val lines = parts.filterNot { it.secret || it.node.isShowingHintText }.mapNotNull { part ->
+        val lines = parts.filterNot { it.secret || !it.seen || it.node.isShowingHintText }.mapNotNull { part ->
             val spot = Rect().also(part.node::getBoundsInScreen)
             val own = part.node.text?.takeIf(CharSequence::isNotBlank)?.let(::linked)?.trim()
             val text = own ?: part.node.contentDescription?.toString().orEmpty().trim()
@@ -301,7 +309,8 @@ class SkydiveWindows : AccessibilityService() {
         var found: AccessibilityNodeInfo? = null
         walk(windows.firstOrNull { it.isFocused }?.root, SystemClock.uptimeMillis() + READ_MS) { node ->
             node.getBoundsInScreen(at)
-            (at.contains(x, y) && node.isVisibleToUser).also { if (it && node.isEditable) found = node }
+            // A box that says it can't be seen can still hold the field.
+            at.contains(x, y).also { if (it && node.isVisibleToUser && node.isEditable) found = node }
         }
         return found
     }
