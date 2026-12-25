@@ -243,7 +243,7 @@ class LiveTurnsTest {
         turn("turn.done", "t1", "that one again")
         // The sentence is over, so there is nothing to wait for.
         handover("d1", "t1", "Go back")
-        assertEquals(listOf(late("Go back", "that one again")), work)
+        assertEquals(listOf("Go back" to "that one again"), work)
         turn("turn.created", "t2")
         turn("turn.done", "t2", "go home")
         assertEquals(2, work.size)
@@ -1771,7 +1771,7 @@ class LiveTurnsTest {
         handover("d1", "t1", "Look at the screen")
         turn("turn.done", "t2", "and tell me the time")
         handover("d2", "t2", "Tell the time")
-        assertEquals(listOf("Look at the screen" to true, "Tell the time" to false), seen.filter { "simple" !in it.first })
+        assertEquals(listOf(late("Look at the screen", "what is on my screen").first to true, "Tell the time" to false), seen.filter { "simple" !in it.first })
         assertEquals("Its own words are from an open phone", listOf(true, false), seen.filter { "simple" in it.first }.map { it.second })
     }
 
@@ -1787,7 +1787,7 @@ class LiveTurnsTest {
         handover("d1", "t1", "Look at the screen")
         asking = false
         turn("turn.done", "t2", "never mind the time")
-        assertEquals(listOf("Look at the screen" to true), seen.filter { "simple" !in it.first })
+        assertEquals(listOf(late("Look at the screen", "what is on my screen").first to true), seen.filter { "simple" !in it.first })
     }
 
     /** The end of the older sentence comes late. Whether Halo may do it at once depends on when it began. */
