@@ -1869,7 +1869,9 @@ class ConversationTest {
         next("reply" to """{"text":"It is ten."}""")
         say("what time is it")
         hears("It is ten.")
-        assertFalse(asked.last(), "send it" in asked.last())
+        // Halo's own "Should I send it?" is still quoted, so that the user can talk about it. The task is not there any more.
+        val request = asked.last().lines().filterNot { it.startsWith("> ") }.joinToString("\n")
+        assertFalse(request, "send it" in request || "This task is not finished" in request)
         assertTrue("$pressed", pressed.isEmpty())
     }
     @Test fun cancelByTouchEndsTheTask() = ends { shows(); touch("Cancel") }
@@ -2155,8 +2157,10 @@ class ConversationTest {
         sorts = { "CHANGE" }
         next("reply" to """{"text":"The second one it is."}""")
         user("no, use the second address")
-        hears("The second one it is.")
+        // The stand-in can't tell that Halo closed the connection, so it lets go once the change has taken the place of the request.
+        waitFor("the change to begin") { SkydiveForeground.active?.unsettled == false }
         held.countDown()
+        hears("The second one it is.")
         settled()
         for (part in listOf("copy the oven times", "no, use the second address")) assertTrue("$part in ${asked.last()}", part in asked.last())
         assertFalse("$said", Phrases.stopped.english in said || "All of them are in." in said)
