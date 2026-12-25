@@ -132,6 +132,15 @@ class TalkTest {
         assertTrue(talk.open.isEmpty())
     }
 
+    /** The phone can be open, so unlocking it would not help. */
+    @Test fun aWatchWithoutAPinHearsWhatIsMissing() {
+        talk.watch = true
+        talk.ask(question("What did we say about Rome?", locked = true))
+        sent[0](answer("", pastTalks))
+        assertEquals("failed, because the watch has no PIN or pattern. Answer without it, or say that the watch needs one", sent[1].results.single())
+        assertTrue("$log", log.isEmpty())
+    }
+
     @Test fun aLockedQuestionNeverReachesThePhoneOrOldTalks() {
         talk.ask(question("What did we say about Rome?", locked = true))
         assertFalse("tools" in sent[0].body.toString())

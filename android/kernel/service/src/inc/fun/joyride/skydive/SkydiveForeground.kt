@@ -229,6 +229,7 @@ class SkydiveForeground : android.app.Service() {
     /** No phone job can begin while it is locked, so there is nothing to stop here. */
     private fun unlock() {
         away = false
+        unlockedAt = SystemClock.uptimeMillis()
         Diary.note("unlocked")
         // Whatever Halo said last was not said to the user.
         told = ""
@@ -435,12 +436,16 @@ class SkydiveForeground : android.app.Service() {
     }
 
     private var voiced = 0L
+    // When the microphone heard the newest voice begin, and when it last heard one.
+    private var voiceAt = 0L
+    private var soundAt = 0L
     internal fun heard(bands: DoubleArray) {
         controls?.hear(bands)
         val now = SystemClock.uptimeMillis()
         if (bands.average() > .12) {
             // The microphone can be off in between.
-            if (now - voiced > Unreported.PAUSE_MS) Diary.note("voice begins")
+            if (now - voiced > Unreported.PAUSE_MS) { Diary.note("voice begins"); voiceAt = now }
+            soundAt = now
             if (peer?.talks == true) unreported.sounds()
             voiced = now
         } else if (voiced != 0L && now - voiced > Unreported.PAUSE_MS) {
@@ -1206,7 +1211,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun begins() {
         questions.began()
         look()
-        bornAway = away
+        bornAway = away || wrist == null && Lock.began(voiceAt, soundAt, unlockedAt, SystemClock.uptimeMillis())
     }
     /** The user said something. */
     internal fun answered() {

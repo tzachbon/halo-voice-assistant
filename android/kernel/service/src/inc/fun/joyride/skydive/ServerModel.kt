@@ -397,7 +397,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         { text, sources, read -> owner.kept?.answered(); owner.answer(text, sources, talk = true, read = read) }, { request -> place(request, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.aside(Phrases.questionFailed(mind, refusal(it)))
-    }
+    }.also { it.watch = owner.wrist != null }
 
     /** Whether the conversation side works on a question. */
     val answering get() = talk.busy

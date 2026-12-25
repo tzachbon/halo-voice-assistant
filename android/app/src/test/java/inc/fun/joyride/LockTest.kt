@@ -49,6 +49,25 @@ class LockTest {
         assertTrue(Lock.anyone(away = false, born = false, watch = true, trusted = false))
     }
 
+    /** The service reports a sentence seconds after it began. */
+    @Test fun aSentenceFromBeforeTheUnlockIsStillAnyones() {
+        assertTrue(Lock.began(began = 9_000, sounded = 11_000, unlocked = 10_000, now = 11_500))
+        // It was short, and over before the unlock.
+        assertTrue(Lock.began(began = 9_000, sounded = 9_600, unlocked = 10_000, now = 11_000))
+        assertFalse(Lock.began(began = 10_100, sounded = 11_000, unlocked = 10_000, now = 11_500))
+        // Music that never stops, and a microphone that tells nothing.
+        assertFalse(Lock.began(began = 9_000, sounded = 60_000, unlocked = 10_000, now = 60_000))
+        assertFalse(Lock.began(began = 0, sounded = 0, unlocked = 1_000, now = 1_500))
+        assertFalse(Lock.began(began = 500, sounded = 900, unlocked = 0, now = 1_000))
+    }
+
+    @Test fun nobodyTurnsTheMicrophoneOnFromALockedPhone() {
+        assertTrue(Lock.mutes(muted = false, away = true, watch = false))
+        assertFalse(Lock.mutes(muted = true, away = true, watch = false))
+        assertTrue(Lock.mutes(muted = true, away = false, watch = false))
+        assertTrue(Lock.mutes(muted = true, away = true, watch = true))
+    }
+
     /** Also a tool that is new, or one that the model made up. */
     @Test fun onlyAnswersAreAllowedOnALockedPhone() {
         val tools = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }
