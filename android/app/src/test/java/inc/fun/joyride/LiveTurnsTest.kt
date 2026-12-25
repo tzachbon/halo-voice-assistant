@@ -13,12 +13,13 @@ class LiveTurnsTest {
     private val told = mutableListOf<Boolean>()
     private var idle = 0
     private var began = 0
+    private var rested = 0
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
     // Halo works on something, so a no in what the user says has to reach it at once.
     private var busy = false
     private val turns = LiveTurns({ asking }, { pending }, { Consent.closes(it) || busy && Consent.objects(it) }, { request, said -> work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
-        { if (it) began++ }, { card }, { reminded++ }) { idle++ }
+        { if (it) began++ else rested++ }, { card }, { reminded++ }) { idle++ }
     private var card: ((String) -> Boolean)? = null
     private var reminded = 0
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
@@ -274,6 +275,83 @@ class LiveTurnsTest {
         assertEquals(0, closed("d2"))
     }
 
+    /** What waits for the user's words must not run when an older sentence ends late. */
+    @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        assertEquals(2 to 0, began to rested)
+        turn("turn.done", "t2", "no, wait")
+        assertEquals(1, rested)
+        // Without an ID, it is the last one.
+        user("thanks")
+        assertEquals(2, rested)
+    }
+
+    /** The older sentence alone would let a waiting text go while the user is still saying "no, wait". */
+    @Test fun anAnswerThatEndsLateWaitsForTheNextSentence() {
+        for ((late, newest, all) in listOf(Triple("thanks", "no, wait", "thanks no, wait"), Triple("no, wait", "", "no, wait"))) {
+            work.clear()
+            rested = 0
+            pending = true
+            turn("turn.created", "a $all")
+            turn("turn.created", "b $all")
+            turn("turn.done", "a $all", late)
+            assertTrue("$work", work.isEmpty())
+            assertEquals(0, rested)
+            turn("turn.done", "b $all", newest)
+            assertEquals(listOf(all to all), work)
+            assertEquals(1, rested)
+            // It is over, so it is not part of what comes next.
+            turn("turn.created", "c $all")
+            handover("d $all", "a $all", "The user said $late")
+            assertEquals(1, work.size)
+            assertEquals(1, closed("d $all"))
+            turn("turn.done", "c $all", "what is this")
+            handover("e $all", "c $all", "Describe the screen")
+            assertEquals("Describe the screen" to "what is this", work.last())
+        }
+    }
+
+    /** The sentence after a "yes" never ended, and then Halo asked something else. */
+    @Test fun anOldYesIsNoAnswerToTheNextQuestion() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        assertTrue("$work", work.isEmpty())
+        // The user tapped the card, so that question is over.
+        asking = false
+        turns.read("Should I call Robert?") {}
+        asking = true
+        turn("turn.created", "t3")
+        turn("turn.done", "t3")
+        assertEquals(listOf("" to ""), work)
+    }
+
+    @Test fun aResultDoesNotTakeAnOldNoAway() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "no")
+        turns.read("Sent.")
+        turn("turn.done", "t2")
+        assertEquals(listOf("no" to "no"), work)
+    }
+
+    /** The same when only a tap counted by then. The card stays. */
+    @Test fun aLateYesToTheCardStartsNothing() {
+        card = { it == "yes" }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "yes")
+        assertEquals(1, reminded)
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Send it, the user said yes")
+        turn("turn.done", "t2", "what time is it")
+        assertTrue("$work", work.isEmpty())
+        assertEquals(1, closed("d1"))
+    }
+
     @Test fun aRepeatWithALineBreakIsARepeat() {
         turns.simple = { Instant.read(it) != null }
         turn("turn.created", "t1")
@@ -436,6 +514,17 @@ class LiveTurnsTest {
         handover("d1", "t1", "Copy the oven times")
         handover("d2", "t1", "Text Dana that the user is late")
         assertEquals(listOf("Copy the oven times" to "", "Text Dana that the user is late" to ""), work)
+    }
+
+    /** A question opened in the middle of a long sentence, so the end of it is no yes to that. */
+    @Test fun theRestOfASentenceAnswersNothing() {
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Find the oven time")
+        fire(5_000)
+        asking = true
+        turn("turn.done", "t1", "yes")
+        assertEquals(2, work.size)
+        assertEquals("", work.last().second)
     }
 
     /** While Halo works, "go home" is no instant command. It reaches the model once, in the user's own words. */

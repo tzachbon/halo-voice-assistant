@@ -446,6 +446,28 @@ class ConversationTest {
         for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes", "go home")) assertTrue("$part in ${asked.last()}", part in asked.last())
     }
 
+    /** Halo paused after many steps. "Go home" is done in between, and the task still knows everything afterwards. */
+    @Test fun aSimpleRequestKeepsAPausedTask() {
+        next("keep" to """{"text":"Plum cake: 35 minutes"}""")
+        repeat(39) { next("tap" to """{"x":4,"y":600}""") }
+        say("copy the oven times into my notes")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        hears(Phrases.tooManySteps.english)
+        next("go_home" to "{}", "done" to "{}")
+        say("go home")
+        waitFor("the way home") { asked.size == 41 }
+        settled()
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        say("okay, go on")
+        hears("All of them are in.")
+        for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        // Now it is done.
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        assertFalse(asked.last(), "Plum cake" in asked.last())
+    }
+
     /** "Open the clock" can mean what the page itself shows. */
     @Test fun aPageThatShowsTheSameNameIsForTheModel() {
         named()
