@@ -2375,6 +2375,7 @@ class ConversationTest {
             waitFor("the refusal") { asked.size == 2 }
             driver.runOnMainSync { other.getLocationOnScreen(spot) }
             assertTrue("${spot[0]} is not around $finger", finger in spot[0] until spot[0] + 20)
+            assertTrue(results, "another window is in that place now" in results)
             settled()
             assertTrue("$pressed", pressed.isEmpty())
         } finally { if (there) driver.runOnMainSync { windows.removeViewImmediate(other) } }

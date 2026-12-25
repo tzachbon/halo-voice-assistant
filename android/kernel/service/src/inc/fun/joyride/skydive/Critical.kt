@@ -247,7 +247,7 @@ internal object Critical {
             // "Sign", "Adopt and sign" and "Sign here", but not "Sign in".
             short && (words.last() in signing && (words.size == 1 || words[words.size - 2] == "and") || words.last() in alsoSigning || words[0] == "sign" && words.getOrNull(1) in setOf("and", "here", "with", "transaction")) ||
             // Not "Start live chat" and "Start Live Caption".
-            words[0] == "start" && words.getOrNull(1) == "live" && (words.size == 2 || words[2] in setOf("video", "stream", "broadcast")) ||
+            words[0] == "start" && words.getOrNull(1) == "live" && words.getOrNull(2) !in setOf("chat", "caption", "captions", "view") ||
             // "Drag to reorder" sorts a list.
             anywhere && !slider && words[0] == "reorder" ||
             words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) || words[0] in setOf("leave", "exit") && short && words.any(rooms::contains) ||
@@ -276,7 +276,7 @@ internal object Critical {
     // Android knows every code.
     private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + "NIS" }
     // Words and names too, so these only count in capitals and beside a number: "TRY 50", and not "try 5 times" or "See you at 5, Ron".
-    private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM STD DEM CHE ESP SIT XXX PHP AMD CVE YUM EEK")
+    private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM STD DEM CHE ESP SIT XXX")
     // Other ways to write one. They only count beside a number, and the short ones only in these letters.
     private val local = words("Kč TL Ft Rp RM kr Kr KR Rs руб Ksh KSh lei 元 円 원")
     private val spoken = words("yen lira peso zł kč")
