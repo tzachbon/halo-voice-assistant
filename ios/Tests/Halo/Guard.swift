@@ -321,6 +321,15 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         var sale = titles
         for i in 0..<3 { sale = more(sale, 40 + Double(i % 2) * 195, 150 + Double(i / 2) * 300, 110, 24, "WINTER SALE") }
         share("words in the pictures of a shop", shop, sale)
+        // Found by the fifth review: one word that both lists have in every row
+        var people = [ScreenElement](), groups = ScreenText(places: [])
+        for (i, n) in ["Dana Levi", "Noa Cohen", "Bank Leumi", "City Gym", "Book Shop", "Old School"].enumerated() {
+            let y = 100 + Double(i) * 100
+            people.append(el(n + ", Meeting notes, Yesterday", 75, 0, y, 400, 100))
+            groups = more(groups, 20, y + 20, 200, 20, ["Join this group", "Accept invitation", "Leave group", "Share photos", "Follow channel", "Mute everyone"][i])
+            groups = more(groups, 310, y + 20, 70, 18, "Yesterday")
+        }
+        for i in 0..<6 { expect("a row of people, but it shows groups \(i)", goesOn(groups, page(people), 120, 130 + Double(i) * 100), false) }
         // A list that goes on under the keyboard, and what Apple reads on the keys
         let typing = page(Array(mail.elements.dropFirst()) + keys(send: "search"))
         var keyText = mailText

@@ -32,6 +32,8 @@ enum ScreenMatch {
         var sure: Bool { !other && (agreed >= few || backed >= few && Double(backed) >= Double(foreign) * share && agreed * 2 >= compared) }
     }
     private static func name(_ e: ScreenElement) -> String { e.label + " " + (e.value ?? "") }
+    /// Whether the thing shows what it is called. A word from the middle, such as "Yesterday", can be in any list.
+    private static func shows(_ e: ScreenElement, _ words: String) -> Bool { agrees(words, TapGuard.pieces(e.label).first ?? "") }
     private static func holds(_ frame: CGRect, _ place: CGRect) -> Bool {
         frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: place.midX, y: place.midY)) || place.contains(CGPoint(x: frame.midX, y: frame.midY))
     }
@@ -55,7 +57,7 @@ enum ScreenMatch {
             if !same, there.contains(where: { !latin(name($0)) }) { out.odd += 1; continue }
             // The value beside a label, or words in the picture on a card. The rest of the thing says what it is called.
             if !same, there.contains(where: { e in text.places.enumerated().contains { j, t in
-                j != i && t.words.map { agrees($0, name(e)) } ?? false && e.frame!.contains(CGPoint(x: t.frame.midX, y: t.frame.midY)) && e.frame!.contains(CGPoint(x: place.frame.midX, y: place.frame.midY))
+                j != i && e.frame!.contains(CGPoint(x: t.frame.midX, y: t.frame.midY)) && e.frame!.contains(CGPoint(x: place.frame.midX, y: place.frame.midY)) && t.words.map { shows(e, $0) } ?? false
             } }) { continue }
             out.compared += 1
             if same { out.agreed += 1 }
@@ -94,7 +96,7 @@ enum ScreenMatch {
                     } else if !letters(ButtonWords.words(words)).isEmpty {
                         let hint = sure && there.contains { $0.field && $0.frame!.contains(p) }
                         // The value beside a label belongs to the row, when the row shows its own name.
-                        let beside = sure && there.contains { e in e.pressable && e.frame!.contains(p) && text.places.contains { t in t.words.map { agrees($0, name(e)) } ?? false && e.frame!.contains(CGPoint(x: t.frame.midX, y: t.frame.midY)) } }
+                        let beside = sure && there.contains { e in e.pressable && e.frame!.contains(p) && text.places.contains { t in e.frame!.contains(CGPoint(x: t.frame.midX, y: t.frame.midY)) && t.words.map { shows(e, $0) } ?? false } }
                         guard hint || beside || there.contains(where: { agrees(words, name($0)) }) else { return .unknown("iOS names something else there") }
                         continue
                     }

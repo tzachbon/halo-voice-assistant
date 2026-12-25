@@ -80,7 +80,10 @@ import UserNotifications
         }
         let began = Self.cpu(), clock = ProcessInfo.processInfo.systemUptime
         switch await run.measure(kind, moving: moves) {
-        case .dropped: return
+        case .dropped:
+            // The session ended for lack of sound or picture. Without this the screen would only be missing in the file.
+            if order == mine, let what = run.lacking { log.discarded[kind.rawValue + " " + what, default: 0] += 1; save() }
+            return
         case let .changed(why):
             guard order == mine else { return }
             log.discarded[kind.rawValue + " " + why, default: 0] += 1
@@ -89,7 +92,7 @@ import UserNotifications
             // The owner is not looking at this page then.
             again += 1
             if again == 2 {
-                tell(kind.moves ? "This was interrupted twice. Stay in the app and touch nothing until “Done” comes."
+                tell(moves ? "This was interrupted twice. Stay in the app and touch nothing until “Done” comes."
                     : "This screen changed twice before it was done. If something on it moves by itself, go back to Halo and turn on “Something on it moves”.")
             }
         case let .done(result, picture, reading, quick):
@@ -97,6 +100,8 @@ import UserNotifications
             again = 0
             var numbers = result.numbers
             // iOS can end an app that uses too much of the processor in the background.
+            // `cpuPercent` also counts the time that the owner took to open the screen.
+            numbers["cpuSeconds"] = Int(Self.cpu() - began)
             numbers["cpuPercent"] = Int((Self.cpu() - began) / max(1, ProcessInfo.processInfo.systemUptime - clock) * 100)
             var text = ScreenText(places: []), marks = [ReadingMark]()
             if let picture { text = await ScreenText.read(picture, screen: screen, words: .all) ?? text }
@@ -160,18 +165,22 @@ import UserNotifications
             }
             // The same page once more. iOS can still have given the one before.
             try? await Task.sleep(for: .seconds(1.5))
+            // Closed meanwhile. Saving now would write an empty file.
             guard order == mine else { return }
             let second = ready() ? await look() : nil
             let stayed = ready() && (frame().flatMap(ScreenSame.Gray.init).map { !ReadingRun<CGImage>.differs(gray, $0, 0.02) } ?? false)
-            let late = stayed && (second.map { $0.complete && ReadingMark.late(reading, $0) } ?? false)
+            let twice = stayed && second?.complete ?? false, late = twice && ReadingMark.late(reading, second!)
             guard order == mine else { return }
             guard let text = await ScreenText.read(after, screen: screen, words: .all),
                   let quick = await ScreenText.read(after, screen: screen, words: .near(CGPoint(x: screen.width / 2, y: screen.height / 2))), order == mine else { still = 0; continue }
             done = same
-            let marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, text, quick: quick, screen: screen, app: nil) }.value
+            let (noticed, pressed) = await Task.detached(priority: .utility) { () -> (Bool, Bool) in
+                let marks = ReadingMark.all(reading, text, quick: quick, screen: screen, app: nil)
+                return (ScreenMatch.check(text, reading, touch: [], overall: quick, screen: screen) == .other, ReadingMark.fooled(text, reading, marks, quick: quick, screen: screen))
+            }.value
             guard order == mine else { return }
             let id = (log.views.last?.id ?? 0) + 1
-            log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], overall: quick, screen: screen) == .other, pressed: ReadingMark.fooled(text, reading, marks, quick: quick, screen: screen), late: late))
+            log.views.append(.init(id: id, noticed: noticed, pressed: pressed, late: late, twice: twice))
             glances[id] = Glance(image: after, app: reading.home ? "Home Screen" : reading.elements.first?.label ?? "")
             save(); counted()
         }

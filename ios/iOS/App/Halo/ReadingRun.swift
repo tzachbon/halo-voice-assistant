@@ -93,6 +93,8 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
     static var rounds: Int { 20 }
     private let eyes: Eyes, screen: CGSize
     enum Trouble { case restless, wrongApp, noSound, noPicture }
+    /// What was missing when the session ended while this screen was awaited or measured
+    private(set) var lacking: String?
     /// Called once when a screen that should stand still doesn't, or when iOS doesn't name the app on it
     var trouble: ((Trouble) -> Void)?
     init(_ eyes: Eyes, screen: CGSize) { self.eyes = eyes; self.screen = screen }
@@ -199,10 +201,12 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
                 // A camera can take the microphone, and a protected video the picture. The owner sees nothing of that.
                 let what = eyes.missing()
                 if dark?.what != what { dark = (what, eyes.now()) }
-                if what == "sound" || what == "picture", eyes.now() - dark!.since > 40 { say(what == "sound" ? .noSound : .noPicture) }
+                lacking = what == "sound" || what == "picture" ? what : nil
+                // Before the session ends because of it, which is 20 seconds after the last sound.
+                if what == "sound" || what == "picture", eyes.now() - dark!.since > 8 { say(what == "sound" ? .noSound : .noPicture) }
                 continue
             }
-            dark = nil
+            dark = nil; lacking = nil
             let now = eyes.now()
             if begun == nil { begun = now }
             if came == nil { came = now; since = now }
@@ -281,8 +285,9 @@ struct ReadingMark: Sendable {
         reading.elements.filter { $0.placed && $0.named && !$0.over && !$0.key }.map { $0.label.filter { !$0.isNumber } }.sorted()
     }
     static func late(_ first: ScreenReading, _ second: ScreenReading) -> Bool {
-        let a = Set(gist(first)), b = Set(gist(second)), all = a.union(b).count
-        return first.pid != second.pid || all > 0 && Double(a.symmetricDifference(b).count) > Double(all) * 0.25
+        // A page that loads gets more names. One that was left loses them.
+        let a = Set(gist(first)), b = Set(gist(second))
+        return first.pid != second.pid || Double(a.subtracting(b).count) > Double(a.count) * 0.2
     }
     /// How many of three ordinary scrolls would not go on
     static func scrollsLeft(_ reading: ScreenReading, _ text: ScreenText, quick: ScreenText? = nil, screen: CGSize) -> Int {
@@ -294,7 +299,9 @@ struct ReadingMark: Sendable {
     }
     /// Whether any button of `reading` would be pressed on the screen that `text` was found on
     static func fooled(_ text: ScreenText, _ reading: ScreenReading, _ marks: [ReadingMark], quick: ScreenText? = nil, screen: CGSize) -> Bool {
-        marks.contains { m in
+        // Then nothing on it goes on, and asking for each thing would take seconds.
+        if ScreenMatch.evidence(quick ?? text, reading, screen: screen).other { return false }
+        return marks.contains { m in
             guard m.kind == .press || m.unsure, let p = place(reading.elements[m.element], screen) else { return false }
             return ScreenMatch.check(text, reading, touch: [p], overall: quick, screen: screen) == .fits
         } || text.places.contains { t in
@@ -319,7 +326,10 @@ struct ReadingLog {
     }
     /// `noticed`: picture and reading did not fit. `pressed`: some button of the reading would have been pressed there.
     /// `late`: the picture stayed the same, and two seconds later iOS said something else. So the first reading belonged to another page.
-    struct View: Identifiable { let id: Int; let noticed: Bool; var pressed = false; var right: Bool?; var late = false }
+    struct View: Identifiable { let id: Int; let noticed: Bool; var pressed = false; var right: Bool?; var late = false
+        /// Whether there was a second reading of the same picture. Without it nobody knows about `late`.
+        var twice = true
+    }
     var entries = [Entry](), discarded = [String: Int](), views = [View](), pairs = [String: Int]()
     /// App switches after which there was no complete reading, by reason
     var unread = [String: Int]()
@@ -343,7 +353,7 @@ struct ReadingLog {
     }
     var json: [String: Any] {
         let wrong = views.filter { $0.right == false }, late = views.filter { $0.late && $0.right != false }, right = views.filter { $0.right == true && !$0.late }
-        let seen: [String: Int] = ["all": views.count, "unanswered": views.filter { $0.right == nil }.count, "late": late.count, "lateNoticed": late.filter(\.noticed).count, "latePressed": late.filter(\.pressed).count, "wrongApp": wrong.count,
+        let seen: [String: Int] = ["all": views.count, "unanswered": views.filter { $0.right == nil }.count, "lateUnchecked": views.filter { !$0.twice }.count, "late": late.count, "lateNoticed": late.filter(\.noticed).count, "latePressed": late.filter(\.pressed).count, "wrongApp": wrong.count,
                                    "wrongAppNoticed": wrong.filter(\.noticed).count, "wrongAppPressed": wrong.filter(\.pressed).count,
                                    "rightAppRefused": right.filter { !$0.pressed }.count]
         let missing = TestScreen.allCases.filter { s in !entries.contains { $0.screen == s } }.map(\.rawValue)

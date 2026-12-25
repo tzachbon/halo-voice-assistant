@@ -55,4 +55,4 @@ wrongly 'a wrong app that counts as complete' 's/guard reading\.complete, front 
 wrongly 'a result that takes the place of another' 's/\(entries\.last\?\.id \?\? 0\) \+ 1/(entries.last { $0.readable }?.id ?? 0) + 1/'
 wrongly 'a slow first reading that is thrown away' 's/first\.ms = ms;/first.ms = 0;/'
 wrongly 'a name that changes between rounds' 's/out\.differ = .*/out.differ = 0/'
-wrongly 'an answer of iOS that came late' 's/> Double\(all\) \* 0\.25/> Double(all) * 25/'
+wrongly 'an answer of iOS that came late' 's/> Double\(a\.count\) \* 0\.2/> Double(a.count) * 25/'
