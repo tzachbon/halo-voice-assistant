@@ -1,0 +1,2 @@
+- New: a voice that works on your phone. Under Settings, Providers, Voice, choose "On this phone" and download 314 MB over Wi-Fi. No sound leaves the phone. What you say still goes as text to your AI provider.
+- Hebrew is much weaker than English there. The only spoken Hebrew yes is a plain "כן", and a tap on the card is safer.

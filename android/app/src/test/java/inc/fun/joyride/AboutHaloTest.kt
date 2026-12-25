@@ -31,6 +31,8 @@ class AboutHaloTest {
             "The ChatGPT voice didn't start (error private). Try again, or choose another voice under Settings → Providers. · 0 pictures")
         assertEquals(events.joinToString("\n") { time + it }, Diary.lastSession(lines.map { time + it }))
         assertEquals("", Diary.lastSession(listOf(time + "asking")))
+        val own = listOf("session 0.13.5 chatgpt phone", "text ready", "Your phone has too little free memory for its own voice right now. Close some apps and try again. · 0 pictures")
+        assertEquals(own.joinToString("\n") { time + it }, Diary.lastSession(own.map { time + it }))
         assertEquals(201, Diary.lastSession(listOf(time + header) + List(250) { time + "asking" }).lines().size)
     }
 
