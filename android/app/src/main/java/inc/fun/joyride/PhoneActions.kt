@@ -105,12 +105,23 @@ internal open class PhoneActions(private val context: Context) {
     private fun apps() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
         PackageManager.ResolveInfoFlags.of(0))
     private fun label(app: ResolveInfo) = labels.getOrPut("${app.activityInfo.packageName}/${app.activityInfo.name}") {
-        app.loadLabel(context.packageManager).toString()
+        Memory.clean(app.loadLabel(context.packageManager).toString())
     }
+
+    /** The name of the only app that is called [words]. Null as well until [prepare] has read all names, because nothing may wait for that. */
+    fun named(words: String): String? = if (prepared) labels.values.filter { Instant.same(words, it) }.singleOrNull() else null
+    @Volatile private var prepared = false
+
+    /** Whether [name] is still the only app that is called [words]. Not for the main thread. */
+    fun still(words: String, name: String) = apps().map(::label).filter { Instant.same(words, it) }.singleOrNull() == name
+
+    /** Whether [app] is the home screen. */
+    fun home(app: String?) = app != null && app == context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        PackageManager.ResolveInfoFlags.of(0))?.activityInfo?.packageName
 
     /** Reads the names of the apps and works out how every contact sounds, on another thread. Contacts are read again for each request. */
     fun prepare() {
-        runCatching { apps().forEach(::label) }
+        runCatching { apps().forEach(::label) }.onSuccess { prepared = true }
         if (allowed(Manifest.permission.READ_CONTACTS)) runCatching { phones(Phone.CONTENT_URI).forEach { Names.learn(it.name) } }
     }
 

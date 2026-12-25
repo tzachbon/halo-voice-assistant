@@ -4,8 +4,29 @@ import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 
 /**
- * Decides when Halo says what, one line after the other. Calls and messages run only after they were read aloud, one at a time,
- * with time left to cancel.
+ * GPT-Live says up to 2.4 seconds late that the user talks, and the microphone knows it at once. So nothing goes out until the service
+ * had time to report a voice, because it can be a "no, wait". A report ends no wait, because nobody knows which voice it is about.
+ * ponytail: a "no" that begins during another sound, such as music, or right after it has no beginning of its own, so it counts only once it is reported.
+ */
+internal class Unreported(private val now: () -> Long) {
+    companion object {
+        const val REPORT_MS = 3_000L
+        // One noise after another holds nothing up for longer than this after it was due.
+        const val LONGEST_MS = 10_000L
+    }
+    // When the last voice began, and when the last report came.
+    private var began = -REPORT_MS
+    private var heard = 0L
+    /** How long something still has to wait that was [due] then. */
+    fun left(due: Long) = maxOf(0L, minOf(began + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    fun begins() { began = now() }
+    /** The noises before it are over, so the next voice has its whole time again. */
+    fun reported() { heard = now() }
+}
+
+/**
+ * Decides when Halo says what, one line after the other. Calls and messages run one at a time, with time left to cancel. A call has to
+ * be read aloud first. A text also runs when that went wrong, because the user said yes to it.
  */
 internal class SpokenActions(
     private val now: () -> Long,
@@ -19,7 +40,9 @@ internal class SpokenActions(
     /** Whether a new line ends the one that is being read. ChatGPT's voice can't be stopped, so there each line waits. */
     private val cuts: () -> Boolean = { true },
     /** Whether a card is open, or Halo is doing what the user agreed to there. Then only its own lines are said. */
-    private val asks: () -> Boolean = { false }
+    private val asks: () -> Boolean = { false },
+    /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
+    private val unknown: (Long) -> Long = { 0L }
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
@@ -60,7 +83,7 @@ internal class SpokenActions(
         }
     }
 
-    private class Waiting(val key: Any, val line: Line, val goes: () -> Boolean = { true }, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val goes: () -> Boolean = { true }, val action: () -> Unit) { var due: Long? = null }
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -159,12 +182,12 @@ internal class SpokenActions(
 
     /**
      * A repeat of the same request is ignored, so one instruction never sends twice. [goes] is the last check. When it says no, nothing
-     * went out, so the same request is no repeat.
+     * went out, so the same request is no repeat. [agreed]: the user already said yes to exactly this, so [line] is only news.
      */
-    fun add(key: Any, line: Line, goes: () -> Boolean = { true }, action: () -> Unit) {
+    fun add(key: Any, line: Line, goes: () -> Boolean = { true }, agreed: Boolean = false, action: () -> Unit) {
         ran.values.removeAll { now() >= it + REPEAT_MS }
         if (key in ran || queue.any { it.key == key }) return
-        queue.add(Waiting(key, line, goes, action))
+        queue.add(Waiting(key, line, agreed, goes, action))
         if (queue.size == 1) announce()
     }
 
@@ -180,7 +203,7 @@ internal class SpokenActions(
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
-                if (read) at(now() + CANCEL_MS) { run(next) } else refuse()
+                if (read || next.agreed) at(now() + CANCEL_MS) { run(next) } else refuse()
             }
         }
     }
@@ -290,7 +313,11 @@ internal class SpokenActions(
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
+        val since = next.due ?: now().also { next.due = it }
+        // Two waits that know nothing of each other. A sentence is let go once it was sorted, and a voice only takes time, so neither can wait for the other.
         if (unsettled) { due = next; return }
+        val wait = unknown(since)
+        if (wait > 0) return at(now() + wait) { run(next) }
         queue.removeFirst()
         if (next.goes()) {
             ran[next.key] = now()

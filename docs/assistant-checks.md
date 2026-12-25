@@ -14,7 +14,7 @@
 | AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
-| AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
+| AC12 | A call waits until it was read aloud. A text waits for a yes, and then for the voice to end. Both can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
 | AC13 | A person or memory is never guessed when more than one fits. For an app, Halo opens the closest name and says which | `HaloTest` |
 | AC24 | Halo saves a memory at once only when all of it is in the user's own request, asks before it saves another one or deletes one, and can't use its own memory page during a session | `ConsentTest`, `ConversationTest`, `SetupTest` |
 | AC14 | The model learns the user's memory and briefing | `HaloTest` |
@@ -25,8 +25,11 @@
 | AC19 | A setting changed by voice or by touch applies at once. | `LookTest`, `HaloTest` |
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `ChoiceTest`, `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
-| AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only after a yes to that text on that page, and never beside an amount of money | `CriticalTest`, `ConversationTest` |
-| AC25 | The side that answers questions gets no picture, and hands over only the user's own words. It alone can search the web, and only with ChatGPT. Once something from outside was read, no call goes out and no memory is saved without a yes | `TalkTest`, `PlanChatTest`, `SaidTest`, `ConversationTest` |
+| AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only in the apps chosen for that and after a yes to that text on that page, and leaves it to the user where it sees an amount of money | `CriticalTest`, `ConversationTest` |
+| AC25 | Only a whole request to open an app, go home or go back runs without the model, once, and never while Halo works or right after it asked something with a question mark. What the user taught Halo comes first | `InstantTest`, `LiveTurnsTest`, `ConversationTest` |
+| AC26 | A task keeps all of its parts, what the user added and what Halo kept until it is done, stopped or replaced. A sentence starts it once. A stop, or a no to what Halo asked about it, ends it, by voice, touch or power button. So does a plain no while Halo works, unless it can answer a question. What Halo reads leaves out password fields and protected pages, needs Android 14, and is never logged. Halo tries to leave out hidden text | `ErrandTest`, `AskingTest`, `LiveTurnsTest`, `ServerChatTest`, `ConversationTest` |
+| AC27 | A refused button that is only in the way never ends a task. Halo stays quiet until two other ways were really tried or the limit is reached, and then says it once. A button that the user asked for, or that costs money, is handed over at once and no second way is tried | `ObstacleTest`, `ConversationTest` |
+| AC28 | The side that answers questions gets no picture, and hands over only the user's own words. It alone can search the web, and only with ChatGPT. Once something from outside was read, also the exact text of a page on the screen, no call goes out and no memory is saved without a yes | `TalkTest`, `PlanChatTest`, `SaidTest`, `ConversationTest` |
 
 ## Android facts
 

@@ -18,6 +18,8 @@ internal interface Ears : AutoCloseable {
     fun read(line: String, told: ((Boolean) -> Unit)?) = false
     /** Whether its voice talks now, or is about to. */
     val reading get() = false
+    /** Whether it still reads a line that the user needs to its end, such as a question that can be answered already. */
+    val asks get() = false
     fun cut() {}
     /** Something it should know but not say. */
     fun note(text: String) {}
