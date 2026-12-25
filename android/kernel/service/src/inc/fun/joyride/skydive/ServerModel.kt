@@ -251,8 +251,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The user said yes to [question] by touch. */
     fun approved(question: Question) {
         mark("approved by touch")
-        // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
-        if (!question.presses || !spoke) tapped()
+        // The phone can still be hearing the end of a sentence, such as "no, wait". What nobody can undo waits for it.
+        if (question.late == null || !spoke) tapped()
         arm(question)
         born = owner.away
         turn { go(question) }
@@ -265,21 +265,21 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Taken back before it began.
         if (owner.agreeing !== question) return
         // A call or text is announced now, and that can be cancelled by itself.
-        if (!question.presses) owner.agreeing = null
+        if (question.late == null) owner.agreeing = null
         // Unless it still hears the end of a sentence.
-        if (question.presses && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
+        if (question.late != null && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
         // Whether the time ran out before the touch. After it, Halo says itself what came of it.
         var late = false
         val shows = try {
-            withTimeoutOrNull(if (question.presses) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+            withTimeoutOrNull(if (question.late != null) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
                 .also { late = it == null && owner.agreeing === question }
         } finally { if (owner.agreeing === question) owner.agreeing = null }
-        if (late) owner.tell(Phrases.notPressed)
+        if (late) question.late?.let(owner::tell)
         if (shows != true) {
             // The text or call is announced now.
             if (owner.pending) errand.close(announced = true)
             // Such as a note that was saved in the middle of something else.
-            else if (shows == false && question.own) rest(if (question.worked) "yes to that, and it is done" else "yes to that, but the phone did not take it, and they heard that. Don't try it again")
+            else if (shows == false && question.own && question.worked != null) rest(if (question.worked == true) "yes to that, and it is done" else "yes to that, but the phone did not take it, and they heard that. Don't try it again")
             return
         }
         delay(SETTLE_MS)
@@ -424,7 +424,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         born = owner.bornAway
         val parts = Consent.parts(said) && sure(said)
         // "Thanks" while Halo is about to press takes nothing back.
-        val lets = sure(said) && if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
+        val lets = sure(said) && (owner.agreeing?.lets(said, line) ?: Consent.lets(said, line, owner.calling))
         if (owner.agreeing != null && !closing && lets) {
             first?.cancel()
             owner.rested()
@@ -777,8 +777,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "calendar_read" -> calendar(call)
             "calendar_add" -> if (!CalendarActions(owner).mayAdd) "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
-                else CalendarActions.event(call)?.let(::add)
-                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, and the end is not before the start")
+                else CalendarActions.event(call)?.let { add(it) }
+                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, the end is not before the start, and both times have to exist: in spring the clocks skip an hour")
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
@@ -809,10 +809,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** Halo asks the user, so nothing follows until they answer. Once it is added, this task can't add it again. */
-    private fun add(event: CalendarEvent): String {
+    private suspend fun add(event: CalendarEvent): String {
         val what = Errand.line("${event.title} was added to the calendar for ${event.start}")
         if (errand.happened(what)) return "failed".since("that is in the calendar already")
-        owner.offerEvent(event) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        val place = withContext(Dispatchers.IO) { runCatching { CalendarActions(owner).place() }.getOrNull() }
+            ?: return "stopped".since("no calendar on the phone takes it").also { owner.tell(Phrases.eventNotAdded) }
+        owner.offerEvent(event, place) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
         return "stopped"
     }
 

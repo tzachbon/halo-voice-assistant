@@ -28,7 +28,7 @@ Read this before you install. What goes where depends on your two [providers](#p
 
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
 - **Outside a session**, Halo contacts Google Firebase when you log in, and to sync your Halo user when you open or leave Halo and after a session. It contacts OpenAI when you sign in, your server when you check it or list its models, and Hugging Face when you download the voice for your phone. When you try an online voice, its provider gets the sample sentence.
-- **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. When you ask about other days, it also gets what is in your calendar then, with titles and places. The calendar needs your permission, and Halo asks before it adds something.
+- **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. When you ask about other days, it also gets what is in your calendar then, with titles and places. The calendar needs your permission, and Halo names the calendar and asks before it adds something.
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
 

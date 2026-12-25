@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import inc.`fun`.joyride.CalendarActions
 import inc.`fun`.joyride.CalendarEvent
+import inc.`fun`.joyride.CalendarPlace
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.HaloUser
 import inc.`fun`.joyride.Instant
@@ -632,25 +633,30 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
-    /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it on the card.
+    /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it and [place] on the card.
      * [adding] runs after the yes, and what it returns learns whether the phone took it. */
-    internal fun offerEvent(event: CalendarEvent, adding: () -> (Boolean) -> Unit) {
+    internal fun offerEvent(event: CalendarEvent, place: CalendarPlace, adding: () -> (Boolean) -> Unit) {
         if (active !== this) return
         val at = shown(Phrases.moment(event))
         lateinit var question: Question
-        question = Question(false, null, yes = Consent::adds) { done ->
-            val known = adding()
-            contacts.execute {
-                val added = runCatching { CalendarActions(this).add(event) }.getOrDefault(false)
-                main.post {
-                    say(if (added) Phrases.eventAdded else Phrases.eventNotAdded)
-                    question.worked = added
-                    known(added)
-                    done(false)
+        // Halo can't take an event back, so the rest of a sentence such as "no, make it three" comes first.
+        question = Question(false, null, yes = Consent::adds, late = Phrases.eventNotAdded) { done ->
+            Settling(question).wait { ok ->
+                if (!ok) { question.worked = null; return@wait done(false) }
+                agreeing = null
+                val known = adding()
+                contacts.execute {
+                    val added = runCatching { CalendarActions(this).add(event, place) }.getOrDefault(false)
+                    main.post {
+                        say(if (added) Phrases.eventAdded else Phrases.eventNotAdded)
+                        question.worked = added
+                        known(added)
+                        done(false)
+                    }
                 }
             }
         }
-        ask(Phrases.offerEvent(event), question, Phrases.eventTitle, event.title, listOf(at, event.place).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+        ask(Phrases.offerEvent(event, place), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
     }
 
     internal fun offerForgetting(words: String) {
@@ -841,28 +847,11 @@ class SkydiveForeground : android.app.Service() {
         val point = points("click", p)
         lateinit var question: Question
         var mine = 0
-        var due = 0L
-        // What [talked] was when the watch had nothing more to say.
-        var passed = -1
-        fun press(done: (Boolean) -> Unit) {
-            if (due == 0L) due = SystemClock.uptimeMillis()
-            // The request ended, or the user took the yes back.
+        val settling by lazy { Settling(question) }
+        // The look at the screen comes after the wait, with nothing between that look and the touch.
+        fun press(done: (Boolean) -> Unit): Unit = settling.wait { ok ->
             // By now the circle can belong to the next question.
-            if (active !== this || agreeing !== question) { if (mine == circle) unmark.run(); return done(false) }
-            // The user can tap in the middle of a sentence, and the rest of it can be a no.
-            if (talking || unreported.left(due) > 0) { passed = -1; main.postDelayed({ press(done) }, 100); return }
-            // First the words that are still on their way from the watch, then the look at the screen, with nothing between that look and the touch.
-            val watch = wrist
-            if (watch != null && passed != talked) {
-                val heard = talked
-                return watch.barrier.pass(due, { active === this && agreeing === question }) { ok ->
-                    if (ok) passed = heard else if (agreeing === question) {
-                        agreeing = null
-                        say(Phrases.notPressed)
-                    }
-                    press(done)
-                }
-            }
+            if (!ok) { if (mine == circle) unmark.run(); return@wait done(false) }
             val before = talked
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
@@ -873,7 +862,7 @@ class SkydiveForeground : android.app.Service() {
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) } &&
                         // Reading takes a while, and another window can have come to that place.
                         there.window.let { it == null || it == ax.window(point[0].first, point[0].second) }
-                    if (agreeing !== question || talked != before || unreported.left(due) > 0) return@post press(done)
+                    if (agreeing !== question || talked != before || unreported.left(settling.due) > 0) return@post press(done)
                     unmark.run()
                     if (!same) {
                         Diary.note("agreed press skipped, because the screen changed")
@@ -901,6 +890,33 @@ class SkydiveForeground : android.app.Service() {
         // The question is about this circle, so it stays as long as the card.
         main.removeCallbacks(unmark)
         return true
+    }
+
+    /** The wait between the user's yes to [question] and what nobody can undo. */
+    private inner class Settling(private val question: Question) {
+        var due = 0L
+            private set
+        // What [talked] was when the watch had nothing more to say.
+        private var passed = -1
+
+        /** [then] learns whether the yes still counts. It doesn't when the request ended or the user took it back, or when their watch doesn't answer. */
+        fun wait(then: (Boolean) -> Unit) {
+            if (due == 0L) due = SystemClock.uptimeMillis()
+            if (active !== this@SkydiveForeground || agreeing !== question) return then(false)
+            // The user can tap in the middle of a sentence, and the rest of it can be a no.
+            if (talking || unreported.left(due) > 0) { passed = -1; main.postDelayed({ wait(then) }, 100); return }
+            // Then the words that are still on their way from the watch.
+            val watch = wrist
+            if (watch == null || passed == talked) return then(true)
+            val heard = talked
+            watch.barrier.pass(due, { active === this@SkydiveForeground && agreeing === question }) { ok ->
+                if (ok) passed = heard else if (agreeing === question) {
+                    agreeing = null
+                    question.late?.let { say(it) }
+                }
+                wait(then)
+            }
+        }
     }
 
     /** Whether the last [dispatch] left the rest to the user, so the request ends there. */
