@@ -56,7 +56,7 @@ internal object Diary {
     }
 
     // Every word and sound is a line too, and what went well explains nothing.
-    private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|window ready|still the same there")
+    private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|sorted .*|window ready|still the same there")
 
     /** The last [most] lines that say what Halo did and what went wrong. */
     fun recent(most: Int = 60): List<String> = runCatching { problems(File(folder ?: return emptyList(), "halo-log.txt").readLines(), most) }.getOrDefault(emptyList())

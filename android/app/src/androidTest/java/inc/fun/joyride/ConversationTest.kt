@@ -76,6 +76,9 @@ class ConversationTest {
     }
     private val phoneSide = Side()
     private val talkSide = Side()
+    private val sortSide = Side()
+    /** What the sorter says about a sentence. */
+    @Volatile private var sorts: (String) -> String = { "PHONE" }
     private val asked get() = phoneSide.asked
     private val results get() = phoneSide.results
     private val answers get() = phoneSide.answers
@@ -134,6 +137,7 @@ class ConversationTest {
         val side = when (role) {
             Role.PHONE -> phoneSide
             Role.TALK -> talkSide
+            Role.SORT -> sortSide
             else -> throw IllegalArgumentException("A side that these tests don't know")
         }
         return object : ServerChat(address, key, model, briefing, role) {
@@ -147,10 +151,12 @@ class ConversationTest {
                 side.results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
                 side.asked.add(text)
                 val pictures = whole.split("base64,").size - 1
-                val fits = if (side === talkSide) "image_url" !in whole
+                val fits = if (side !== phoneSide) "image_url" !in whole
                     else pictures == (if (hiddenScreen) 0 else 1) && last.length() == pictures + 1 && (ServerChat.HIDDEN in text) == hiddenScreen
                 // Any other error here would end the whole run, and not only this test.
                 if (!fits) { wrong.add("$pictures pictures with: $text"); throw IOException() }
+                if (side === sortSide) return JSONObject().put("choices", JSONArray().put(JSONObject().put("message",
+                    JSONObject().put("content", sorts(text.substringAfter("The user says: ").substringBefore("\n"))))))
                 return (side.answers.poll() ?: run { tooOften = true; throw IOException() })()
             }
         }
@@ -179,7 +185,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, events::line, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<String>()
                 private fun utter(text: String) {
@@ -202,7 +208,7 @@ class ConversationTest {
                 }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
-                override fun cancel() { hearing = null }
+                override fun cancel() { hearing = null; turns!!.rest() }
                 override fun speak(text: String): Boolean {
                     said.add(text)
                     turns!!.speak(text)
@@ -555,6 +561,8 @@ class ConversationTest {
                 next("done" to "{}")
                 model("d2", "Yes, send it")
             }
+            // Nobody asked Halo for anything then.
+            sorts = { if (it == "yes" && !handed) "TALK" else "PHONE" }
             driver.runOnMainSync { ends("yes") }
             assertFalse(SkydiveForeground.active!!.asking)
             if (handed) {
@@ -590,6 +598,110 @@ class ConversationTest {
         model("d2", "Call Robert")
         over()
         assertEquals(listOf("call 0502222222"), acts.toList())
+    }
+
+    /** The stop does not wait for the sorter, and the sorter's word comes too late to start anything. */
+    @Test fun liveStopWhileSorting() {
+        val thinks = CountDownLatch(1)
+        sorts = { if (it == "call Dana") thinks.await(20, TimeUnit.SECONDS); "PHONE" }
+        user("call Dana")
+        waitFor("the sorter to be asked") { sortSide.asked.size == 1 }
+        user("cancel")
+        hears("Cancelled.")
+        thinks.countDown()
+        model("d1", "Call Dana")
+        settled()
+        assertTrue("$asked", asked.isEmpty())
+        assertTrue("$acts", acts.isEmpty())
+        // The stop itself was not sorted.
+        assertEquals(1, sortSide.asked.size)
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        over()
+        assertEquals(listOf("call 0502222222"), acts.toList())
+    }
+
+    /** The voice model can say that it will remember, and then hand nothing over. */
+    @Test fun liveWhatTheVoiceKeepsIsDoneToo() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = emptyList()
+        try {
+            next("remember" to """{"note":"Maya is allergic to nuts"}""")
+            user("remember that Maya is allergic to nuts")
+            waitFor("the note") { memory.notes == listOf("Maya is allergic to nuts") }
+            assertNull(card())
+            // The voice model learns silently that Halo does it.
+            val note = sent.single { LiveTurns.HAS in it.toString() }
+            assertEquals(listOf("session.context.append", "commentary"), listOf("type", "channel").map(note::getString))
+        } finally { memory.notes = before }
+    }
+
+    /** What the user just said can replace the call, and nobody knows that yet. */
+    @Test fun liveNoCallBeforeTheSentenceIsSorted() {
+        for (announced in listOf(true, false)) for (fails in listOf(false, true)) {
+            val case = "announced $announced, fails $fails"
+            said.clear()
+            asked.clear()
+            val held = CountDownLatch(if (announced) 0 else 1).also { lookup = it }
+            val before = lookups
+            sorts = { "PHONE" }
+            next("call" to """{"who":"Dana"}""")
+            user("call Dana")
+            waitFor("the lookup") { lookups > before }
+            if (announced) hears("Calling Dana Levi")
+            sorts = { SystemClock.sleep(if (fails) 7_000 else 4_000); "PHONE" }
+            next("done" to "{}")
+            user("Robert instead")
+            if (fails) model("d2", "Call Robert instead")
+            // Now the call is announced, and its time to cancel is over before the sorter is done.
+            held.countDown()
+            if (!announced) hears("Calling Dana Levi")
+            SystemClock.sleep(3_300)
+            assertTrue("$case: $acts", acts.isEmpty())
+            waitFor("the request, $case") { asked.size == 2 }
+            assertTrue(asked.last(), "Robert instead" in asked.last() && "already cancelled" in asked.last())
+            hears("Cancelled.")
+            settled()
+            assertTrue("$case: $acts", acts.isEmpty())
+            assertNotNull(SkydiveForeground.active)
+        }
+        lookup = null
+    }
+
+    /** Any words are an answer while Halo asks whether to go on, also ones that the sorter takes for small talk. */
+    @Test fun liveALongTaskCanGoOn() {
+        fun play() {
+            asked.clear()
+            said.clear()
+            sorts = { "PHONE" }
+            repeat(40) { next("tap" to """{"x":4,"y":600}""") }
+            user("play the game")
+            for (round in 1..40) waitFor("round $round") { asked.size >= round }
+            hears(Phrases.tooManySteps.english)
+            shows()
+            sorts = { "TALK" }
+        }
+        play()
+        next("reply" to """{"text":"Checkmate."}""")
+        user("yeah, sure")
+        hears("Checkmate.")
+        gone()
+        assertTrue(asked.last(), "yeah, sure" in asked.last() && "play the game" in asked.last())
+        assertFalse("${sortSide.asked}", sortSide.asked.any { "yeah, sure" in it })
+        // The next time, nobody answers.
+        play()
+        SystemClock.sleep(28_000)
+        gone()
+        user("okay")
+        settled()
+        assertEquals(40, asked.size)
+        // It is a new request, also when the sorter takes it for one.
+        sorts = { "PHONE" }
+        next("done" to "{}")
+        user("okay")
+        waitFor("the request") { asked.size == 41 }
+        assertFalse(asked.last(), "play the game" in asked.last())
     }
 
     /** The last checks before a call, a chat and a touch. Nothing that got this far may act after a stop. */

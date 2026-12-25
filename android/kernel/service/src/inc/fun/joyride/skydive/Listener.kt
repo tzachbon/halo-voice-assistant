@@ -28,6 +28,14 @@ internal class Listener(private val context: Context, private val events: Events
         fun ended()
         /** The user finished a sentence, and it is their own words. */
         fun heard(request: Request)
+        /** Only from a voice of its own: a finished sentence that is no answer, no stop and no goodbye. */
+        fun finished(request: Request) {}
+        /** The voice model waits for something for the sentence with this ID. */
+        fun handed(id: String) {}
+        /** Whether nothing will come from Halo for that sentence any more. */
+        fun silent(id: String) = false
+        /** Something was said, by the user or by Halo. */
+        fun line(text: String) {}
         /** Nothing was said, or it could not be understood. */
         fun nothing()
         fun failed(code: Int)

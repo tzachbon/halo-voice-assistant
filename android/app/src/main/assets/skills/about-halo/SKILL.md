@@ -44,6 +44,7 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - no usable window, no picture: Android hides that screen, or the app was still opening.
 - nothing changed: the action ran, and the page looked the same after it.
 - that began before a stop: the user began to say it before Halo was stopped, so Halo did nothing with it. They can say it again.
+- not sorted, sorting failed: with ChatGPT's voice, a small model decides whether a sentence is work for Halo. It didn't answer in time, so Halo did nothing with the sentence unless the voice handed it over. They can say it again.
 - step limit: a long task, and Halo asked whether to go on.
 - main thread stalled: the phone or an app was slow.
 - controls disconnected: Halo Controls was turned off in Accessibility. Turn it on again.

@@ -125,7 +125,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     // A session ends when the phone is locked, so nobody speaks to a locked one.
-    override fun stamp(id: String) = Turn(id, owner.round, locked = false, owner.open, job)
+    override fun stamp(id: String) = Turn(id, owner.round, locked = false, owner.open, job, sorter.newest, if (live) owner.hold() else ({}))
     /** Halo was stopped after the user began to say this, so nothing may come of it. */
     private fun old(request: Request) = request.turn.old(owner.round)
     override fun loud(level: Float) = owner.heard(DoubleArray(VoiceSpectrum.BANDS) { level.toDouble() })
@@ -133,6 +133,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var spoke = false
     override fun began() {
         spoke = true
+        sorter.began()
         owner.spoke()
     }
     override fun rested() {
@@ -228,32 +229,91 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = if (live) 2_500L else 0L
 
-    override fun heard(request: Request) {
+    // With ChatGPT's voice, every sentence is sorted. A voice of the phone's own hands over nothing, so all it hears is for the phone side.
+    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, { it === job }, ::mark)
+    // The last two things that were said, for the sorter.
+    private val lines = ArrayDeque<String>()
+    override fun line(text: String) {
+        lines.add(text)
+        if (lines.size > 2) lines.removeFirst()
+    }
+    override fun handed(id: String) = sorter.handed(id)
+    override fun silent(id: String) = sorter.silent(id)
+    /** Halo was stopped, so what is still being sorted starts nothing. */
+    fun forget() = sorter.clear()
+
+    /** Each sentence gets a new chat, so nothing but [text] goes out. */
+    private fun sorting(text: String, done: (String?) -> Unit): () -> Unit = scope.launch {
+        done(try {
+            val chat = Outside.now.plan(ChatLogin(owner)::access, "", Role.SORT)
+            chat.read(send(chat.ask(text, null), chat, Outside.now.sorting)).firstOrNull()?.text("text")
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            mark("sorting failed: " + e.javaClass.simpleName + (refusal(e)?.let { " $it" } ?: ""))
+            null
+        })
+    }.let { asking -> { asking.cancel() } }
+
+    override fun finished(request: Request) {
+        // While Halo asks whether to keep going, any words are about that task.
+        val answer = paused.isNotEmpty() && owner.carding
+        if (old(request)) return heard(request)
+        if (!answer) return sort(request, null)
+        // What was said before it would otherwise take its place again.
+        sorter.clear()
+        heard(request)
+        kept(request)
+    }
+
+    /** What came before a sentence: the [line] that Halo had said, and whether the sentence [cancelled] something. */
+    private class Known(val line: String, val cancelled: Boolean)
+
+    private fun sort(request: Request, known: Known?) = sorter.sort(request, lines.toList()) { begin(it, known) }
+
+    /** What Halo does for a sentence once it knows where it belongs. [known] is there when the sentence was already checked against a question or a call. */
+    private fun begin(request: Request, known: Known?) {
+        kept(request)
+        when (request.lane) {
+            // ponytail: one side does it all, and a new request replaces the one that runs. ASK gets its own side, and CHANGE its own job.
+            Lane.PHONE, Lane.CHANGE, Lane.ASK -> hear(request, known)
+            Lane.TALK, null -> Unit
+        }
+    }
+
+    /** The voice model did not hand this over, so it has to learn that Halo does it. Otherwise it could promise more. */
+    private fun kept(request: Request) { if (!request.turn.handed) note(LiveTurns.HAS) }
+
+    override fun heard(request: Request) = hear(request, null)
+
+    /** Checks for a stop, a goodbye and an answer first. A sentence without a lane is then sorted, and comes back here with what was [known]. */
+    private fun hear(request: Request, known: Known?) {
         mark("text ready")
         failures = 0
         val said = request.said
-        val closing = Consent.closes(said)
-        val stop = !closing && Consent.halts(said)
+        // Sorting takes a while, so the user can be saying something else by now. A stop or a goodbye was dealt with before it.
+        val fresh = !live || request.lane == null
+        val closing = fresh && Consent.closes(said)
+        val stop = fresh && !closing && Consent.halts(said)
         if (!closing && !stop && old(request)) {
             mark("that began before a stop")
             // It could still have been a no to something newer.
             missed()
+            request.turn.leave()
             if (wanted) ears.listen(language(), switching)
             return
         }
-        spoke = false
+        if (fresh) spoke = false
         // Such as a question about which contact, or that a message was sent or cancelled.
-        val line = owner.told
+        val line = known?.line ?: owner.told
         owner.told = ""
         // A stop also ends the task that was paused.
-        val unfinished = if (stop) "" else paused
+        val unfinished = if (stop || !owner.carding) "" else paused
         paused = ""
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val open = owner.question()
-        // A stop is no answer to it, and neither is anything that began under another question.
-        val question = open.takeIf { !stop && request.turn.answers(it) }
+        // A stop is no answer to it, and neither is anything that began under another question or had to be sorted.
+        val question = open.takeIf { fresh && !stop && request.turn.answers(it) }
         val first = early
         early = null
         // Before anything else, so nothing that began earlier can still run.
@@ -263,11 +323,25 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         // What is left of the sentence after that is a new request.
-        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null), request.lane, said) else request
-        owner.rested()
-        turn {
+        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said) else request
+        if (fresh) owner.rested()
+        // Whether this asks for something, or was only an answer, a stop or a goodbye.
+        val asks = !closing && !request.late && !(stop && Consent.onlyHalts(said)) && !(halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) &&
+            !(question != null && (question.refused(said) || question.agreed(request)))
+        val cancelled = stop || halted || known?.cancelled == true
+        if (asks && live && request.lane == null && unfinished.isEmpty()) {
+            // Nothing may come of it, so the user hears that nothing was sent.
+            if (question != null) owner.tell(Phrases.cancelled)
+            return sort(next, Known(line, cancelled))
+        }
+        // What was said before a goodbye starts nothing after it.
+        if (closing) sorter.clear()
+        request.turn.leave()
+        val mine = if (asks) Job(next, if (unfinished.isEmpty()) said else "$unfinished The user then said: $said") else null
+        request.turn.became = mine
+        turn(mine) {
             // A sentence that came too late only stops, also when more follows in it.
-            if (stop && (Consent.onlyHalts(said) || request.lane == Lane.TALK)) {
+            if (stop && (Consent.onlyHalts(said) || request.late)) {
                 first?.cancel()
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
@@ -285,8 +359,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (open != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else work(Job(next, if (unfinished.isEmpty()) said else "$unfinished The user then said: $said"),
-                (if (stop || halted) "Halo already cancelled what it was about to do.\n\nThe user: $said" else if (line.isEmpty()) said else "Halo told the user: $line\n\nThe user: $said") + if (unfinished.isEmpty()) "" else
+            } else if (mine != null) work(mine,
+                (if (cancelled) "Halo already cancelled what it was about to do.\n\nThe user: $said" else if (line.isEmpty()) said else "Halo told the user: $line\n\nThe user: $said") + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first)
         }
     }
@@ -295,14 +369,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     fun halt() {
         task?.cancel()
         job = null
+        // Its card closes as well.
+        paused = ""
     }
 
-    private fun turn(body: suspend () -> Unit) {
+    /** [next] is the job that begins with it, if there is one. */
+    private fun turn(next: Job? = null, body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
         // Before anything else runs, so a contact that is still being looked up is not called any more.
         last?.cancel()
-        job = null
+        job = next
         task = scope.launch {
             last?.cancelAndJoin()
             owner.working(true)
@@ -382,12 +459,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         owner.tell(Phrases.tooManySteps)
         // Any spoken answer works as well, and goes to the server in the user's own words.
         owner.show(Card(Phrases.tooManySteps, "", "", Phrases.keepGoing, Phrases.stopHere) { how ->
+            // Also when time ran out. A later "okay" is about something else.
+            paused = ""
             if (how == Card.Answer.YES) {
-                paused = ""
                 tapped()
                 turn { work(job, "The user wants you to keep going with this task: $root", null) }
             } else if (how == Card.Answer.NO) {
-                paused = ""
                 rested()
                 owner.tell(Phrases.stopped)
             }
@@ -395,7 +472,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** Stopping the session or waiting too long also ends the transfer. */
-    private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(Role.PHONE.limit) {
+    private suspend fun send(body: JSONObject, chat: ServerChat = this.chat, limit: Long = Role.PHONE.limit): JSONObject = withTimeoutOrNull(limit) {
         val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
         try { answer.await() } catch (e: CancellationException) {
             withContext(NonCancellable + Dispatchers.IO) { chat.abort() }

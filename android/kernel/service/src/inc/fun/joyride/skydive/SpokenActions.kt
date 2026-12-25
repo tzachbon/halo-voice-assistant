@@ -33,13 +33,19 @@ internal class SpokenActions(
     /** What is announced now. */
     val next get() = queue.firstOrNull()?.key
 
-    private var talking = false
+    // One for each sentence of the user that nobody has dealt with yet.
+    private val sentences = mutableSetOf<Any>()
     private var due: Waiting? = null
+    /** Whether the user is saying something, or Halo doesn't know yet what to do with it. */
+    val unsettled get() = sentences.isNotEmpty()
 
-    /** While the user talks, nothing runs. What was due then runs after it, unless they cancelled it. */
-    fun talking(on: Boolean) {
-        talking = on
-        if (!on) due?.let { due = null; run(it) }
+    /**
+     * Counts one sentence of the user. While there is any, nothing runs. What was due then runs after the last one, unless a sentence
+     * cancelled it. Call the returned function once the sentence was dealt with. Only the first call counts.
+     */
+    fun talking(): () -> Unit {
+        val mine = Any().also(sentences::add)
+        return { if (sentences.remove(mine) && !unsettled) due?.let { due = null; run(it) } }
     }
 
     /** A repeat of the same request is ignored, so one instruction never sends twice. */
@@ -138,7 +144,7 @@ internal class SpokenActions(
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
-        if (talking) { due = next; return }
+        if (unsettled) { due = next; return }
         ran[next.key] = now()
         queue.removeFirst()
         next.action()

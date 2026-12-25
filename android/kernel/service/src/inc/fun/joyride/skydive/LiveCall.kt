@@ -97,7 +97,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private val turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { request ->
         if (request.said.isEmpty()) events.nothing() else events.heard(request)
         update()
-    }, owner::again, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
+    }, events::finished, events::handed, events::silent, events::line, owner::again, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
         update()
         owner.silent()
     }
@@ -229,6 +229,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     }
     override fun cancel() {
         wanted = false
+        turns.rest()
         update()
     }
     override fun speak(text: String): Boolean {

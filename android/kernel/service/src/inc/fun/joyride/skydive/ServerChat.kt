@@ -31,6 +31,8 @@ internal class Role(val prompt: String, val tools: JSONArray,
         val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
         /** Talks with the user, and never gets a picture. Nothing asks it yet, so it has no prompt and no tools. */
         val TALK = Role("", JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
+        /** Says with one word where a sentence of the user belongs. */
+        val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
     }
 }
 

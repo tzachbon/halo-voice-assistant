@@ -253,18 +253,22 @@ class SkydiveForeground : android.app.Service() {
     }
     // How often the user began to talk. A press they agreed to waits for a look at the screen, and "no, wait" can come in between.
     private var talked = 0
+    // Ends with their last word. ChatGPT's voice holds each sentence longer, until it is sorted.
+    private var talking: (() -> Unit)? = null
     /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
     internal fun spoke() {
         agreed = ""
         talked++
-        spoken.talking(true)
+        if (talking == null) talking = spoken.talking()
         main.removeCallbacks(unheard)
         main.postDelayed(unheard, UNHEARD_MS)
     }
     internal fun rested() {
         main.removeCallbacks(unheard)
-        spoken.talking(false)
+        talking.also { talking = null }?.invoke()
     }
+    /** From now until the returned function is called, no call and no text goes out. */
+    internal fun hold() = spoken.talking()
     internal fun cancelPending() { if (active === this && spoken.pending) cancel() }
 
     /** What the user was asked, now that they said something. */
@@ -523,7 +527,8 @@ class SkydiveForeground : android.app.Service() {
         // The user already agreed to exactly this message to this person, and Halo opened the chat for it. One complete reading of the chat
         // has to show both, and the button has to be in it. A key of the keyboard is not, and nobody knows what it does.
         val chat = now.chat
-        if (window.app == Outside.now.whatsapp && agreed.isNotEmpty() && Critical.sends(label) && chat != null && chat.window == window.id && button?.window == window.id &&
+        // While the user says something, or it is still being sorted, it could take that yes back.
+        if (window.app == Outside.now.whatsapp && agreed.isNotEmpty() && !spoken.unsettled && Critical.sends(label) && chat != null && chat.window == window.id && button?.window == window.id &&
             was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             agreed = ""
             return false
@@ -575,7 +580,7 @@ class SkydiveForeground : android.app.Service() {
                         // Halo has already said "Cancelled".
                         Diary.note("agreed press skipped, because the user stopped it")
                         done(false)
-                    } else if (talked != before) {
+                    } else if (talked != before || spoken.unsettled) {
                         Diary.note("agreed press skipped, because the user went on talking")
                         say(Phrases.cancelled)
                         done(false)
@@ -670,6 +675,8 @@ class SkydiveForeground : android.app.Service() {
         told = shown(Phrases.cancelled)
         spoken.urgent { utter(Phrases.cancelled) }
         controls?.announce(shown(Phrases.cancelled))
+        // Last, because this lets go of what waited for those sentences.
+        peer?.forget()
     }
 
     /** The user said stop. Ends all that Halo is doing or about to do, and says so once. */

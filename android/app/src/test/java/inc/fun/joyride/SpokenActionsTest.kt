@@ -44,19 +44,58 @@ class SpokenActionsTest {
         actions.add("a", line("one")) { log.add("did one") }
         read()
         advance(SpokenActions.CANCEL_MS - 100)
-        actions.talking(true)
+        val first = actions.talking()
         advance(5_000)
         assertEquals(listOf("say one"), log)
-        actions.talking(false)
+        first()
         assertEquals("did one", log.last())
         actions.add("b", line("two")) { log.add("did two") }
         read()
-        actions.talking(true)
+        val second = actions.talking()
         advance(5_000)
         actions.cancel()
-        actions.talking(false)
+        second()
         advance(60_000)
         assertFalse("did two" in log)
+    }
+
+    /** The end of sorting "okay" releases nothing while "no, wait" is being said. */
+    @Test fun everySentenceHoldsBackACallAndLeavesOnce() {
+        actions.add("a", line("one")) { log.add("did one") }
+        read()
+        val okay = actions.talking()
+        val wait = actions.talking()
+        advance(10_000)
+        okay()
+        // It can be given up and sorted, but it counts once.
+        okay()
+        okay()
+        assertTrue(actions.unsettled)
+        assertEquals(listOf("say one"), log)
+        wait()
+        assertFalse(actions.unsettled)
+        assertEquals(listOf("say one", "did one"), log)
+        // Nothing is left over for the next one.
+        actions.add("b", line("two")) { log.add("did two") }
+        read()
+        val next = actions.talking()
+        okay()
+        wait()
+        advance(10_000)
+        assertFalse("did two" in log)
+        next()
+        assertEquals("did two", log.last())
+    }
+
+    /** What is announced while a sentence is still being sorted waits for it too. */
+    @Test fun anActionThatIsAnnouncedMeanwhileWaitsAsWell() {
+        val sorting = actions.talking()
+        actions.add("a", line("one")) { log.add("did one") }
+        read()
+        advance(10_000)
+        assertEquals(listOf("say one"), log)
+        sorting()
+        assertEquals("did one", log.last())
     }
 
     @Test fun anActionThatCouldNotBeReadNeverRuns() {

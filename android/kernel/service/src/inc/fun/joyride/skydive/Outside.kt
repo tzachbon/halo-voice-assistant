@@ -31,7 +31,9 @@ internal class Outside(
     val chat: (String, String, String, String, Role) -> ServerChat = ::ServerChat,
     val plan: ((Boolean) -> ChatCredentials, String, Role) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions,
-    val whatsapp: String = "com.whatsapp"
+    val whatsapp: String = "com.whatsapp",
+    /** How long a sentence of the user waits to be sorted, in milliseconds. */
+    val sorting: Long = Role.SORT.limit
 ) {
     companion object { var now = Outside() }
 }

@@ -20,8 +20,17 @@ class LiveTurnsTest {
     private val requests = mutableListOf<Request>()
     private val work get() = requests.map { it.said to it.said }
     private val sent = mutableListOf<JSONObject>()
-    private val turns = LiveTurns({ Turn(it, round, false, card, null) }, { card }, { pending }, { Consent.closes(it) || Consent.halts(it) },
-        { requests.add(it); asking = false; pending = false }, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { if (it) began++ }) { idle++ }
+    /** The sentences that hold back a call now. */
+    private val holding = mutableListOf<String>()
+    private var talks = false
+    private val lines = mutableListOf<String>()
+    /** What the sorter says. Without a word it always fails, so that only a handover starts something. */
+    private var word: String? = null
+    private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
+    private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
+        { card }, { pending }, { Consent.closes(it) || Consent.halts(it) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
+        sorter::handed, sorter::silent, lines::add, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ }) { idle++ }
+    private fun act(request: Request) { requests.add(request); asking = false; pending = false }
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     private var newest = "none"
@@ -37,10 +46,10 @@ class LiveTurnsTest {
     private fun model(id: String, text: String, turn: String? = newest) = turns.event(JSONObject().put("type", "delegation.created").put("item",
         JSONObject().put("id", id).put("type", "delegation").put("target", "client").put("content", LiveTurns.content(text)).put("user_bidi_turn_id", turn)))
     /** Which handovers were closed, in order. Nothing else may ever name one. */
-    private fun closed() = sent.filter { it.has("delegation_item_id") }.map {
+    private fun closed(words: String = "Halo has this. Go on talking, and say nothing about the result until you are told.") = sent.filter { it.has("delegation_item_id") }.map {
         assertEquals("delegation.context.append", it.getString("type"))
         assertEquals("commentary", it.getString("channel"))
-        assertEquals("Halo has this. Go on talking, and say nothing about the result until you are told.", it.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertEquals(words, it.getJSONArray("content").getJSONObject(0).getString("text"))
         it.getString("delegation_item_id")
     }
 
@@ -113,7 +122,7 @@ class LiveTurnsTest {
         user("how are you")
         model("d1", "Call Dana", old)
         assertTrue(requests.isEmpty())
-        assertEquals(listOf("d1"), closed())
+        assertEquals(listOf("d1"), closed("Halo has nothing to add here. If you have not answered this yet, answer it yourself now."))
         model("d2", "Small talk")
         assertEquals("how are you", requests.single().said)
     }
@@ -219,7 +228,7 @@ class LiveTurnsTest {
         assertEquals(1, requests.size)
         // What follows the stop must not start either.
         ends("don't call Dana, text her", "t0")
-        assertEquals(listOf(Lane.TALK, Lane.TALK), requests.map { it.lane })
+        assertTrue(requests.size == 2 && requests.all { it.late })
     }
 
     /** The user talks to the first card. It closes, and another one opens before they are done. */
@@ -270,6 +279,109 @@ class LiveTurnsTest {
         user("call Dana")
         model("d2", "Call Dana")
         assertFalse(requests.last().turn.old(round))
+    }
+
+    /** Small talk that was sorted is no late sentence, and a late one is never sorted. */
+    @Test fun aLateSentenceIsNoSmallTalk() {
+        word = "TALK"
+        begins()
+        model("d1", "How are you")
+        ends("how are you")
+        assertEquals(Lane.ASK to false, requests.single().run { lane to late })
+        ends("stop", "t0")
+        assertEquals(null to true, requests.last().run { lane to late })
+        assertTrue(holding.isEmpty())
+    }
+
+    /** Halo hears it at once, also when the sorter never answers and the voice model hands nothing over. */
+    @Test fun aStopDoesNotWaitForTheSorter() {
+        for (words in listOf("stop", "cancel", "never mind", "call Dana, no, stop", "don't call Dana, text her")) {
+            requests.clear()
+            user(words)
+            assertEquals(words, listOf(words to null), requests.map { it.said to it.lane })
+            assertFalse(requests.single().late)
+        }
+    }
+
+    /** The sentence starts the work, not the handover. */
+    @Test fun aSortedSentenceNeedsNoHandover() {
+        word = "PHONE"
+        user("open the clock")
+        assertEquals("open the clock", requests.single().said)
+        model("d1", "Open the clock")
+        assertEquals(1, requests.size)
+        assertEquals(listOf("d1"), closed())
+    }
+
+    /** The voice has usually answered by then, and a promise to check must not stay open. */
+    @Test fun aHandoverAfterSmallTalkWasSortedIsClosedWithItsOwnWords() {
+        word = "TALK"
+        user("how are you")
+        val old = newest
+        for (next in listOf(false, true)) {
+            if (next) user("tell me a joke")
+            model("d1", "How are you", old)
+            assertEquals("Halo has nothing to add here. If you have not answered this yet, answer it yourself now.",
+                sent.last().getJSONArray("content").getJSONObject(0).getString("text"))
+            assertEquals("d1" to "commentary", sent.last().getString("delegation_item_id") to sent.last().getString("channel"))
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    private fun hears() = turns.event(JSONObject().put("type", "input_transcript.added").put("item", JSONObject().put("text", " Open")))
+    /** It comes before the service says that a sentence began. */
+    @Test fun theFirstWordHoldsBackACall() {
+        hears()
+        hears()
+        assertTrue(talks)
+        assertEquals(1, began)
+        begins()
+        hears()
+        assertEquals(1, began)
+        ends("open the clock")
+        assertFalse(talks)
+        // The next one begins while this one ends.
+        begins()
+        ends("um")
+        hears()
+        assertTrue(talks)
+        fire(10_000)
+        assertFalse(talks)
+        // The timer of a word that a sentence followed ends nothing.
+        hears()
+        begins()
+        fire(10_000)
+        assertTrue(talks)
+    }
+
+    /** Also when it had no words, was an answer, a stop, or never ended. */
+    @Test fun everySentenceStopsHoldingBackACall() {
+        for (words in listOf("open the clock", "", "stop", "bye")) for (open in listOf(false, true)) {
+            asking = open
+            begins()
+            assertEquals(listOf(newest), holding)
+            ends(words)
+            assertTrue("$words $open $holding", holding.isEmpty())
+        }
+        begins()
+        begins()
+        assertEquals(listOf(newest), holding)
+        // After a mute its end can still come, and then it counts until it was sorted.
+        turns.rest()
+        assertEquals(listOf(newest), holding)
+        fire(3_000)
+        assertTrue(holding.isEmpty())
+        asking = true
+        ends("yes", "t0")
+        assertTrue(holding.isEmpty())
+    }
+
+    /** The two lines before a sentence go to the sorter, so the sentence itself comes after it was sorted. */
+    @Test fun whatWasSaidIsReported() {
+        user("will it  rain\ntoday")
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant","transcript":" No, it stays dry."}}"""))
+        user("")
+        assertEquals(listOf("You: will it rain today", "Halo: No, it stays dry."), lines)
     }
 
     @Test fun workComesWithTheUsersOwnWords() {
