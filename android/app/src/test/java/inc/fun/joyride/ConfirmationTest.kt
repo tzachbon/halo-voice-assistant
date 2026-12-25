@@ -54,6 +54,14 @@ class ConfirmationTest {
         assertSame(second, confirmation.take())
     }
 
+    @Test fun aYesCountsOnlyForTheQuestionItBeganUnder() {
+        fun yes(under: Question?) = Request(Turn("t", 0, false, under, null), Lane.PHONE, "yes")
+        assertTrue(second.agreed(yes(second)))
+        assertFalse(second.agreed(yes(first)))
+        assertFalse(second.agreed(yes(null)))
+        assertFalse(second.agreed(Request(Turn("t", 0, false, second, null), Lane.PHONE, "no")))
+    }
+
     @Test fun anOldQuestionExpires() {
         confirmation.ask(first).read()
         now += 30_000

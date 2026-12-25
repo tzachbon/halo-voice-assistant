@@ -74,6 +74,7 @@ internal object Phrases {
     val voiceServerRefused = Line("Your voice server didn't accept that, so I'm using the phone's voice. You can check it in Halo's settings.",
         "שרת הקול שלך לא קיבל את הבקשה, אז אני עם הקול של הטלפון. אפשר לבדוק את זה בהגדרות של Halo.")
     val lookupFailed = Line("I couldn't look that up in your contacts. Please try again.", "לא הצלחתי לחפש באנשי הקשר. אפשר לנסות שוב.")
+    val sayAgain = Line("Say that again?", "אפשר להגיד את זה שוב?")
     val cancelled = Line("Cancelled.", "בוטל.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")

@@ -20,7 +20,7 @@ Read this before you install. What goes where depends on your two [providers](#p
 
 | | Gets |
 |---|---|
-| **Vision and intelligence** | What you ask for as text (ChatGPT's voice can put it in its own words, or answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, and what Halo says itself, such as matching contact names |
+| **Vision and intelligence** | What you ask for as text (ChatGPT's voice can answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, and what Halo says itself, such as matching contact names |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, and everything Halo says, including names, messages and answers about your screen |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 

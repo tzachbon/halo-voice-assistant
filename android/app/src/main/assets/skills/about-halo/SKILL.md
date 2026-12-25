@@ -43,6 +43,7 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - speech recognition failed: the phone's own speech app. Its microphone permission, its language or the internet connection.
 - no usable window, no picture: Android hides that screen, or the app was still opening.
 - nothing changed: the action ran, and the page looked the same after it.
+- that began before a stop: the user began to say it before Halo was stopped, so Halo did nothing with it. They can say it again.
 - step limit: a long task, and Halo asked whether to go on.
 - main thread stalled: the phone or an app was slow.
 - controls disconnected: Halo Controls was turned off in Accessibility. Turn it on again.

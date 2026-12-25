@@ -21,8 +21,6 @@ internal interface Ears : AutoCloseable {
     fun cut() {}
     /** Something it should know but not say. */
     fun note(text: String) {}
-    /** The user's request is dealt with. */
-    fun done() {}
 }
 
 /** Everything a session with the user's own server reaches outside Halo. Only the conversation tests replace it. */

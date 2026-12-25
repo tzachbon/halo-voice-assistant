@@ -203,8 +203,9 @@ class SkydiveForeground : android.app.Service() {
     private val actions by lazy { Outside.now.phone(ax) }
     // One at a time, so two requests keep their order.
     private val contacts = Executors.newSingleThreadExecutor()
-    // Grows with every stop, so a contact that is still being looked up is not called afterwards.
-    private var round = 0
+    // Grows with every stop. Whatever began before that carries an older number, and does nothing any more.
+    internal var round = 0
+        private set
     // Contacts that are being looked up now.
     private var looking = 0
     // Halo is about to close, so no call or message can begin.
@@ -236,6 +237,8 @@ class SkydiveForeground : android.app.Service() {
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
     internal val asking get() = confirmation.waiting
+    /** The question that the user can answer now. */
+    internal val open get() = confirmation.question
     /** Whether a call or message was announced and can still be cancelled. */
     internal val pending get() = spoken.pending
     /** Whether that is a call. */
@@ -370,6 +373,8 @@ class SkydiveForeground : android.app.Service() {
             }
         })
         val mine = card
+        // Whatever asks is what runs now.
+        question.job = peer?.job
         val asked = confirmation.ask(question)
         told = shown(line)
         var timed = false
@@ -653,7 +658,11 @@ class SkydiveForeground : android.app.Service() {
         if (card != null) answer(Card.Answer.NO) else if (spoken.pending) cancel() else end()
     }
 
+    /** Ends what is about to happen, and all that could still come from it. */
     private fun cancel() {
+        peer?.halt()
+        agreed = ""
+        closeCard()
         spoken.cancel()
         confirmation.drop()
         round++
@@ -666,9 +675,6 @@ class SkydiveForeground : android.app.Service() {
     /** The user said stop. Ends all that Halo is doing or about to do, and says so once. */
     internal fun stopAll() {
         if (active !== this) return
-        peer?.halt()
-        agreed = ""
-        closeCard()
         spoken.hush()
         cancel()
     }
@@ -688,6 +694,8 @@ class SkydiveForeground : android.app.Service() {
         controls?.announce(text)
     }
 
+    /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
+    internal fun again() { if (active === this && card == null) say(Phrases.sayAgain) }
     internal fun tell(line: Line) { if (active === this) say(line) }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
@@ -698,10 +706,13 @@ class SkydiveForeground : android.app.Service() {
     /**
      * [done] learns whether an app or a chat came to the front. Otherwise Halo has said why not, or asked something.
      * [request] is what the user really said. Unless that is a plain call, Halo reads the call or message
-     * back and waits for a yes. Nothing happens any more once the request is not [wanted].
+     * back and waits for a yes. Nothing happens any more once the request is not [wanted], or after a stop.
      */
-    internal fun run(command: PhoneCommand, request: String? = null, wanted: () -> Boolean = { true }, done: (Boolean) -> Unit = {}) {
+    internal fun run(command: PhoneCommand, request: Request? = null, wanted: () -> Boolean = { true }, done: (Boolean) -> Unit = {}) {
         if (active !== this) return
+        // Only the device tests leave the request out.
+        val turn = request?.turn ?: Turn("", round, false, null, null)
+        if (turn.old(round)) return done(false)
         Diary.note("command ${command.verb}")
         val target = command.target
         fun tell(line: Line, opened: Boolean = false) {
@@ -722,7 +733,6 @@ class SkydiveForeground : android.app.Service() {
         if (command.verb != "call" && command.text.isEmpty()) return tell(Phrases.whatMessage)
         if (leaving) return done(false)
         // Comparing everyone in a long contact list takes a moment.
-        val mine = round
         looking++
         contacts.execute {
             val found = runCatching { actions.person(target) }.getOrElse {
@@ -731,18 +741,18 @@ class SkydiveForeground : android.app.Service() {
             }
             main.post {
                 looking--
-                if (active !== this || mine != round || !wanted()) done(false) else reach(command, found, request, { tell(it) }, done)
+                if (active !== this || turn.old(round) || !wanted()) done(false) else reach(command, found, request, turn, { tell(it) }, done)
             }
         }
     }
 
-    private fun reach(command: PhoneCommand, person: Person, request: String?, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
+    private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (!toCall || person.close || request == null || !Consent.plainCall(command.target, request)) {
+        if (!toCall || person.close || request == null || !Consent.plainCall(command.target, request.said)) {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
-                val opened = contact(command, person)
+                val opened = contact(command, person, turn)
                 if (opened) {
                     agreed = command.text.trim()
                     agreedTo = person.name
@@ -756,11 +766,12 @@ class SkydiveForeground : android.app.Service() {
                 if (toCall) Line("Call", "להתקשר") else Phrases.send)
             return done(false)
         }
-        done(contact(command, person))
+        done(contact(command, person, turn))
     }
 
-    /** True when a chat came to the front. */
-    private fun contact(command: PhoneCommand, person: Person.Found): Boolean {
+    /** True when a chat came to the front. [turn] is where the request comes from. */
+    private fun contact(command: PhoneCommand, person: Person.Found, turn: Turn): Boolean {
+        if (turn.old(round)) return false
         // The same person in another spelling or language is still a repeat.
         val key = PhoneCommand(command.verb, person.number, command.text)
         when (command.verb) {
@@ -833,11 +844,12 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
-    fun dispatch(method: String, p: JSONObject, done: (Boolean) -> Unit) {
+    /** [turn] is the sentence that this comes from. Only the device tests leave it out. */
+    internal fun dispatch(method: String, p: JSONObject, turn: Turn? = null, done: (Boolean) -> Unit) {
         val began = SystemClock.uptimeMillis()
         handed = false
         why = ""
-        perform(method, p) { ok ->
+        perform(method, p, turn) { ok ->
             Diary.note("$method ${if (ok) "done" else "refused"} in ${SystemClock.uptimeMillis() - began} ms")
             done(ok)
         }
@@ -853,8 +865,9 @@ class SkydiveForeground : android.app.Service() {
         return controls?.draw(p, w, h) == true
     }
 
-    private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
+    private fun perform(method: String, p: JSONObject, turn: Turn?, done: (Boolean) -> Unit) {
         if (active !== this) return done(false)
+        if (turn?.old(round) == true) return refuse("the user stopped it", done)
         observe()
         val window = target ?: return refuse("Android gives Halo no access to the window that is open", done)
         if (p.optLong("input_window", -1) != generation || w == 0) return refuse("another window opened or the user touched the screen after the picture", done)

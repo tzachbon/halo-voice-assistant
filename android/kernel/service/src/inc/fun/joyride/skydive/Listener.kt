@@ -19,13 +19,15 @@ internal class Listener(private val context: Context, private val events: Events
     interface Events {
         /** From 0 to 1. */
         fun loud(level: Float)
+        /** What is true now, for a sentence that begins now. */
+        fun stamp(id: String): Turn
         /** The user begins to talk. */
         fun began()
         /** They are done, and what they said was dealt with. Not needed after [heard] or [nothing]. */
         fun rested() {}
         fun ended()
-        /** [said] is what the user really said, when [text] is someone else's summary of it. */
-        fun heard(text: String, said: String = text)
+        /** The user finished a sentence, and it is their own words. */
+        fun heard(request: Request)
         /** Nothing was said, or it could not be understood. */
         fun nothing()
         fun failed(code: Int)
@@ -74,6 +76,8 @@ internal class Listener(private val context: Context, private val events: Events
         cancel()
         val engine = engine ?: create(context)?.also { engine = it } ?: return events.failed(SpeechRecognizer.ERROR_CLIENT)
         val mine = ++turn
+        // Not every speech app says when the user begins.
+        var began = events.stamp("$mine")
         engine.setRecognitionListener(object : RecognitionListener {
             override fun onRmsChanged(db: Float) { if (mine == turn) events.loud(((db + 2) / 12).coerceIn(0f, 1f)) }
             override fun onEndOfSpeech() { if (mine == turn) events.ended() }
@@ -82,7 +86,7 @@ internal class Listener(private val context: Context, private val events: Events
                 turn++
                 busy = false
                 val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
-                if (text.isEmpty()) events.nothing() else events.heard(text)
+                if (text.isEmpty()) events.nothing() else events.heard(Request(began, Lane.PHONE, text))
             }
             override fun onError(code: Int) {
                 if (mine != turn) return
@@ -93,7 +97,11 @@ internal class Listener(private val context: Context, private val events: Events
                 else events.failed(code)
             }
             override fun onReadyForSpeech(params: Bundle?) { if (mine == turn) main.removeCallbacksAndMessages(null) }
-            override fun onBeginningOfSpeech() { if (mine == turn) events.began() }
+            override fun onBeginningOfSpeech() {
+                if (mine != turn) return
+                began = events.stamp("$mine")
+                events.began()
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onPartialResults(results: Bundle?) {}
             override fun onEvent(type: Int, params: Bundle?) {}

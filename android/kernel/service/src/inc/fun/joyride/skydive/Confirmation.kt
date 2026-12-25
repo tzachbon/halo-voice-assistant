@@ -9,7 +9,11 @@ import inc.`fun`.joyride.Consent
  */
 internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val yes: (String) -> Boolean = { false },
     val act: (done: (Boolean) -> Unit) -> Unit) {
+    /** The job that asked. After a yes, that one goes on. */
+    var job: Job? = null
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names)
+    /** The last check before [act]. A yes that began before this question, or under another one, is none. */
+    fun agreed(request: Request) = request.turn.answers(this) && agreed(request.said)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall)
 }
 
@@ -39,11 +43,12 @@ internal class Confirmation(private val now: () -> Long) {
         return Asked(question)
     }
 
-    /** Whether the next thing the user says answers a question. */
-    val waiting get() = open != null && now() - since < ANSWER_MS
+    /** What the next thing the user says can answer. */
+    val question get() = open?.takeIf { now() - since < ANSWER_MS }
+    val waiting get() = question != null
 
     /** The user said something, so this question is over either way. */
-    fun take(): Question? = open?.takeIf { now() - since < ANSWER_MS }.also { drop() }
+    fun take(): Question? = question.also { drop() }
 
     /** Halo said something else after the question, so a yes could mean that. One that still waits to be read stays. */
     fun close() { open = null }

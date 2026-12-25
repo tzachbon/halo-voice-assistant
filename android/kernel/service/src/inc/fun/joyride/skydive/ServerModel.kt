@@ -56,7 +56,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
     private lateinit var chat: ServerChat
     private var wanted = false
-    private var task: Job? = null
+    // Halo's own Job has the same name.
+    private var task: kotlinx.coroutines.Job? = null
+    // What the task works on.
+    internal var job: Job? = null
+        private set
     // Taken while speech is still being turned into text, to save time.
     private var early: Deferred<Picture?>? = null
     // Changes when something moved, so points in an older picture are no longer safe.
@@ -100,7 +104,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         moves++
     }
 
-    private var heard = ""
     private var switching = true
     private var failures = 0
     // What Halo was doing when it asked whether to keep going. It counts for the next thing the user says.
@@ -121,6 +124,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         applied()
     }
 
+    // A session ends when the phone is locked, so nobody speaks to a locked one.
+    override fun stamp(id: String) = Turn(id, owner.round, locked = false, owner.open, job)
+    /** Halo was stopped after the user began to say this, so nothing may come of it. */
+    private fun old(request: Request) = request.turn.old(owner.round)
     override fun loud(level: Float) = owner.heard(DoubleArray(VoiceSpectrum.BANDS) { level.toDouble() })
     // Whether the user said something since Halo listens.
     private var spoke = false
@@ -206,38 +213,47 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     private suspend fun go(question: Question) {
+        val job = question.job
+        if (job != null && old(job.request)) return
+        this.job = job
         val shows = withTimeoutOrNull(ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
-        if (shows != true) return
+        if (shows != true || job == null) return
         delay(SETTLE_MS)
-        work("${question.after} Do what is left of the request, if anything: $doing", null, doing)
+        work(job, "${question.after} Do what is left of the request, if anything: ${job.words}", null)
     }
 
     // The workflow that is being followed. A long one can outlast the conversation that is kept.
     private var workflow = ""
-    // The user's own request, also after a yes.
-    private var doing = ""
 
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = if (live) 2_500L else 0L
 
-    override fun heard(text: String, said: String) {
+    override fun heard(request: Request) {
         mark("text ready")
         failures = 0
+        val said = request.said
+        val closing = Consent.closes(said)
+        val stop = !closing && Consent.halts(said)
+        if (!closing && !stop && old(request)) {
+            mark("that began before a stop")
+            // It could still have been a no to something newer.
+            missed()
+            if (wanted) ears.listen(language(), switching)
+            return
+        }
         spoke = false
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
-        val closing = Consent.closes(said)
-        val stop = !closing && Consent.halts(said)
         // A stop also ends the task that was paused.
         val unfinished = if (stop) "" else paused
         paused = ""
-        heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
         if (owner.carding) forgetEarly()
-        // A stop is no answer to it.
-        val question = owner.question().takeUnless { stop }
+        val open = owner.question()
+        // A stop is no answer to it, and neither is anything that began under another question.
+        val question = open.takeIf { !stop && request.turn.answers(it) }
         val first = early
         early = null
         // Before anything else, so nothing that began earlier can still run.
@@ -246,16 +262,19 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
+        // What is left of the sentence after that is a new request.
+        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null), request.lane, said) else request
         owner.rested()
         turn {
-            if (stop && Consent.onlyHalts(said)) {
+            // A sentence that came too late only stops, also when more follows in it.
+            if (stop && (Consent.onlyHalts(said) || request.lane == Lane.TALK)) {
                 first?.cancel()
             } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
                 first?.cancel()
             } else if (question != null && question.refused(said)) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
-            } else if (question != null && question.agreed(said)) {
+            } else if (question != null && question.agreed(request)) {
                 // The server has no part in this, so it cannot change who or what.
                 first?.cancel()
                 go(question)
@@ -263,23 +282,27 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // Works also when the server does not.
                 first?.cancel()
                 // It was not a yes, so the user hears that nothing was sent.
-                if (question != null) owner.tell(Phrases.cancelled)
+                if (open != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else work((if (stop || halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
-                "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
-                if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
+            } else work(Job(next, if (unfinished.isEmpty()) said else "$unfinished The user then said: $said"),
+                (if (stop || halted) "Halo already cancelled what it was about to do.\n\nThe user: $said" else if (line.isEmpty()) said else "Halo told the user: $line\n\nThe user: $said") + if (unfinished.isEmpty()) "" else
+                "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first)
         }
     }
 
     /** Ends the request that runs now. */
-    fun halt() { task?.cancel() }
+    fun halt() {
+        task?.cancel()
+        job = null
+    }
 
     private fun turn(body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
         // Before anything else runs, so a contact that is still being looked up is not called any more.
         last?.cancel()
+        job = null
         task = scope.launch {
             last?.cancelAndJoin()
             owner.working(true)
@@ -297,17 +320,18 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 })
             } finally { owner.working(false) }
             // The user already went on, and the next request must stay the one that can be cancelled.
-            if (task !== coroutineContext[Job]) return@launch
+            if (task !== coroutineContext[kotlinx.coroutines.Job]) return@launch
             task = null
-            ears.done()
+            job = null
             // A spoken answer pauses the microphone and opens it again itself.
             if (wanted) ears.listen(language(), switching)
         }
     }
 
-    /** [root] is what the user asked for, when [request] says more. */
-    private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request) {
-        doing = root
+    /** [request] is what the model reads first. It can say more than the user did. */
+    private suspend fun work(job: Job, request: String, first: Deferred<Picture?>?) {
+        this.job = job
+        val root = job.words
         workflow = ""
         counting = null
         var text = request
@@ -327,7 +351,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val before = owner.told
                 why = ""
-                val outcome = if (dropped) "skipped" else act(call, seen)
+                val outcome = if (dropped) "skipped" else act(job, call, seen)
                 // Without it, the model could not tell the user what the problem was.
                 val reason = if (dropped) ", because an earlier action did not run" else if (why.isEmpty()) "" else ", because $why".also { mark("${ServerChat.known(call.name)} $outcome$it") }
                 // An answer ends the turn, but not before the rest of the same request ran.
@@ -361,7 +385,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (how == Card.Answer.YES) {
                 paused = ""
                 tapped()
-                turn { work("The user wants you to keep going with this task: $root", null, root) }
+                turn { work(job, "The user wants you to keep going with this task: $root", null) }
             } else if (how == Card.Answer.NO) {
                 paused = ""
                 rested()
@@ -384,8 +408,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun String.since(reason: String) = also { why = reason }
 
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
-    private suspend fun act(call: ToolCall, seen: Picture?): String {
+    private suspend fun act(job: Job, call: ToolCall, seen: Picture?): String {
         val a = call.arguments
+        if (old(job.request)) return "stopped".since("the user stopped it")
         if (!call.complete) return "failed".since("something was missing in the call")
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
@@ -398,11 +423,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (seen == null) return "stopped".also { owner.tell(Phrases.cannotSee) }
                 // The next picture lets the model ask again.
                 if (outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
-                run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
+                run(command(call.name, "who", if (call.name == "call") "" else "message"), job.request)
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            "remember" -> if (Consent.remembers(heard, call.text("note"))) "said".also { run(command("remember", "note")) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            "remember" -> if (Consent.remembers(job.request.said, call.text("note"))) "said".also { run(command("remember", "note"), job.request) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
@@ -413,48 +438,48 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "The steps of ${it.title}:\n${it.steps}"
             } ?: "There is no such workflow. Tell the user."
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
-            "change_setting" -> "said".also { run(command("set", "setting", "value")) }
+            "change_setting" -> "said".also { run(command("set", "setting", "value"), job.request) }
             // Halo has already said why when nothing opened.
             "open_app" -> {
                 moves++
-                if (run(command("open", "name"))) "done" else "stopped"
+                if (run(command("open", "name"), job.request)) "done" else "stopped"
             }
-            "tap" -> input("click", seen, true) { at(seen!!, a) }
-            "tap_critical" -> input("click", seen, true) {
+            "tap" -> input(job, "click", seen, true) { at(seen!!, a) }
+            "tap_critical" -> input(job, "click", seen, true) {
                 at(seen!!, a).put("critical", true)
             }
-            "swipe" -> input("drag", seen, true) {
+            "swipe" -> input(job, "drag", seen, true) {
                 put("from_x", a.getInt("x1")).put("from_y", a.getInt("y1")).put("to_x", a.getInt("x2")).put("to_y", a.getInt("y2"))
             }
             // The list can be anything that a server made up.
-            "draw" -> try { draw(a.getJSONArray("strokes"), seen) } catch (_: org.json.JSONException) { "failed, each stroke is a list of [x, y] points" }
+            "draw" -> try { draw(job, a.getJSONArray("strokes"), seen) } catch (_: org.json.JSONException) { "failed, each stroke is a list of [x, y] points" }
             // It changes nothing in the app, so what follows is still aimed right.
-            "highlight" -> input("skydive_ink", seen, false, moving = false) {
+            "highlight" -> input(job, "skydive_ink", seen, false, moving = false) {
                 val ring = ring(a.getInt("x1"), a.getInt("y1"), a.getInt("x2"), a.getInt("y2"), seen!!.image.width, seen.image.height)
                 for (key in ring.keys()) put(key, ring.get(key))
             }
-            "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
-            "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
-            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
-            "go_back" -> input("press_key", seen, false) { put("key", "back") }
+            "zoom" -> input(job, "pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
+            "go_home" -> input(job, "press_key", seen, false) { put("key", "home_screen") }
+            "type_text" -> input(job, "type_text", seen, false) { put("text", a.getString("text")) }
+            "go_back" -> input(job, "press_key", seen, false) { put("key", "back") }
             else -> "failed"
         }
     }
 
     /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
-    private suspend fun run(command: PhoneCommand, request: String? = null): Boolean = suspendCancellableCoroutine { done ->
+    private suspend fun run(command: PhoneCommand, request: Request): Boolean = suspendCancellableCoroutine { done ->
         owner.run(command, request, { done.isActive }) { if (done.isActive) done.resume(it) }
     }
 
     /** Every stroke is checked like a touch of its own, so the drawing stops when the window changes or the user touches it. */
-    private suspend fun draw(strokes: JSONArray, seen: Picture?): String {
+    private suspend fun draw(job: Job, strokes: JSONArray, seen: Picture?): String {
         if (seen == null) return "failed".since(BLIND)
         if (seen.moves != moves) return "skipped".since(MOVED)
         if (strokes.length() !in 1..STROKES) return "failed, at most $STROKES strokes"
         for (i in 0 until strokes.length()) {
             val points = strokes.getJSONArray(i)
             val first = points.getJSONArray(0)
-            val outcome = input("draw", seen, false, moving = false) { put("x", first.getInt(0)).put("y", first.getInt(1)).put("points", points) }
+            val outcome = input(job, "draw", seen, false, moving = false) { put("x", first.getInt(0)).put("y", first.getInt(1)).put("points", points) }
             if (outcome != "done") return (if (outcome == "stopped") outcome else "failed").also { moves++; mark("drew $i of ${strokes.length()}") }
         }
         moves++
@@ -511,7 +536,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var counting: String? = null
 
     /** The session refuses it when the window is no longer the one in the picture. */
-    private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
+    private suspend fun input(job: Job, method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed".since(BLIND)
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
@@ -554,7 +579,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The user went on, so a long stroke must not.
                 if (method == "draw") done.invokeOnCancellation { owner.lift() }
                 owner.glance = glance
-                owner.dispatch(method, params) { if (done.isActive) done.resume(it) }
+                owner.dispatch(method, params, job.request.turn) { if (done.isActive) done.resume(it) }
             }
         }
         // The next point needs a new picture. Typing can move things too, such as search results.

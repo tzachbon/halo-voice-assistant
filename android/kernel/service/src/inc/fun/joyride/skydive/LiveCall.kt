@@ -94,10 +94,10 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private val opened = CompletableDeferred<Unit>()
     private var spectrum: VoiceSpectrum? = null
 
-    private val turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, said ->
-        if (request.isEmpty()) events.nothing() else events.heard(request, said)
+    private val turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { request ->
+        if (request.said.isEmpty()) events.nothing() else events.heard(request)
         update()
-    }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
+    }, owner::again, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
         update()
         owner.silent()
     }
@@ -248,7 +248,6 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         update()
     }
     override fun note(text: String) = turns.note(text)
-    override fun done() = turns.done()
 
     override fun close() {
         if (closed) return

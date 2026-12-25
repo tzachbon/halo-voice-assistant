@@ -179,7 +179,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<String>()
                 private fun utter(text: String) {
@@ -218,7 +218,6 @@ class ConversationTest {
                 override val reading get() = turns!!.busy
                 override fun cut() = turns!!.cut()
                 override fun note(text: String) = turns!!.note(text)
-                override fun done() = turns!!.done()
                 override fun close() { hearing = null; lines.clear() }
             } },
             ears = { _, events -> object : Ears {
@@ -281,7 +280,7 @@ class ConversationTest {
             val events = hearing!!
             hearing = null
             events.ended()
-            events.heard(text)
+            events.heard(Request(events.stamp("heard"), Lane.PHONE, text))
         }
     }
     private fun hears(line: String) = waitFor("\"$line\"") { line in said }
@@ -500,15 +499,21 @@ class ConversationTest {
         assertFalse(asked.last(), "play the game" in asked.last())
     }
 
+    /** The sentence of the user that is newest. GPT-Live names it in a handover. */
+    @Volatile private var turn = 0
+    private fun begins() = turns!!.event(JSONObject().put("type", "turn.created").put("turn", JSONObject().put("id", "turn${++turn}").put("role", "user")))
+    private fun ends(text: String) =
+        turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", "turn$turn").put("role", "user").put("transcript", text)))
     private fun user(text: String) {
         waitFor("Halo to listen") { hearing != null }
         driver.runOnMainSync {
-            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-            turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
+            begins()
+            ends(text)
         }
     }
     private fun model(id: String, text: String) = driver.runOnMainSync {
-        turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text))))
+        turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text))
+            .put("user_bidi_turn_id", "turn$turn")))
     }
     private fun liveTextDana() {
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
@@ -528,6 +533,85 @@ class ConversationTest {
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
         assertEquals(1, asked.size)
+    }
+
+    /** The user begins to talk under one card. It closes, another one opens, and only then their yes arrives. */
+    @Test fun liveAYesBelongsToItsOwnCard() {
+        for (handed in listOf(false, true)) {
+            said.clear()
+            asked.clear()
+            liveTextDana()
+            shows()
+            driver.runOnMainSync { begins() }
+            touch("Cancel")
+            gone()
+            assertFalse(SkydiveForeground.active!!.asking)
+            driver.runOnMainSync { SkydiveForeground.active!!.run(PhoneCommand("sms", "Robert", "On my way")) }
+            hears("A text to Robert: On my way. Should I send it?")
+            waitFor("the other question to be open") { SkydiveForeground.active?.asking == true }
+            if (handed) {
+                next("done" to "{}")
+                model("d2", "Yes, send it")
+            }
+            driver.runOnMainSync { ends("yes") }
+            assertFalse(SkydiveForeground.active!!.asking)
+            if (handed) {
+                // A request like any other. It takes the card's place.
+                waitFor("the request") { asked.size == 2 }
+                gone()
+            } else {
+                hears(Phrases.needsTap.english)
+                shows()
+                touch("Cancel")
+                gone()
+            }
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+        }
+    }
+
+    /** The user begins to say something, and Halo is stopped by touch before they are done. */
+    @Test fun liveASentenceFromBeforeAStopStartsNothing() {
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync {
+            begins()
+            SkydiveForeground.active!!.stopAll()
+        }
+        model("d1", "Call Dana")
+        driver.runOnMainSync { ends("call Dana") }
+        settled()
+        assertTrue("$asked", asked.isEmpty())
+        assertTrue("$acts", acts.isEmpty())
+        // The next one is new.
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        model("d2", "Call Robert")
+        over()
+        assertEquals(listOf("call 0502222222"), acts.toList())
+    }
+
+    /** The last checks before a call, a chat and a touch. Nothing that got this far may act after a stop. */
+    @Test fun nothingFromBeforeAStopActs() {
+        val session = SkydiveForeground.active!!
+        // No picture has set the size of a touch yet.
+        next("done" to "{}")
+        say("what is on the screen")
+        waitFor("the request") { asked.size == 1 }
+        settled()
+        var refused = 0
+        driver.runOnMainSync {
+            val old = Request(Turn("old", session.round, false, null, null), Lane.PHONE, "call Dana")
+            session.stopAll()
+            for (command in listOf(PhoneCommand("call", "Dana", ""), PhoneCommand("whatsapp", "Dana", "I'm late"), PhoneCommand("remember", "Dana is late", "")))
+                session.run(command, old) { if (!it) refused++ }
+            session.dispatch("press_key", JSONObject().put("input_window", session.generation).put("key", "back"), old.turn) { if (!it) refused++ }
+            assertEquals("the user stopped it", session.why)
+        }
+        assertEquals(4, refused)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNull(card())
+        assertFalse(Memory(context).notes.any { "Dana is late" in it })
     }
 
     @Test fun liveANoAfterTheYesStillStopsIt() {
@@ -586,15 +670,18 @@ class ConversationTest {
         assertFalse("$said", Phrases.serverFailed.english in said)
     }
 
-    /** The answer goes out on the handover that it belongs to. */
+    /** The handover is closed at once, and the answer names none. */
     @Test fun liveAnAnswerGoesOutThroughGptLive() {
         next("reply" to """{"text":"It is ten."}""")
         user("what time is it")
         model("d1", "Tell the time")
         hears("It is ten.")
-        waitFor("the end of the handover") { sent.any { it.optString("delegation_item_id") == "d1" && it.getString("channel") == "commentary" } }
+        waitFor("the answer to go out") { sent.any { "It is ten." in it.toString() } }
+        val closed = sent.single { it.has("delegation_item_id") }
+        assertEquals(listOf("d1", "commentary"), listOf("delegation_item_id", "channel").map(closed::getString))
         val answer = sent.single { "It is ten." in it.toString() }
-        assertEquals(listOf("d1", "speakable"), listOf("delegation_item_id", "channel").map(answer::getString))
+        assertEquals(listOf("session.context.append", "speakable"), listOf("type", "channel").map(answer::getString))
+        assertTrue("$sent", sent.indexOf(closed) < sent.indexOf(answer))
     }
 
     /** The real connection code, up to the point where it needs an account. */
@@ -1264,7 +1351,7 @@ class ConversationTest {
 
     /** The user began to say something, and nobody knows yet what. */
     @Test fun liveTalkingTakesBackAWhatsappYes() {
-        whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
+        whatsapp("Dana Levi") { driver.runOnMainSync { begins() } }
         waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
@@ -1276,11 +1363,11 @@ class ConversationTest {
         user("call Dana")
         model("d1", "Call Dana")
         hears("Calling Dana Levi")
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { begins() }
         SystemClock.sleep(4_500)
         assertTrue("$acts", acts.isEmpty())
         next("done" to "{}")
-        driver.runOnMainSync { turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no, stop"))) }
+        driver.runOnMainSync { ends("no, stop") }
         hears("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
