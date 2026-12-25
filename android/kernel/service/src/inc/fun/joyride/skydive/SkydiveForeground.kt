@@ -189,6 +189,8 @@ class SkydiveForeground : android.app.Service() {
     }
 
     private var voiced = 0L
+    // The same, and it stays after the voice ended.
+    private var sounded = 0L
     internal fun heard(bands: DoubleArray) {
         controls?.hear(bands)
         val now = SystemClock.uptimeMillis()
@@ -199,6 +201,7 @@ class SkydiveForeground : android.app.Service() {
                 if (peer?.talks == true) unreported.begins()
             }
             voiced = now
+            sounded = now
         } else if (voiced != 0L && now - voiced > 600) {
             Diary.note("voice ended ${now - voiced} ms ago")
             voiced = 0
@@ -274,8 +277,8 @@ class SkydiveForeground : android.app.Service() {
     internal fun rested() {
         main.removeCallbacks(unheard)
         talking = false
-        // The service heard the end of a sentence, and the microphone still hears a voice. That can be the next one.
-        if (SystemClock.uptimeMillis() - voiced < 200 && peer?.talks == true) unreported.begins()
+        // The last sound can belong to the next sentence already, such as "yes" and right after it "no". Too close together, that has no beginning.
+        if (peer?.talks == true) unreported.begins(sounded)
         spoken.talking(false)
     }
     internal fun cancelPending() { if (active === this && pending) cancel() }
@@ -636,7 +639,7 @@ class SkydiveForeground : android.app.Service() {
         why = "Halo asked the user first, and presses it itself after a yes"
         question = Question(false, Consent.names(to), "The user said yes, and Halo pressed that button. Don't press it again.", presses = true, act = ::press)
         ask(Phrases.press(app, to, chat.typed, label), question,
-            Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
+            Phrases.pressTitle(label), listOf(app, to.ifEmpty { shown(Phrases.noName) }, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
         circled(button.spot, point[0].first, point[0].second)
         mine = circle
         // The question is about this circle, so it stays as long as the card.

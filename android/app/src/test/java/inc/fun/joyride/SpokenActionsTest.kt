@@ -79,6 +79,18 @@ class SpokenActionsTest {
         assertEquals(0, voice.left(now))
     }
 
+    /** "Yes" and right after it "no". The last sound counts, and never less than a voice that began after it. */
+    @Test fun aSentenceHoldsFromItsLastSound() {
+        val voice = Unreported { now }
+        val last = now
+        advance(700)
+        voice.begins(last)
+        assertEquals(Unreported.REPORT_MS - 700, voice.left(now))
+        voice.begins()
+        voice.begins(last)
+        assertEquals(Unreported.REPORT_MS, voice.left(now))
+    }
+
     /** What was due long ago still waits for a new voice once the user was heard in between. */
     @Test fun aReportGivesTheNextVoiceItsWholeTime() {
         val voice = Unreported { now }
