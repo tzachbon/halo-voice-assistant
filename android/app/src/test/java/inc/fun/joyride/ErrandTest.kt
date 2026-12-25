@@ -422,6 +422,23 @@ class ErrandTest {
             errand.sending()(true)
             assertNull(case, errand.mark(1, "done"))
         }
+        fun text(who: String, ok: Boolean) { after("sms", "stopped", """{"who":"$who"}""", announced = true); errand.sending()(ok) }
+        // One part names both, and one of them got nothing.
+        errand.begin("text Dana and Robert, and set a timer", more = false)
+        errand.plan(listOf("text Dana and Robert", "set a timer"))
+        text("Dana", true)
+        text("Robert", false)
+        assertNotNull(errand.mark(1, "done"))
+        text("Robert", true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull("both were for the first part", errand.mark(2, "done"))
+        // The model uses the whole name the second time.
+        errand.begin("text Dana, and set a timer", more = false)
+        errand.plan(listOf("text Dana", "set a timer"))
+        text("Dana", false)
+        text("Dana Levi", true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
     }
 
     /** The user went on with something else, or ended it, before Android said what came of the text. */
