@@ -508,6 +508,17 @@ class LiveTurnsTest {
         assertEquals(all, told.size)
     }
 
+    /** The voice ended its sentence at once, and what it says next is not about the call any more. */
+    @Test fun aNewSentenceAfterNewsChangesNothing() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        model("turn.done")
+        assertEquals(listOf(true), told)
+        model("turn.created")
+        talk("One moment.")
+        assertEquals(listOf(true), told)
+    }
+
     /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */
     @Test fun aHarmlessWordAfterNewsIsTold() {
         turns.read("Calling Dana") { told.add(it) }
@@ -549,7 +560,7 @@ class LiveTurnsTest {
 
     /** An arrow drawn as a letter stands above the title. Nobody says it, so the question would name no one. */
     @Test fun aTitleHasWordsOrNeedsATap() {
-        for (text in listOf("", "\u2039", "\ue5c4", "\uf104", "...", "\u2190", "\u2b05\ufe0f", "\u2715", "\u2630", "\u22ee")) assertFalse(text, LiveTurns.titles(text))
+        for (text in listOf("", "\u2039", "\ue5c4", "\uf104", "...", "\u2190", "\u2b05\ufe0f", "\u2715", "\u2630", "\u22ee", "\u25c0\ufe0e", "\u2794", "\ud83d\udd19")) assertFalse(text, LiveTurns.titles(text))
         for (text in listOf("Dana", "דנה", "42", "\u2764", "\u2764\ufe0f", "\ud83d\udc4d", "\u2192 Dana")) assertTrue(text, LiveTurns.titles(text))
     }
 

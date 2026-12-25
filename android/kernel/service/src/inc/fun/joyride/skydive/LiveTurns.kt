@@ -70,7 +70,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         fun seen(line: String, text: String) = silent(line) || text.isNotBlank() && Names.words(text).isEmpty()
 
         // Buttons that an app draws as text: back, close and menu.
-        private val drawn = Regex("[\\x{2190}-\\x{21FF}\\x{27F0}-\\x{27FF}\\x{2900}-\\x{297F}\\x{2B00}-\\x{2B11}\\x{D7}\\x{2715}\\x{2716}\\x{2630}\\x{2261}\\x{22EE}\\x{22EF}\\x{FE0E}\\x{FE0F}\\s]+")
+        private val drawn = Regex("[\\x{2190}-\\x{21FF}\\x{27F0}-\\x{27FF}\\x{2900}-\\x{297F}\\x{2B00}-\\x{2B11}\\x{D7}\\x{25C0}\\x{25C1}\\x{2794}\\x{1F519}\\x{2715}\\x{2716}\\x{2630}\\x{2261}\\x{22EE}\\x{22EF}\\x{FE0E}\\x{FE0F}\\s]+")
         /** Whether [text] can be the name of a chat: a voice says something for it, or the question about it needs a tap. */
         fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text) && !drawn.matches(text)
 
@@ -250,7 +250,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
         mine.turn++
         if (kind == "turn.done" && !mine.cut && !mine.covered) opens(mine, true)
         if (reading !== mine) return
-        if (kind == "turn.done") if (mine.over) finish(mine, true) else expire(mine)
+        if (kind == "turn.done") if (mine.over) {
+            finish(mine, true)
+            // What the voice says in its next sentence is not about this news.
+            if (last === mine && !mine.question) last = null
+        } else expire(mine)
     }
 
     /** The user can say yes as soon as they know who gets what. Anything but the rest of the question after that can turn it around. */
