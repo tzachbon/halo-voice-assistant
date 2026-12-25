@@ -2206,6 +2206,106 @@ class ConversationTest {
         for (part in listOf("copy the oven times", "Plum cake: 35 minutes", "the red one")) assertTrue("$part in ${asked.last()}", part in asked.last())
     }
 
+    /** The side that answers can be another provider, and it knows the task all the same. Asking ends nothing and restarts nothing. */
+    @Test fun liveAStatusQuestionDuringATask() {
+        val held = CountDownLatch(1)
+        works(held)
+        // The sorter would give it to the phone side.
+        sorts = { "PHONE" }
+        talks("I'm still copying the oven times.")
+        user("How far are you?")
+        hears("I'm still copying the oven times.")
+        talkSide.asked.last().let { assertTrue(it, "The user asked: \"copy the oven times into my notes\"" in it && "working on it right now" in it && it.endsWith("How far are you?")) }
+        assertEquals(1, asked.size)
+        held.countDown()
+        hears("All of them are in.")
+        assertEquals(1, asked.size)
+        // The first update is still in its chat, so it has to hear that this is over.
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        sorts = { "ASK" }
+        talks("I have nothing to do.")
+        user("And now?")
+        hears("I have nothing to do.")
+        assertTrue(talkSide.asked.last(), "no task is going on any more" in talkSide.asked.last())
+    }
+
+    /** Halo waits for an answer about the task. This is none, so the task still waits, and what was kept from the page stays where it is. */
+    @Test fun liveAStatusQuestionKeepsAWaitingTask() {
+        copying()
+        sorts = { "PHONE" }
+        talks("I need to know which book.")
+        user("What are you doing?")
+        hears("I need to know which book.")
+        talkSide.asked.last().let {
+            assertTrue(it, "copy the oven times into my notes" in it && "waits for the user's answer" in it)
+            assertFalse(it, "Plum cake" in it)
+        }
+        next("reply" to """{"text":"All of them are in."}""")
+        user("the red one")
+        hears("All of them are in.")
+        for (part in listOf("copy the oven times", "Plum cake: 35 minutes", "the red one")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
+    /** It is no answer to the card, which stays. After it only a tap counts, because Halo has said something else. */
+    @Test fun liveAStatusQuestionLeavesTheCard() {
+        liveTextDana()
+        shows()
+        user("How far are you?")
+        hears(Phrases.needsTap.english)
+        settled()
+        assertNotNull(card())
+        assertTrue("$acts $said", acts.isEmpty() && "Cancelled." !in said)
+        assertTrue("${talkSide.asked}", talkSide.asked.isEmpty())
+        assertEquals(1, asked.size)
+        user("yes")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** The user wanted the call, and only asks something. */
+    @Test fun liveAStatusQuestionCancelsNoCall() {
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        hears("Calling Dana Levi")
+        talks("I'm calling Dana.")
+        user("Are you done?")
+        over()
+        assertEquals(listOf("call 0501111111"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** The first request was replaced, and its answer comes only then. The update is about what the user wants now. */
+    @Test fun liveALateResultChangesNoStatus() {
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { "CHANGE" }
+        next("reply" to """{"text":"Which one is that?","next":"wait"}""")
+        user("no, use the second address")
+        waitFor("the change to begin") { SkydiveForeground.active?.unsettled == false }
+        held.countDown()
+        hears("Which one is that?")
+        settled()
+        talks("I wait for the address.")
+        user("How far are you?")
+        hears("I wait for the address.")
+        talkSide.asked.last().let { assertTrue(it, "copy the oven times into my notes\", then \"no, use the second address\"" in it && "waits for the user's answer" in it) }
+        assertFalse("$said", "All of them are in." in said)
+    }
+
+    /** What the message should say can be any words. */
+    @Test fun liveAStatusQuestionCanBeTheMessage() {
+        next("sms" to """{"who":"Dana","message":""}""")
+        user("text Dana")
+        hears(Phrases.whatMessage.english)
+        next("sms" to """{"who":"Dana","message":"What are you doing"}""")
+        user("what are you doing")
+        hears("A text to Dana Levi: What are you doing. Should I send it?")
+        assertTrue("${talkSide.asked}", talkSide.asked.isEmpty())
+    }
+
     /** The user said it before the yes, and nobody had sorted it yet. It is done after the text, which goes out once. */
     @Test fun liveAnOlderSentenceTakesNoYesBack() {
         for (case in listOf("sorted", "failed", "slow")) {

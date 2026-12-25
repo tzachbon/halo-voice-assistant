@@ -341,8 +341,47 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val behind = Behind({ owner.delivering }) { ms, run -> scope.launch { delay(ms); run() } }
 
     private val quotes = Quotes(owner.said)
+    private val talkQuotes = Quotes(owner.said)
+    // Whether the conversation side was told about a task. That stays in its chat, so it also has to hear when it is over.
+    private var toldTask = false
+    /** How far the phone side is, for the beginning of a question. The side that answers can be another provider, so all about the task comes from [Errand.progress]. */
+    private fun progress(request: Request): String {
+        // It could be anyone.
+        if (request.turn.locked) return ""
+        val now = job
+        val text = when {
+            // Its errand does not begin before the last one has ended.
+            now != null && now !== last -> "Halo is just starting on a new request."
+            errand.open -> errand.progress() + if (now != null) " Halo is working on it right now." else " Halo does nothing for it right now."
+            now != null || owner.pending -> "Halo is about to finish something."
+            else -> ""
+        }
+        val told = toldTask.also { toldTask = text.isNotEmpty() }
+        return if (text.isNotEmpty()) "(Halo's latest task update, only for questions about it: $text)\n\n" else if (told) "(Halo's latest task update: no task is going on any more.)\n\n" else ""
+    }
+
+    /** True when [request] only asks how far Halo is. Nothing changes then: no card, no announced call, no task and nothing that waits. */
+    private fun observes(request: Request): Boolean {
+        // "What are you doing?" can also be what the message should say.
+        if (!Status.asks(request.said) || request.late || request.turn.locked || owner.dictating) return false
+        if (job == null && !errand.open && !owner.carding && !owner.pending) return false
+        mark("asked how far it is")
+        spoke = false
+        forgetEarly()
+        Voices.spoken(language(), request.said)?.let(owner::follow)
+        owner.stay()
+        kept(request)
+        // An answer would wait until the card is closed, and what it needs is all that the user has to know.
+        if (goingOn && owner.carding) owner.tell(Phrases.tooManySteps, own = true) else if (owner.carding) owner.remind()
+        // Moved, so it can't be handed to the phone side.
+        else talk.ask(Request(request.turn, Lane.ASK, request.said, moved = true))
+        request.turn.leave()
+        // ChatGPT's voice says by itself when the user is done.
+        if (!live) owner.rested()
+        return true
+    }
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
-    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks,
+    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, { progress(it) + talkQuotes.before(it) }, owner::outside, Outside.now.talks,
         owner::answer, { request -> behind.start(request) { hear(request, null) } }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.tell(Phrases.questionFailed(mind, refusal(it)))
@@ -360,6 +399,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }.let { asking -> { asking.cancel() } }
 
     override fun finished(request: Request) {
+        if (!old(request) && observes(request)) return
         // The voice model can have asked something while they were still saying this.
         owner.answered()
         // While Halo asks whether to keep going, any words are about that task.
@@ -428,6 +468,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (wanted) ears.listen(language(), switching)
             return
         }
+        if (fresh && !closing && !stop && observes(request)) return
         if (fresh) spoke = false
         // With its own voice, this was asked before the sentence came here.
         if (fresh && !live && !closing && !stop && owner.goOn(said)) {

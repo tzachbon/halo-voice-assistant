@@ -86,6 +86,13 @@ internal class Errand {
         }
     }
 
+    /**
+     * How far this is, for the voice and for the side that answers questions, which can be other providers. It has only what the user said
+     * themselves, and nothing from the screen, a model or a workflow. Empty when nothing of it is left. ponytail: no steps yet.
+     */
+    fun progress(): String = if (!open || spoken.isEmpty()) "" else (spoken.take(1) + spoken.drop(1).takeLast(4)).joinToString(", then ", "The user asked: ") { "\"${line(it).take(300)}\"" } +
+        if (waiting) ". It waits for the user's answer." else ". It is not finished."
+
     /** False when there is no more room. */
     fun keep(text: String): Boolean {
         if (text !in notes && notes.sumOf(String::length) + text.length > KEPT) return false
