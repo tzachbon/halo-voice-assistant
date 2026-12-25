@@ -41,7 +41,14 @@ class HaloTest {
             assertEquals(name, 1, PhoneActions.launcher(name, packages) { error("No need to read every app label") })
         }
         assertNull(PhoneActions.launcher("Google Maps", packages.take(1)) { listOf("Google Maps Guide") })
+        assertNull(PhoneActions.launcher("גוגל מפות", packages.take(1)) { listOf("מפות") })
         assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Maps") })
+        assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Organic Maps") })
+        assertEquals(0, PhoneActions.launcher("מפות", packages.take(1)) { listOf("Organic Maps") })
+        val others = listOf("other.maps", "local.maps")
+        assertEquals(1, PhoneActions.launcher("Maps", others) { listOf("Organic Maps", "מפות") })
+        val hebrew = PhoneActions.appRequest("פתח מפות", null)!!
+        assertEquals(1, PhoneActions.launcher(hebrew, others) { listOf("Maps", "מפות") })
         assertEquals(0, PhoneActions.launcher("Maps Go", packages) { listOf("Maps Go", "מפות") })
     }
 

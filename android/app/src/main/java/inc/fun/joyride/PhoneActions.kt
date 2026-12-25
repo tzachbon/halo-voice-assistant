@@ -43,7 +43,8 @@ internal open class PhoneActions(private val context: Context) {
         private val retry = Regex("$BEFORE(?:search for it|search for the app|find it|look for it|try again|(?:לחפש|ת?חפשי?) (?:אותה|אותו|את זה)|(?:ת?נס[הי]|לנסות) שוב)(?: on my phone| on the phone| בטלפון)?(?: please| בבקשה)?")
         private val drawing = Regex("$BEFORE(?:draw|ת?ציירי?|לצייר) (.+?)(?: please| בבקשה)?")
         // Only the voice model may have heard what "it" refers to.
-        private val reference = Regex("(?:^| )(?:it|its|that|this|him|his|her|hers|them|their|theirs|ones?|these|those|same|אותו|אותה|אותם|אותן|זה|זאת|זו|אלה|אלו|שלו|שלה|שלהם|שלהן)(?: |$)")
+        private val reference = Regex("^the |(?:^| )(?:it|its|that|this|him|his|her|hers|them|their|theirs|ones?|these|those|same|another|" +
+            "אותו|אותה|אותם|אותן|ה?(?:זה|זאת|זו|אלה|אלו|הוא|היא|הם|הן)|שלו|שלה|שלהם|שלהן|אחר|אחרת|עוד)(?: |$)")
         fun drawingSubject(speech: String) = drawing.matchEntire(Names.words(speech).joinToString(" "))?.groupValues?.get(1)
         fun draws(speech: String) = drawingSubject(speech)?.let { !reference.containsMatchIn(it) } == true
 
@@ -54,7 +55,8 @@ internal open class PhoneActions(private val context: Context) {
             val name = enter.matchEntire(words)?.groupValues?.get(1) ?: return null
             return when (mapName(name)) {
                 null -> null
-                "maps", "מפות" -> "Maps"
+                "maps" -> "Maps"
+                "מפות" -> "מפות"
                 else -> "Google Maps"
             }
         }
@@ -65,7 +67,11 @@ internal open class PhoneActions(private val context: Context) {
             if (map != null) {
                 packages.indexOf("com.google.android.apps.maps").takeIf { it >= 0 }?.let { return it }
                 if (map != "maps" && map != "מפות") return null
-                return names().indexOfFirst { it.equals(map, true) }.takeIf { it >= 0 }
+                val labels = names()
+                val other = if (map == "maps") "מפות" else "maps"
+                return labels.indexOfFirst { it.equals(map, true) }.takeIf { it >= 0 }
+                    ?: labels.indexOfFirst { it.equals(other, true) }.takeIf { it >= 0 }
+                    ?: bestMatch(map, labels) ?: bestMatch(other, labels)
             }
             return bestMatch(words, names())
         }
