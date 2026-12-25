@@ -66,8 +66,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2010}-\\x{2014}\\x{2212}]\\s?\\p{Sc}?\\s?[.,]?\\d")
         /** Whether a voice could leave something out of [text] that changes what it means. */
         fun silent(text: String) = unsaid.containsMatchIn(text) || minus.containsMatchIn(text)
-        /** Whether the user has to see the question [line] about [text], because a voice can leave some of it out. All of "?" can stay unsaid. */
-        fun seen(line: String, text: String) = silent(line) || text.isNotBlank() && Names.words(text).isEmpty()
+        /** Whether the user has to see the question [line] about [text], because a voice can leave some of it out. All of a "?" can stay unsaid, also when it is a field or a line of its own. */
+        fun seen(line: String, text: String) = silent(line) || text.lines().any { it.isNotBlank() && Names.words(it).isEmpty() }
 
         // Buttons that an app draws as text: back, close and menu.
         private val drawn = Regex("[\\x{2190}-\\x{21FF}\\x{27F0}-\\x{27FF}\\x{2900}-\\x{297F}\\x{2B00}-\\x{2B11}\\x{D7}\\x{25C0}\\x{25C1}\\x{2794}\\x{1F519}\\x{2715}\\x{2716}\\x{2630}\\x{2261}\\x{22EE}\\x{22EF}\\x{FE0E}\\x{FE0F}\\s]+")
@@ -222,7 +222,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (reading !== mine) return
         reading = null
         if (!mine.cut) mine.told(ok)
-        if (ok && !mine.cut && reading == null) last = mine
+        // News in other words can go on for longer than Halo waits, and the time to cancel begins after its last one.
+        if ((ok || !mine.question) && !mine.cut && reading == null) last = mine
         held.toList().also { held.clear() }.forEach { it() }
         idle()
     }

@@ -493,6 +493,22 @@ class LiveTurnsTest {
         assertEquals(listOf(false), told)
     }
 
+    /** An announcement in other words can take longer than Halo waits for one that never comes. The time to cancel begins after its last word. */
+    @Test fun aLineInOtherWordsIsHeardToItsEnd() {
+        val line = "Texting Dana"
+        turns.read(line) { told.add(it) }
+        talk("I'm now sending your message to Dana")
+        fire(8_000L + line.length * 100L)
+        assertEquals(listOf(false), told)
+        talk(" and it says")
+        talk(" that you are late.")
+        assertEquals(listOf(false, false, false), told)
+        model("turn.done")
+        val all = told.size
+        talk("Anything else?")
+        assertEquals(all, told.size)
+    }
+
     /** The line was over, and then the voice went on. Every further word counts, because the time to cancel begins after the last one. */
     @Test fun everyWordAfterNewsIsTold() {
         turns.read("Texting Dana") { told.add(it) }
@@ -553,8 +569,8 @@ class LiveTurnsTest {
 
     /** All of "?" can stay unsaid, so the user would say yes to something they never heard. */
     @Test fun aMessageWithoutWordsHasToBeSeen() {
-        for (text in listOf("?", "...", "!!", "\u200f?")) assertTrue(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
-        for (text in listOf("", "Why?", "5", "מה?")) assertFalse(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        for (text in listOf("?", "...", "!!", "\u200f?", "Dinner\n?", "?\nDinner")) assertTrue(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        for (text in listOf("", "Why?", "5", "מה?", "Dinner\n\nAt eight?")) assertFalse(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
         assertTrue(LiveTurns.seen("Remember \ud83d\udc4d?", ""))
     }
 

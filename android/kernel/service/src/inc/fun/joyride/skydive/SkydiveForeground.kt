@@ -283,10 +283,10 @@ class SkydiveForeground : android.app.Service() {
         leaving = false
         // A new request can be about another message.
         agreed = ""
-        yesAt = talked
         spoken.stay()
         closeCard()
-        return confirmation.take()
+        // The rest of a sentence that they tapped in is no yes of its own.
+        return confirmation.take().also { if (it != null || yesAt >= 0) yesAt = talked }
     }
 
     /** Ends the session after what is being read. A call or text that waits runs first with [keep], and is cancelled aloud without. */

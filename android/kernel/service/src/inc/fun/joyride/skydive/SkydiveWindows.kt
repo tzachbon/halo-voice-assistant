@@ -224,7 +224,7 @@ class SkydiveWindows : AccessibilityService() {
             if (!sends || x < at.right - at.width() / 5 || y < at.bottom - at.height() * 45 / 100) return null
             return Button("Send", Rect(at.right - at.width() / 5, at.bottom - at.height() * 45 / 100, at.right, at.bottom))
         }
-        class Spot(val node: AccessibilityNodeInfo, val inside: Spot?)
+        class Spot(val node: AccessibilityNodeInfo, val inside: Spot?, val place: Int = 0)
         val pressable = mutableListOf<Spot>()
         var found: Spot? = null
         var size = Long.MAX_VALUE
@@ -244,7 +244,7 @@ class SkydiveWindows : AccessibilityService() {
             if (node.isClickable && area <= size) { found = spot; size = area }
             if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) labelled = node
             for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { open.add(Spot(it, spot)) }
+                node.getChild(i)?.let { open.add(Spot(it, spot, i)) }
                 if (SystemClock.uptimeMillis() > end) return unknown
             }
         }
@@ -264,11 +264,22 @@ class SkydiveWindows : AccessibilityService() {
         }
         // Nor Reply before Send. An empty field makes Reply harmless, and Send can still send a picture.
         if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical.firstOrNull { Critical.users(it.texts, app) } ?: critical[0]).copy(sole = false)
+        // One that is drawn after it gets the touch instead, whatever it is called. A field there only gets the focus.
+        // Jetpack Compose gives no order, but it hands over what is on top last. A web page tells neither.
+        fun covers(other: Spot): Boolean {
+            val beside = generateSequence(other) { it.inside }.toSet()
+            val upper = generateSequence(other) { it.inside }.takeWhile { it !in around }.last()
+            val lower = generateSequence(found) { it.inside }.takeWhile { it !in beside }.lastOrNull() ?: return true
+            if (beside.any { it.node.className == "android.webkit.WebView" }) return true
+            val (over, under) = upper.node.drawingOrder to lower.node.drawingOrder
+            return if (over == 0 || under == 0) upper.place > lower.place else over >= under
+        }
+        val sole = pressable.none { it !in around && !it.node.isEditable && covers(it) }
         val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
         val (texts, shown) = label(button, end) ?: return unknown
-        return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app)
+        return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app, sole = sole)
     }
 
     /** The texts of a button, and whether the user can see or hear them. Null when the app did not say it in time. */

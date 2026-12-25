@@ -1243,6 +1243,34 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** A yes to Send must not press what lies on top of it, also when Halo has no word for that one. Below it, another button changes nothing. */
+    @Test fun aSendButtonCountsOnlyOnTop() {
+        for (top in listOf("Kaufen", "Send")) {
+            pressed.clear()
+            said.clear()
+            page()
+            driver.runOnMainSync {
+                for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+                page.addView(android.widget.FrameLayout(page.context).apply {
+                    addView(Button(context).apply { text = "Send"; elevation = if (top == "Send") 20f else 0f; setOnClickListener { pressed.add("Send") } }, android.widget.FrameLayout.LayoutParams(300, 160, android.view.Gravity.CENTER))
+                    addView(Button(context).apply { text = "Kaufen"; elevation = if (top == "Kaufen") 20f else 0f; setOnClickListener { pressed.add("Kaufen") } }, 400, 200)
+                }, 400, 200)
+            }
+            SystemClock.sleep(800)
+            next(at("Send").let { (x, y) -> "tap" to """{"x":$x,"y":$y,"critical":true}""" })
+            say("send it")
+            if (top == "Send") {
+                waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+                next("done" to "{}")
+                say("yes")
+                waitFor("the press") { pressed.toList() == listOf("Send") }
+            } else waitFor("the handover") { handed("Send") }
+            settled()
+            assertNull(card())
+            assertEquals(if (top == "Send") listOf("Send") else emptyList<String>(), pressed.toList())
+        }
+    }
+
     /** With a text in the field, "Reply" sends it. */
     @Test fun aReplyButtonOverAnotherIsTheUsers() {
         page()
@@ -1879,6 +1907,22 @@ class ConversationTest {
             touch("Send")
             gone()
             turn("turn.done", "so anyway")
+        })
+        waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Halo can hear the end of that sentence before it has begun to open the chat. */
+    @Test fun liveThanksRightAfterATapIsNoWhatsappYes() {
+        whatsapp("Dana Levi", yes = {
+            shows()
+            turn("turn.created")
+            val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+            driver.runOnMainSync {
+                assertTrue(send.performClick())
+                turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "thanks")))
+            }
         })
         waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
         settled()
