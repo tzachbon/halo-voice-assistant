@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import android.view.View
+import inc.`fun`.joyride.Choice
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.ServerSettings
 
@@ -26,12 +27,12 @@ internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 /** A small × at the screen edge that ends the session. It is off by default where Android shows Halo's chip in the status bar. */
 internal enum class CloseButton { ON, OFF }
 
-/** Who sees the screen and does the work, and who listens and talks. Both have the same two choices. */
+/** Who sees the screen and does the work, who listens and talks, and who answers questions. All have the same two choices. */
 internal enum class Provider(val title: String) { CHATGPT("ChatGPT"), SELF("Self-hosted") }
 
 internal val Enum<*>.label get() = (this as? Provider)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
-/** How Halo looks and sounds. Every change applies at once, also during a session, except [brain] and [voice]. */
+/** How Halo looks and sounds. Every change applies at once, also during a session, except [brain], [voice] and [talk]. */
 internal class Look(private val context: Context) {
     private val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private val server = ServerSettings(context)
@@ -71,11 +72,16 @@ internal class Look(private val context: Context) {
             if (server.enabled && !store.getBoolean("live", false)) Provider.SELF else Provider.CHATGPT
         set(value) = store.edit().putString("voice", value.name).apply()
 
-    /** Who answers questions. Until it is chosen, ChatGPT if anything else uses it, so the user's own server alone stays alone. */
-    val talk: Provider get() = pick<Provider>(store.getString("talk", null)) ?: if (chatGpt) Provider.CHATGPT else Provider.SELF
+    /** Who answers questions, or null when nothing was stored yet. */
+    val picked: Provider? get() = pick<Provider>(store.getString("talk", null))
+    /** Who answers questions. [Choice] says who that is until it is stored. */
+    var talk: Provider
+        get() = choice.talk
+        set(value) = store.edit().putString("talk", value.name).apply()
 
+    private val choice get() = Choice(brain, voice, picked)
     /** Whether anything needs the ChatGPT sign-in. */
-    val chatGpt get() = brain == Provider.CHATGPT || voice == Provider.CHATGPT
+    val chatGpt get() = choice.chatGpt
 
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f

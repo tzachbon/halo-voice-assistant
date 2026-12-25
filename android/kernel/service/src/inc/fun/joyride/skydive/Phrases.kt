@@ -90,6 +90,13 @@ internal object Phrases {
         else -> Line("ChatGPT answered with error $status. Please try again later.", "ChatGPT החזיר שגיאה $status. אפשר לנסות שוב מאוחר יותר.")
     }
     val questionFailed = Line("I couldn't look that up. Want me to try again?", "לא הצלחתי לברר את זה. לנסות שוב?")
+    /** [plan] is whether ChatGPT was asked, and [status] is how it or the user's server refused. */
+    fun questionFailed(plan: Boolean, status: Int?) = when {
+        // Trying again would not help.
+        status != 401 && status != 403 -> questionFailed
+        plan -> planFailed(status)
+        else -> serverRefused
+    }
     /** After a long part of an answer. */
     val goOn = Line("Should I go on?", "להמשיך?")
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",

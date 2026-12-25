@@ -244,7 +244,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks,
         owner::answer, { hear(it, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
-        owner.tell(Phrases.questionFailed)
+        owner.tell(Phrases.questionFailed(mind, refusal(it)))
     }
 
     /** Each sentence gets a new chat, so nothing but [text] goes out. */

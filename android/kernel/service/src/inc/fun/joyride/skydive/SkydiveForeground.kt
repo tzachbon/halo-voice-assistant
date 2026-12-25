@@ -136,7 +136,7 @@ class SkydiveForeground : android.app.Service() {
             Thread(actions::prepare).start()
             val server = ServerSettings(this)
             val version = packageManager.getPackageInfo(packageName, 0).versionName
-            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name}".lowercase() }}")
+            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name} ${talk.name}".lowercase() }}")
             peer = ServerModel(this, ax, server) { voiceSettings.language }.also { it.start() }
             main.postDelayed(deadline, CONNECT_MS)
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },

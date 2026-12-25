@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
     // What the user picked. It counts once everything it needs is there, so going back keeps the old choice.
     private var brain = Provider.CHATGPT
     private var voice = Provider.CHATGPT
+    // Null in the first setup until the user picks it. Until then it follows the other two.
+    private var talk: Provider? = null
+    private val choice get() = Choice(brain, voice, talk)
     // The user came from the Providers page and goes back there.
     private var choosing = false
     // Setup can run again after it was finished. It ends on Home.
@@ -116,6 +119,9 @@ class MainActivity : ComponentActivity() {
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
         brain = state?.getString("brain")?.let(Provider::valueOf) ?: look.brain
         voice = state?.getString("voice")?.let(Provider::valueOf) ?: look.voice
+        // Someone who updates gets a value of their own once, so a later change of the other two doesn't move it.
+        if (finished) look.talk = look.talk
+        talk = state?.getString("talk")?.let(Provider::valueOf) ?: look.picked.takeIf { state == null || finished }
         choosing = state?.getBoolean("choosing") == true
         replaying = state?.getBoolean("replaying") == true
         voiceSettled = state?.getBoolean("voiceSettled") == true
@@ -138,6 +144,7 @@ class MainActivity : ComponentActivity() {
         out.putBoolean("awaitingLogin", awaitingLogin)
         out.putString("brain", brain.name)
         out.putString("voice", voice.name)
+        out.putString("talk", talk?.name)
         out.putBoolean("choosing", choosing)
         out.putBoolean("replaying", replaying)
         out.putBoolean("voiceSettled", voiceSettled)
@@ -163,10 +170,11 @@ class MainActivity : ComponentActivity() {
                 setup.edit().putBoolean("welcomed", true).apply()
                 show(Page.PROVIDERS)
             }
-            Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = firstSetup, pick = { nextBrain, nextVoice ->
+            Page.PROVIDERS -> ProvidersView(this, ::choice, ::connections, ::providersNote, first = firstSetup, pick = { new ->
                 if (!live) {
-                    brain = nextBrain
-                    voice = nextVoice
+                    brain = new.brain
+                    voice = new.voice
+                    talk = new.picked
                     if (firstSetup) refresh() else advance()
                 }
             }, next = ::advance, back = ::goBack)
@@ -430,6 +438,8 @@ class MainActivity : ComponentActivity() {
     private fun finishSetup(offer: Boolean = true) {
         accessStep = AccessStep.INTRO
         setup.edit().putBoolean("finished", true).apply()
+        // From now on only a pick changes it, also when setup runs again.
+        talk = look.talk
         val resumeStart = pendingStart
         pendingStart = false
         show(if (offer && !resumeStart && offerAssistant) Page.ASSISTANT else Page.HOME)
@@ -575,6 +585,7 @@ class MainActivity : ComponentActivity() {
         if (!firstSetup) {
             brain = look.brain
             voice = look.voice
+            talk = look.talk
             dropSignIn()
         }
         choosing = !firstSetup
@@ -593,16 +604,17 @@ class MainActivity : ComponentActivity() {
         cancelCallback?.invoke()
     }
 
-    /** Goes to the next thing that the two choices need. Once nothing is missing, they count. */
+    /** Goes to the next thing that the three choices need. Once nothing is missing, they count. */
     private fun advance() {
         if (live) return
-        show(when {
-            (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn -> Page.SIGN_IN
-            brain == Provider.SELF && ServerSettings(this).model.isEmpty() -> Page.SERVER
-            voice == Provider.SELF && !voiceSettled && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() -> Page.VOICE_SERVER
-            else -> {
+        show(when (missing(voiceSettled).firstOrNull()) {
+            Choice.Need.SIGN_IN -> Page.SIGN_IN
+            Choice.Need.SERVER -> Page.SERVER
+            Choice.Need.VOICE -> Page.VOICE_SERVER
+            null -> {
                 look.brain = brain
                 look.voice = voice
+                look.talk = choice.talk
                 setup.edit().putBoolean("providers", true).apply()
                 dropSignIn()
                 if (choosing && !firstSetup) Page.PROVIDERS else Page.ACCESS
@@ -611,44 +623,41 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
+    private fun missing(voiceSettled: Boolean) =
+        choice.missing(login.signedIn, ServerSettings(this).ready, voiceSettled || ServerSettings(this, ServerSettings.SPEECH).ready)
+
     private fun connections(): List<Connection> {
         val server = ServerSettings(this)
         val speech = ServerSettings(this, ServerSettings.SPEECH)
         return buildList {
-            if (brain == Provider.SELF) add(Connection(R.string.your_server, server.model, if (server.enabled) R.string.ready else R.string.not_set_up) { show(Page.SERVER) })
+            if (choice.server) add(Connection(R.string.your_server, server.model, if (server.ready) R.string.ready else R.string.not_set_up) { show(Page.SERVER) })
             if (voice == Provider.SELF) add(Connection(R.string.voice_server, if (speech.enabled) speech.voice else getString(R.string.phone_reads),
                 if (speech.enabled) R.string.ready else R.string.off) { show(Page.VOICE_SERVER) })
-            if (brain == Provider.CHATGPT || voice == Provider.CHATGPT) add(Connection(R.string.chatgpt, "", if (login.signedIn) R.string.signed_in else R.string.not_signed_in))
+            if (choice.chatGpt) add(Connection(R.string.chatgpt, "", if (login.signedIn) R.string.signed_in else R.string.not_signed_in))
         }
     }
 
     private fun providersNote(): String {
         // Someone who is signed in already can change who gets the screen with one tap, so it says who gets what.
-        val shared = listOfNotNull(getString(R.string.sharing_self).takeIf { brain == Provider.SELF },
-            sharing().takeIf { brain == Provider.CHATGPT || voice == Provider.CHATGPT },
+        val shared = listOfNotNull(sharing(Provider.SELF, R.string.your_server).ifEmpty { null },
+            sharing().ifEmpty { null },
             getString(if (ServerSettings(this, ServerSettings.SPEECH).enabled) R.string.self_voice_note else R.string.phone_voice_note).takeIf { voice == Provider.SELF })
             .joinToString("\n\n")
         if (!firstSetup) return shared
-        val steps = listOfNotNull(
-            getString(R.string.step_sign_in).takeIf { (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn },
-            getString(R.string.step_server).takeIf { brain == Provider.SELF && ServerSettings(this).model.isEmpty() },
-            getString(R.string.step_voice).takeIf { voice == Provider.SELF && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() })
+        val steps = missing(voiceSettled = false).map { getString(it.step) }
         return listOf(if (steps.isEmpty()) "" else getString(R.string.next_steps, steps.joinToString(", ")), shared).filter(String::isNotEmpty).joinToString("\n\n")
     }
 
-    /** What ChatGPT gets with these choices. */
-    private fun sharing() = getString(when {
-        brain == Provider.SELF -> R.string.sharing_voice
-        voice == Provider.SELF -> R.string.sharing_brain
-        else -> R.string.sharing_notice
-    })
+    /** What [who] gets with these choices. [name] is what the text calls it. */
+    private fun sharing(who: Provider = Provider.CHATGPT, name: Int = R.string.chatgpt) = choice.shares(who).joinToString(" ") { getString(it, getString(name)) }
 
     private fun serverPage(speech: Boolean): ServerView {
         val answers = ServerSettings(this)
         val server = if (speech) ServerSettings(this, ServerSettings.SPEECH) else answers
         // One server often does both, so its address and key are offered for the voice too.
         fun key(address: String, typed: String) = server.keyFor(address, typed).ifEmpty { answers.keyFor(address, typed) }
-        return ServerView(this, speech, ServerForm(server.address.ifEmpty { answers.address }, "", server.model, server.voice), server.hasKey, list = { form, done ->
+        return ServerView(this, speech, ServerForm(server.address.ifEmpty { answers.address }, "", server.model, server.voice), server.hasKey,
+            if (speech) getString(R.string.voice_server_notice) else sharing(Provider.SELF, R.string.this_server), list = { form, done ->
             val address = ServerSettings.clean(form.address)
             if (address == null) done(Result.failure(IllegalArgumentException(getString(R.string.server_https))))
             else loginScope.launch {
@@ -722,7 +731,7 @@ class MainActivity : ComponentActivity() {
                     choose(R.string.setting_button, CloseButton.entries, look.closeButton) { look.closeButton = it }
                 }),
             R.string.settings_answers to listOf(
-                Setting(R.string.providers, { if (look.brain == look.voice) look.brain.label else "${look.brain.label} + ${look.voice.label}" }, personal = true) {
+                Setting(R.string.providers, { setOf(look.brain, look.voice, look.talk).joinToString(" + ") { it.label } }, personal = true) {
                     openProviders()
                 },
                 // Halo asks before it saves one of these two, so it must not write one here by itself.

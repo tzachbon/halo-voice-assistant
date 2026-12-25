@@ -73,6 +73,8 @@ class ConversationTest {
         /** What the model learned about its last actions. */
         @Volatile var results = ""
         val answers = LinkedBlockingQueue<() -> JSONObject>()
+        /** Who got the newest request. */
+        @Volatile var provider: Provider? = null
     }
     private val phoneSide = Side()
     private val talkSide = Side()
@@ -84,6 +86,8 @@ class ConversationTest {
     private val answers get() = phoneSide.answers
     /** A test sets this when Halo rightly has no picture, because it can't use the screen that is open. */
     @Volatile private var hiddenScreen = false
+    /** What was given the ChatGPT sign-in: each side that asks the plan, and the voice as null. */
+    private val signedIn = CopyOnWriteArrayList<Role?>()
     /** Requests that their side must never get. */
     private val wrong = CopyOnWriteArrayList<String>()
     /** Every event that went out to GPT-Live, with its channel and the ID of the handover that it answers. */
@@ -153,6 +157,7 @@ class ConversationTest {
                 // Android writes a slash as "\/", and an address must be found too.
                 val whole = body.toString().replace(Regex("base64,[^\"]+"), "base64,").replace("\\/", "/")
                 side.requests.add(whole)
+                side.provider = if (address.isEmpty()) Provider.CHATGPT else Provider.SELF
                 side.results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
                 side.asked.add(text)
                 val pictures = whole.split("base64,").size - 1
@@ -173,6 +178,8 @@ class ConversationTest {
         if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
         begun = true
         voiceBefore = look.getString("voice", null)
+        talkBefore = look.getString("talk", null)
+        look.edit().remove("talk").commit()
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
         enabled = shell("settings get secure enabled_accessibility_services")
@@ -190,7 +197,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::goOn, owner::voiceSaid, owner::silent) }
+                init { signedIn.add(null); turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::goOn, owner::voiceSaid, owner::silent) }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<String>()
                 private fun utter(text: String) {
@@ -244,7 +251,7 @@ class ConversationTest {
                 override fun stop() {}
                 override fun shutdown() {}
             } },
-            plan = { _, briefing, role -> fake("", "", role.model, briefing, role) }, chat = ::fake,
+            plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
             phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { _, _ -> oldTalk })
         start()
     }
@@ -269,6 +276,7 @@ class ConversationTest {
 
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private var voiceBefore: String? = null
+    private var talkBefore: String? = null
     private var begun = false
 
     @After fun end() {
@@ -276,7 +284,7 @@ class ConversationTest {
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
-        look.edit().putString("voice", voiceBefore).commit()
+        look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
@@ -778,6 +786,73 @@ class ConversationTest {
         say("what time is it")
         hears("It is ten.")
         assertTrue(asked.last(), "> Halo: Because blue light scatters the most." in asked.last())
+    }
+
+    /** Ends the session and starts another one with these providers. */
+    private fun restart(brain: Provider, voice: Provider, talk: Provider) {
+        driver.runOnMainSync { SkydiveForeground.active!!.end() }
+        over()
+        Look(context).run { this.brain = brain; this.voice = voice; this.talk = talk }
+        said.clear()
+        signedIn.clear()
+        for (side in listOf(phoneSide, talkSide)) { side.asked.clear(); side.provider = null }
+        start()
+    }
+
+    /** One phone request and one question for each combination. A picture for the conversation side would fail in [fake]. */
+    @Test fun everyCombinationAsksTheProvidersThatWereChosen() {
+        questionsAreTalk()
+        for (brain in Provider.entries) for (voice in Provider.entries) for (talk in Provider.entries) {
+            val names = "$brain $voice $talk"
+            restart(brain, voice, talk)
+            fun speak(text: String) = if (voice == Provider.CHATGPT) user(text) else say(text)
+            next("reply" to """{"text":"It is ten."}""")
+            speak("tell me the time")
+            hears("It is ten.")
+            // The phone's own voice hands everything to the phone side first.
+            if (voice == Provider.SELF) next("discuss" to "{}")
+            talks("Warm.")
+            speak("What is Rome like?")
+            hears("Warm.")
+            assertEquals(names, brain to talk, phoneSide.provider to talkSide.provider)
+            assertEquals(names, 1, talkSide.asked.size)
+            val uses = buildSet<Role?> {
+                if (brain == Provider.CHATGPT) add(Role.PHONE)
+                if (talk == Provider.CHATGPT) add(Role.TALK)
+                if (voice == Provider.CHATGPT) { add(null); add(Role.SORT) }
+            }
+            assertEquals(names, uses, signedIn.toSet())
+        }
+    }
+
+    /** ChatLogin.access goes only to the plan's side and to ChatGPT's voice, and neither may be made here. The sign-in that is there can't be read. */
+    @Test fun threeSelfHostedChoicesNeverUseTheSignIn() {
+        val account = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+        assumeTrue(!account.contains("session"))
+        try {
+            account.edit().putString("session", "test-only").commit()
+            restart(Provider.SELF, Provider.SELF, Provider.SELF)
+            assertFalse(Look(context).chatGpt)
+            next("discuss" to "{}")
+            talks("Because blue light scatters the most.")
+            say("why is the sky blue")
+            hears("Because blue light scatters the most.")
+            assertEquals(Provider.SELF to Provider.SELF, phoneSide.provider to talkSide.provider)
+            assertTrue("$signedIn", signedIn.isEmpty())
+            assertEquals("test-only", account.getString("session", null))
+        } finally { account.edit().remove("session").commit() }
+    }
+
+    /** Only the question needs ChatGPT, so only the question fails, and the user hears what to do about it. */
+    @Test fun aSignInThatIsRefusedStopsOnlyTheQuestions() {
+        restart(Provider.SELF, Provider.SELF, Provider.CHATGPT)
+        next("discuss" to "{}")
+        talkSide.answers.add { throw ServerChat.Refused(401) }
+        say("why is the sky blue")
+        hears(Phrases.planFailed(401).english)
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
     }
 
     /** Nothing that the conversation side writes can become a request. */

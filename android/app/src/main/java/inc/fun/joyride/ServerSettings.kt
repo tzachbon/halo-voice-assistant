@@ -8,13 +8,16 @@ import java.net.URI
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-/** One of the user's own OpenAI-compatible servers. Off until the user turns it on. */
+/** One of the user's own OpenAI-compatible servers. */
 internal class ServerSettings(context: Context, name: String = ANSWERS) {
     val store: SharedPreferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val vault = Vault("halo.$name")
 
+    /** Whether it can be asked, also when it only answers questions. */
+    val ready get() = address.isNotEmpty() && model.isNotEmpty()
+    /** Whether it sees the screen, or reads aloud. Off until the user turns it on. */
     var enabled: Boolean
-        get() = store.getBoolean("enabled", false) && address.isNotEmpty() && model.isNotEmpty()
+        get() = store.getBoolean("enabled", false) && ready
         set(value) = store.edit().putBoolean("enabled", value).apply()
     val address get() = store.getString("address", null).orEmpty()
     val model get() = store.getString("model", null).orEmpty()

@@ -10,7 +10,7 @@ Halo is a modified copy of [Joyride](https://github.com/fundotinc/joyride), itse
 
 You need all of these:
 
-- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need no sign-in.
+- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, who listens and talks, and who answers your questions: **ChatGPT** or **self-hosted**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need no sign-in.
 - **Android 13 or later** on an ARM phone, 32-bit or 64-bit.
 - **To be fine with an experiment.** Halo has been tried on one phone so far. It can misunderstand you or tap the wrong thing. OpenAI doesn't document the ways Halo uses a ChatGPT plan, so it can change or block them at any time.
 
@@ -21,7 +21,7 @@ Read this before you install. What goes where depends on your [providers](#provi
 | | Gets |
 |---|---|
 | **Vision and intelligence** | What you ask for as text (ChatGPT's voice can answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, what was said in the session, and what Halo says itself, such as matching contact names |
-| **Questions and longer talks** | Your question as text, what was said in the session, which can mention what is on your screen, Halo's memory and the facts about your day, but no picture. This is ChatGPT if you chose it for vision and intelligence or for the voice. Otherwise it is your own server |
+| **Conversation** | Your questions as text, what you and Halo said in the session, which can mention contacts and what is on your screen, Halo's memory and the facts about your day, but no picture |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, and everything Halo says, including names, messages and answers about your screen. A small ChatGPT model also gets each sentence of yours as text, with the request that Halo works on and the two lines said before it, to tell whether it is work for Halo |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 
@@ -95,20 +95,28 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 
 ## Providers
 
-Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** twice. You can mix them. A change counts from the next session, and Halo can't make it for you.
+Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** three times. You can mix them. A change counts from the next session, and Halo can't make it for you.
 
-| Vision and intelligence | Voice | You need |
-|---|---|---|
-| ChatGPT | ChatGPT | The ChatGPT sign-in |
-| Self-hosted | ChatGPT | The sign-in and your server |
-| ChatGPT | Self-hosted | The sign-in. A voice server is optional |
-| Self-hosted | Self-hosted | Your server. A voice server is optional |
+- **Vision and intelligence** sees your screen and does the work.
+- **Voice** listens and talks to you.
+- **Conversation** answers your questions. It gets no picture of your screen.
 
-Questions and longer talks go to ChatGPT when you chose it for at least one of the two, otherwise to your own server.
+| Vision and intelligence | Voice | Conversation | You need |
+|---|---|---|---|
+| ChatGPT | ChatGPT | ChatGPT | The ChatGPT sign-in |
+| ChatGPT | ChatGPT | Self-hosted | The sign-in and your server |
+| ChatGPT | Self-hosted | ChatGPT | The sign-in. A voice server is optional |
+| ChatGPT | Self-hosted | Self-hosted | The sign-in and your server. A voice server is optional |
+| Self-hosted | ChatGPT | ChatGPT | The sign-in and your server |
+| Self-hosted | ChatGPT | Self-hosted | The sign-in and your server |
+| Self-hosted | Self-hosted | ChatGPT | The sign-in and your server. A voice server is optional |
+| Self-hosted | Self-hosted | Self-hosted | Your server. A voice server is optional |
+
+Until you choose it, Conversation is ChatGPT if one of the other two is, otherwise your own server. After an update from a version without this choice, Halo keeps that value until you change it. ChatGPT's voice always answers small talk and simple questions itself, and with a self-hosted voice, what you say goes to your provider for vision and intelligence first, also a question.
 
 **ChatGPT** uses your plan and its limits, not an API key. As the voice, it listens and talks at the same time, so you can interrupt Halo. OpenAI doesn't list Hebrew for it.
 
-**Your own server** needs an OpenAI-compatible `/chat/completions` API and a model that accepts pictures and tools. Enter its `https` address, such as `https://example.com/v1`, and your API key. **Check and choose a model** reads the names from the server. Pictures of your screen go there, so use one you trust. Requests may cost money there. Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
+**Your own server** needs an OpenAI-compatible `/chat/completions` API and a model that accepts tools. For vision and intelligence, the model has to accept pictures too. Vision and intelligence and Conversation use the same server and model. Enter its `https` address, such as `https://example.com/v1`, and your API key. **Check and choose a model** reads the names from the server. It gets what the [table above](#what-it-shares) says for each of your choices, so use one you trust. Requests may cost money there. Halo doesn't ask for Android 17's local network permission, so a server on your home network may not connect there.
 
 **A self-hosted voice** means your phone listens. A voice server can read English instead of the phone, for example [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). Any server with OpenAI's `/audio/speech` works, if it can answer with `pcm`: 24 kHz, 16-bit, mono. The phone reads other languages, such as Hebrew, and everything when the server can't be reached. You can't interrupt this voice by talking.
 

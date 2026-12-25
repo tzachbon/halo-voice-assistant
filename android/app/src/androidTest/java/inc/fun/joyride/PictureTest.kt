@@ -97,6 +97,8 @@ class PictureTest {
         val setup = context.getSharedPreferences("setup", android.content.Context.MODE_PRIVATE)
         val account = context.getSharedPreferences("account", android.content.Context.MODE_PRIVATE)
         org.junit.Assume.assumeFalse(account.contains("session"))
+        val look = context.getSharedPreferences("look", 0)
+        val talk = look.getString("talk", null)
         try {
             setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).commit()
             account.edit().putString("session", "test-only").commit()
@@ -117,6 +119,8 @@ class PictureTest {
         } finally {
             account.edit().remove("session").commit()
             setup.edit().clear().commit()
+            // A finished setup stores who answers questions.
+            look.edit().putString("talk", talk).commit()
         }
     }
 

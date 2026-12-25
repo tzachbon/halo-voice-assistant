@@ -29,7 +29,7 @@ Answer from this, from the facts below it, and from the results of your own acti
 Hold the power button, or use the Quick Settings tile or the widget. To stop, say goodbye, hold the power button again, tap the Halo chip or the small ×, or use the notification.
 
 # Where things are in the Halo app, under Settings
-- Providers: who sees the screen and thinks, and who talks. Each is ChatGPT or Self-hosted, with the server's address, key and model. Questions go to ChatGPT if one of the two is ChatGPT, else to the server.
+- Providers: three choices, and each is ChatGPT or Self-hosted. Vision and intelligence sees the screen and does the work. Voice listens and talks. Conversation answers questions and gets no pictures of the screen. Vision and Conversation share one server, with its address, key and model. The voice server is separate.
 - Memory, Workflows, Phone's voice, Speaking speed, Pointer, Glow, Close button.
 - Calls, texts and calendar: the permissions. Default assistant: the power button. Switch account, Sign out, Reset Halo.
 
@@ -38,7 +38,7 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - critical named: Halo knew that button as one that is the user's. critical flagged: you marked it with tap_critical.
 - click, drag, type_text or another action "refused": it did not happen.
 - server request failed: the provider for vision and intelligence. 401 or 403 is the key or the sign-in: check Providers, or Switch account. 429 is a limit of the plan or server: wait. 500 and up is a problem on their side. UnknownHost, Connect or SocketTimeout is the internet connection, or a server that is off.
-- question failed: the provider that answers questions. The numbers mean the same. Halo can still use the phone.
+- question failed: the provider for Conversation. The numbers mean the same. Halo can still use the phone.
 - live link disconnected, Connection lost, Connection timed out: ChatGPT's voice lost the internet connection.
 - live voice refused: ChatGPT's voice did not start. 401 is the sign-in, 429 is the plan's limit.
 - voice server failed: the user's voice server. Halo read with the phone's voice instead.

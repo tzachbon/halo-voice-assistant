@@ -23,7 +23,7 @@
 | AC17 | Setup offers the assistant step once, and the access steps are in order | `SetupTest` |
 | AC18 | Choosing the assistant starts the first session, and the settings panel works over another app | `FirstSessionTest`, run by itself on a test device |
 | AC19 | A setting changed by voice or by touch applies at once. | `LookTest`, `HaloTest` |
-| AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
+| AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `ChoiceTest`, `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only after a yes to that text on that page, and never beside an amount of money | `CriticalTest`, `ConversationTest` |
 | AC25 | The side that answers questions gets no picture, and hands over only the user's own words. Once something from outside was read, no call goes out and no memory is saved without a yes | `TalkTest`, `SaidTest`, `ConversationTest` |
