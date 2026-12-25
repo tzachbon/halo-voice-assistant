@@ -31,6 +31,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
     /** What came of it, and why. */
     private val input: suspend (method: String, seen: ServerModel.Picture, aimed: Boolean, last: Last, fill: JSONObject.() -> Unit) -> Pair<String, String>) {
 
+    /** What the last tap pressed, and the list it was in. */
+    private var pressed: Pair<Item, ScreenList>? = null
+
     /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw. */
     suspend fun run(plan: JSONArray?, seen: ServerModel.Picture?): Pair<String, String> {
         val steps = try { read(plan, seen?.list) } catch (e: IllegalArgumentException) { return "failed, ${e.message}" to "" }
@@ -74,7 +77,10 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                     if (first == null) first = thing to list
                     if (!thing.enabled) { no(DISABLED); continue }
                     if (step.scrolls) {
-                        if ((if (step.act == DOWN) "scrolls down" else "scrolls up") !in thing.state) { never("the end of the list"); continue }
+                        if ((if (step.act == DOWN) "scrolls down" else "scrolls up") !in thing.state) {
+                            never(if ("scrolls" in thing.state) "the end of the list" else "Halo can't tell whether this list scrolls that way, so swipe")
+                            continue
+                        }
                         act(picture, "drag", swipe(thing.spot, list))
                     } else if (step.act == TYPE && list.only(ScreenList.FIELD, FOCUSED) === thing) act(picture, "type_text", JSONObject().put("text", step.text))
                     else {
@@ -83,6 +89,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                         focusing = step.act == TYPE
                         val (x, y) = list.point(thing.spot)
                         act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(picture.texts, x, y)).put("critical", step.critical))
+                            .also { if (it.first == DONE) pressed = thing to list }
                     }
                 }
                 if (outcome == DONE && focusing) {
@@ -166,7 +173,10 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val button = glance.buttons.first()
             if (if (thing.role == ScreenList.FIELD) button != null else button == null || button.window != now.window || button.label != thing.label ||
                     button.spot.run { Spot(left, top, right, bottom) } != thing.spot) return no(COVERED)
-            if (confirms(thing.label) && (seen?.list == null || !now.seen(seen.list, SystemClock.uptimeMillis() - seen.at))) return never("look at this page first")
+            if (!confirms(thing.label)) return true
+            val known = seen?.list ?: return never("you got no list of this page, so tap that by its point")
+            // The same button again can mean that the next page is still loading.
+            if (!now.seen(known, SystemClock.uptimeMillis() - seen.at) || pressed?.let { (old, from) -> now.again(old, from) === thing } == true) return never("look at this page first")
             return true
         }
 

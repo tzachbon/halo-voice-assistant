@@ -51,13 +51,17 @@ internal class ScreenList(val window: Int, items: List<Item>, private val words:
     init {
         val twins = all.groupingBy { it.role to plain(it.label) }.eachCount()
         val free = all.filterNot { covered(it.spot.x, it.spot.y) }
+        fun twin(item: Item) = twins.getValue(item.role to plain(item.label)) > 1
+        // Equal things can stand beside equal texts too.
+        val places = free.map { item -> (if (twin(item)) beside(item) else null)?.let { Triple(item.role, plain(item.label), it) } }
+        val same = places.groupingBy { it }.eachCount()
         val lines = free.mapIndexed { i, item ->
             val name = name(item.label)
-            val twin = twins.getValue(item.role to plain(item.label)) > 1
+            val twin = twin(item)
             listOfNotNull("${i + 1} ${item.role}", quoted(name).takeIf { name.isNotEmpty() },
+                places[i]?.takeIf { name.isNotEmpty() }?.let { "beside ${quoted(it.third)}" },
                 // A single list needs no place.
-                point(item.spot).let { (x, y) -> "at $x,$y" }.takeIf { name.isEmpty() && (item.role != LIST || twin) },
-                (if (name.isNotEmpty() && twin) beside(item) else null)?.let { "beside ${quoted(it)}" },
+                point(item.spot).let { (x, y) -> "at $x,$y" }.takeIf { if (name.isEmpty()) item.role != LIST || twin else twin && (places[i] == null || same.getValue(places[i]) > 1) },
                 item.state.ifEmpty { null }).joinToString(" ")
         }
         fun page(count: Int) = (listOf(HEAD) + lines.take(count) + listOfNotNull(MORE.takeIf { count < lines.size })).joinToString("\n")

@@ -19,8 +19,8 @@ class AboutHaloTest {
 
     @Test fun onlyWhatExplainsAProblemIsKeptFromTheLog() {
         val lines = listOf("live turn.delta", "live link disconnected", "voice begins", "voice ended 633 ms ago", "asking", "answered tap type_text", "click done in 74 ms", "type_text refused in 10 ms",
-            "type_text failed, because no text field was ready", "live voice refused: 429", "speaking", "Session ended \u00b7 3 pictures").map { "12-24 18:33:33.598 $it" }
-        assertEquals(listOf("live link disconnected", "answered tap type_text", "type_text refused in 10 ms", "type_text failed, because no text field was ready", "live voice refused: 429", "Session ended \u00b7 3 pictures"),
+            "type_text failed, because no text field was ready", "live voice refused: 429", "speaking", "list 12 things, 480 characters, 35 ms", "list allowed, 40 ms", "no list: protected, 1000 ms", "Session ended \u00b7 3 pictures").map { "12-24 18:33:33.598 $it" }
+        assertEquals(listOf("live link disconnected", "answered tap type_text", "type_text refused in 10 ms", "type_text failed, because no text field was ready", "live voice refused: 429", "no list: protected, 1000 ms", "Session ended \u00b7 3 pictures"),
             Diary.problems(lines, 60).map { it.drop(19) })
         assertEquals(1, Diary.problems(lines, 1).size)
     }

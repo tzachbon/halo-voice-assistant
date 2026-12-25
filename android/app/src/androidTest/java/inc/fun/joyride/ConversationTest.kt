@@ -1849,6 +1849,61 @@ class ConversationTest {
         assertEquals(listOf("Continue"), pressed.toList())
     }
 
+    /** The next page can still be loading. */
+    @Test fun aContinueThatChangedNothingIsNotPressedTwice() {
+        fill { words("Keep the light on?"); button("Continue") }
+        assertEquals("skipped at step 2 of 2: $unseen", plan { listOf(find("Continue"), find("Continue")) })
+        assertEquals(listOf("Continue"), pressed.toList())
+    }
+
+    @Test fun anOkWithoutAListNeedsAPoint() {
+        fill { button("OK") }
+        val window = (page.context as MainActivity).window
+        onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        try {
+            assertEquals("skipped at step 1 of 1: you got no list of this page, so tap that by its point", plan { listOf(find("OK")) })
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
+    }
+
+    /** The user opened something else while the model was thinking. */
+    @Test fun stepsForAnotherWindowDoNothing() {
+        for (step in listOf(find("Open"), """{"do":"type","text":"zebra"}""", """{"do":"back"}""")) {
+            fill { button("Open"); field("Note") }
+            onMain { page.all().filterIsInstance<EditText>().single().requestFocus() }
+            val request = go({
+                driver.runOnMainSync { SkydiveForeground.active!!.appeared(-7, context.packageName, SystemClock.uptimeMillis() + 1) }
+                listOf(steps(step))
+            })
+            assertEquals("skipped", result(request))
+            waitFor("a new request") { asked.size == request + 1 }
+            assertTrue("$pressed", pressed.isEmpty())
+            assertEquals(listOf(""), typed())
+            driver.runOnMainSync { assertTrue(page.isShown) }
+        }
+    }
+
+    /** The app that was open is still in front for a moment. */
+    @Test fun stepsAfterOpeningAnAppAreForThatApp() {
+        fill { button("Marzipan") }
+        val request = go({ listOf("open_app" to """{"name":"Settings"}""", steps(find("Marzipan"))) })
+        val result = result(request, 1)
+        assertTrue(result, result.startsWith("skipped"))
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun backClosesWhatAStepOpened() {
+        lateinit var box: android.app.Dialog
+        fill {
+            button("Open") {
+                box = android.app.Dialog(page.context).apply { setContentView(Button(context).apply { text = "Inside"; counts() }); show() }
+            }
+        }
+        assertEquals("done", plan { listOf(find("Open"), find("Inside"), """{"do":"back"}""") })
+        assertEquals(listOf("Open", "Inside"), pressed.toList())
+        driver.runOnMainSync { assertFalse(box.isShowing) }
+    }
+
     @Test fun aQuestionThatChangesDuringAnyReadingIsUnseen() {
         lateinit var question: android.widget.TextView
         fill {
@@ -2155,6 +2210,10 @@ class ConversationTest {
         rest()
         onMain { list.scrollTo(0, 100_000) }
         assertEquals("skipped at step 1 of 1: the end of the list", plan { listOf(item("list", act = "scroll_down")) })
+        rest()
+        val end = list.scrollY
+        assertEquals("done", plan { listOf(item("list", act = "scroll_up")) })
+        assertTrue("$end, then ${list.scrollY}", list.scrollY < end)
         assertTrue("$pressed", pressed.isEmpty())
     }
 

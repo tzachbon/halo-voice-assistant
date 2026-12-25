@@ -45,6 +45,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
         private const val ACTION_MS = 5_000L
+        private const val UNHEARD_MS = 10_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
     }
@@ -315,6 +316,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
+            left = null
             var over = false
             var dropped = false
             var said = false
@@ -377,6 +379,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     // Why the last action did not run, in one of Halo's own sentences. It is logged, so it never holds anything from the screen.
     private var why = ""
+    // The window that was in front when this answer opened an app.
+    private var left: Int? = null
     private fun String.since(reason: String) = also { why = reason }
 
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
@@ -413,6 +417,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // Halo has already said why when nothing opened.
             "open_app" -> {
                 moves++
+                left = ax.target()?.id
                 if (run(command("open", "name"))) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { at(seen!!, a) }
@@ -434,12 +439,20 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
             "steps" -> {
+                if (seen == null) return "failed".since(BLIND)
+                owner.observe()
+                // The app that was open stays in front for a moment, and it can have a button with the same name.
+                if (left != null && withTimeoutOrNull(OPENING_MS) { while (ax.target()?.id.let { it == null || it == left }) delay(BETWEEN_MS) } == null)
+                    return "skipped".since("the app was still opening")
+                // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
+                if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 val (outcome, reason) = Steps(owner, ax, BETWEEN_MS, { spoke }, { picture(acted = true, send = false) }) { method, now, aimed, last, fill ->
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
                 }.run(a.optJSONArray("steps"), seen)
                 // What the user says now can end the request, so no new one starts meanwhile.
-                while (spoke) delay(BETWEEN_MS)
+                // Sometimes nothing comes of a sound.
+                withTimeoutOrNull(UNHEARD_MS) { while (spoke) delay(BETWEEN_MS) }
                 // Every other reason is in the outcome, which can hold a name from the screen. This one is logged.
                 outcome.since(reason)
             }

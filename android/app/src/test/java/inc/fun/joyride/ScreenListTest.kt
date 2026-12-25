@@ -81,10 +81,14 @@ class ScreenListTest {
         val words = listOf(word("Milk", 5), word("Done", 0, x = 200), word("Eggs\n\"L\"", 105), word("Done", 100, x = 200), word("Bread", 205))
         assertEquals(listOf("1 button \"Done\" beside \"Milk\"", "2 button \"DONE\" beside \"Eggs \\\"L\\\"\" disabled", "3 button \"Open\"", "4 switch \"Done\" off"),
             lines(item("button", "Done", 0), item("button", "DONE ", 100, "disabled"), item("button", "Open", 200), item("switch", "Done", 300, "off"), words = words))
-        // Nothing stands there, or only what belongs to a box with a password field.
-        assertEquals(listOf("1 button \"Done\"", "2 button \"Done\""), lines(item("button", "Done", 0), item("button", "Done", 100), words = listOf(word("Otter", 0, sent = false))))
+        // Nothing stands there, or only what belongs to a box with a password field. Then the place tells them apart.
+        val apart = listOf("1 button \"Done\" at 125,10", "2 button \"Done\" at 125,60")
+        assertEquals(apart, lines(item("button", "Done", 0), item("button", "Done", 100), words = listOf(word("Otter", 0, sent = false))))
         // Or only the same name again.
-        assertEquals(listOf("1 button \"Done\"", "2 button \"Done\""), lines(item("button", "Done", 0), item("button", "Done", 100), words = listOf(word("Done", 100, x = 400))))
+        assertEquals(apart, lines(item("button", "Done", 0), item("button", "Done", 100), words = listOf(word("Done", 100, x = 400))))
+        // Or the same text beside both.
+        assertEquals(listOf("1 button \"Done\" beside \"Milk\" at 125,10", "2 button \"Done\" beside \"Milk\" at 125,60 off"),
+            lines(item("button", "Done", 0), item("button", "Done", 100, "off"), words = listOf(word("Milk", 0), word("Milk", 100))))
         // The nearest text says more than the name of the whole page.
         val page = Word(Spot(0, 0, 900, 900), "Shopping", true)
         assertEquals(listOf("1 button \"Done\" beside \"Shopping\"", "2 button \"Done\" beside \"Eggs\""),
