@@ -419,14 +419,21 @@ class SpokenActionsTest {
         checks.single().second(true)
         assertEquals(listOf("say one"), log)
         careful.talking(false)
+        // Those words came after that answer, so the watch is asked once more.
+        assertEquals(listOf("say one"), log)
+        assertEquals(2, checks.size)
+        checks.last().second(true)
         assertEquals("did one", log.last())
     }
 
     /** The watch was asked, and then Halo's voice went on. The answer from before says nothing about the new time to cancel. */
     @Test fun moreWordsMakeTheLastCheckStartAgain() {
-        announced()
-        val old = checks.last()
+        careful.add("a", line("one")) { log.add("did one") }
+        val more = told
         read()
+        advance(SpokenActions.CANCEL_MS)
+        val old = checks.single()
+        more(true)
         assertFalse(old.first())
         old.second(true)
         assertEquals(listOf("say one"), log)
