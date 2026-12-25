@@ -95,6 +95,11 @@ internal class LiveTurns(
         private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2010}-\\x{2014}\\x{2212}]\\s?\\p{Sc}?\\s?[.,]?\\d")
         /** Whether a voice could leave something out of [text] that changes what it means. */
         fun silent(text: String) = unsaid.containsMatchIn(text) || minus.containsMatchIn(text)
+        /** Whether the user has to see the question [line] about [text], because a voice can leave some of it out. All of "?" can stay unsaid. */
+        fun seen(line: String, text: String) = silent(line) || text.isNotBlank() && Names.words(text).isEmpty()
+
+        /** Whether [text] can be the name of a chat: a voice says something for it, or the question about it needs a tap. */
+        fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text)
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
@@ -185,6 +190,8 @@ internal class LiveTurns(
     var simple: (String) -> Boolean = { false }
     /** The voice model asked the user something in its own words, so what comes next can be the answer. */
     var asked: () -> Unit = {}
+    /** The user begins a sentence. Once for each, unlike [talks]. */
+    var begins: () -> Unit = {}
     // Whether the user has said anything yet. What the voice model asks before that is its greeting.
     private var greeted = false
 
@@ -260,7 +267,7 @@ internal class LiveTurns(
         said.close(Said.Who.HALO, mine.id, if (mine.unheard) "" else mine.words.toString())
     }
 
-    private fun begins(turn: JSONObject) {
+    private fun voices(turn: JSONObject) {
         val id = turn.optString("id")
         talk?.let { if (it.id.isNotEmpty() && it.id != id) lose(it) }
         // It repeats the words that came before it.
@@ -291,9 +298,9 @@ internal class LiveTurns(
         if (quiet) { held.add { read(line, told) }; return }
         last = null
         if (told != null) {
-            val before = reading
+            val old = reading
             val mine = Reading(line, told).also { reading = it }
-            before?.told?.invoke(false)
+            old?.told?.invoke(false)
             later(8_000L + line.length * 100L) { finish(mine, mine.open) }
         }
         // Without an order it takes the line for something the user said, and says nothing before the user has spoken.
@@ -318,9 +325,13 @@ internal class LiveTurns(
         if ('?' in text && greeted && !quiet) asked()
         val mine = reading ?: return last?.let {
             it.said += text
-            if (!it.holds(kind != "text")) { last = null; it.told(false) }
+            if (!it.holds(kind != "text")) {
+                // A question is closed now. News can go on, and the time to cancel it begins after its last word.
+                if (it.question) last = null
+                it.told(false)
+            }
             // Only a question stays open after its sentence.
-            else if (kind == "turn.done" && !it.line.endsWith("?")) last = null
+            if (kind == "turn.done" && last === it && !it.question) last = null
         } ?: Unit
         if (kind == "text") {
             mine.said += text
@@ -363,6 +374,7 @@ internal class LiveTurns(
         when (event.optString("type")) {
             "input_transcript.added" -> if (word == null && unfinished == null) {
                 val mine = StringBuilder(event.words).also { word = it }
+                begins()
                 talks(true)
                 later(LOST_MS) { if (word === mine) { word = null; if (goOn(mine.toString())) expect(); talks(false) } }
             } else unfinished?.let { it.heard.append(event.words); wait(it) } ?: word?.append(event.words)
@@ -372,7 +384,7 @@ internal class LiveTurns(
                 val lost = unfinished
                 now = Sentence(stamp(id))
                 greeted = true
-                if (word == null) talks(true)
+                if (word == null) { begins(); talks(true) }
                 word = null
                 said.open(Said.Who.YOU, id)
                 now!!.let { it.heard.append(event.getJSONObject("turn").optString("transcript")); wait(it) }
@@ -380,7 +392,7 @@ internal class LiveTurns(
                 lost?.turn?.leave?.invoke()
                 // It stops talking when the user does.
                 reading?.let { if (it.cut) finish(it, false) else it.turn++ }
-            } else event.optJSONObject("turn")?.let(::begins)
+            } else event.optJSONObject("turn")?.let(::voices)
             "turn.done" -> event.optJSONObject("turn")?.let {
                 if (it.optString("role") == "user") {
                     if (it.optString("id") in gone) return
@@ -393,7 +405,7 @@ internal class LiveTurns(
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
                     if (open() == null) last = null
-                    // Nothing may run while the user is already saying the next thing.
+                    // The user can already be saying the next sentence, and that can be a "no". Halo let go of it with this one, so that has to hold again.
                     talks(word != null || mine == null && unfinished != null)
                 } else ends(it)
             }

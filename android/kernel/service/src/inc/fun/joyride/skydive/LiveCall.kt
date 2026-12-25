@@ -97,6 +97,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
     }.also {
         it.simple = { text -> owner.instant(text) != null }
         it.asked = { owner.asked("?") }
+        it.begins = owner::begins
     }
 
     private fun send(event: JSONObject) {
@@ -230,8 +231,10 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         update()
     }
     override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
+        var was: Boolean? = null
         turns.read(line, told?.let { { ok ->
-            Diary.note(if (ok) "read aloud" else "not read as written")
+            if (ok != was) Diary.note(if (ok) "read aloud" else "not read as written")
+            was = ok
             it(ok)
         } })
         return true
