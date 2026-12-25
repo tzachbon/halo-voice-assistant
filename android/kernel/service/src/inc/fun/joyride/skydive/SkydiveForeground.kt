@@ -144,8 +144,9 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
-    /** The phone was locked, unlocked, or its screen went off or on. Only for a session from a watch. */
+    /** The phone may have been locked, unlocked, or its screen gone off or on. Android doesn't announce every unlock, so this also runs whenever it matters. */
     private fun look() {
+        if (wrist == null) return
         val now = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked || !getSystemService(PowerManager::class.java)!!.isInteractive
         if (active !== this || now == away) return
         away = now
@@ -390,6 +391,7 @@ class SkydiveForeground : android.app.Service() {
         agreed = ""
         talked++
         talking = true
+        look()
         bornAway = away
         quiet.stir(SystemClock.uptimeMillis())
         spoken.talking(true)
@@ -981,6 +983,7 @@ class SkydiveForeground : android.app.Service() {
 
     fun observe() {
         if (active !== this) return
+        look()
         val bounds = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val resized = bounds != screen
         val next = runCatching { ax.target() }.getOrNull()
