@@ -140,6 +140,9 @@ class ConversationTest {
         begun = true
         voiceBefore = look.getString("voice", null)
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
+        // Halo goes on in the language it heard last, and that can be the Hebrew of the test before.
+        languageBefore = spoken.getString("language", null)
+        spoken.edit().putString("language", "en").commit()
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
         enabled = shell("settings get secure enabled_accessibility_services")
@@ -211,6 +214,8 @@ class ConversationTest {
     }
 
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+    private val spoken get() = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    private var languageBefore: String? = null
     private var voiceBefore: String? = null
     private var sendBefore: Set<String>? = null
     private var begun = false
@@ -221,6 +226,7 @@ class ConversationTest {
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
         look.edit().putString("voice", voiceBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
+        spoken.edit().putString("language", languageBefore).commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
