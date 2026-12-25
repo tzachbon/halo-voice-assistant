@@ -174,7 +174,7 @@ final class FlightDriver:@unchecked Sendable {
             guard !stopped,let context,let device=link.device,let raw=flight_screen_elements(context,device,budget) else {return nil}
             defer {rr_string_free(raw)}
             let n=strnlen(raw,524_289)
-            guard n>0,n<=524_288 else {return nil}
+            guard n>0,n<=524_288 else {return .failed("too-long")}
             return ScreenReading.decode(Data(bytes:raw,count:n))
         }
     }

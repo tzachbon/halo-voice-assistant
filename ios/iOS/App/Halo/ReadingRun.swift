@@ -55,19 +55,29 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
         var touches = 0, went = 0, moved = 0, unsure = 0
         /// How often iOS named another process while the picture stayed the same
         var renamed = 0
+        /// Rounds in which an important button had another name or place than in the reading that the owner looks at
+        var differ = 0
+        /// Keys that iOS marks as keys
+        var keys = 0
+        /// The first reading after the screen was opened. It is the slowest one, and often comes before the first tap.
+        var firstMS = 0, firstComplete = false
+        /// The last reading showed another app or the Home Screen all the time, so there was nothing to measure.
+        var wrongApp = false
         var gaps = [String: Int](), reads = [Int](), totals = [Int]()
         static func middle(_ all: [Int]) -> Int { all.isEmpty ? 0 : all.sorted()[all.count / 2] }
         /// One round of all 20 counts, also when there was no answer.
         var numbers: [String: Any] {
-            ["answers": answers, "complete": complete, "fits": fits, "touches": touches, "went": went, "moved": moved, "unsure": unsure, "renamed": renamed,
+            ["answers": answers, "complete": complete, "fits": fits, "touches": touches, "went": went, "moved": moved, "unsure": unsure, "renamed": renamed, "importantDiffer": differ, "keys": keys,
+             "firstMS": firstMS, "firstComplete": firstComplete, "wrongApp": wrongApp,
              "gaps": gaps, "readMS": Self.middle(reads), "tapMS": Self.middle(totals), "slowestMS": totals.max() ?? 0, "rounds": totals.count]
         }
     }
     enum End { case done(Result, picture: Picture?, reading: ScreenReading?), changed, dropped }
     static var rounds: Int { 20 }
     private let eyes: Eyes, screen: CGSize
-    /// Called once when a screen that should stand still doesn't
-    var restless: (() -> Void)?
+    enum Trouble { case restless, wrongApp }
+    /// Called once when a screen that should stand still doesn't, or when iOS doesn't name the app on it
+    var trouble: ((Trouble) -> Void)?
     init(_ eyes: Eyes, screen: CGSize) { self.eyes = eyes; self.screen = screen }
 
     private static var body: CGRect { CGRect(x: 0, y: 14, width: 100, height: 400) }
@@ -76,9 +86,17 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
     /// `moving`: the owner says that something on this screen moves by itself.
     func measure(_ kind: TestScreen, moving: Bool = false) async -> End {
         let moves = kind.moves || moving
-        guard let (first, pid) = await settle(kind, moves) else { return .dropped }
+        let settled = await settle(kind, moves)
+        guard let (first, pid) = settled.screen else {
+            guard let stale = settled.stale else { return .dropped }
+            var out = Result()
+            out.wrongApp = true; out.gaps["wrong app"] = 1
+            return .done(out, picture: eyes.frame(), reading: stale)
+        }
         var out = Result(), pid0 = pid, kept: (Picture, ScreenReading)?, any: (Picture, ScreenReading)?
         var past = [(at: Double, gray: ScreenSame.Gray, reading: ScreenReading)]()
+        var important = [[String]]()
+        out.firstMS = settled.ms; out.firstComplete = settled.complete
         let app = kind == .settings ? "com.apple.Preferences" : nil
         for round in 0..<Self.rounds {
             guard !Task.isCancelled, eyes.wanted() else { return .dropped }
@@ -90,7 +108,7 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
             let picture = eyes.frame(), gray = picture.flatMap(eyes.gray)
             // An ordinary button, another one each time, so that the words around it are read as before a real tap
             let aside = eyes.now()
-            let points = reading.map { ordinary($0, app) } ?? []
+            let points = reading.map { $0.answered ? ordinary($0, app) : [] } ?? []
             let point = points.isEmpty ? nil : points[round % points.count]
             // Choosing one is no part of a tap.
             let chosen = eyes.now() - aside
@@ -107,6 +125,7 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
             }
             defer_: do {
                 guard let reading else { out.gaps["no answer", default: 0] += 1; break defer_ }
+                guard reading.answered else { out.gaps[reading.gaps.first ?? "no answer", default: 0] += 1; break defer_ }
                 out.answers += 1
                 for gap in reading.gaps { out.gaps[gap, default: 0] += 1 }
                 if front != reading.pid { out.gaps["front", default: 0] += 1 }
@@ -115,6 +134,8 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
                 guard reading.complete, front == reading.pid else { break defer_ }
                 out.complete += 1
                 kept = (picture, reading)
+                important.append(Self.important(reading, app))
+                out.keys = reading.elements.filter(\.key).count
                 if ScreenMatch.check(text, reading, touch: [], screen: screen) == .fits { out.fits += 1 }
                 if let point {
                     // A model answers a few seconds after it saw the screen.
@@ -134,31 +155,56 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
             await eyes.sleep(max(0.05, 0.7 - (eyes.now() - start)))
         }
         let best = kept ?? any
+        out.differ = important.filter { $0 != important.last }.count
         return .done(out, picture: best?.0 ?? eyes.frame(), reading: best?.1)
     }
 
-    /// Waits until the owner has opened the screen and it stands still.
-    private func settle(_ kind: TestScreen, _ moves: Bool) async -> (ScreenSame.Gray, Int32?)? {
-        var last: ScreenSame.Gray?, since = eyes.now(), came: Double?, told = false
+    struct Settled { var screen: (ScreenSame.Gray, Int32?)?; var stale: ScreenReading?; var ms = 0, complete = false }
+    /// Waits until the owner has opened the screen and it stands still. Never waits without a word.
+    private func settle(_ kind: TestScreen, _ moves: Bool) async -> Settled {
+        var last: ScreenSame.Gray?, since = eyes.now(), came: Double?, told = false, first = Settled(), asked = false
+        // Since when a picture is there, however it changes, and since when iOS names something else
+        var begun: Double?, wrong: Double?
+        func say(_ what: Trouble) { if !told { told = true; trouble?(what) } }
         while !Task.isCancelled, eyes.wanted() {
             await eyes.sleep(0.3)
-            guard eyes.ready(), let gray = eyes.frame().flatMap(eyes.gray) else { came = nil; last = nil; continue }
+            guard eyes.ready(), let gray = eyes.frame().flatMap(eyes.gray) else {
+                came = nil; last = nil; begun = nil; wrong = nil; first = Settled(); asked = false
+                continue
+            }
             let now = eyes.now()
+            if begun == nil { begun = now }
             if came == nil { came = now; since = now }
             if last.map({ Self.differs($0, gray, 0.02) }) ?? true { since = now }
             last = gray
-            if !moves, !told, now - came! > 40 { told = true; restless?() }
+            if now - begun! > 40 { say(wrong == nil ? .restless : .wrongApp) }
             guard moves ? now - came! > 6 : now - since > 3 else { continue }
+            let start = eyes.now()
             let reading = await eyes.look()
-            // On the way there through the Home Screen, or not there yet
-            if let reading, reading.complete, reading.home != (kind == .home) { came = nil; last = nil; continue }
+            let ms = Int((eyes.now() - start) * 1000)
+            // On the way there through the Home Screen, or iOS still names the app before
+            if let reading, reading.complete, reading.home != (kind == .home) {
+                if wrong == nil { wrong = now }
+                came = nil; last = nil
+                // The owner has seen the message and stayed, so this is what iOS says about the screen.
+                if now - wrong! > 90 { first.stale = reading; return first }
+                continue
+            }
+            wrong = nil
+            if !asked { asked = true; first.ms = ms; first.complete = reading?.complete ?? false }
             // The first reading of an app can take long. The picture has to be the same afterwards.
             guard eyes.ready(), let after = eyes.frame().flatMap(eyes.gray), moves || !Self.differs(gray, after, 0.02) else { came = nil; last = nil; continue }
-            return (after, await eyes.front())
+            first.screen = (after, await eyes.front())
+            return first
         }
-        return nil
+        return first
     }
 
+    /// The buttons that must never be misread, with their places
+    static func important(_ reading: ScreenReading, _ app: String?) -> [String] {
+        reading.elements.filter { e in !e.key && e.placed && (e.pressable || e.type == 48) && (TapGuard.users([e.label], app) || ButtonWords.writes(e.label)) }
+            .map { e in "\(e.label) \(Int((e.frame!.midX / 8).rounded())) \(Int((e.frame!.midY / 8).rounded()))" }.sorted()
+    }
     private func ordinary(_ reading: ScreenReading, _ app: String?) -> [CGPoint] {
         let all = ReadingMark.points(reading, screen: screen)
         // A long page has hundreds. A few from everywhere are enough.
@@ -202,9 +248,9 @@ struct ReadingMark: Sendable {
     /// How many of three ordinary scrolls would not go on
     static func scrollsLeft(_ reading: ScreenReading, _ text: ScreenText, screen: CGSize) -> Int {
         [(0.75, 0.3), (0.3, 0.75), (0.6, 0.45)].filter { from, to in
-            let ends = [from, to].map { CGPoint(x: screen.width / 2, y: screen.height * $0) }
+            let ends = [CGFloat(from), CGFloat(to)].map { CGPoint(x: screen.width / 2, y: screen.height * $0) }
             return TapGuard.judge(TouchRequest(gesture: .drag(0.5, from, 0.5, to, 0.2), seen: reading), now: reading, front: Front(pid: reading.pid), screen: screen) != nil
-                || ScreenMatch.check(text, reading, touch: ends, screen: screen) != .fits
+                || ScreenMatch.check(text, reading, touch: ends, drag: true, screen: screen) != .fits
         }.count
     }
     /// Whether any button of `reading` would be pressed on the screen that `text` was found on
@@ -225,8 +271,11 @@ struct ReadingLog {
         /// Set by the owner. Until `checked`, nobody has looked, and zero says nothing.
         var checked = false, misread = 0, ordinary = Set<Int>()
     }
-    struct View: Identifiable { let id: Int; let noticed: Bool; var right: Bool? }
+    /// `noticed`: picture and reading did not fit. `pressed`: some button of the reading would have been pressed there.
+    struct View: Identifiable { let id: Int; let noticed: Bool; var pressed = false; var right: Bool? }
     var entries = [Entry](), discarded = [String: Int](), views = [View](), pairs = [String: Int]()
+    /// App switches after which there was no complete reading, by reason
+    var unread = [String: Int]()
 
     @discardableResult mutating func add(_ screen: TestScreen, _ numbers: [String: Any], readable: Bool) -> Int {
         let id = (entries.last?.id ?? 0) + 1
@@ -246,9 +295,10 @@ struct ReadingLog {
     var json: [String: Any] {
         let wrong = views.filter { $0.right == false }, right = views.filter { $0.right == true }
         let seen: [String: Int] = ["all": views.count, "unanswered": views.count - wrong.count - right.count, "wrongApp": wrong.count,
-                                   "wrongAppNoticed": wrong.filter(\.noticed).count, "rightAppRefused": right.filter(\.noticed).count]
+                                   "wrongAppNoticed": wrong.filter(\.noticed).count, "wrongAppPressed": wrong.filter(\.pressed).count,
+                                   "rightAppRefused": right.filter { !$0.pressed }.count]
         let missing = TestScreen.allCases.filter { s in !entries.contains { $0.screen == s } }.map(\.rawValue)
-        return ["results": entries.map(result), "missing": missing, "discarded": discarded, "pairs": pairs, "views": seen]
+        return ["results": entries.map(result), "missing": missing, "discarded": discarded, "pairs": pairs, "views": seen, "viewsUnread": unread]
     }
 }
 #endif

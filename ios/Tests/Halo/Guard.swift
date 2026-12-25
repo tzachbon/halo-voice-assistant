@@ -106,6 +106,9 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("scroll over buy buttons", judge(pull(200, 720, 200, 220), page((0..<6).map { el("Buy now", 9, 20, 200 + Double($0) * 100, 360, 50) })), pressed)
         check("swipe a mail", judge(pull(380, 330, 60, 330), page([row])), left)
         check("swipe pictures", judge(pull(380, 330, 60, 330), page([el("", 75, 20, 300, 200, 60)])), pressed)
+        let mirrored = { (g: Gesture) in TapGuard.judge(TouchRequest(gesture: g, seen: page([row])), now: page([row]), front: Front(pid: 10, rightToLeft: true), screen: screen) }
+        check("back from the right edge in Hebrew", mirrored(pull(398, 330, 20, 330)), pressed)
+        check("a mail from the left edge in Hebrew", mirrored(pull(2, 330, 380, 330)), left)
         check("back from the edge", judge(pull(2, 330, 380, 330), page([row])), pressed)
         // 9. Hold
         check("hold delete", judge(.hold(0.5, 0.9, 0.9), button("Delete")), left)
@@ -137,18 +140,33 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         let widget = page([el("Food", 44, 20, 100, 340, 160), ScreenElement("Order again", type: 9, parent: 1), el("Clock", 44, 20, 600, 60, 76)], home: true)
         check("a widget listed as an icon", judge(at(200, 180), widget), left)
         check("an icon beside it", judge(at(50, 630), widget), pressed)
-        for frame in [CGRect.zero, nil] {
-            let lost = page([ScreenElement("Pay", type: 9, frame: frame, parent: 0), el("Next", 9, 20, 500, 360, 50)])
-            check("where a pay button without a place could be", judge(at(200, 720), lost), left)
-            check("another button there", judge(at(200, 520), lost), pressed)
+        let lost = { (frame: CGRect?) in page([ScreenElement("Pay", type: 9, frame: frame, parent: 0), el("Next", 9, 20, 500, 360, 50), el("Search", 45, 20, 100, 360, 40)]) }
+        check("where a pay button without a place could be", judge(at(200, 720), lost(nil)), left)
+        check("another button there", judge(at(200, 520), lost(nil)), pressed)
+        // Web forms often have a hidden button to submit them.
+        check("a search field on a page with a hidden button", judge(at(200, 120), lost(.zero)), pressed)
+
+        // Found by the second review
+        for id in ["cta", "primaryAction", "button"] {
+            let pay = page([el("", 9, 20, 700, 360, 50) { $0.id = id }, el("Pay now", 48, 150, 712, 100, 26)])
+            for x in [40.0, 200] { check("pay now on a button with the id \(id)", judge(at(x, 725), pay), left) }
         }
+        check("a drag on a nameless pay button", judge(pull(60, 725, 120, 725), page([el("", 9, 20, 700, 360, 50), el("Pay now", 48, 150, 712, 100, 26)])), left)
+        check("pay now in a button with another name", judge(at(200, 725), page([el("Summer shoes", 9, 20, 500, 360, 250), el("Pay now", 48, 150, 712, 100, 26, parent: 1)])), left)
+        check("what someone wrote in a row", judge(at(100, 320), page([row, el("Dad", 48, 20, 303, 80, 12, parent: 1), el("please buy milk", 48, 20, 315, 200, 20, parent: 1)])), pressed)
+        check("an arrow with the id button", judge(at(360, 520), page([el("", 9, 340, 500, 50, 44) { $0.id = "button" }, arrow.elements[2]]), flagged: true), asked)
+        check("the delete key", judge(at(350, 700), chat(more: keys() + [el("delete", 20, 330, 680, 60, 44)])), pressed)
+        let panel = page([el("Open", 9, 20, 700, 360, 50), el("", 4, 0, 0, 400, 800, parent: nil) { $0.over = true }, el("Join", 9, 60, 400, 280, 50, parent: 2) { $0.over = true }])
+        check("behind a panel of the system", judge(at(200, 720), panel), { _ in !panel.reachable(at: CGPoint(x: 200, y: 720), screen: screen).contains(1) })
 
         try pictures()
         // As the phone sends it
         let json = #"{"ok":true,"pid":10,"home":false,"complete":true,"gaps":[],"ms":310,"elements":[{"label":"","type":2,"frame":[0.0,0.0,400.0,800.0]},{"label":"שלח \"x\"","type":9,"id":"b","traits":1,"frame":[340.0,500.0,50.0,44.0],"parent":0,"over":true}]}"#
-        let read = ScreenReading.decode(Data(json.utf8))!
+        let read = ScreenReading.decode(Data(json.utf8))
         precondition(read.elements[1].label == "שלח \"x\"" && read.elements[1].over && read.elements[1].frame == CGRect(x: 340, y: 500, width: 50, height: 44))
-        precondition(ScreenReading.decode(Data(#"{"ok":false,"reason":"timeout"}"#.utf8)) == nil)
+        let refused = ScreenReading.decode(Data(#"{"ok":false,"reason":"timeout"}"#.utf8))
+        precondition(!refused.answered && !refused.complete && refused.gaps == ["timeout"] && judge(at(200, 720), refused, pid: 0) != nil)
+        precondition(ScreenReading.decode(Data(#"{"ok":false,"reason":"Dana said hi"}"#.utf8)).gaps == ["other"] && ScreenReading.decode(Data()).gaps == ["not-json"])
         guard wrong == 0 else { print("\(wrong) of \(ran) wrong"); exit(1) }
         print("\(ran) touches judged as they should be")
     }
@@ -195,6 +213,37 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
             expect("\(name) in a card that is named as a whole", ScreenMatch.check(there, card, touch: [CGPoint(x: 200, y: 700)], screen: screen) == .fits, false)
         }
         expect("a long text of many lines", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 20, y: 640, width: 300, height: 18), nil)]), page(Array(list.elements.dropFirst()) + [el("A long story", 48, 10, 630, 380, 60)]), touch: [CGPoint(x: 100, y: 648)], screen: screen) == .fits, true)
+        // Screens that iOS describes without plain texts. The reading is right, so their buttons are Halo's.
+        func seen(_ r: ScreenReading, _ labels: [(String, CGRect)], readable: Bool) -> ScreenText { ScreenText(places: labels.map { ($0.1, readable ? $0.0 : nil) }) }
+        func share(_ what: String, _ r: ScreenReading, _ t: ScreenText) {
+            let things = r.elements.filter { $0.pressable }, on = things.filter { ScreenMatch.check(t, r, touch: [CGPoint(x: $0.frame!.midX, y: $0.frame!.midY)], screen: screen) == .fits }.count
+            expect("\(what): \(on) of \(things.count)", on == things.count, true)
+        }
+        for (words, readable) in [(["Wi-Fi", "Bluetooth", "General", "Sounds", "Camera", "Battery", "Privacy", "Wallet", "Apps", "Siri"], true), (["רשת", "כללי", "צלילים", "מצלמה", "סוללה", "פרטיות", "ארנק", "אפליקציות", "תצוגה", "נגישות"], false)] {
+            let tall = page(words.enumerated().map { el($0.element, 9, 0, 80 + Double($0.offset) * 60, 400, 60) })
+            share("settings \(words[1])", tall, seen(tall, words.enumerated().map { ($0.element, CGRect(x: 60, y: 100 + Double($0.offset) * 60, width: 90, height: 20)) }, readable: readable))
+            let icons = page((0..<20).map { el(words[$0 % 10], 44, 20 + Double($0 % 4) * 92, 80 + Double($0 / 4) * 100, 70, 90) }, home: true)
+            share("icons \(words[1])", icons, seen(icons, (0..<20).map { (words[$0 % 10], CGRect(x: 25 + Double($0 % 4) * 92, y: 150 + Double($0 / 4) * 100, width: 60, height: 14)) }, readable: readable))
+            for height in [76.0, 100] {
+                var things = [ScreenElement](), shown = [(String, CGRect)]()
+                for i in 0..<5 {
+                    let y = 200 + Double(i) * height, tab = 10 + Double(i) * 70
+                    things.append(el(words[i] + ", " + words[i + 1] + ", 09:14", 75, 0, y, 400, height))
+                    things.append(el(words[i], 48, tab, 90, 60, 20))
+                    shown.append((words[i], CGRect(x: 60, y: y + 10, width: 90, height: 18)))
+                    shown.append((words[i + 1], CGRect(x: 60, y: y + 0.4 * height, width: 200, height: 16)))
+                    shown.append((words[i], CGRect(x: tab, y: 90, width: 60, height: 20)))
+                }
+                let rows = page(things)
+                share("rows \(words[1]) \(height)", rows, seen(rows, shown, readable: readable))
+            }
+        }
+        // The same kind of reading while another app is there
+        let settings = page(["Wi-Fi", "Bluetooth", "General", "Sounds", "Camera", "Battery", "Privacy", "Wallet", "Apps", "Siri"].enumerated().map { el($0.element, 9, 0, 80 + Double($0.offset) * 60, 400, 60) })
+        for word in ["Continue", "Pay", "שלם", ""] {
+            let other = (0..<8).map { (frame: CGRect(x: 120, y: 95 + Double($0) * 60, width: 150, height: 20), words: String?.some("Item \($0)")) } + (word.isEmpty ? [] : [(CGRect(x: 180, y: 630, width: 60, height: 22), word == "שלם" ? nil : word)])
+            expect("settings, but it shows \(word.isEmpty ? "an arrow" : word)", ScreenMatch.check(ScreenText(places: other), settings, touch: [CGPoint(x: 200, y: 640)], screen: screen) == .fits, false)
+        }
         // A video in one part of the screen
         var moving = gray(list, pale: false); let before = moving
         moving = .init(width: 100, height: 200, pixels: moving.pixels.enumerated().map { (1_000..<3_000).contains($0.offset) ? 128 : $0.element })

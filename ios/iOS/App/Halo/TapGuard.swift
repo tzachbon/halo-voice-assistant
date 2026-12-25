@@ -7,7 +7,8 @@ struct Draft: Equatable, Sendable { let app: String; let heading: String; let te
 struct TouchRequest { let gesture: Gesture; var flagged = false; var seen: ScreenReading?; var agreed: Draft? }
 enum Outcome: Equatable, Sendable { case sent, asked(Draft), left(String), failed(String) }
 /// `tried` is the place of the last try that failed because only digits had changed.
-struct Front { let pid: Int32; var app: String?; var tried: CGPoint? }
+/// `rightToLeft`: the phone's language, because iOS mirrors its gestures.
+struct Front { let pid: Int32; var app: String?; var tried: CGPoint?; var rightToLeft = false }
 
 /// Halo's check right before every gesture. What Android leaves to the user is left to the user here too.
 enum TapGuard {
@@ -76,14 +77,14 @@ enum TapGuard {
         }) {
             return .left("a widget could be there, and Halo can't read those")
         }
-        // An important button that is nowhere could be here, unless another button is.
+        // An important button that is nowhere could be here, unless another button is. One without a size is hidden.
         if !now.home, !reach.contains(where: { now.elements[$0].pressable && now.elements[$0].named && now.elements[$0].frame?.contains(p) ?? false }),
-           let lost = now.elements.first(where: { $0.pressable && !$0.placed && (users([$0.label], front.app) || ButtonWords.writes($0.label)) }) {
+           let lost = now.elements.first(where: { $0.pressable && $0.frame == nil && (users([$0.label], front.app) || ButtonWords.writes($0.label)) }) {
             return .left("“\(lost.label)” is on this page, and iOS doesn't say where")
         }
         if let keys = keyboard(now), keys.contains(p), !reach.contains(where: { now.elements[$0].pressable && !now.elements[$0].key && now.elements[$0].frame?.contains(p) ?? false }) {
             // Between two keys the finger can mean either of them.
-            let near = reach.filter { now.elements[$0].key && now.elements[$0].frame?.insetBy(dx: -6, dy: -6).contains(p) ?? false }.map { now.elements[$0].label }
+            let near = reach.filter { now.elements[$0].key && now.elements[$0].frame?.insetBy(dx: -6, dy: -6).contains(p) ?? false }.map { now.elements[$0].label }.filter { !erasing.contains($0.lowercased()) }
             let named = near.first(where: ButtonWords.of)
             if let named, !ButtonWords.writes(named) { return .left("“\(named)” is the user's to press") }
             let corner = p.x > keys.minX + keys.width * 0.72 && p.y > keys.minY + keys.height * 0.74
@@ -110,6 +111,8 @@ enum TapGuard {
         return same(step, now, front, screen, p, strict: critical || step.flagged || step.agreed != nil)
     }
 
+    /// Keys that only take back a letter
+    private static let erasing: Set<String> = ["delete", "מחק", "מחיקה", "למחוק"]
     private struct Button { let texts: [String]; let index: Int }
     static func users(_ texts: [String], _ app: String?) -> Bool {
         ButtonWords.of(texts) || app == settings && ButtonWords.grants(texts.first ?? "")
@@ -127,13 +130,23 @@ enum TapGuard {
             return texts.first { users($0.texts, app) } ?? texts.first
         }
         let around = now.parents(of: first)
-        let all = hit.filter { !around.contains($0) }.map { i -> Button in
-            let own = names(i, now)
-            // What nobody named is named by the text that lies on it.
-            guard own.isEmpty, let f = now.elements[i].frame else { return Button(texts: own, index: i) }
-            return Button(texts: reach.filter { j in now.elements[j].named && !now.elements[j].pressable && !now.elements[j].field && now.elements[j].frame.map { f.contains(CGPoint(x: $0.midX, y: $0.midY)) && $0.width * $0.height <= area(i) } ?? false }.map { now.elements[$0].label }, index: i)
+        let all = hit.filter { !around.contains($0) }.map { Button(texts: called($0, now, reach), index: $0) }
+        if let critical = all.first(where: { users($0.texts, app) }) { return critical }
+        // "Pay now" right under the finger counts, whatever the button around it is called. In a row of a list it is what someone wrote.
+        if !now.elements[first].cell, let text = there.first(where: { !now.elements[$0].pressable && now.elements[$0].type == 48 }), users([now.elements[text].label], app) {
+            return Button(texts: [now.elements[text].label], index: text)
         }
-        return all.first { users($0.texts, app) } ?? all.first { $0.index == first }
+        return all.first { $0.index == first }
+    }
+    /// The names of a button. When it has none of its own, the texts that lie on it count too.
+    private static func called(_ i: Int, _ now: ScreenReading, _ reach: [Int]) -> [String] {
+        let e = now.elements[i], own = names(i, now)
+        guard !e.named, !e.cell, now.texts(in: i).isEmpty, let f = e.frame else { return own }
+        let on = reach.filter { j in
+            let t = now.elements[j]
+            return t.named && !t.pressable && !t.field && t.frame.map { f.contains(CGPoint(x: $0.midX, y: $0.midY)) && $0.width * $0.height <= f.width * f.height } ?? false
+        }.map { now.elements[$0].label }
+        return on.isEmpty ? own : on + own
     }
     /// The texts that tell what a button does. Empty when nothing does.
     static func names(_ i: Int, _ now: ScreenReading) -> [String] {
@@ -145,12 +158,15 @@ enum TapGuard {
             let buttons = now.elements.indices.filter { now.elements[$0].pressable && now.elements[$0].named && now.parents(of: $0).contains(i) }
             if !e.named, buttons.count == 1 { return [now.elements[buttons[0]].label] }
             // A row can be one text: "Dad, please buy milk, 09:14".
-            return e.label.split(whereSeparator: { ",?".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return pieces(e.label)
         }
         if e.named { return [e.label] }
         let inside = now.texts(in: i)
         if !inside.isEmpty { return inside }
-        return e.id.isEmpty ? [] : [split(e.id)]
+        return [split(e.id)].filter { !$0.isEmpty }
+    }
+    static func pieces(_ label: String) -> [String] {
+        label.split(whereSeparator: { ",?".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
     /// "btnSend" is "btn Send". What only says that it is a button is dropped.
     static func split(_ id: String) -> String {
@@ -199,10 +215,10 @@ enum TapGuard {
         let reach = now.reachable(at: from, screen: screen)
         for i in reach where now.elements[i].pressable && !now.elements[i].key {
             guard let f = now.elements[i].frame?.insetBy(dx: -24, dy: -24), f.contains(from), f.contains(to) else { continue }
-            if users(names(i, now), front.app) { return .left("this drag begins and ends on a button that is the user's") }
+            if users(called(i, now, reach), front.app) { return .left("this drag begins and ends on a button that is the user's") }
         }
         let across = to.x - from.x
-        let back = from.x < 20 && across > 0
+        let back = front.rightToLeft ? from.x > screen.width - 20 && across < 0 : from.x < 20 && across > 0
         if !back, abs(across) > abs(to.y - from.y), abs(across) > screen.width / 2,
            reach.contains(where: { now.elements[$0].cell && now.elements[$0].frame.map { $0.contains(from) && $0.width >= screen.width * 0.8 } ?? false }) {
             return .left("a swipe across a row can delete it")

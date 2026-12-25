@@ -59,14 +59,24 @@ struct ScreenReading: Decodable, Sendable {
     var ms = 0
     let elements: [ScreenElement]
 
-    static func decode(_ json: Data) -> ScreenReading? { try? JSONDecoder().decode(Self.self, from: json) }
+    /// False when iOS gave no answer. Then `gaps` holds the reason.
+    var answered: Bool { pid > 0 }
+    static func failed(_ why: String) -> ScreenReading {
+        ScreenReading(pid: 0, complete: false, gaps: [why.count < 25 && why.allSatisfy { $0 == "-" || ("a"..."z").contains($0) } ? why : "other"], elements: [])
+    }
+    static func decode(_ json: Data) -> ScreenReading {
+        struct Refusal: Decodable { let reason: String }
+        if let reading = try? JSONDecoder().decode(Self.self, from: json) { return reading }
+        return failed((try? JSONDecoder().decode(Refusal.self, from: json))?.reason ?? "not-json")
+    }
 
     /// What a touch at this point can reach. An alert takes every touch, and a banner only the ones on it.
     func reachable(at p: CGPoint, screen: CGSize) -> [Int] {
         let over = elements.indices.filter { elements[$0].over }
         func full(_ i: Int) -> Bool { elements[i].frame.map { $0.width * $0.height > screen.width * screen.height * 0.9 } ?? false }
-        // A window without a name that fills the screen is only what a banner stands in.
-        let real = over.filter { elements[$0].named || elements[$0].pressable || !full($0) }
+        // A window without a name that fills the screen is only what a banner stands in. With a button further down it is a panel.
+        let panel = over.contains { i in elements[i].pressable && (elements[i].frame.map { $0.maxY > screen.height * 0.3 } ?? false) }
+        let real = panel ? over : over.filter { elements[$0].named || elements[$0].pressable || !full($0) }
         if real.contains(where: { elements[$0].alert || full($0) || elements[$0].frame?.contains(p) ?? false }) { return over }
         return elements.indices.filter { !elements[$0].over }
     }

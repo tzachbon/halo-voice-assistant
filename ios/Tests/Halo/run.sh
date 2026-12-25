@@ -48,7 +48,9 @@ wrongly() {
   echo "Noticed: $1"
 }
 wrongly 'two screens in one result' 's/if !moves, Self\.differs\(first, gray, 0\.05\)/if false/'
-wrongly 'failed readings without their time' 's/out\.gaps\["no answer", default: 0\] \+= 1; break defer_/out.gaps["no answer", default: 0] += 1; continue/'
+wrongly 'failed readings without their time' 's/out\.gaps\[reading\.gaps\.first \?\? "no answer", default: 0\] \+= 1; break defer_/continue/'
 wrongly 'a screen read before it was opened' 's/reading\.home != \(kind == \.home\)/false/'
 wrongly 'a wrong app that counts as complete' 's/guard reading\.complete, front == reading\.pid else/guard reading.complete else/'
 wrongly 'a result that takes the place of another' 's/\(entries\.last\?\.id \?\? 0\) \+ 1/(entries.last { $0.readable }?.id ?? 0) + 1/'
+wrongly 'a slow first reading that is thrown away' 's/first\.ms = ms;/first.ms = 0;/'
+wrongly 'a name that changes between rounds' 's/out\.differ = .*/out.differ = 0/'

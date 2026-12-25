@@ -18,13 +18,15 @@ import UserNotifications
     /// Opening many apps in a row, to see whether iOS names the right one
     @Published private(set) var switching = false
     @Published var moving = Set<TestScreen>()
+    /// Halo may not show notifications, so the owner has to look here.
+    @Published private(set) var quiet = false
     private var pairs = [String: Int](), drawn: [String: String]?, file = ReadingTest.name()
-    private var order = 0
+    private var order = 0, again = 0
     var screen: CGSize { UIScreen.main.bounds.size }
     private static func name() -> String { "reading-\(Int(Date().timeIntervalSince1970)).json" }
 
     func pick(_ next: TestScreen?) {
-        order += 1; switching = false; picked = next
+        order += 1; again = 0; switching = false; picked = next
         if let next { status = "Now open this screen and don’t touch the iPhone: \(next.title)" }
     }
     func watchSwitches(_ on: Bool) {
@@ -51,6 +53,8 @@ import UserNotifications
 
     func run(look: @escaping () async -> ScreenReading?, front: @escaping () async -> Int32?, frame: @escaping () -> CGImage?, ready: @escaping () -> Bool) async {
         if drawn == nil { drawn = await Self.drawnWords(screen) }
+        if picked == nil, !switching { status = "Halo goes to the Home Screen by itself. Come back here and pick a screen. If no “Done” comes within a minute, come back too." }
+        quiet = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .authorized
         while !Task.isCancelled {
             if switching { await glance(look, frame, ready) }
             else if let kind = picked { await measure(kind, look, front, frame, ready) }
@@ -59,20 +63,30 @@ import UserNotifications
     }
 
     private func measure(_ kind: TestScreen, _ look: @escaping () async -> ScreenReading?, _ front: @escaping () async -> Int32?, _ frame: @escaping () -> CGImage?, _ ready: @escaping () -> Bool) async {
-        let mine = order, screen = screen
+        let mine = order, screen = screen, moves = moving.contains(kind)
         let run = ReadingRun<CGImage>(.init(look: look, front: front, frame: frame, gray: { ScreenSame.Gray($0) },
             text: { image, point in await ScreenText.read(image, screen: screen, words: point.map { .near($0) } ?? .none) },
             ready: ready, wanted: { [weak self] in self?.order == mine },
             now: { ProcessInfo.processInfo.systemUptime }, sleep: { try? await Task.sleep(for: .seconds($0)) }), screen: screen)
-        run.restless = { [weak self] in self?.tell("This screen doesn’t stand still. If it is the right one, go back to Halo and turn on “Something on it moves”.") }
-        switch await run.measure(kind, moving: moving.contains(kind)) {
+        run.trouble = { [weak self] what in
+            switch what {
+            case .restless: self?.tell("This screen doesn’t stand still. If it is the right one, go back to Halo and turn on “Something on it moves”.")
+            case .wrongApp: self?.tell(kind == .home ? "iOS names an app, not the Home Screen. If the Home Screen is open, wait one more minute." : "iOS still names the Home Screen. If “\(kind.title)” is open, wait one more minute.")
+            }
+        }
+        switch await run.measure(kind, moving: moves) {
         case .dropped: return
         case .changed:
             log.discarded[kind.rawValue, default: 0] += 1
             save()
+            guard order == mine else { return }
             status = "The screen changed before it was done, so nothing was counted. Open it again: \(kind.title)"
+            // The owner is not looking at this page then.
+            again += 1
+            if again == 2 { tell("This screen changed twice before it was done. If something on it moves by itself, go back to Halo and turn on “Something on it moves”.") }
         case let .done(result, picture, reading):
             guard order == mine else { return }
+            again = 0
             var numbers = result.numbers, text = ScreenText(places: []), marks = [ReadingMark]()
             if let picture { text = await ScreenText.read(picture, screen: screen, words: .all) ?? text }
             if let reading {
@@ -87,8 +101,10 @@ import UserNotifications
             let id = log.add(kind, numbers, readable: reading?.complete ?? false)
             shots[id] = Shot(image: picture, text: text, reading: reading, marks: marks)
             await compare(kind)
+            // Closed meanwhile. Saving now would write an empty file.
+            guard order == mine else { return }
             save()
-            if order == mine { picked = nil }
+            picked = nil
             status = result.complete == 0 ? "\(kind.title): Halo could not read it. That is a result too. Pick the next one." : "\(kind.title): done. Look at it below, then pick the next one."
             tell("Done. Go back to Halo.")
         }
@@ -96,7 +112,8 @@ import UserNotifications
 
     /// The picture of each of the 12 screens with the reading of every other screen. Nothing may be pressed.
     private func compare(_ new: TestScreen) async {
-        let all = log.newest.compactMap { e in shots[e.id].flatMap { s in s.reading == nil ? nil : (e.screen, s) } }, screen = screen
+        let mine = order
+        let all = log.newest.compactMap { e in shots[e.id].flatMap { s in s.reading == nil || e.numbers["wrongApp"] as? Bool == true ? nil : (e.screen, s) } }, screen = screen
         let found = await Task.detached(priority: .utility) { () -> [String: Int] in
             var out = [String: Int]()
             for (a, shown) in all where !a.extra { for (b, read) in all where a != b && (a == new || b == new) {
@@ -106,12 +123,13 @@ import UserNotifications
             } }
             return out
         }.value
+        guard order == mine else { return }
         pairs = pairs.filter { !$0.key.split(separator: ">").contains(Substring(new.rawValue)) }.merging(found) { $1 }
         log.pairs = ["tried": pairs.count, "notNoticed": pairs.filter { $0.value > 0 }.count, "pressed": pairs.filter { $0.value == 2 }.count]
     }
 
     private func glance(_ look: () async -> ScreenReading?, _ frame: () -> CGImage?, _ ready: () -> Bool) async {
-        let mine = order
+        let mine = order, screen = screen
         var last: ScreenSame.Gray?, done: ScreenSame.Gray?, still = 0
         while order == mine, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(300))
@@ -119,11 +137,21 @@ import UserNotifications
             still = last.map { ReadingRun<CGImage>.differs($0, gray, 0.02) } ?? true ? 0 : still + 1
             last = gray
             guard still == 2, done.map({ ReadingRun<CGImage>.differs($0, gray, 0.02) }) ?? true else { continue }
-            guard let reading = await look(), reading.complete, let after = frame(), let same = ScreenSame.Gray(after), !ReadingRun<CGImage>.differs(gray, same, 0.02),
-                  let text = await ScreenText.read(after, screen: screen, words: .none), order == mine else { still = 0; continue }
+            let answer = await look()
+            guard let after = frame(), let same = ScreenSame.Gray(after), !ReadingRun<CGImage>.differs(gray, same, 0.02), order == mine else { still = 0; continue }
+            guard let reading = answer, reading.complete else {
+                done = same
+                log.unread[answer?.gaps.first ?? "no answer", default: 0] += 1
+                save()
+                continue
+            }
+            guard let text = await ScreenText.read(after, screen: screen, words: .all), order == mine else { still = 0; continue }
             done = same
+            let marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, text, screen: screen, app: nil) }.value
+            guard order == mine else { return }
             let id = (log.views.last?.id ?? 0) + 1
-            log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], screen: screen) == .other))
+            log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], screen: screen) == .other, pressed: ReadingMark.fooled(text, reading, marks, screen: screen)))
+            if log.views.count == 20 { tell("That was the 20th screen. Go back to Halo.") }
             glances[id] = Glance(image: after, app: reading.home ? "Home Screen" : reading.elements.first?.label ?? "")
             save()
         }
@@ -211,6 +239,7 @@ struct ReadingPage: View {
             List {
                 Section {
                     Text(test.status)
+                    if test.quiet { Text("Notifications are off for Halo, so “Done” won’t appear. Turn them on in Settings, or come back after a minute each time.").foregroundStyle(.orange) }
                     if !live.status.isEmpty { Text(live.status).foregroundStyle(.secondary) }
                     if let fault = live.fault {
                         VStack(alignment: .leading) { Text("\(fault.label) \(fault.title)").bold(); Text(fault.message) }.foregroundStyle(.red)
@@ -236,7 +265,7 @@ struct ReadingPage: View {
                         NavigationLink { ShotPage(id: e.id) } label: {
                             VStack(alignment: .leading) {
                                 Text(e.screen.title)
-                                Text("\(e.numbers["complete"] as? Int ?? 0) of 20 complete\(e.checked ? "" : ", not looked at yet")").font(.footnote).foregroundStyle(e.checked ? Color.secondary : .orange)
+                                Text(summary(e)).font(.footnote).foregroundStyle(e.checked ? Color.secondary : .orange)
                             }
                         }
                     }
@@ -255,6 +284,10 @@ struct ReadingPage: View {
         // iOS keeps a picture of an app that leaves the screen, and the ones on this page belong to other apps.
         .overlay { if scene != .active { Rectangle().fill(.background).ignoresSafeArea() } }
         .transaction { $0.animation = nil }
+    }
+    private func summary(_ e: ReadingLog.Entry) -> String {
+        let what = e.numbers["wrongApp"] as? Bool == true ? "iOS named another app" : "\(e.numbers["complete"] as? Int ?? 0) of 20 complete"
+        return e.checked ? what : what + ", not looked at yet"
     }
     @ViewBuilder private func pickRow(_ kind: TestScreen) -> some View {
         Button { test.pick(test.picked == kind ? nil : kind) } label: {
