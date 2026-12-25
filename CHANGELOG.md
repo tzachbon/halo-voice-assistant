@@ -12,6 +12,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - New: talk to Halo on a Wear OS watch, also while your phone is locked. It is off until you turn on **Settings → Halo on your watch**, and nobody has tried it on a real watch yet.
 - New: the source code has a login with Google or email, so your name, memory and look can follow you to another phone. This release leaves it out.
 - Safer: with ChatGPT's voice, a “no, wait” also counts when you say something else right after it. Texts, calls and agreed presses wait until the words of every sentence have arrived. If words never arrive, Halo cancels what waits after 10 seconds, and you have to ask again.
+- Safer: when one noise after another keeps a text, call, agreed press or calendar entry waiting for 10 seconds, Halo cancels it and tells you, because the last noise could be a “no”. For a WhatsApp message it asks again. Before, it went out.
 - Safer: after Halo left a button to you, it doesn't tap, swipe or draw on a button without a name in that app.
 - Changed: with the media volume at zero, a call shows a card and waits for your tap.
 - Faster: when an answer has several actions, Halo goes home, opens an app or highlights something while the rest is still being written.

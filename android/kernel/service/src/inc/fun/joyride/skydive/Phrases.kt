@@ -119,6 +119,7 @@ internal object Phrases {
     }
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
+    val tooNoisy = Line("There was too much noise to be sure, so I didn't do it.", "היה יותר מדי רעש כדי להיות בטוח, אז זה לא בוצע.")
     val watchSilent = Line("Your watch didn't answer, so I didn't do it.", "השעון לא ענה, אז זה לא בוצע.")
     val unlockFirst = Line("Unlock your phone and ask me again.", "צריך לפתוח את הטלפון ולבקש ממני שוב.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")
