@@ -4,7 +4,7 @@ import SwiftUI
 import UserNotifications
 
 /// What to do once the page has closed. Setup needs the screen to itself.
-enum SettingsStep { case signIn, pair, test, check, guide, forget, again, erase }
+enum SettingsStep { case signIn, pair, test, check, guide, forget, again, erase, reading }
 
 enum ActionButton {
     static let steps = "In iPhone Settings, open Action Button, swipe to Controls and choose Halo. Press it from any app to start a call and again to end it. You can also say “Hey Siri, start Halo.”"
@@ -96,6 +96,9 @@ struct SettingsPage: View {
                     Step(title: "Check connection", note: "See if this iPhone can be controlled", icon: "antenna.radiowaves.left.and.right",
                         hue: .sky, id: "check") { go(.check) }
                     Step(title: "Test one tap", note: "Watch Halo tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
+                    #if DEBUG
+                    Step(title: "Reading test", note: "See if Halo can read button names", icon: "text.viewfinder", hue: .mint, id: "reading") { go(.reading) }
+                    #endif
                     Step(title: "Pair again", note: "If iOS stopped accepting this pairing", icon: "link", hue: .mint, id: "settings.repair") { go(.pair) }
                     Step(title: "Setup guide", note: "Go through setup from the start", icon: "list.bullet", hue: .rose, id: "guide") { go(.guide) }
                     Outside(title: "Fix a problem", note: "Look up a code such as MD-31", icon: "wrench.and.screwdriver.fill", hue: .sky,

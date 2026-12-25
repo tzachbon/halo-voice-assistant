@@ -15,6 +15,9 @@ struct LiveView: View {
     @State private var page: AuthorizationPage?
     @State private var afterSheet: SettingsStep?
     @State private var showTest = false
+    #if DEBUG
+    @State private var reading = false
+    #endif
     @AppStorage("flight.completedSetup") private var completedSetup = false
     @AppStorage("halo.welcomed") private var welcomed = false
     @State private var pendingCheck = false
@@ -199,6 +202,9 @@ struct LiveView: View {
         ) { login in
             LoginSheet(url: login.url).ignoresSafeArea()
         }
+        #if DEBUG
+        .sheet(isPresented: $reading) { ReadingPage(live: model) }
+        #endif
     }
 
     private var header: some View {
@@ -493,6 +499,11 @@ struct LiveView: View {
             completedSetup = false
         case .check: model.checkConnection()
         case .test: showTest = true
+        case .reading:
+            #if DEBUG
+            reading = true
+            #endif
+            break
         case .forget: setup.forget()
         case .again:
             model.pairingChanged()
