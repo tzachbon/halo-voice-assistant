@@ -42,9 +42,9 @@ internal class Description : SdpObserver {
 /** A call with GPT-Live through the microphone and speaker of this device. */
 internal class LivePeer(private val context: Context, private val events: CallLine.Events,
     /** What the microphone records, on another thread. */
-    private val heard: (JavaAudioDeviceModule.AudioSamples) -> Unit = {}, private val note: (String) -> Unit = {},
+    private val heard: (JavaAudioDeviceModule.AudioSamples) -> Unit = {},
     /** For a watch: it has no echo canceller of its own, and must not start a mobile network just for this. */
-    private val software: Boolean = false) : CallLine {
+    private val software: Boolean = false, private val note: (String) -> Unit = {}) : CallLine {
     companion object {
         // WebRTC sets itself up once for the whole app.
         private var initialized = false
