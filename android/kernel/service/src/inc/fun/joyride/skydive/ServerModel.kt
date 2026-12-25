@@ -110,6 +110,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private fun mark(what: String) = Diary.note(what)
 
+    // Whether the phone had no screen when the user began to say what Halo works on. That request never touches it, also when they unlock the phone
+    // and say something else meanwhile.
+    private var born = false
+    private val screenless get() = owner.away || born
+
     private fun forgetEarly() {
         early?.cancel()
         early = null
@@ -209,6 +214,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
         if (!question.presses || !spoke) tapped()
         arm(question)
+        born = owner.away
         turn { go(question) }
     }
 
@@ -257,6 +263,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         val closing = Consent.closes(said)
+        born = owner.bornAway
         // "Thanks" while Halo is about to press takes nothing back.
         val lets = if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
         if (owner.agreeing != null && !closing && lets) {
@@ -340,7 +347,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: if (!owner.trusted) "" else if (owner.screenless) ServerChat.LOCKED else ServerChat.HIDDEN), seen?.data)
+            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: if (!owner.trusted) "" else if (screenless) ServerChat.LOCKED else ServerChat.HIDDEN), seen?.data)
             if (!owner.trusted) body.put("tools", ServerChat.FEW)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
@@ -369,7 +376,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             if (over || said) return
             delay(SETTLE_MS)
-            next = picture(acted = true) ?: if (owner.screenless || !owner.trusted) null else return owner.tell(Phrases.cannotSee)
+            next = picture(acted = true) ?: if (screenless || !owner.trusted) null else return owner.tell(Phrases.cannotSee)
             // A long task can outlast the conversation that is kept.
             text = (if (next == null) "The request was: $root" else "The screen now. The request was: $root") +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
@@ -415,7 +422,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (!call.complete) return "failed".since("something was missing in the call")
         // A model can name a tool that it was not given.
         if (!owner.trusted && call.name !in ServerChat.HARMLESS) return "failed".since("the watch has no PIN, so Halo can only answer general questions")
-        if (owner.screenless && call.name !in ServerChat.BLIND_TOOLS) return "stopped".also { owner.tell(Phrases.unlockFirst) }
+        if (screenless && call.name !in ServerChat.BLIND_TOOLS) return "stopped".also { owner.tell(Phrases.unlockFirst) }
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
@@ -424,7 +431,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> {
                 owner.observe()
-                if (seen == null && !owner.screenless) return "stopped".also { owner.tell(Phrases.cannotSee) }
+                if (seen == null && !screenless) return "stopped".also { owner.tell(Phrases.cannotSee) }
                 // The next picture lets the model ask again.
                 if (seen != null && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
@@ -593,7 +600,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** After Halo [acted], an app can still be opening, which is worth waiting for. */
     private suspend fun picture(acted: Boolean = false): Picture? {
-        if (owner.screenless || !owner.trusted) return null
+        if (screenless || !owner.trusted) return null
         val end = SystemClock.uptimeMillis() + OPENING_MS
         var left = 3
         var opening = false

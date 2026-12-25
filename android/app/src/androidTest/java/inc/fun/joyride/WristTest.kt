@@ -289,7 +289,13 @@ class WristTest {
     /** The user unlocks the phone while the model still thinks. They did not ask for anything on it. */
     @Test fun anOldRequestDoesNotStartAfterTheUnlock() {
         open()
-        answers.add { unlock(); SystemClock.sleep(1_000); answer("open_app" to """{"name":"Settings"}""") }
+        answers.add {
+            unlock()
+            // Said with an open phone, but it asks for nothing.
+            watch.user("great")
+            SystemClock.sleep(1_000)
+            answer("open_app" to """{"name":"Settings"}""")
+        }
         watch.user("open the settings")
         watch.hands("d1", "Open the settings")
         says(Phrases.unlockFirst.english)

@@ -115,12 +115,10 @@ class SkydiveForeground : android.app.Service() {
     /** Whether there is no phone screen to work with, because it is off or locked. Only a session from a watch goes on then. */
     internal var away = false
         private set
-    /** What [away] was when the user began to speak. A request from then never touches the screen, also when they unlock the phone meanwhile. */
-    // ponytail: the sentence that began last. Move it to each sentence once those have a class of their own.
+    /** What [away] was when the user began the sentence that they said last. */
+    // ponytail: one for all sentences. Move it to each of them once they have a class of their own.
     internal var bornAway = false
         private set
-    /** Whether Halo may use the screen for what the user said. */
-    internal val screenless get() = away || bornAway
     /** Whether anything personal is allowed. A watch without a PIN could be on anyone's wrist. */
     internal val trusted get() = wrist?.secure != false
     private val quiet by lazy { Quiet(SystemClock.uptimeMillis()) }
@@ -157,7 +155,11 @@ class SkydiveForeground : android.app.Service() {
             if (agreeing != null) cancel()
             agreed = ""
             hideScreen()
-        } else showScreen()
+        } else {
+            showScreen()
+            // The talk already runs, so the phone must not say that it is connecting.
+            if (microphone?.connected == true) controls?.run { connected(null); show(if (muted == true) Aura.MUTED else Aura.LISTENING) }
+        }
         observe()
     }
 
@@ -893,7 +895,7 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
             "open" -> {
-                if (screenless) return tell(Phrases.unlockFirst)
+                if (away) return tell(Phrases.unlockFirst)
                 val app = actions.open(target) ?: return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
@@ -964,7 +966,7 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
             // The phone can have been locked since the question.
-            "whatsapp" -> if (screenless) say(Phrases.unlockFirst) else if (actions.whatsapp(person.number, command.text)) {
+            "whatsapp" -> if (away) say(Phrases.unlockFirst) else if (actions.whatsapp(person.number, command.text)) {
                 panel(false)
                 return true
             } else say(Phrases.noWhatsapp)

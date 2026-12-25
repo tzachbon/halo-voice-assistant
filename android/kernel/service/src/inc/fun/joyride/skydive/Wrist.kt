@@ -102,14 +102,19 @@ internal class Wrist(private val from: InputStream, private val to: OutputStream
             "mute" -> host.mute(message.optBoolean("on"))
             "again" -> host.again()
             "stop" -> host.over(null)
-            "pong" -> {
-                val was = secure
-                secure = message.optBoolean("secure")
-                barrier.answered(message.optInt("n"), secure)
-                // It was taken off or locked, and someone else could have it now.
-                if (was && !secure) host.over("The watch is locked")
-            }
+            // The words of the call take one more turn of this thread. This must not overtake a "no" among them.
+            "pong" -> main.post { if (!closed) answered(message.optInt("n"), message.optBoolean("secure")) }
         }
+    }
+
+    private fun answered(n: Int, now: Boolean) {
+        val was = secure
+        // One that began without a PIN stays a stranger's until the next session.
+        secure = was && now
+        // Without a PIN, nothing asks to go out.
+        barrier.answered(n, secure)
+        // It was taken off or locked, and someone else could have it now.
+        if (was && !now) host?.over("The watch is locked")
     }
 
     private fun lose() {
