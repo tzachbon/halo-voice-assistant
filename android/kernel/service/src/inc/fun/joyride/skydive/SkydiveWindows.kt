@@ -239,6 +239,8 @@ class SkydiveWindows : AccessibilityService() {
         val critical = mutableListOf<Button>()
         var beside = false
         for (other in listOfNotNull(found) + pressable.filter { it !in around }) {
+            // What someone typed is no name: "Call me when you're home".
+            if (other.node.isEditable) continue
             val (texts, shown) = label(other.node, end) ?: return unknown
             if (!Critical.users(texts, app)) continue
             critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))

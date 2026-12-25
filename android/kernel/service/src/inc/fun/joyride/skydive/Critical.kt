@@ -95,14 +95,18 @@ internal object Critical {
     private val looking = words("our what whats how these new more some")
     // These are also "the time", "which" and "the device", so they only count at the start.
     // "Start your 7-day free trial" and "Proceed to secure payment".
-    private val between = words("day days week month secure item items file files photo photos video videos message messages conversation conversations chat chats email emails selected")
+    private val between = words("day days week month secure item items file files photo photos video videos message messages conversation conversations chat chats email emails selected את")
     // With "the": "אישור ההזמנה".
     private val known = words("ההזמנה התשלום המנוי החשבון התור ההעברה")
+    // "Clear chat" deletes it, and "Clear search" doesn't.
+    private val talks = words("chat chats conversation conversations message messages history")
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
     private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|finish purchase|finish order|finalize order|finalise order|finalize purchase|finalise purchase|make purchase|make call|place call|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
+        "make reservation|make appointment|make booking|finish booking|schedule appointment|continue with paypal|continue with google pay|continue with apple pay|renew subscription|renew membership|bid now|start call|" +
         "share now|apply now|authorize payment|authorise payment|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "מעבר לקופה|בטל הזמנה|בטלי הזמנה|בטלו הזמנה|בטל מנוי|בטלי מנוי|בטלו מנוי|בצעי הזמנה|בצעו הזמנה|בצעי תשלום|בצעו תשלום|השלימי הזמנה|השלימו הזמנה|לאישור הזמנה|קבעי תור|קבעו תור|להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
+        "סיים הזמנה|סיימי הזמנה|סיימו הזמנה|השלם תשלום|השלימי תשלום|השלימו תשלום|סגור חשבון|סגרי חשבון|סגרו חשבון|לביצוע תשלום|להשלמת הזמנה|להשלמת תשלום|לביטול הזמנה|לביטול מנוי|לסגירת חשבון|לקביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
@@ -214,7 +218,9 @@ internal object Critical {
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
         return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
-            words[0] == "reply" && "all" in words.take(3) ||
+            // "Drag to reorder" sorts a list.
+            anywhere && !slider && words[0] == "reorder" ||
+            words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) ||
             // "Check out our menu" is something else.
             begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".

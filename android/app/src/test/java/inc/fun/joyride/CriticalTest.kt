@@ -15,6 +15,8 @@ class CriticalTest {
             "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase", "Ready? Go to checkout", "Done? Tap to pay", "Sure? Permanently delete",
             "Log out & delete my account", "Log out and delete my account", "Leave & delete this group chat", "Clear cache & reset all settings", "Cancel trip & delete my booking",
             "הזמינו עכשיו", "בצעו הזמנה", "התקשרו עכשיו", "רכשו עכשיו", "פרסמו", "אישור ההזמנה", "לאישור ההזמנה", "סיום ההזמנה", "ביטול המנוי", "סגירת החשבון", "לקופה", "מעבר לקופה", "בטל הזמנה",
+            "Make a reservation", "Make an appointment", "Finish booking", "Schedule appointment", "Continue with PayPal", "Renew subscription", "Reorder", "Bid now", "Clear chat", "Clear chat history", "Start a call", "Reply to everyone",
+            "השלם את ההזמנה", "השלם את ההזמנה ₪89", "סיים את ההזמנה", "בצע את התשלום", "השלם את התשלום", "בטל את המנוי", "בטל את ההזמנה", "קבע את התור", "סגור את החשבון", "לביצוע התשלום", "להשלמת ההזמנה", "לביטול ההזמנה", "לסגירת החשבון",
             "Finish your purchase", "Finalize your order", "Make a call", "Place a call", "Make a purchase", "Move photo to trash", "Move conversation to trash", "Move 3 videos to trash", "Send all", "Reply all", "Authorize payment", "Authorise payment", "Move to trash", "Move 3 items to trash", "Move to Recycle Bin", "Start free trial", "Start 7-day free trial", "Start your 7-day free trial", "Proceed to secure payment", "Cancel membership", "Repost", "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
             "Send $500 to Dana Levi from my checking account", "Send money to Dana Levi right now", "Send 500 to Dana Levi from my checking account",
             "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
@@ -50,7 +52,7 @@ class CriticalTest {
     @Test fun aQuestionDoesNotHideAButton() {
         for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete"))
             assertTrue(label, Critical.of(listOf(label)))
-        for (label in listOf("Are you sure? Go back", "Need help? Open settings", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?")) assertFalse(label, Critical.of(listOf(label)))
+        for (label in listOf("Are you sure? Go back", "Need help? Open settings", "Clear", "Clear search", "Continue with Google", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?")) assertFalse(label, Critical.of(listOf(label)))
     }
 
     /** What people write in a chat or a list says nothing about the row it stands in. */
@@ -111,7 +113,7 @@ class CriticalTest {
     /** Halo asks before it presses these. Every other critical button stays the user's. */
     @Test fun onlyAButtonThatSendsTextIsAskedAbout() {
         for (label in listOf("Send", "Send message", "Reply", "Send reply", "Send prompt", "שלח", "שלח הודעה", "שליחה")) assertTrue(label, Critical.writes(label))
-        for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message", "Resend", "Resend message", "Send all", "Send all mail", "Reply all", "Reply to all")) assertFalse(label, Critical.writes(label))
+        for (label in listOf("", "Send money", "Send $5", "Send 50", "Send and pay", "Send payment", "Pay", "Post", "Submit", "Share", "Send to all", "Message", "Now", "Delete message", "Resend", "Resend message", "Reply to everyone", "Send all", "Send all mail", "Reply all", "Reply to all")) assertFalse(label, Critical.writes(label))
         for (text in listOf("₪50", "50 ₪", "$1,234.50", "89 NIS", "Total ₪89", "89 ש״ח", "US$50", "A$20", "R$ 50", "You send $50.00", "Amount $50", "Subtotal $45", "Grand total $45", "50 zł", "100 kr", "Rs 500", "USD50", "$", "₪", "I owe you ₪50", "100 דולר", "SAR 50.00", "EGP 50", "TRY 50", "500 TL", "100 Kč", "50 Ft", "Rp 50.000", "RM 50", "PHP 200", "100 руб", "50 לירות", "Total 900", "Amount: 50.00", "1,234.50", "USD", "שקל", "ש״ח",
             "You send 5 USD", "Fee 5 CHF", "Wyślij 5 zł", "5 USD", "USD 5", "50 usd", "50 nis", "50 yen", "50 lira", "1 peso", "Euro", "Dollars", "TRY 5", "Send 5 TL", "100元", "50 lei", "Ksh 50", "Rs.500")) assertTrue(text, Critical.money(text))
         for (text in listOf("", "50", "Dana Levi", "12:30", "3 items", "2 months", "Try again in 5 minutes", "Ron", "See you at 5, Ron", "Lira", "Yen", "ALL", "TRY AGAIN", "Bob 5", "Version 0.13.2", "12.5 km", "3 photos", "24.12.25", "try 5 times", "top 10", "all 3", "5 min", "See you at 5")) assertFalse(text, Critical.money(text))

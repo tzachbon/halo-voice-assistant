@@ -972,6 +972,43 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** Halo can't say what else stands on a page that it could not read to its end. */
+    @Test fun aSendOnAPageThatIsTooLongIsTheUsers() {
+        page()
+        driver.runOnMainSync {
+            page.addView(android.widget.FrameLayout(page.context).apply { addView(LinearLayout(context).apply { repeat(850) { addView(android.widget.TextView(context).apply { text = "Line" }) } }) },
+                LinearLayout.LayoutParams(400, 1))
+        }
+        SystemClock.sleep(1_000)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the handover") { handed("Send") }
+        settled()
+        next("about_halo" to "{}")
+        next("done" to "{}")
+        say("why did you stop")
+        waitFor("the reason") { "could not read the whole page" in results }
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** What is written in the field under Send is no button. */
+    @Test fun aSendOverTheFieldGetsTheQuestion() {
+        page()
+        driver.runOnMainSync {
+            for (old in page.all().filter { it is Button || it is EditText }.toList()) page.removeView(old)
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                addView(EditText(context).apply { setText("Call me later") }, 700, 200)
+                addView(Button(context).apply { text = "Send"; elevation = 20f; setOnClickListener { pressed.add("Send") } }, android.widget.FrameLayout.LayoutParams(250, 160, android.view.Gravity.END))
+            })
+        }
+        SystemClock.sleep(800)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Call me later" in it && "Should I send it?" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** Without a text there is nothing that the user could say yes to. */
     @Test fun aButtonWithoutANameOrATextIsTheUsers() {
         page()

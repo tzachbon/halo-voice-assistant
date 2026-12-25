@@ -49,6 +49,7 @@ class SkydiveForeground : android.app.Service() {
         private val current = MutableStateFlow<SkydiveForeground?>(null)
         val session = current.asStateFlow()
         val active get() = current.value
+        private const val UNREAD = "Halo could not read the whole page, so it can't tell what that Send would do"
         private const val CONNECT_MS = 15_000L
         private const val LONGEST_MS = 600_000L
         private const val BANNER_MS = 6_500L
@@ -554,7 +555,7 @@ class SkydiveForeground : android.app.Service() {
      * False when that is not all it could do, so the button stays the user's.
      */
     private fun askToPress(p: JSONObject, window: SkydiveWindows.Target, button: Button, now: SkydiveWindows.Glance, row: String): Boolean {
-        val chat = now.chat ?: return false
+        val chat = now.chat ?: return false.also { why = UNREAD }
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false.also { why = "Halo found no written text next to that button that it could read to the user first" }
@@ -566,7 +567,7 @@ class SkydiveForeground : android.app.Service() {
         // A button without a clear name could belong to a form, such as one with a card number.
         if (!Critical.writes(label) && chat.fields != 1) return false.also { why = "that button has no clear name and the page has more than one field" }
         val there = now.texts.filter { it.id == chat.window }
-        if (there.any { it.cut }) return false.also { why = "Halo could not read the whole page, so it can't tell what that Send would do" }
+        if (there.any { it.cut }) return false.also { why = UNREAD }
         if (there.any { it.priced } || Critical.money(chat.typed)) return false.also { why = "an amount of money is on that page, and then Halo leaves Send to the user" }
         if (Critical.numbered(chat.typed)) return false.also { why = "only a number is written there, which could be an amount" }
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(button.app ?: window.app, 0)).toString() }.getOrDefault(window.app)

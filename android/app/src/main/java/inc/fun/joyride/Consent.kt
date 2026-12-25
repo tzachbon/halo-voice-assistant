@@ -18,19 +18,17 @@ internal object Consent {
 
     /**
      * Whether [speech] itself asks Halo to remember [note]. A task can take many steps after "remember that I'm vegan and find me
-     * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember", in plain characters.
+     * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember".
      */
     fun remembers(speech: String, note: String): Boolean {
         val said = Names.words(speech).joinToString(" ")
         val words = Names.words(note).joinToString(" ")
-        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" } &&
-            numbers(note).let { numbers(speech).take(it.size) == it }
-
+        // Letter for letter too, because -50 is not 50 and "O+" is not "O-".
+        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) &&
+            Regex("(?:^|\\s)" + Regex.escape(plain(note)) + "(?=[.,!?;:]*(?:\\s|$))").containsMatchIn(plain(speech))
     }
 
-    private val number = Regex("(?<![\\p{L}\\p{N}])(?:[-−+$€£₪]\\s?){0,2}\\d+(?:[.,:/-]\\d+)*(?:\\s?[%°$€£₪])?")
-    /** With their signs, because -50 is not 50 and 3-5 is not 3.5. */
-    private fun numbers(text: String) = number.findAll(text).map { it.value.filterNot(Char::isWhitespace).replace('−', '-') }.toList()
+    private fun plain(text: String) = text.lowercase().replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
