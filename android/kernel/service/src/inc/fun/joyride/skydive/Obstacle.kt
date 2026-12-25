@@ -63,17 +63,22 @@ internal class Obstacle {
         }
 
         private val plain = harmless + polite + written + joining
+        // "Send it to the trash", "let go of it" and "answer yes" are no messages.
+        private val dictating = messaging - words("send reply answer let שלח שלחי תשלח תשלחי לשלוח תענה תעני לענות")
         /**
          * Whether Halo knows what every part of [request] is: a message, or something harmless of which it knows each word. Nobody can list every way to say
          * "delete", "post" or "book", so any other word can be one. In a message any words can stand, up to "and" or the end of a sentence.
+         * "Tell the app to get rid of it" can be none, and "the last message" is none.
          */
         private fun understood(request: String) = request.split(stop).all { part ->
             var message = false
+            var begins = true
             val all = Names.words(part)
             all.withIndex().all { (i, word) ->
                 val bare = word.removePrefix("ו")
-                if (word in joining || word != bare) message = false
-                if (!message && bare in messaging && all.getOrNull(i + 1) !in setOf(null, "me", "לי")) message = true
+                if (word in joining || word != bare) { message = false; begins = true }
+                if (begins && bare in dictating && all.getOrNull(i + 1).let { it != null && it !in written && it !in setOf("me", "לי", "the") }) message = true
+                begins = begins && (word in polite || word in joining)
                 message || word in plain || bare in plain
             }
         }
