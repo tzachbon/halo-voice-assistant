@@ -78,6 +78,8 @@ class ChoiceTest {
             if (screen || questions) assertTrue("$letters $who: $text", listOf("you and Halo said in the session", "everything you and Halo say").any { it in text })
             // The voice, the screen and the conversation can all hear a contact's name.
             says(screen || questions || voice, "contact")
+            // Each of them gets the end of the talk that a session goes on with, also when someone else was chosen in that talk.
+            says(screen || questions || voice, "When Halo goes on with a talk", "the last part of that talk")
             assertEquals("$letters $who", screen || questions || voice, text.isNotEmpty())
         }
     }
