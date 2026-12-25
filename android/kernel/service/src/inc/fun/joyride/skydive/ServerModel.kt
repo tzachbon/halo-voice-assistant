@@ -441,8 +441,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "steps" -> {
                 if (seen == null) return "failed".since(BLIND)
                 owner.observe()
-                // The app that was open stays in front for a moment, and it can have a button with the same name.
-                if (left != null && withTimeoutOrNull(OPENING_MS) { while (ax.target()?.id.let { it == null || it == left }) delay(BETWEEN_MS) } == null)
+                // The app that was open stays in front for a moment, and it can have a button with the same name. Some apps open a window of another one.
+                if (left != null && withTimeoutOrNull(OPENING_MS) { while (ax.target().let { it == null || it.id == left && it.app != owner.opened }) delay(BETWEEN_MS) } == null)
                     return "skipped".since("the app was still opening")
                 // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
                 if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")

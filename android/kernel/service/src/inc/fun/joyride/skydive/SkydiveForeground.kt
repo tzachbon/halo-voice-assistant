@@ -308,6 +308,8 @@ class SkydiveForeground : android.app.Service() {
     }
     private val late = Runnable { answer(Card.Answer.LATE) }
     internal val carding get() = card != null
+    /** The package of the app that Halo opened last. */
+    internal val opened get() = actions.opened
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {

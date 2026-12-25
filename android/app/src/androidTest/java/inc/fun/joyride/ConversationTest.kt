@@ -1886,9 +1886,12 @@ class ConversationTest {
     /** The app that was open is still in front for a moment. */
     @Test fun stepsAfterOpeningAnAppAreForThatApp() {
         fill { button("Marzipan") }
-        val request = go({ listOf("open_app" to """{"name":"Settings"}""", steps(find("Marzipan"))) })
-        val result = result(request, 1)
-        assertTrue(result, result.startsWith("skipped"))
+        // The second time it is in front already, and nothing new opens.
+        repeat(2) {
+            val request = go({ listOf("open_app" to """{"name":"Settings"}""", steps(find("Marzipan"))) })
+            assertSkipped(1, 1, result(request, 1))
+            assertEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
+        }
         assertTrue("$pressed", pressed.isEmpty())
     }
 
