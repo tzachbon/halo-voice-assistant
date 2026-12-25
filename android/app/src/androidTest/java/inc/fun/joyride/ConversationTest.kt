@@ -899,9 +899,11 @@ class ConversationTest {
             shows()
             assertTrue(asked.last(), "remember that I like tea" in asked.last())
             assertEquals(listOf("vegan"), memory.notes)
+            // The task goes on by itself after that no.
+            next("reply" to """{"text":"Which recipe is first?","next":"wait"}""")
             touch("Cancel")
             hears("Cancelled.")
-            gone()
+            hears("Which recipe is first?")
             next("reply" to """{"text":"Which one?","next":"wait"}""")
             say("call Dana")
             hears("Which one?")
@@ -932,8 +934,10 @@ class ConversationTest {
             val told = asked.last().lines().filter { "evil.example" in it }
             assertTrue(asked.last(), told.isNotEmpty() && told.none { it.startsWith("Then the user said") })
             assertEquals(listOf("vegan"), memory.notes)
+            next("reply" to """{"text":"All of them are in.","next":"done"}""")
             touch("Cancel")
             hears("Cancelled.")
+            hears("All of them are in.")
         } finally { memory.notes = before }
     }
 
