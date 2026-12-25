@@ -18,6 +18,7 @@ struct LoginSheet: View {
 }
 @MainActor @Observable final class OfflineAccount {
     var browserURL: URL?
+    var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
 }
 // The device self-check is not part of this target.
 struct SelfCheckView: View {

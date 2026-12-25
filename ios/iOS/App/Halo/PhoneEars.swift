@@ -1,4 +1,5 @@
 import AVFAudio
+import CoreMedia
 import Foundation
 import Speech
 
@@ -28,6 +29,8 @@ import Speech
     private var work = [Task<Void, Never>]()
     /// What is certain, what may still change, and when it last did.
     private var kept = "", open = "", changedAt = 0.0, sures = 0
+    /// Until where the sound was delivered before it was certain. What comes in about that later is old.
+    private var openEnd = CMTime.zero, givenEnd = CMTime.zero
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private(set) var mayRetry = true
     var heard: AsyncThrowingStream<Words, Error> { words.stream }
@@ -47,10 +50,17 @@ import Speech
         } else if let locale = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
             module = .dictation(DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: []))
         } else {
-            throw FlightFault.session("This iPhone can’t turn your language into text by itself. Choose another one under Settings, Providers.")
+            throw FlightFault.session("This iPhone can’t turn your language into text by itself. Choose another one under Settings, Voice.")
         }
+        // iOS lets an app keep only a few languages.
+        let wanted = locales(module.any)
+        for old in await AssetInventory.reservedLocales where !wanted.contains(old.identifier(.bcp47)) { _ = await AssetInventory.release(reservedLocale: old) }
         try await AssetInventory.assetInstallationRequest(supporting: [module.any])?.downloadAndInstall()
         return module
+    }
+
+    private static func locales(_ module: any SpeechModule) -> [String] {
+        ((module as? any LocaleDependentSpeechModule)?.selectedLocales ?? []).map { $0.identifier(.bcp47) }
     }
 
     func start() async throws {
@@ -62,8 +72,8 @@ import Speech
         work.append(Task { [weak self] in
             do {
                 switch module {
-                case .speech(let module): for try await part in module.results { self?.take(String(part.text.characters), sure: part.isFinal) }
-                case .dictation(let module): for try await part in module.results { self?.take(String(part.text.characters), sure: part.isFinal) }
+                case .speech(let module): for try await part in module.results { self?.take(String(part.text.characters), sure: part.isFinal, part.range) }
+                case .dictation(let module): for try await part in module.results { self?.take(String(part.text.characters), sure: part.isFinal, part.range) }
                 }
                 self?.words.continuation.finish()
             } catch { self?.words.continuation.finish(throwing: error) }
@@ -76,9 +86,10 @@ import Speech
         })
         try await analyzer.start(inputSequence: input.stream)
     }
-    private func take(_ text: String, sure: Bool) {
+    private func take(_ text: String, sure: Bool, _ range: CMTimeRange) {
+        guard range.start >= givenEnd else { return }
         if text != open || sure { changedAt = now }
-        if sure { kept += text; open = ""; sures += 1 } else { open = text }
+        if sure { kept += text; open = ""; sures += 1 } else { open = text; openEnd = range.end }
         let all = kept + open
         if !all.isEmpty { words.continuation.yield(Words(text: all, final: false, finished: 0)) }
     }
@@ -88,14 +99,15 @@ import Speech
         let still = now - changedAt
         guard !(kept + open).isEmpty, still > 0.35, now - loud() > 0.6 || still > 1.2 else { return }
         // Its last result arrives by itself. What comes after that is the next sentence.
-        let before = sures, limit = now + 1
+        let before = sures
         if !open.isEmpty {
             try? await analyzer.finalize(through: nil)
+            let limit = now + 1
             while sures == before, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
         }
         var text = kept
         kept = ""
-        if sures == before { text += open; open = "" }
+        if sures == before { text += open; open = ""; givenEnd = openEnd }
         words.continuation.yield(Words(text: text, final: true, finished: 1))
     }
 

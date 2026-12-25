@@ -47,7 +47,9 @@ struct LiveView: View {
         return !completedSetup || !setup.paired || !model.signedIn || model.needsPairing || setup.repairSuggested
     }
     /// The first pages, once and only before pairing.
-    private var welcoming: Bool { !welcomed && guided && idle && !setup.paired && setup.fault == nil && model.fault == nil }
+    private var welcoming: Bool { guided && idle && (again || !welcomed && !setup.paired && setup.fault == nil && model.fault == nil) }
+    /// The user asked for the setup once more.
+    @State private var again = false
     private var live: Bool { model.phase == .live }
     private var interrupted: Bool { idle && model.fault != nil }
     private var level: Double {
@@ -85,7 +87,7 @@ struct LiveView: View {
             VStack(spacing: 0) {
                 if !welcoming { header.padding(.horizontal, 18).padding(.top, 6) }
                 if welcoming {
-                    HaloWelcome { withAnimation(reduced ? nil : .smooth(duration: 0.32)) { welcomed = true } }
+                    HaloWelcome { withAnimation(reduced ? nil : .smooth(duration: 0.32)) { welcomed = true; again = false } }
                 } else if guided {
                     FlightGuide(
                         model: model, device: setup, covered: covered,
@@ -136,7 +138,7 @@ struct LiveView: View {
                 switch panel {
                 case .settings:
                     SettingsPage(
-                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
+                        paired: setup.paired, signedIn: model.signedIn, chatGPT: model.account.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
                         brain: model.brain, use: model.use, served: model.served,
                         go: { step in
                             afterSheet = step
@@ -424,6 +426,8 @@ struct LiveView: View {
             primary("Open Settings", icon: "gearshape", id: "settings.open", perform: AppSettings.open)
         } else if interrupted, let fault = model.fault, fault.fix == .pair {
             primary("Pair again", icon: "link", id: "repair", perform: setup.pair)
+        } else if interrupted, model.brain.routed, model.fault?.fix == .signIn {
+            primary("Check your server", icon: "server.rack", id: "server") { sheet = .server }
         } else if !setup.paired {
             primary("Pair this iPhone", icon: "iphone", id: "pair", perform: setup.pair)
         } else if shouldCheck {
@@ -497,6 +501,7 @@ struct LiveView: View {
         else { return }
         switch action {
         case .signIn: if model.brain.routed { sheet = .server } else { model.signIn() }
+        case .chatGPT: model.signIn(.skydive)
         case .pair: setup.pair()
         case .guide:
             model.pairingChanged()
@@ -512,7 +517,7 @@ struct LiveView: View {
         case .again:
             model.pairingChanged()
             completedSetup = false
-            welcomed = false
+            again = true
         case .erase:
             model.erase()
             if setup.paired { setup.forget() }

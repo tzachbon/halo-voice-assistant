@@ -17,8 +17,11 @@ struct HaloMemory: Codable, Equatable, Sendable {
     /// All of it is sent with every session, so the total stays small.
     static let mostNotes = 3_000, mostSteps = 6_000
     static let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("memory.json")
-    static func saved(in file: URL = file) -> Self {
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
+    static func saved(in file: URL = file) -> Self { (try? load(from: file)) ?? Self() }
+    /// Before a change. It throws when there is a file that can't be read, because saving would then replace it.
+    static func load(from file: URL = file) throws -> Self {
+        guard FileManager.default.fileExists(atPath: file.path) else { return Self() }
+        return try JSONDecoder().decode(Self.self, from: Data(contentsOf: file))
     }
     /// False when it couldn't be written. The old file is still there then.
     func save(in file: URL = file) -> Bool {
@@ -72,5 +75,13 @@ struct HaloMemory: Codable, Equatable, Sendable {
                 + workflows.map { "\n\n## \($0.title)\n\($0.steps)" }.joined()
         }
         return text
+    }
+}
+extension HaloMemory {
+    /// A field that a later version adds must not make what was saved unreadable.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: try saved.decodeIfPresent(String.self, forKey: .name) ?? "", notes: try saved.decodeIfPresent([String].self, forKey: .notes) ?? [],
+                  workflows: try saved.decodeIfPresent([Workflow].self, forKey: .workflows) ?? [])
     }
 }

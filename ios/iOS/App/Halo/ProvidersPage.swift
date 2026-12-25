@@ -3,9 +3,12 @@ import SwiftUI
 /// Who should power Halo, with the names and texts of Halo for Android.
 struct ProvidersPage: View {
     let brain: Brain
-    let signedIn: Bool
+    /// Signed in to ChatGPT, also while the user's server is in use.
+    let chatGPT: Bool
     let use: (Brain) -> Void
     let served: () -> Void
+    /// Closes the settings and signs in. Leaving the sign-in goes back to the server.
+    let signIn: () -> Void
     let close: () -> Void
     @State private var answers = OwnServer.saved(.answers)
     @State private var speech = OwnServer.saved(.speech)
@@ -19,13 +22,19 @@ struct ProvidersPage: View {
             }
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
             VStack(spacing: 10) {
-                Choice(title: "ChatGPT", note: "Uses your ChatGPT plan. Needs sign-in.", chosen: !brain.routed, id: "providers.chatgpt") { use(.skydive) }
+                Choice(title: "ChatGPT", note: "Uses your ChatGPT plan. Needs sign-in.", chosen: !brain.routed, id: "providers.chatgpt") {
+                    if chatGPT || !answers.ready { use(.skydive) } else if brain.routed { signIn() }
+                }
                 Choice(title: "Self-hosted", note: "Uses your own server and key.", chosen: brain.routed, id: "providers.self") {
                     if answers.ready { use(.own) } else { editing = .answers }
                 }
             }
-            if brain.routed {
-                FlightSection(title: "Connections") {
+            FlightSection(title: "Connections") {
+                if !brain.routed {
+                    FlightRow(title: "ChatGPT", icon: "person.fill", hue: .mint) {
+                        Text(chatGPT ? "Signed in" : "Not signed in").font(.subheadline.weight(.medium)).foregroundStyle(FlightPalette.detail)
+                    }
+                } else {
                     row("Your server", answers.model, "Ready", "server.rack", .mint, .answers)
                     row("Voice server", speech.speaks ? speech.voice : "Your iPhone reads aloud", speech.speaks ? "Ready" : "Off", "waveform", .sky, .speech)
                 }
@@ -217,6 +226,8 @@ struct ServerForm: View {
     private func keep(_ next: OwnServer, _ key: String) {
         do { try ServerKey.write(key, kind) } catch { note = (error as? GlideError)?.message; return }
         next.save(kind)
+        // A voice server that stays silent would look broken.
+        if speaks { UserDefaults.standard.set(true, forKey: SpeechChoice.speaks) }
         // iOS fetches the words of the user's language once. A session does it too, if this fails.
         if !speaks { Task { try? await PhoneEars.prepare() } }
         saved()

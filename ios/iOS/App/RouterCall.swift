@@ -66,7 +66,8 @@ import Foundation
     private var early: (words: String, gate: Gate)?
     private var quietAt = 0.0
     /// An app its owner named while still talking.
-    private var ahead: (app: String, done: Task<Bool, Never>)?
+    private typealias Opened = (app: String, done: Task<Bool, Never>)
+    private var ahead: Opened?
 
     // MARK: Line
 
@@ -82,7 +83,8 @@ import Foundation
             self.ears = ears
             do {
                 try await ears.start()
-                failures = 0
+                try Task.checkCancellation()
+                guard self.ears === ears else { throw CancellationError() }
                 microphone.send = { [weak ears] in ears?.send($0) }
                 if !greeted {
                     greeted = true
@@ -98,6 +100,7 @@ import Foundation
                 }
                 for try await words in ears.heard {
                     guard active else { return }
+                    failures = 0
                     listen(words)
                 }
                 // It ends without an error when it was closed or cancelled.
@@ -112,7 +115,10 @@ import Foundation
                 errors += 1
                 if let fault = error as? FlightFault {
                     if !greeted || failures > 4 { mayRejoin = ears.mayRetry; throw fault }
-                } else if !greeted, failures > 1 { throw FlightFault.session("This iPhone couldn’t start turning your voice into text.").traced("\((error as NSError).domain) \((error as NSError).code)") }
+                } else if failures > (greeted ? 4 : 1) {
+                    mayRejoin = false
+                    throw FlightFault.session("This iPhone couldn’t start turning your voice into text.").traced("\((error as NSError).domain) \((error as NSError).code)")
+                }
                 onTrouble?("ears \(failures)")
                 try await Task.sleep(for: .milliseconds(200 * failures * failures))
             }
@@ -162,7 +168,8 @@ import Foundation
             return
         }
         if heard.final {
-            defer { ahead = nil }
+            let opened = ahead
+            ahead = nil
             counters["heard", default: 0] += 1
             quietAt = microphone.lastLoud
             if !quick.isEmpty, quick == Self.plain(words) {
@@ -174,7 +181,7 @@ import Foundation
             } else {
                 quick = ""
                 early?.gate.shut(); early = nil
-                if !instantly(words) { line.moved(); begin(words, gate: Gate(open: true)) }
+                if !instantly(words) { line.moved(); begin(words, gate: Gate(open: true), opened: opened) }
             }
         } else if work == nil || early != nil, Self.plain(early?.words ?? "") != Self.plain(words) {
             // Still talking: what was started for half a sentence is dropped.
@@ -185,7 +192,7 @@ import Foundation
             if instantly(words) { quick = Self.plain(words); return }
             let gate = Gate(open: false)
             early = (words, gate)
-            begin(words, gate: gate, keep: true)
+            begin(words, gate: gate, keep: true, opened: ahead)
         }
     }
     /// Replies are read out loud, and the shared microphone hears them too.
@@ -201,7 +208,7 @@ import Foundation
     }
     private static func plain(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
 
-    private func begin(_ words: String, gate: Gate, keep: Bool = false) {
+    private func begin(_ words: String, gate: Gate, keep: Bool = false, opened: Opened? = nil) {
         if !keep { early = nil }
         work?.cancel()
         let before = work
@@ -210,7 +217,7 @@ import Foundation
             guard !Task.isCancelled else { return }
             guard let self else { return }
             ignored = false
-            await serve(words, gate: gate)
+            await serve(words, gate: gate, ahead: opened)
             if !Task.isCancelled, !ignored { workedAt = now }
             if !Task.isCancelled { work = nil }
         }
@@ -248,10 +255,9 @@ import Foundation
 
     // MARK: Working
 
-    private struct Step { var id = ""; var name = ""; var arguments = ""; var done = false }
-    private struct Outcome { let step: Step; let ok: Bool; let note: String }
+    private struct Outcome { let ok: Bool; let note: String }
 
-    private func serve(_ words: String, gate: Gate) async {
+    private func serve(_ words: String, gate: Gate, ahead: Opened? = nil) async {
         if quietAt == 0 { quietAt = now }
         var opened = ""
         if let ahead, await ahead.done.value { opened = "\n(You already opened \(ahead.app) while they were talking.)" }
@@ -262,7 +268,9 @@ import Foundation
             if kept, !finished { history.append(["role": "assistant", "content": "I stopped there, because the owner said something new."]) }
         }
         func keep() { if !kept { kept = true; history.append(request) } }
-        var talked = false
+        var talked = false, acted = false
+        // When the server stopped answering
+        var failing: Double?
         var actedAt: Double?, restarts = 0
         for turn in 0..<50 {
             guard active, !Task.isCancelled else { return }
@@ -270,44 +278,33 @@ import Foundation
             // would cost a request for every frame.
             if turn > 0 || now - changedAt < 0.13 { await settle(since: changedAt - 0.001, least: 0, most: restarts > 0 ? 1.5 : 0.5, rest: restarts > 0 ? 0.22 : 0.12) }
             guard let picture = await picture(after: actedAt) else { try? await Task.sleep(for: .milliseconds(100)); continue }
-            var steps = [Step](), outcomes = [Outcome](), text = "", thoughts = ""
+            guard active, !Task.isCancelled else { return }
+            var answer = ServerAnswer(), outcomes = [Outcome]()
+            let asked = now
             var moved = 0.0, jumped = false, patience = 0.0, over = false
-            func act(_ index: Int) async -> Bool {
-                guard !steps[index].done else { return true }
-                steps[index].done = true
-                // Without an ID the result can't be matched, and some servers then refuse every later request.
-                if steps[index].id.isEmpty { made += 1; steps[index].id = "halo_\(made)" }
+            /// Does the next step. The answer can still grow behind it.
+            func act() async -> Bool {
+                let step = answer.steps[outcomes.count]
                 // Nothing touches the phone until the owner has really finished.
                 guard await gate.wait(), active, !Task.isCancelled else { return false }
                 keep()
-                let step = steps[index]
                 if outcomes.contains(where: { !$0.ok }) || jumped {
-                    outcomes.append(Outcome(step: step, ok: false, note: "Not done yet. Look at the new screen first."))
+                    outcomes.append(Outcome(ok: false, note: "Not done yet. Look at the new screen first."))
                     return true
                 }
-                let result = await carryOut(step, words: words, first: index == 0, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
+                let result = await carryOut(step, words: words, first: outcomes.isEmpty, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
                 guard !Task.isCancelled else { return false }
                 outcomes.append(result)
                 return true
             }
             do {
-                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0) {
-                    if let words = piece.text { text += words }
-                    thoughts += piece.thoughts ?? ""
-                    for call in piece.calls {
-                        while steps.count <= call.index { steps.append(Step()) }
-                        // A new step means the one before is complete.
-                        for index in 0..<call.index { guard await act(index) else { return } }
-                        if let id = call.id, !id.isEmpty { steps[call.index].id = id }
-                        steps[call.index].name += call.name ?? ""
-                        steps[call.index].arguments += call.arguments ?? ""
-                        if steps[call.index].arguments.hasSuffix("}"),
-                           (try? JSONSerialization.jsonObject(with: Data(steps[call.index].arguments.utf8))) != nil {
-                            guard await act(call.index) else { return }
-                        }
-                    }
+                for try await next in try ask(history + (kept ? [] : [request]), picture, watch: restarts == 0) {
+                    answer = next
+                    while outcomes.count < answer.steps.count, answer.steps[outcomes.count].whole { guard await act() else { return } }
                 }
-                for index in steps.indices { guard await act(index) else { return } }
+                while outcomes.count < answer.steps.count { guard await act() else { return } }
+                // Some models say nothing once they are done. Before the first step that is no answer.
+                if answer.isEmpty, answer.cut || !answer.ended || !acted { throw ServerAnswer.Trouble(status: nil) }
             } catch is CancellationError { return } catch is Moved {
                 // The screen went on changing after the picture. Nothing was done yet.
                 restarts += 1
@@ -319,40 +316,43 @@ import Foundation
                 errors += 1
                 strikes += 1
                 counters["hands-failed", default: 0] += 1
-                let refusal = error as? Refusal
-                // Some models refuse the extra settings, or use the limit up before they answer.
-                if let refusal, [400, 422].contains(refusal.status), !plain { plain = true; continue }
-                onTrouble?("hands \(refusal?.status ?? (error as NSError).code)")
-                // Worth asking again. A refused key or used-up credit isn't.
-                if let refusal, [401, 402, 403, 404].contains(refusal.status) || strikes > 8 { mayRejoin = false; onError?(refusal.fault); return }
-                try? await Task.sleep(for: .milliseconds(300))
-                if steps.isEmpty { continue }
+                let trouble = error as? ServerAnswer.Trouble
+                // With a step done already, the rest of the answer is what's missing. The model hears about that below.
+                if outcomes.isEmpty {
+                    // Some models refuse the extra settings, or use the limit up before they answer.
+                    if !plain, [400, 422].contains(trouble?.status) || trouble != nil && answer.cut { plain = true; continue }
+                    let since = failing ?? asked
+                    failing = since
+                    onTrouble?("hands \(trouble.map { $0.status ?? 0 } ?? (error as NSError).code)")
+                    // Worth asking again for a while. A refused key or used-up credit isn't.
+                    if [401, 402, 403, 404].contains(trouble?.status) || strikes > 8 || now - since > 45 {
+                        mayRejoin = false
+                        onError?(trouble?.fault ?? .service("Your server didn’t answer.", by: "your server").traced("\((error as NSError).domain) \((error as NSError).code)"))
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(min(5_000, 300 << (strikes - 1))))
+                    continue
+                }
             }
             restarts = 0
             strikes = 0
+            failing = nil
+            // Long text needs more room next time.
+            if answer.cut { plain = true }
             guard await gate.wait(), active, !Task.isCancelled else { return }
             keep()
-            let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if steps.isEmpty {
+            let said = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if answer.steps.isEmpty {
                 // Plain words are an answer too.
                 history.append(["role": "assistant", "content": said.isEmpty ? "Done." : said])
                 if !said.isEmpty, !talked { tell(said) }
                 finished = true
                 return
             }
-            var answer: [String: Any] = ["role": "assistant", "content": said, "tool_calls": steps.map {
-                // Some servers refuse every later request that repeats broken arguments.
-                let valid = (try? JSONSerialization.jsonObject(with: Data($0.arguments.utf8))) != nil
-                return ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": valid ? $0.arguments : "{}"]] as [String: Any]
-            }]
-            // Some thinking models refuse the next request without it.
-            if !thoughts.isEmpty { answer["reasoning_content"] = thoughts }
-            history.append(answer)
-            for outcome in outcomes {
-                if outcome.step.name == "reply" { talked = true }
-                history.append(["role": "tool", "tool_call_id": outcome.step.id, "content": (outcome.ok ? "ok. " : "failed. ") + outcome.note])
-            }
-            if history.count > 160 { trim() }
+            acted = true
+            history += answer.messages(outcomes.map { ($0.ok ? "ok. " : "failed. ") + $0.note }, made: &made)
+            if answer.steps.contains(where: { $0.name == "reply" }) { talked = true }
+            if history.count > 160 { history = ServerAnswer.trimmed(history) }
             // An answer ends the request. A word on the way, sent with other steps, doesn't.
             if over, moved == 0 { finished = true; return }
             if moved > 0 {
@@ -367,25 +367,23 @@ import Foundation
         finished = true
         tell("That took too many steps, so I stopped.")
     }
-    /// Old requests go first, and a result never without its step.
-    private func trim() {
-        var rest = Array(history.suffix(90))
-        while let first = rest.first, first["role"] as? String != "user" { rest.removeFirst() }
-        history = rest
-    }
     private func tell(_ words: String) {
         line.said(words, question: words.hasSuffix("?"))
-        if SpeechChoice.aloud {
-            let said = Self.words(words)
-            spoken.append((Set(said), now + 5 + 0.5 * Double(said.count)))
-        }
+        expect(words)
         onAnswer?(String(words.prefix(2048)))
     }
 
-    private func carryOut(_ step: Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
+    /// The microphone may hear this for as long as reading it out can take, with the wait for a voice server.
+    private func expect(_ words: String) {
+        guard SpeechChoice.aloud else { return }
+        let said = Self.words(words)
+        spoken.append((Set(said), now + (OwnServer.saved(.speech).speaks ? 12 : 5) + 0.5 * Double(said.count) / Double(SpeechChoice.speed.rate)))
+    }
+
+    private func carryOut(_ step: ServerAnswer.Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
         let known = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"].contains(step.name)
         counters[known ? step.name : "other", default: 0] += 1
-        func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(step: step, ok: ok, note: note) }
+        func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(ok: ok, note: note) }
         switch PhoneMove.read(step.name, step.arguments.isEmpty ? "{}" : step.arguments, size: server.pixels ? shown?.size ?? (1000, 1000) : (1000, 1000)) {
         case .refused(let why): return outcome(false, why)
         case .ignore: over = true; ignored = true; return outcome(true)
@@ -456,6 +454,8 @@ import Foundation
     private func consent(_ question: String) async -> Bool {
         let request = OwnerAsk(["text": question])
         asked = (request.id, nil)
+        // FlightLive reads it out like this.
+        expect("Is this OK? " + request.text)
         defer { asked = nil; onAsked?(request) }
         guard await onAsk?(request) == true else { return false }
         let end = now + 90
@@ -511,14 +511,17 @@ import Foundation
 
     // MARK: Model
 
-    private struct Piece { struct Call { let index: Int; let id: String?; let name: String?; let arguments: String? }; var text: String?; var thoughts: String?; var calls = [Call]() }
-
     /// The screen changed after the picture, before the first step was chosen.
     private struct Moved: Error {}
 
     /// With `watch`, a screen that moves on ends this with `Moved`, so a new
     /// picture can go out at once instead of an answer to an old one.
-    private func ask(_ messages: [[String: Any]], watch: Bool) throws -> AsyncThrowingStream<Piece, Error> {
+    private func ask(_ earlier: [[String: Any]], _ picture: [String: Any], watch: Bool) throws -> AsyncThrowingStream<ServerAnswer, Error> {
+        var messages = earlier
+        // Some models refuse two messages of the user in a row.
+        if let last = messages.last, last["role"] as? String == "user", let words = last["content"] as? String, let parts = picture["content"] as? [[String: Any]] {
+            messages[messages.count - 1] = ["role": "user", "content": [["type": "text", "text": words]] + parts]
+        } else { messages.append(picture) }
         var request = try ServerLink.request(server.address, "/chat/completions", key: key,
                                              body: server.body(messages, plain: plain, folds: capture?.pose?.folds == true, memory: memory), timeout: 30)
         request.networkServiceType = .responsiveData
@@ -527,24 +530,10 @@ import Foundation
             var chosen = false
             let reader = Task { @MainActor [weak self] in
                 do {
-                    guard let (bytes, response) = try await self?.http.bytes(for: sent) else { feed.finish(); return }
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    // What it says can repeat the request, so it is never kept.
-                    guard status == 200 else { throw Refusal(status: status) }
-                    for try await line in bytes.lines {
-                        guard line.hasPrefix("data:"),
-                              let event = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))) as? [String: Any] else { continue }
-                        if let error = event["error"] as? [String: Any] { throw Refusal(status: error["code"] as? Int ?? 500) }
-                        let choice = (event["choices"] as? [[String: Any]])?.first, delta = choice?["delta"] as? [String: Any]
-                        var piece = Piece(text: delta?["content"] as? String, thoughts: delta?["reasoning_content"] as? String)
-                        piece.calls = (delta?["tool_calls"] as? [[String: Any]] ?? []).filter { (0..<64).contains($0["index"] as? Int ?? 0) }.map {
-                            let function = $0["function"] as? [String: Any]
-                            return .init(index: $0["index"] as? Int ?? 0, id: $0["id"] as? String, name: function?["name"] as? String, arguments: function?["arguments"] as? String)
-                        }
-                        if !piece.calls.isEmpty || piece.text?.isEmpty == false { chosen = true }
-                        // The limit went to its thoughts.
-                        if choice?["finish_reason"] as? String == "length", !chosen, self?.plain == false { throw Refusal(status: 422) }
-                        feed.yield(piece)
+                    guard let http = self?.http else { feed.finish(); return }
+                    _ = try await ServerLink.answer(sent, by: http) { answer in
+                        if !answer.isEmpty { chosen = true }
+                        feed.yield(answer)
                     }
                     feed.finish()
                 } catch { feed.finish(throwing: error) }
@@ -558,23 +547,24 @@ import Foundation
             feed.onTermination = { _ in reader.cancel(); guardian.cancel() }
         }
     }
-    struct Refusal: Error {
-        let status: Int
-        var fault: FlightFault {
-            switch status {
-            case 401, 403: .account("Your server didn’t accept the API key.", at: "your server")
-            case 402: .service("Your server says its credit has run out.", by: "your server")
-            case 404: .service("Your server doesn’t know this address or model.", by: "your server")
-            case 429: .service("Your server is busy, or its limit is reached.", by: "your server")
-            default: FlightFault.service("Your server couldn’t do that step.", by: "your server").traced("HTTP \(status)")
-            }
-        }
-    }
     /// Opens the connection before the first request needs it.
     private func warm() {
         guard let request = try? ServerLink.request(server.address, "/models", key: key) else { return }
         let http = http
         Task.detached { _ = try? await http.data(for: request) }
+    }
+}
+
+extension ServerAnswer.Trouble {
+    var fault: FlightFault {
+        switch status {
+        case 401, 403: .account("Your server didn’t accept the API key.", at: "your server")
+        case 402: .account("Your server says its credit has run out.", at: "your server")
+        case 404: .account("Your server doesn’t know this address or model.", at: "your server")
+        case 429: .session("Your server is busy, or its limit is reached. Wait a moment and start again.")
+        case let status?: FlightFault.session("Your server couldn’t do that step.").traced("HTTP \(status)")
+        case nil: .session("Your server’s answer was empty. Another model may work better.")
+        }
     }
 }
 

@@ -212,6 +212,12 @@ import XCTest
         capture(app, "workflows")
         button(app, "workflows.done").tap()
         button(app, "settings.workflows")
+        button(app, "settings.reset").tap()
+        button(app, "Run setup again").tap()
+        button(app, "welcome.skip").tap()
+        button(app, "flight.verify").tap()
+        button(app, "flight.finish")
+        button(app, "flight.connect.other")
     }
     func testForegroundTouch() {
         let app = open("--test-paired")

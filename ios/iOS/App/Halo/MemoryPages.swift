@@ -1,5 +1,7 @@
 import SwiftUI
 
+private let unreadable = "Halo can’t read what it saved before, so nothing was changed. If this stays, Reset Halo starts over."
+
 /// What Halo remembers, with the texts of Halo for Android.
 struct MemoryPage: View {
     let close: () -> Void
@@ -19,7 +21,7 @@ struct MemoryPage: View {
         }
     }
     private func save() {
-        var next = HaloMemory.saved()
+        guard var next = try? HaloMemory.load() else { trouble = unreadable; return }
         let fit = next.write(name: name, lines: notes)
         guard next.save() else { trouble = "Halo couldn’t save this. Try again."; return }
         if fit { close() } else { trouble = "Some lines didn’t fit and weren’t saved." }
@@ -79,7 +81,7 @@ private struct WorkflowForm: View {
             if let trouble { Text(trouble).font(.subheadline).padding(.horizontal, 16) }
             VStack(spacing: 8) {
                 Button("Save") {
-                    var next = HaloMemory.saved()
+                    guard var next = try? HaloMemory.load() else { trouble = unreadable; return }
                     guard next.save(Workflow(id: old.id, title: title, steps: steps)) else { trouble = "Enter a new name and the steps. Very long steps don’t fit."; return }
                     if next.save() { done() } else { trouble = "Halo couldn’t save this. Try again." }
                 }
@@ -88,7 +90,7 @@ private struct WorkflowForm: View {
                     Button("Delete") { deleting = true }.buttonStyle(FlightTextButton()).accessibilityIdentifier("workflow.delete")
                         .confirmationDialog("Delete “\(old.title)”?", isPresented: $deleting, titleVisibility: .visible) {
                             Button("Delete", role: .destructive) {
-                                var next = HaloMemory.saved()
+                                guard var next = try? HaloMemory.load() else { trouble = unreadable; return }
                                 next.workflows.removeAll { $0.id == old.id }
                                 if next.save() { done() } else { trouble = "I couldn’t delete that workflow." }
                             }

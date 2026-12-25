@@ -52,7 +52,7 @@ struct FlightGuide: View {
         if let fault { return fault.message }
         if repair && !busy {
             return
-                "iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your ChatGPT sign-in stays in place."
+                "iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your provider stays connected."
         }
         if model.signingIn { return "Return here after approving in Safari." }
         if offer { return "One small download lets Halo tap, type and switch apps." }
@@ -243,17 +243,22 @@ struct FlightGuide: View {
             accounts
         } else {
             button("Finish setup", "finish", action: finish)
+            change
         }
     }
     /// Either provider is enough.
     @ViewBuilder private var accounts: some View {
         if model.brain.routed {
             button("Connect your server", "connect", action: server)
-            other("Use ChatGPT instead") { model.use(.skydive); model.signIn() }
+            change
         } else {
             button("Connect ChatGPT", "connect") { model.signIn() }
-            other("Use your own server instead", action: server)
+            change
         }
+    }
+    @ViewBuilder private var change: some View {
+        if model.brain.routed { other("Use ChatGPT instead") { model.use(.skydive); model.signIn() } }
+        else { other("Use your own server instead", action: server) }
     }
     private func other(_ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(label, action: action).font(.subheadline.weight(.medium)).foregroundStyle(FlightPalette.action)

@@ -56,6 +56,20 @@ enum ServerLink {
         guard data.count < 1_048_576, let names = OwnServer.names(data) else { throw GlideError("It didn’t answer with a list.") }
         return names
     }
+    /// `each` gets the answer as far as it has arrived. What a server says about a refusal can repeat the request, so it is never kept.
+    @MainActor static func answer(_ request: URLRequest, by http: URLSession, each: (ServerAnswer) -> Void = { _ in }) async throws -> ServerAnswer {
+        let (bytes, response) = try await http.bytes(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw ServerAnswer.Trouble(status: status) }
+        var answer = ServerAnswer()
+        for try await line in bytes.lines {
+            try answer.take(line)
+            each(answer)
+        }
+        try answer.finish()
+        each(answer)
+        return answer
+    }
     /// A short text as sound, or nil when the iPhone should read it.
     // ponytail: waits for the whole sound. Play it as it arrives if long answers start late.
     static func speech(_ text: String, by server: OwnServer, key: String) async -> [Float]? {

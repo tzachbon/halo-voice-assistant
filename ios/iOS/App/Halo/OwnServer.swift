@@ -51,7 +51,6 @@ struct OwnServer: Codable, Equatable, Sendable {
         return body
     }
 
-    static let rate = 24_000.0
     func speech(_ text: String) -> [String: Any] { ["model": model, "voice": voice, "input": text, "response_format": "pcm"] }
     /// An error page, or a format that wasn't asked for, would play as noise.
     static func isSound(_ type: String?) -> Bool {
@@ -65,5 +64,14 @@ struct OwnServer: Codable, Equatable, Sendable {
         return stride(from: 0, to: bytes.count - bytes.count % 2, by: 2).map {
             Float(Int16(bitPattern: UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8)) / 32_768
         }
+    }
+}
+extension OwnServer {
+    /// A field that a later version adds must not make what was saved unreadable.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(address: try saved.decodeIfPresent(String.self, forKey: .address) ?? "", model: try saved.decodeIfPresent(String.self, forKey: .model) ?? "",
+                  voice: try saved.decodeIfPresent(String.self, forKey: .voice) ?? "", on: try saved.decodeIfPresent(Bool.self, forKey: .on) ?? true,
+                  pixels: try saved.decodeIfPresent(Bool.self, forKey: .pixels) ?? true)
     }
 }

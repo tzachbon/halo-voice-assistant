@@ -211,7 +211,8 @@ import AVFAudio
         do {
             for kind in OwnServer.Kind.allCases {try ServerKey.write("",kind)}
             try account.logout()
-            try? FileManager.default.removeItem(at:HaloMemory.file)
+            if FileManager.default.fileExists(atPath:HaloMemory.file.path) {try FileManager.default.removeItem(at:HaloMemory.file)}
+            BetterVoice.shared.remove()
             if let own=Bundle.main.bundleIdentifier {UserDefaults.standard.removePersistentDomain(forName:own)}
             brain = .skydive;signedIn=false;lastAnswer=nil;dismissError()
         }

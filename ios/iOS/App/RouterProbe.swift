@@ -33,25 +33,22 @@ enum RouterProbe {
             ["type": "text", "text": "Tap the 6." + (server.pixels ? " The screen now, \(photo.width) by \(photo.height) pixels:" : " The screen now:")],
             ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
         ] as [[String: Any]]]]
-        var answer: [String: Any]?, spent = 0.0
+        var answer = ServerAnswer(), spent = 0.0
         for plain in [false, true] {
-            var body = server.body(ask, plain: plain)
-            body["stream"] = false
-            guard let request = try? ServerLink.request(server.address, "/chat/completions", key: key, body: body, timeout: 30) else { return .failed("Enter an https address first.") }
+            guard let request = try? ServerLink.request(server.address, "/chat/completions", key: key, body: server.body(ask, plain: plain), timeout: 30) else { return .failed("Enter an https address first.") }
             let start = ContinuousClock.now
-            guard let (data, response) = try? await ServerLink.http.data(for: request) else { return .failed("Your server didn’t answer.") }
-            spent = (ContinuousClock.now - start) / .seconds(1)
-            answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 200, answer?["error"] == nil, plain || (answer?["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String != "length" { break }
-            if !plain, [200, 400, 422].contains(status) { continue }
-            return .failed(RouterCall.Refusal(status: status == 200 ? 500 : status).fault.message + " HTTP \(status).")
+            do {
+                answer = try await ServerLink.answer(request, by: ServerLink.http)
+                spent = (ContinuousClock.now - start) / .seconds(1)
+                if plain || !answer.cut { break }
+            } catch let trouble as ServerAnswer.Trouble {
+                if !plain, [400, 422].contains(trouble.status) { continue }
+                return .failed(trouble.fault.message + (trouble.status.map { " HTTP \($0)." } ?? ""))
+            } catch { return .failed("Your server didn’t answer.") }
         }
-        let message = (answer?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
-        guard let call = (message?["tool_calls"] as? [[String: Any]])?.first?["function"] as? [String: Any],
-              let name = call["name"] as? String, let arguments = call["arguments"] as? String else { return .missed }
+        guard let step = answer.steps.first else { return .missed }
         func right(_ pixels: Bool) -> Bool {
-            guard case .tap(let x, let y) = PhoneMove.read(name, arguments, size: pixels ? size : (1000, 1000)) else { return false }
+            guard case .tap(let x, let y) = PhoneMove.read(step.name, step.arguments, size: pixels ? size : (1000, 1000)) else { return false }
             return spot(target.column, target.row).contains(CGPoint(x: x, y: y))
         }
         return right(server.pixels) ? .hit(seconds: spent) : right(!server.pixels) ? .turned(pixels: !server.pixels) : .missed

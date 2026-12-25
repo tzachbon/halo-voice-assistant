@@ -32,7 +32,7 @@ struct HelpPage: View {
                 HelpTopic(title: "Action button", icon: "button.programmable", hue: .mint, words: "\(ActionButton.steps)")
                 HelpTopic(title: "Control Center", icon: "switch.2", hue: .sky, words: "\(ControlButton.steps)")
                 HelpTopic(title: "What Halo shares", icon: "eye.fill", hue: .lilac,
-                    words: "ChatGPT gets your entire screen and your voice during a call. Your own server gets your screen and your words as text. Both include what you saved under Memory and Workflows, including app switches and notifications. Halo can also control this iPhone until the call ends. Keep sensitive information offscreen.")
+                    words: "During a call, your provider sees your entire screen, including app switches and notifications. ChatGPT also gets your voice. Your own server gets your words as text. Either one gets what you saved under Memory and Workflows. Halo can also control this iPhone until the call ends. Keep sensitive information offscreen.")
                 HelpTopic(title: "Pairing", icon: "link", hue: .sky,
                     words: "On trusted Wi-Fi, tap Pair this iPhone and allow Local Network. In Settings → Privacy & Security → Developer Mode, select Halo. If Developer Mode isn’t listed, wait 10 seconds while Halo is pairing and reopen Settings. If you need to turn it on, restart, confirm after unlocking and pair again.")
                 HelpTopic(title: "The one-time download", icon: "arrow.down", hue: .mint,

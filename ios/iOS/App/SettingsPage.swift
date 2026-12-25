@@ -4,7 +4,7 @@ import SwiftUI
 import UserNotifications
 
 /// What to do once the page has closed. Setup needs the screen to itself.
-enum SettingsStep { case signIn, pair, test, check, guide, forget, again, erase, reading }
+enum SettingsStep { case signIn, chatGPT, pair, test, check, guide, forget, again, erase, reading }
 
 enum ActionButton {
     static let steps = "In iPhone Settings, open Action Button, swipe to Controls and choose Halo. Press it from any app to start a call and again to end it. You can also say “Hey Siri, start Halo.”"
@@ -35,6 +35,7 @@ enum SpeechChoice {
 struct SettingsPage: View {
     let paired: Bool
     let signedIn: Bool
+    let chatGPT: Bool
     let canSignIn: Bool
     let brain: Brain
     let use: (Brain) -> Void
@@ -122,7 +123,7 @@ struct SettingsPage: View {
         }
         .sheet(item: $open, onDismiss: { memory = .saved() }) { panel in
             switch panel {
-            case .providers: ProvidersPage(brain: brain, signedIn: signedIn, use: use, served: served) { open = nil }
+            case .providers: ProvidersPage(brain: brain, chatGPT: chatGPT, use: use, served: served, signIn: { go(.chatGPT) }) { open = nil }
             case .memory: MemoryPage { open = nil }
             case .workflows: WorkflowsPage { open = nil }
             }

@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 import Observation
 #if canImport(DiveVoice)
@@ -53,6 +54,14 @@ import DiveVoice
         for step in 1...10 { try await Task.sleep(for: .milliseconds(150)); progress(Double(step) / 10) }
     }
     #endif
+
+    /// Halo starts over. The voice is fetched again when it's wanted.
+    func remove() {
+        #if canImport(DiveVoice)
+        try? FileManager.default.removeItem(at: folder)
+        #endif
+        state = .none
+    }
 
     /// Safe to call any time. It picks up where an earlier try stopped.
     func get() {
