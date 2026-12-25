@@ -627,9 +627,10 @@ class SkydiveForeground : android.app.Service() {
         val clean = Memory.clean(note)
         lateinit var question: Question
         question = Question(false, null, yes = { Consent.keeps(it) }) { done ->
-            question.worked = Memory(this).remember(clean)
-            say(if (question.worked) Phrases.remembered(clean) else Phrases.memoryFull)
-            if (question.worked) peer?.proved()
+            val saved = Memory(this).remember(clean)
+            question.worked = saved
+            say(if (saved) Phrases.remembered(clean) else Phrases.memoryFull)
+            if (saved) peer?.proved()
             done(false)
         }
         ask(Phrases.offerMemory(clean), question, Phrases.rememberTitle, "", clean, Phrases.save)

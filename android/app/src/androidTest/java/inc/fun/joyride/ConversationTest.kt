@@ -330,28 +330,6 @@ class ConversationTest {
         }
     }
 
-    /** A setting and a note that were really saved count as done without a picture that shows it. One that failed does not. */
-    @Test fun aSettingAndANoteProveThemselves() {
-        val memory = Memory(context)
-        val before = memory.notes
-        val pointer = Look(context).pointer
-        memory.notes = listOf("vegan")
-        try {
-            next("plan" to """{"parts":["the pointer","the other setting","the note"]}""", "change_setting" to """{"setting":"pointer","value":"arrow"}""")
-            next("mark" to """{"part":1,"state":"done"}""", "change_setting" to """{"setting":"wallpaper","value":"red"}""")
-            next("mark" to """{"part":2,"state":"done"}""", "remember" to """{"note":"likes tea"}""")
-            next("mark" to """{"part":3,"state":"done"}""", "mark" to """{"part":2,"state":"failed"}""", "reply" to """{"text":"The wallpaper is yours.","next":"done"}""")
-            say("make your pointer arrow, change the wallpaper and save that about the tea")
-            shows()
-            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
-            say("yes")
-            hears("The wallpaper is yours.")
-            assertEquals(listOf("vegan", "likes tea"), memory.notes)
-            for (part in listOf("1. the pointer (done)", "2. the other setting (now)", "3. the note (left)")) assertTrue("$part in ${asked.last()}", part in asked.last())
-            assertEquals("$asked", 4, asked.size)
-        } finally { memory.notes = before; Look(context).pointer = pointer }
-    }
-
     /** A list with a timer and an event is finished without a look at the screen, and the event is added once. */
     @Test fun aListGoesOnAfterAnEvent() {
         assumeTrue(TestCalendar.none(context))
@@ -1821,6 +1799,28 @@ class ConversationTest {
         assertEquals("$asked", 3, asked.size)
         for (part in listOf("copy the oven times", "the red one, without the soup")) assertTrue("$part in ${asked.last()}", part in asked.last())
         assertFalse("$said", "Too early." in said)
+    }
+
+    /** A setting and a note that were really saved count as done without a picture that shows it. One that failed does not. */
+    @Test fun aSettingAndANoteProveThemselves() {
+        val memory = Memory(context)
+        val before = memory.notes
+        val pointer = Look(context).pointer
+        memory.notes = listOf("vegan")
+        try {
+            next("plan" to """{"parts":["the pointer","the other setting","the note"]}""", "change_setting" to """{"setting":"pointer","value":"arrow"}""")
+            next("mark" to """{"part":1,"state":"done"}""", "change_setting" to """{"setting":"wallpaper","value":"red"}""")
+            next("mark" to """{"part":2,"state":"done"}""", "remember" to """{"note":"likes tea"}""")
+            next("mark" to """{"part":3,"state":"done"}""", "mark" to """{"part":2,"state":"failed"}""", "reply" to """{"text":"The wallpaper is yours.","next":"done"}""")
+            say("make your pointer arrow, change the wallpaper and save that about the tea")
+            shows()
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            say("yes")
+            hears("The wallpaper is yours.")
+            assertEquals(listOf("vegan", "likes tea"), memory.notes)
+            for (part in listOf("1. the pointer (done)", "2. the other setting (now)", "3. the note (left)")) assertTrue("$part in ${asked.last()}", part in asked.last())
+            assertEquals("$asked", 4, asked.size)
+        } finally { memory.notes = before; Look(context).pointer = pointer }
     }
 
     /** The text goes out, and Halo goes on with the rest by itself. */

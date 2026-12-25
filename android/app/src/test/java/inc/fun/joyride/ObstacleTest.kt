@@ -35,6 +35,7 @@ class ObstacleTest {
     @Test fun aWordThatHaloDoesNotKnowLeavesItToTheUser() {
         for ((request, label) in listOf("Open the last mail and get rid of it" to "Delete", "open the last mail get rid of it" to "Delete", "put this photo up" to "Post", "get me a slot" to "Confirm",
             "text Dana I'm late and get rid of the mail" to "Delete", "text Dana I'm late. Get rid of the mail." to "Delete", "open the mail, get rid of it and text Dana I'm late" to "Delete",
+            "send the last mail to the trash" to "Delete", "let go of this mail" to "Delete", "תשלח את המייל לפח" to "מחק", "answer yes to the invitation" to "Confirm",
             "תשלח לדנה שאני מאחר ותיפטר מהמייל" to "מחק", "open the chat with Mom" to "Call", "show me the settings" to "Uninstall"))
             assertTrue("$request $label", Obstacle.point(listOf(request), label, named = true))
         assertTrue(Obstacle.point(listOf("text Dana I'm late", "and get rid of the mail"), "Delete", named = true))
