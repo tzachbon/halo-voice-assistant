@@ -1288,6 +1288,22 @@ class ConversationTest {
         tookThePressBack(home)
     }
 
+    /** The same for a text that was not announced yet. Going home never runs around the yes, and leaves nothing armed. */
+    @Test fun goingHomeRightAfterAYesTakesATextBack() {
+        val home = front
+        textDana()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go home")
+        hears("Cancelled.")
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "go home" in asked.last() && "already cancelled" in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNull(SkydiveForeground.active!!.agreeing)
+        assertFalse(SkydiveForeground.active!!.pending)
+        assertEquals(home, front)
+    }
+
     /** Says yes to the open question, and [words] before Halo has pressed anything. */
     private fun yesThen(words: String) {
         waitFor("Halo to listen") { hearing != null }
