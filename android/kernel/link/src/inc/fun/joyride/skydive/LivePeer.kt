@@ -148,6 +148,7 @@ internal class LivePeer(private val context: Context, private val events: CallLi
         closed = true
         mic?.setEnabled(false)
         device?.setSpeakerMute(true)
+        // ponytail: one call at a time. If a second one starts before this one is closed, this must leave the sound to it.
         sound.clearCommunicationDevice()
         sound.mode = before
         CoroutineScope(worker).launch {

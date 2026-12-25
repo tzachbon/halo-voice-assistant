@@ -112,7 +112,7 @@ class SkydiveForeground : android.app.Service() {
     /** The watch that this session came from. Null when it runs on the phone alone. */
     internal var wrist: Wrist? = null
         private set
-    /** Whether there is no phone screen to work with, because it is off or locked. Only a session from a watch goes on then. */
+    /** Whether there is no phone screen to work with, because it is off or locked. A session without a watch ends then, so there it stays false. */
     internal var away = false
         private set
     /** What [away] was when the user began the sentence that they said last. */
