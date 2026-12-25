@@ -97,18 +97,39 @@ class CalendarActionsTest {
         for ((place, title) in listOf(CalendarPlace(1, "Family", "dana@example.com") to "Family (dana@example.com)", CalendarPlace(1, "dana@example.com", "Dana@example.com") to "dana@example.com",
             CalendarPlace(1, "", "dana@example.com") to "dana@example.com", CalendarPlace(1, "Work\n\u200b", "") to "Work")) {
             assertEquals(title, place.title)
-            val line = Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false), place.title)
+            val line = Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false), place)
             assertTrue(line.english, " to the calendar $title: " in line.english && title in line.hebrew)
             // ChatGPT's voice has to say it word for word, or only a tap counts.
             assertTrue(LiveTurns.covers(line.english, line.english) && !LiveTurns.covers(line.english, line.english.replace(title, "yours")))
         }
     }
 
+    /** Google names a main calendar after the address, and a voice never reads that as it is written, so a spoken yes would not count. */
+    @Test fun theOnlyMainCalendarIsCalledThat() {
+        val mine = CalendarPlace(7, "dana@example.com", "dana@example.com", main = true)
+        val family = CalendarPlace(3, "Family", "dana@example.com")
+        fun ask(vararg all: CalendarPlace) = CalendarActions.choose(all.toList())!!.let { it to Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false), it) }
+        val (chosen, line) = ask(family, mine)
+        assertEquals("The yes and the card are still about this one", 7L to "dana@example.com", chosen.id to chosen.title)
+        assertTrue(line.english, "Should I add Lunch to your main calendar: " in line.english && "להוסיף ליומן הראשי שלך את Lunch: " in line.hebrew)
+        assertTrue(LiveTurns.covers(line.english, line.english.replace(": ", ", ")))
+        // Two accounts, also when Halo can't write to the other main calendar.
+        for (takes in listOf(true, false)) ask(family, mine, CalendarPlace(9, "work@example.com", "work@example.com", main = true, takes = takes)).let { (place, question) ->
+            assertEquals(7L, place.id)
+            assertTrue(question.english, " to the calendar dana@example.com: " in question.english && "ליומן dana@example.com את" in question.hebrew)
+        }
+        // A main calendar with a name of its own, and one that is not a main calendar.
+        assertTrue(" to the calendar Dana (dana@example.com): " in ask(family, mine.copy(name = "Dana")).second.english)
+        assertTrue(" to the calendar dana@example.com: " in ask(mine.copy(main = false)).second.english)
+        assertTrue("Halo can't write to the main one", " to the calendar Family (dana@example.com): " in ask(family, mine.copy(takes = false)).second.english)
+        assertNull(CalendarActions.choose(listOf(mine.copy(takes = false))))
+    }
+
     @Test fun haloAsksWithTheDayAndTheTime() {
         val today = java.time.LocalDate.of(2026, 12, 25)
         assertEquals(Line("Saturday, 26 December, 13:00 to 14:30", "יום שבת, 26 בדצמבר, 13:00 עד 14:30"), Phrases.moment(CalendarEvent("", at("2026-12-26T13:00"), at("2026-12-26T14:30"), false), today))
         assertEquals("Friday, 1 January 2027 to Sunday, 3 January 2027, all day", Phrases.moment(CalendarEvent("", at("2027-01-01T00:00"), at("2027-01-04T00:00"), true), today).english)
-        assertTrue("What was not read aloud can't be agreed to", Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false, "Cafe"), "Family (dana@example.com)").english.endsWith("13:00 to 14:00, at Cafe?"))
+        assertTrue("What was not read aloud can't be agreed to", Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false, "Cafe"), CalendarPlace(1, "Family", "dana@example.com")).english.endsWith("13:00 to 14:00, at Cafe?"))
         assertTrue(Consent.adds("yes, add it") && Consent.adds("כן תוסיף") && Consent.adds("yes"))
         assertFalse(Consent.adds("add it on Sunday") || Consent.adds("no") || Consent.adds("send it"))
     }

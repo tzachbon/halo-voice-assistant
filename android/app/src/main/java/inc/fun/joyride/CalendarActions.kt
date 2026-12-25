@@ -22,8 +22,10 @@ import java.util.Locale
 /** One entry of the phone's calendar. [end] is the first moment, or for [allDay] the first day, after it. */
 internal data class CalendarEvent(val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val place: String = "")
 
-/** A calendar on the phone that Halo may write to. [name] and [account] are what the user knows it by. */
-internal data class CalendarPlace(val id: Long, val name: String, val account: String, val main: Boolean = false) {
+/** A calendar on the phone. [name] and [account] are what the user knows it by. [takes]: Halo may write to it. [only]: no other one is a main calendar. */
+internal data class CalendarPlace(val id: Long, val name: String, val account: String, val main: Boolean = false, val takes: Boolean = true, val only: Boolean = false) {
+    /** Google names a main calendar after the address, which a voice reads in its own way. Then a spoken yes would not count. The card always has the [title]. */
+    val plain get() = main && only && Memory.clean(name).let { it.isNotEmpty() && it.equals(Memory.clean(account), true) }
     /** Names both when the calendar's own name does not say whose it is. */
     val title get() = Memory.clean(name).take(80).let { own -> Memory.clean(account).take(80).let { whose ->
         if (own.isEmpty()) whose else if (whose.isEmpty() || whose.equals(own, true)) own else "$own ($whose)" } }
@@ -60,6 +62,10 @@ internal class CalendarActions(private val context: Context, private val zone: Z
         /** Android keeps a whole day as midnight in UTC, wherever the phone is. */
         fun local(ms: Long, allDay: Boolean, zone: ZoneId): LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), if (allDay) ZoneOffset.UTC else zone)
         fun stored(at: LocalDateTime, allDay: Boolean, zone: ZoneId): Long = at.atZone(if (allDay) ZoneOffset.UTC else zone).toInstant().toEpochMilli()
+
+        /** The user's main calendar that allows writing, or else the first one that does. It can be shared, so the user has to hear which one it is. */
+        fun choose(all: List<CalendarPlace>): CalendarPlace? = all.filter { it.takes && it.title.isNotEmpty() }.run { firstOrNull { it.main } ?: firstOrNull() }
+            ?.copy(only = all.count { it.main } == 1)
 
         /** Whether both times exist on the clocks in [zone], and Android gets them in the right order. In spring an hour is skipped. */
         private fun real(event: CalendarEvent, zone: ZoneId) = listOf(event.start, event.end).all { local(stored(it, event.allDay, zone), event.allDay, zone) == it } &&
@@ -107,17 +113,17 @@ internal class CalendarActions(private val context: Context, private val zone: Z
         }
     }
 
-    private fun places(): List<CalendarPlace> = context.contentResolver.query(Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.IS_PRIMARY, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME),
-        "${Calendars.VISIBLE} = 1 AND ${Calendars.CALENDAR_ACCESS_LEVEL} >= ${Calendars.CAL_ACCESS_CONTRIBUTOR}", null, "${Calendars._ID} ASC")!!
-        .use { rows -> buildList { while (rows.moveToNext()) add(CalendarPlace(rows.getLong(0), rows.getString(2).orEmpty(), rows.getString(3).orEmpty(), rows.getInt(1) != 0)) } }
-
-    /** The user's main calendar that allows writing, or else the first one that does. It can be shared, so the user has to hear which one it is. */
     // Android works out which one is the main one only for a column that is read, not for the order.
-    fun place(): CalendarPlace? = places().filter { it.title.isNotEmpty() }.run { firstOrNull { it.main } ?: firstOrNull() }
+    private fun places(): List<CalendarPlace> = context.contentResolver.query(Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.IS_PRIMARY, Calendars.CALENDAR_DISPLAY_NAME,
+        Calendars.ACCOUNT_NAME, Calendars.VISIBLE, Calendars.CALENDAR_ACCESS_LEVEL), null, null, "${Calendars._ID} ASC")!!
+        .use { rows -> buildList { while (rows.moveToNext()) add(CalendarPlace(rows.getLong(0), rows.getString(2).orEmpty(), rows.getString(3).orEmpty(), rows.getInt(1) != 0,
+            takes = rows.getInt(4) != 0 && rows.getInt(5) >= Calendars.CAL_ACCESS_CONTRIBUTOR)) } }
+
+    fun place(): CalendarPlace? = choose(places())
 
     /** Only into [place], which the user agreed to. False when it is gone, was renamed or takes nothing any more. Nobody is invited. */
     fun add(event: CalendarEvent, place: CalendarPlace): Boolean {
-        if (!real(event, zone) || places().none { it.id == place.id && it.title == place.title }) return false
+        if (!real(event, zone) || places().none { it.takes && it.id == place.id && it.title == place.title }) return false
         return context.contentResolver.insert(Events.CONTENT_URI, ContentValues().apply {
             put(Events.CALENDAR_ID, place.id)
             put(Events.TITLE, event.title)

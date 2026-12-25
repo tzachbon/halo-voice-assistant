@@ -651,7 +651,7 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         }
-        ask(Phrases.offerEvent(event, place.title), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+        ask(Phrases.offerEvent(event, place), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
     }
 
     internal fun offerForgetting(words: String) {
