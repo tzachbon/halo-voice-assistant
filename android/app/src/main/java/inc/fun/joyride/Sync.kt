@@ -2,7 +2,10 @@ package inc.`fun`.joyride
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.ExecutionException
 
 /** What follows a Halo user to another phone. Nothing else ever leaves for Halo's cloud. */
 internal data class Synced(val name: String, val notes: List<String>, val look: Map<String, String>) {
@@ -93,3 +96,32 @@ internal class CloudCopy(private val project: String, private val uid: String, p
     /** Blocks. Also fine when there is nothing to delete. */
     fun delete() { if (!commit(JSONObject().put("delete", place))) throw Refused(409) }
 }
+
+/** What a sync needs from this phone. See [PhoneCopy]. */
+internal interface Here {
+    fun read(): Synced
+    fun last(): Synced?
+    fun apply(before: Synced, copy: Synced): Boolean
+    /** Firebase ended the login. The user has to learn that, also when Android closes Halo first. */
+    fun loginEnded()
+}
+
+/**
+ * One sync of [here]. [who] is logged in right now. [cloud] gets ready, and is null when nothing may be synced.
+ * Firebase ends a login by itself when it can't renew it, such as after a new password or a deletion on another phone. It does that before it
+ * says so, by an answer or by an exception. Nothing else ends one during a sync, so whoever is gone afterwards was ended by Firebase.
+ */
+internal suspend fun syncOnce(here: Here, who: () -> String?, signOut: () -> Unit, cloud: suspend () -> CloudCopy?): CloudCopy.Outcome? {
+    val before = here.read()
+    val result = runCatching { cloud()?.let { copy -> withContext(Dispatchers.IO) { copy.sync(here.last(), before) } } }
+    if (who() == null || result.getOrNull()?.outcome == CloudCopy.Outcome.GONE) {
+        signOut()
+        here.loginEnded()
+        return CloudCopy.Outcome.GONE
+    }
+    val found = result.getOrThrow() ?: return null
+    return if (found.copy == null || here.apply(before, found.copy)) found.outcome else CloudCopy.Outcome.TOO_LONG
+}
+
+/** Firebase's tasks wrap every failure in one that says nothing. */
+internal inline fun <T> unwrapped(run: () -> T): T = try { run() } catch (e: ExecutionException) { throw e.cause ?: e }

@@ -20,6 +20,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import inc.`fun`.joyride.CloudCopy.Outcome
+import inc.`fun`.joyride.skydive.Diary
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -35,11 +36,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
-import java.util.concurrent.ExecutionException
 import javax.net.ssl.HttpsURLConnection
 
 /** Everything on this phone that belongs to the person and not to the app, and whose it is. It needs no login, so it also works after one ended. */
-internal class PhoneCopy(private val context: Context) {
+internal class PhoneCopy(private val context: Context) : Here {
     private fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val store = prefs("halo_user")
     private val look = prefs("look")
@@ -62,6 +62,14 @@ internal class PhoneCopy(private val context: Context) {
     /** A Halo that was new when it asked for a login asks again at the next start. */
     fun askAgain() { prefs("setup").run { if (getBoolean("needs_user", false)) edit().remove("asked_user").apply() } }
 
+    override fun loginEnded() {
+        store.edit().putBoolean("ended", true).apply()
+        askAgain()
+    }
+    /** Until the user logs in again, or says that they don't want to. */
+    val ended get() = store.getBoolean("ended", false)
+    fun seen() = store.edit().remove("ended").apply()
+
     /** The user asked to be deleted, and it can stop halfway. */
     val deleting get() = store.getBoolean("deleting", false)
     fun startDeleting() { store.edit().putBoolean("deleting", true).commit() }
@@ -69,12 +77,12 @@ internal class PhoneCopy(private val context: Context) {
     val leaving get() = store.getBoolean("leaving", false)
     fun startLeaving() { store.edit().putBoolean("leaving", true).commit() }
 
-    fun read() = Synced(memory.name, memory.notes, Synced.LOOK.associateWith { look.getString(it, null).orEmpty() }.filterValues(String::isNotEmpty))
+    override fun read() = Synced(memory.name, memory.notes, Synced.LOOK.associateWith { look.getString(it, null).orEmpty() }.filterValues(String::isNotEmpty))
     /** What the phone and the cloud both held after the last sync. */
-    fun last() = store.getString("last", null)?.let { Synced.read(JSONObject(it)) }
+    override fun last() = store.getString("last", null)?.let { Synced.read(JSONObject(it)) }
 
     /** Takes over [copy], with what changed here since [before]. False when both together are too long, and then nothing changes. */
-    fun apply(before: Synced, copy: Synced): Boolean {
+    override fun apply(before: Synced, copy: Synced): Boolean {
         val next = Synced.merge(before, read(), copy)
         if (next.tooLong) return false
         memory.name = next.name
@@ -90,6 +98,8 @@ internal class PhoneCopy(private val context: Context) {
         ChatLogin(context).signOut()
         for (name in SERVERS + listOf("account", "memory", "look", "voice")) check(prefs(name).edit().clear().commit())
         check(Skills(context).clear())
+        // It names nobody, but the next person could ask Halo what went wrong here.
+        Diary.clear(context)
         prefs("setup").edit().remove("finished").remove("providers").remove("asked_user").putBoolean("needs_user", true).commit()
         store.edit().clear().putBoolean("left", true).commit()
     }
@@ -116,6 +126,8 @@ internal class HaloUser(private val context: Context) {
     val settled get() = confirmed && !foreign
     /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. */
     val deleting get() = loggedIn && phone.deleting
+    val ended get() = available && phone.ended
+    fun seen() = phone.seen()
     /** Whether something here is not in the cloud. */
     val unsynced get() = phone.read() != phone.last()
 
@@ -158,6 +170,7 @@ internal class HaloUser(private val context: Context) {
 
     private fun arrive() {
         outcome = null
+        phone.seen()
         phone.forgetLast()
         phone.own(current!!.uid)
     }
@@ -201,42 +214,33 @@ internal class HaloUser(private val context: Context) {
         return confirmed
     }
 
-    private fun cloud(uid: String, token: () -> String = { Tasks.await(current!!.getIdToken(false)).token!! }) =
+    private fun cloud(uid: String, token: () -> String = { unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!! }) =
         CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, token()) }
 
     /** Gets a new login from Firebase. False when this user was deleted. */
     private fun renew(): Boolean = try {
-        Tasks.await(current!!.getIdToken(true))
+        unwrapped { Tasks.await(current!!.getIdToken(true)) }
         true
-    } catch (e: ExecutionException) {
-        // The same exception also means a disabled user or a changed password.
-        if ((e.cause as? FirebaseAuthInvalidUserException)?.errorCode == "ERROR_USER_NOT_FOUND") false else throw e
+    } catch (e: FirebaseAuthInvalidUserException) {
+        // It also means a disabled user or a changed password.
+        if (e.errorCode == "ERROR_USER_NOT_FOUND") false else throw e
     }
 
     /** Null when there is nothing to sync with. Throws when Firebase can't be reached. */
     suspend fun sync(): Outcome? = turn.withLock {
         val uid = current?.uid ?: return null
         phone.own(uid)
-        // The link can have been opened meanwhile.
-        if (!confirmed) check()
-        if (!settled || deleting) return null
-        try {
-            val before = phone.read()
-            val last = phone.last()
-            val result = withContext(Dispatchers.IO) { cloud(uid).sync(last, before) }
-            // The login ended while this was running, so it belongs to nobody here any more.
-            if (current?.uid != uid) return null
-            val fits = result.copy == null || phone.apply(before, result.copy)
-            outcome = if (fits) result.outcome else Outcome.TOO_LONG
-            if (outcome == Outcome.GONE) {
-                auth.signOut()
-                phone.askAgain()
+        outcome = try {
+            syncOnce(phone, { current?.uid }, auth::signOut) {
+                // The link can have been opened meanwhile.
+                if (!confirmed) check()
+                if (settled && !deleting) cloud(uid) else null
             }
-            outcome
         } catch (e: Exception) {
             outcome = null
             throw e
         }
+        outcome
     }
 
     /** Clears the phone for the next person. Sync first, because what only this phone knows is lost. */
@@ -288,7 +292,7 @@ internal class HaloUser(private val context: Context) {
     }
 
     private suspend fun <T> await(task: Task<T>): T = withContext(Dispatchers.IO) {
-        try { Tasks.await(task) } catch (e: ExecutionException) { throw e.cause ?: e }
+        unwrapped { Tasks.await(task) }
     }
 
     companion object {
@@ -306,7 +310,7 @@ internal class HaloUser(private val context: Context) {
         }
         // They go on when a screen closes, so none stops halfway because of that.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineName("Halo user"))
-        /** How the last sync ended. Null when there was none, or when it failed. */
+        /** How the last sync ended. Null when there was none, or when it failed. Home shows it, see [notice]. */
         @Volatile var outcome: Outcome? = null
             private set
         /** The phone is about to be cleared, so nothing personal can change and no session can start. */
@@ -331,16 +335,9 @@ internal class HaloUser(private val context: Context) {
         /** Whatever goes wrong waits for the next time. */
         fun syncSoon(context: Context) {
             val app = context.applicationContext
-            val before = outcome
             scope.launch {
                 runCatching { HaloUser(app).sync() }.onFailure { Log.w("Joyride", "Not synced: " + it.javaClass.simpleName) }
-                // Settings shows it too, but nobody would look there.
-                val news = if (outcome == before || SkydiveForeground.active != null) null else when (outcome) {
-                    Outcome.TOO_LONG -> R.string.user_too_long_help
-                    Outcome.GONE -> R.string.user_gone
-                    else -> null
-                }
-                MainActivity.update(news?.let(app::getString))
+                MainActivity.update()
             }
         }
 

@@ -56,6 +56,13 @@ internal object Diary {
         file.appendText("${clock.format(at)} $what\n")
     }
 
+    /** Forgets everything, also the lines that are still on their way. Blocks. */
+    fun clear(context: Context) {
+        val folder = context.getExternalFilesDir(null) ?: return
+        worker.submit { synchronized(this) { for (name in listOf("halo-log.txt", "halo-log-old.txt")) File(folder, name).delete() } }.get()
+        check(!File(folder, "halo-log.txt").exists() && !File(folder, "halo-log-old.txt").exists())
+    }
+
     // Every word and sound is a line too, and what went well explains nothing.
     private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|window ready|still the same there")
 

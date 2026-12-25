@@ -36,6 +36,14 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.net.UnknownHostException
 
+/** What Home says about the last sync, once nothing else is there and no session runs. It goes away with the problem. */
+internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?): Int? = when {
+    live || message.isNotEmpty() -> null
+    ended -> R.string.user_ended
+    outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
+    else -> null
+}
+
 class MainActivity : ComponentActivity() {
     // Only the state-checked loopback request can authenticate the user.
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
@@ -324,10 +332,11 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
+                val notice = notice(message, live, user.ended, HaloUser.outcome)
+                if (!widgetStart && !live && !pendingStart && message.isEmpty() && notice == null && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
-                val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
+                val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else notice?.let(::getString) ?: message
                 view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
             }
         }
@@ -606,6 +615,7 @@ class MainActivity : ComponentActivity() {
         val asked = setup.getBoolean("asked_user", false)
         setup.edit().putBoolean("asked_user", true).apply()
         UserView.reset()
+        user.seen()
         // The phone can have been cleared since these were read.
         if (!finished) { brain = look.brain; voice = look.voice }
         HaloUser.syncSoon(this)

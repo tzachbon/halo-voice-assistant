@@ -165,4 +165,62 @@ class SyncTest {
         cloud.delete()
         assertEquals(Outcome.GONE, cloud.sync(first, first).outcome)
     }
+
+    /** A phone that is logged in. Firebase ends that login by itself, just before it says that it can't be renewed. */
+    private class Phone(var here: Synced, var last: Synced? = null) : Here {
+        var login: String? = "sam"
+        var asked = 0
+        override fun read() = here
+        override fun last() = last
+        override fun apply(before: Synced, copy: Synced): Boolean {
+            val next = Synced.merge(before, here, copy)
+            if (next.tooLong) return false
+            here = next
+            last = copy
+            return true
+        }
+        override fun loginEnded() { asked++ }
+        fun sync(cloud: () -> CloudCopy?) = kotlinx.coroutines.runBlocking { syncOnce(this@Phone, { login }, { login = null }) { cloud() } }
+    }
+
+    @Test fun aLoginThatEndsByItselfIsNotSilent() {
+        // The password was changed on another phone, so the next request can't get a token.
+        val changed = Phone(copy("Sam", "note"), copy("Sam"))
+        assertEquals(Outcome.GONE, changed.sync { CloudCopy("p", "sam", { true }) { _, _ -> changed.login = null; throw IllegalStateException("token expired") } })
+        assertEquals("A Halo that needs a user asks again", 1, changed.asked)
+        assertEquals("Nothing is lost here", copy("Sam", "note"), changed.here)
+        // The user was deleted, and this phone never synced.
+        val deleted = Phone(copy("Sam", "note"))
+        assertEquals(Outcome.GONE, deleted.sync { CloudCopy("p", "sam", { deleted.login = null; false }, Store()::post) })
+        assertEquals(1, deleted.asked)
+        // The same while it looks whether the address was confirmed meanwhile.
+        val unconfirmed = Phone(copy("Sam"))
+        assertEquals(Outcome.GONE, unconfirmed.sync { unconfirmed.login = null; throw IllegalStateException("user not found") })
+    }
+
+    @Test fun aSyncThatOnlyFailsKeepsTheLogin() {
+        val phone = Phone(copy("Sam"))
+        assertThrows(java.io.IOException::class.java) { phone.sync { CloudCopy("p", "sam", { true }) { _, _ -> throw java.io.IOException() } } }
+        assertEquals("sam" to 0, phone.login to phone.asked)
+        assertNull("Nothing may be synced yet", phone.sync { null })
+        assertEquals("sam" to 0, phone.login to phone.asked)
+        val store = Store(copy("", "from there"))
+        assertEquals(Outcome.DONE, phone.sync { store.cloud })
+        assertEquals(copy("Sam", "from there"), phone.here)
+    }
+
+    @Test fun homeSaysWhatIsWrongForAsLongAsItIs() {
+        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null) = notice(message, live, ended, outcome)
+        assertNull("The session comes first", home("Listening", live = true, ended = true, outcome = Outcome.TOO_LONG))
+        assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
+        assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
+        assertNull("An error of the session comes first", home("Halo Controls didn\u2019t connect.", ended = true))
+        for (fine in listOf(Outcome.DONE, Outcome.BUSY, Outcome.GONE, null)) assertNull("$fine", home(outcome = fine))
+    }
+
+    @Test fun theRealReasonOfAFailureIsKept() {
+        val offline = java.io.IOException("offline")
+        assertSame(offline, assertThrows(java.io.IOException::class.java) { unwrapped { throw java.util.concurrent.ExecutionException(offline) } })
+        assertEquals("fine", unwrapped { "fine" })
+    }
 }

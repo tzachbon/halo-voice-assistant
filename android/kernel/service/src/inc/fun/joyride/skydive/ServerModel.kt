@@ -344,7 +344,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             text = "The screen now. The request was: $root" +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
             // Marks and workflows do not count as moves, and a typed word changes little.
-            if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" } && idle(seen, next!!)) {
+            val now = next
+            if (seen != null && now != null && seen.moves != moves && calls.none { it.name == "type_text" } && idle(seen, now)) {
                 mark("nothing changed")
                 text += "\n\n(Your actions changed nothing that Halo can see. Look closely before you say that it worked.)"
             }

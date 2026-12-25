@@ -367,6 +367,30 @@ class ConversationTest {
         assertNotNull(SkydiveForeground.active)
     }
 
+    /** Nobody can stop a call that they didn't hear, and a "yes" to a question that nobody heard means something else. */
+    @Test fun aCallThatNobodyHearsWaitsForATap() {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)!!
+        val before = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        try {
+            next("volume" to """{"action":"mute"}""", "call" to """{"who":"Dana"}""")
+            say("mute the sound and call Dana")
+            settled()
+            assertEquals("It must not call in silence", emptyList<String>(), acts.toList())
+            assertNotNull(card())
+            next("reply" to """{"text":"Yes to what?"}""")
+            say("yes")
+            hears("Yes to what?")
+            settled()
+            assertEquals(emptyList<String>(), acts.toList())
+            next("call" to """{"who":"Dana"}""")
+            say("call Dana")
+            shows()
+            touch("Call")
+            over()
+            assertEquals(listOf("call 0501111111"), acts.toList())
+        } finally { audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, before, 0) }
+    }
+
     @Test fun aPlainCallRunsAfterItWasAnnounced() {
         next("call" to """{"who":"Dana"}""")
         say("call Dana")

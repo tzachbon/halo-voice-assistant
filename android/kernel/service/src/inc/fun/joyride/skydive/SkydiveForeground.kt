@@ -6,6 +6,7 @@ import android.content.*
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.*
 import android.util.Log
 import android.view.ViewConfiguration
@@ -227,6 +228,10 @@ class SkydiveForeground : android.app.Service() {
     private fun read(line: Line, told: (Boolean) -> Unit) {
         if (peer?.read(shown(line), told) != true) speech?.say(line, told) ?: told(false)
     }
+    /** Halo's own voice follows the media volume, so at zero nobody hears it. ChatGPT's plays like a phone call, which Android never turns off. */
+    // ponytail: a phone with a volume of its own for assistants is judged by the media volume too.
+    private val inaudible get() = peer?.talks != true && getSystemService(AudioManager::class.java)!!.run { isStreamMute(AudioManager.STREAM_MUSIC) || getStreamVolume(AudioManager.STREAM_MUSIC) == 0 }
+
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
 
@@ -383,7 +388,7 @@ class SkydiveForeground : android.app.Service() {
                 // Also when only a tap counts, such as after a mute.
                 if (active === this && card === mine && !timed) { timed = true; expire(SystemClock.uptimeMillis() + Confirmation.ANSWER_MS) }
                 if (active === this && asked.current) {
-                    if (read && !seen) asked.read() else {
+                    if (read && !seen && !inaudible) asked.read() else {
                         asked.unread()
                         controls?.hint(shown(Phrases.tapToAnswer))
                         say(Phrases.needsTap)
@@ -729,7 +734,8 @@ class SkydiveForeground : android.app.Service() {
     private fun reach(command: PhoneCommand, person: Person, request: String?, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (!toCall || person.close || request == null || !Consent.plainCall(command.target, request)) {
+        // Without a sound the user could not stop a call to the wrong person, so they have to tap.
+        if (!toCall || person.close || request == null || inaudible || !Consent.plainCall(command.target, request)) {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
