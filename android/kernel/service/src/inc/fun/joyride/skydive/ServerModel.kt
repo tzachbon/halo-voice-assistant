@@ -74,6 +74,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
     private lateinit var chat: ServerChat
     private lateinit var talkChat: ServerChat
+    // When both of them learned the facts about the day.
+    private var collected = Outside.now.clock()
+    private fun time() = Briefing.later(collected, Outside.now.clock())
     private var wanted = false
     // Halo's own Job has the same name.
     private var task: kotlinx.coroutines.Job? = null
@@ -92,6 +95,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             try {
                 check(ax.canCapture)
                 withContext(Dispatchers.IO) {
+                    collected = Outside.now.clock()
                     chat = chat(plan, Briefing.collect(owner), Role.PHONE)
                     talkChat = chat(mind, Briefing.collect(owner, workflows = false), Role.TALK)
                 }
@@ -343,9 +347,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // An older sentence takes back nothing that the user agreed to after it.
     private val behind = Behind({ owner.delivering }) { ms, run -> scope.launch { delay(ms); run() } }
 
-    private val quotes = Quotes(owner.said)
+    private val quotes = Quotes(owner.said, ::time)
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
-    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
+    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said, ::time)::before, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
         { text, sources -> owner.kept?.answered(); owner.answer(text, sources) }, { request -> behind.start(request) { hear(request, null) } }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.tell(Phrases.questionFailed(mind, refusal(it)))

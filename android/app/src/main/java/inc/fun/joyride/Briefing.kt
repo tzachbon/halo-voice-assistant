@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.provider.CalendarContract.Instances
 import android.util.Log
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -21,6 +22,12 @@ internal object Briefing {
     private const val AHEAD_MS = 24 * 60 * 60 * 1000L
     private const val MAX_EVENTS = 10
     private val clock = DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.US)
+    private val day = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US)
+    private val FRESH = Duration.ofMinutes(5)
+
+    /** The time for the beginning of a request, once what was [collected] then is older than a few minutes. It stays true when the request is sent again later. */
+    fun later(collected: ZonedDateTime, now: ZonedDateTime) = if (Duration.between(collected, now).abs() <= FRESH) ""
+        else "(When the user said this, it was ${day.format(now)} (${now.zone}).)\n\n"
 
     /** [workflows] are only for the side that can do them. */
     fun collect(context: Context, workflows: Boolean = true): String {
@@ -61,7 +68,7 @@ internal object Briefing {
         fun at(ms: Long, zone: ZoneId = now.zone) = clock.format(Instant.ofEpochMilli(ms).atZone(zone))
         append("\n\nWhen this session started:")
         if (name.isNotBlank()) append("\n- The user's name is ").append(name).append('.')
-        append("\n- It was ").append(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US).format(now))
+        append("\n- It was ").append(day.format(now))
             .append(" (").append(now.zone).append(").")
         battery?.let { append("\n- Battery: $it%").append(if (charging) ", charging." else ".") }
         append("\n- Next alarm: ").append(alarm?.let { at(it) } ?: "none").append('.')

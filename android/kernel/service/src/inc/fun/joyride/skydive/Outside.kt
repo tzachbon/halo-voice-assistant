@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.PhoneActions
+import java.time.ZonedDateTime
 
 /** Turns speech into text. */
 internal interface Ears : AutoCloseable {
@@ -40,6 +41,8 @@ internal class Outside(
     val quiet: () -> Long = { 600_000L },
     /** How long one can last in any case. */
     val longest: () -> Long = { Quiet.LONGEST_MS },
+    /** What time it is. */
+    val clock: () -> ZonedDateTime = ZonedDateTime::now,
     /** Finds old talks by words and day, in place of the ones that Halo kept. */
     val talks: (suspend (String, String) -> String)? = null
 ) {

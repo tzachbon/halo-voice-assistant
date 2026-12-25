@@ -36,6 +36,19 @@ class SaidTest {
         assertEquals(emptyList<String>(), all(said.mark))
     }
 
+    /** Also when nothing was said since the last request. It never gets into the quote. */
+    @Test fun aRequestBeginsWithTheTimeWhenThatIsNeeded() {
+        var time = ""
+        val quotes = Quotes(said) { time }
+        fun before(text: String) = quotes.before(Request(Turn("", 0, false, null, null), Lane.ASK, text))
+        said.add(YOU, "one")
+        assertEquals("", before("one"))
+        time = "(It was ten.)\n\n"
+        assertEquals("(It was ten.)\n\n", before("two"))
+        said.add(HALO, "Hello.")
+        assertTrue(before("three").let { it.startsWith("(It was ten.)\n\nQuoted") && it.endsWith("> Halo: Hello.\n\n") })
+    }
+
     @Test fun theNewestLinesAreKept() {
         for (text in listOf("one", "two", "three")) said.add(YOU, text)
         assertEquals(listOf("You: two", "You: three"), all(limit = "You: two".length + "You: three".length))

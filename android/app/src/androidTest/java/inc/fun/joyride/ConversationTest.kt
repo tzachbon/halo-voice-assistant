@@ -266,12 +266,14 @@ class ConversationTest {
             } },
             plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
             phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) },
-            quiet = { quietFor }, longest = { longestFor })
+            quiet = { quietFor }, longest = { longestFor }, clock = { java.time.ZonedDateTime.now().plusMinutes(older) })
         start()
     }
 
     /** How long a talk stays open in silence. Halo looks every 5 seconds. */
     @Volatile private var quietFor = Outside().quiet()
+    /** How many minutes ago everything before this seems to be. */
+    @Volatile private var older = 0L
     /** How long one lasts in any case. It counts for the next session. */
     @Volatile private var longestFor = Outside().longest()
 
@@ -4885,6 +4887,31 @@ class ConversationTest {
         } finally {
             sound.mode = android.media.AudioManager.MODE_NORMAL
             automation.dropShellPermissionIdentity()
+        }
+    }
+
+    /** Both sides got the time at the start, and that can be two hours ago. Only the beginning of a request says it, and not each picture. */
+    @Test fun liveAnOldSessionTellsTheTime() {
+        questionsAreTalk()
+        val words = "When the user said this, it was"
+        fun both(): Pair<List<String>, String> {
+            val from = asked.size
+            next("go_home" to "{}")
+            next("reply" to """{"text":"It is ten."}""")
+            user("go home and tell me the time")
+            hears("It is ten.")
+            said.clear()
+            talks("Warm.")
+            user("What is Rome like?")
+            hears("Warm.")
+            said.clear()
+            return asked.drop(from) to talkSide.asked.last()
+        }
+        both().let { (phone, talk) -> assertFalse("$phone $talk", phone.any { words in it } || words in talk) }
+        older = 6
+        both().let { (phone, talk) ->
+            assertEquals("$phone", listOf(true, false), phone.map { words in it })
+            assertTrue(talk, talk.startsWith("($words") && talk.endsWith("What is Rome like?"))
         }
     }
 
