@@ -27,7 +27,7 @@ struct HaloScene: View {
             switch self {
             case .work: "You ask for a cooking video. Halo opens the app and plays it."
             case .pair: "In Settings, open Privacy & Security, then Developer Mode, and choose Halo."
-            case .vpn: "iOS asks whether Halo may add a VPN configuration. Tap Allow."
+            case .vpn: "iOS asks whether Halo may add a VPN configuration. Tap Allow and enter your passcode."
             case .share: "Turn on Microphone, choose Share Entire Screen, then close the panel."
             }
         }
@@ -40,7 +40,8 @@ struct HaloScene: View {
     private static let size = CGSize(width: 300, height: 196)
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduced || paused || phase != .active)) { clock in
+        // It goes on while a panel of iOS is in front, because that is when the user looks for what to tap.
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduced || paused || phase == .background)) { clock in
             let time = reduced ? kind.rest : max(0, clock.date.timeIntervalSince(began)).truncatingRemainder(dividingBy: kind.length)
             GeometryReader { space in
                 picture(time)
@@ -52,6 +53,7 @@ struct HaloScene: View {
                     .frame(width: space.size.width, height: space.size.height)
             }
         }
+        .onChange(of: paused) { if !paused { began = .now } }
         .foregroundStyle(.white)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore).accessibilityLabel(Text(kind.words)).accessibilityAddTraits(.isImage)

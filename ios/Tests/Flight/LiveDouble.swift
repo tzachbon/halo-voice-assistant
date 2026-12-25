@@ -88,6 +88,7 @@ struct GlideError: Error { let message: String }
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil
     var report: String { FlightPath.sample(fault) }
     var status = ""
+    let restoreData = false
     var level: Float = 0
     var events = 0
     var activeSeconds = 0

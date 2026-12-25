@@ -177,5 +177,24 @@ if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
 for state in welcome welcome-work welcome-share guest help connect server settings-top settings-self providers providers-self memory workflows asking question settings tap target fault report reconnect ready sharing; do
     test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
+# The same app once more on a small iPhone with large text. These pictures are for looking at.
+cleanupFlightSim
+sim=$(xcrun simctl create 'Flight small check' com.apple.CoreSimulator.SimDeviceType.iPhone-13-mini com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+xcrun simctl boot "$sim"
+xcrun simctl bootstatus "$sim" >>boot.log
+xcrun simctl ui "$sim" content_size accessibility-medium
+xcrun simctl install "$sim" "$d/Derived/Build/Products/Debug-iphonesimulator/Flight.app"
+for state in welcome guest paired connect ready sharing asking; do
+    args=(--test-preview "$state")
+    case "$state" in
+        welcome) ;;
+        guest) args+=(-halo.welcomed YES) ;;
+        paired|connect) args+=(--test-paired) ;;
+        *) args+=(--test-paired --test-signed-in) ;;
+    esac
+    xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log
+    sleep 4
+    xcrun simctl io "$sim" screenshot "screenshots/small-$state.png" >/dev/null
+done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test.log >results.txt
 cat results.txt
