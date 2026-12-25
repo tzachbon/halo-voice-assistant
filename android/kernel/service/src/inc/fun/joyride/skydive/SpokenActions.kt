@@ -4,8 +4,8 @@ import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 
 /**
- * Decides when Halo says what, one line after the other. Calls and messages run only after they were read aloud, one at a time,
- * with time left to cancel.
+ * Decides when Halo says what, one line after the other. Calls and messages run one at a time, with time left to cancel. A call has to
+ * be read aloud first. A text also runs when that went wrong, because the user said yes to it.
  */
 internal class SpokenActions(
     private val now: () -> Long,
@@ -60,7 +60,7 @@ internal class SpokenActions(
         }
     }
 
-    private class Waiting(val key: Any, val line: Line, val goes: () -> Boolean = { true }, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val goes: () -> Boolean = { true }, val action: () -> Unit)
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -159,12 +159,12 @@ internal class SpokenActions(
 
     /**
      * A repeat of the same request is ignored, so one instruction never sends twice. [goes] is the last check. When it says no, nothing
-     * went out, so the same request is no repeat.
+     * went out, so the same request is no repeat. [agreed]: the user already said yes to exactly this, so [line] is only news.
      */
-    fun add(key: Any, line: Line, goes: () -> Boolean = { true }, action: () -> Unit) {
+    fun add(key: Any, line: Line, goes: () -> Boolean = { true }, agreed: Boolean = false, action: () -> Unit) {
         ran.values.removeAll { now() >= it + REPEAT_MS }
         if (key in ran || queue.any { it.key == key }) return
-        queue.add(Waiting(key, line, goes, action))
+        queue.add(Waiting(key, line, agreed, goes, action))
         if (queue.size == 1) announce()
     }
 
@@ -180,7 +180,7 @@ internal class SpokenActions(
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
-                if (read) at(now() + CANCEL_MS) { run(next) } else refuse()
+                if (read || next.agreed) at(now() + CANCEL_MS) { run(next) } else refuse()
             }
         }
     }

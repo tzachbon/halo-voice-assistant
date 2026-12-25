@@ -48,7 +48,7 @@
         <item quantity="one">Connected. %1$d model.</item>
         <item quantity="other">Connected. %1$d models.</item>
     </plurals>
-    <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo.</string>
+    <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen, and text and links from it. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo.</string>
     <string name="sharing_talk">%1$s answers your questions. It gets them as text, with what you and Halo said in the session, which can mention contacts and what is on your screen, your name and what you asked Halo to remember, and your time, battery, alarm and upcoming calendar events. It gets no pictures.</string>
     <string name="sharing_talk_too">It also answers your questions.</string>
     <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. It answers small talk and simple questions itself. A small ChatGPT model also gets each sentence of yours as text, with the request Halo works on and the two lines before it, to sort out what is work for Halo.</string>
@@ -87,6 +87,11 @@
     <string name="not_allowed">Not allowed</string>
     <string name="phone_access">Calls, texts and calendar</string>
     <string name="default_assistant">Default assistant</string>
+    <string name="send_apps">Send after your yes</string>
+    <plurals name="apps">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
     <string name="voice_sample_live">Stop Halo to hear a sample.</string>
     <string name="halo_tapping">Halo is tapping right now, and it can’t change the microphone. Try again.</string>
     <string name="stop_first">Stop Halo first. It can’t change this itself.</string>
@@ -117,8 +122,8 @@
     <string name="speaking">Speaking</string>
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
-    <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
-    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, and Halo’s settings and log when you ask about Halo.</string>
+    <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots, reads text and links, and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
+    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, and Halo’s settings and log when you ask about Halo.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>

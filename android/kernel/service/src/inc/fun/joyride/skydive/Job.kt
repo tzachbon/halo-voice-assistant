@@ -23,7 +23,7 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     val leave: () -> Unit = {}) {
     /** Whether the voice model waits for something from Halo. */
     var handed = false
-    /** The user said something after it that nobody could sort. It can have been a correction, so a call asks first. */
+    /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
     var doubted = false
     /** What Halo began to do for these words. */
     var became: Job? = null
@@ -46,3 +46,41 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
 
 /** What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request. */
 internal class Job(val request: Request, val words: String = request.said)
+
+/**
+ * Keeps a sentence that the user finished before a yes from taking back what they agreed to after it. Sorting can take seconds, so its work
+ * can come later than that yes. Then it waits until what they agreed to is done.
+ */
+internal class Behind(
+    /** Whether something is under way that the user said yes to. */
+    private val delivering: () -> Boolean, private val later: (Long, () -> Unit) -> Unit) {
+    companion object { private const val LOOK_MS = 100L }
+    private val finished = mutableSetOf<Turn>()
+    private val older = mutableSetOf<Turn>()
+    private var waiting: Any? = null
+    /** Whether a sentence still waits. */
+    val waits get() = waiting != null
+
+    /** The user finished this sentence, and it is not known yet where it belongs. */
+    fun ended(turn: Turn) { finished.add(turn) }
+    /** The user said yes to something. */
+    fun agreed() {
+        older.addAll(finished)
+        finished.clear()
+    }
+    /** Runs [work] for [request], now or once nothing is under way that it could take back. A newer one takes its place, as always. */
+    fun start(request: Request, work: () -> Unit) {
+        finished.remove(request.turn)
+        val mine = Any().also { waiting = it }
+        val old = request.turn in older
+        fun look() {
+            if (waiting !== mine) return
+            if (old && delivering()) return later(LOOK_MS, ::look)
+            waiting = null
+            work()
+        }
+        look()
+    }
+    /** Halo was stopped, so nothing that waits may start. */
+    fun clear() { waiting = null }
+}

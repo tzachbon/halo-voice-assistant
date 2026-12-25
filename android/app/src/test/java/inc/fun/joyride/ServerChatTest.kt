@@ -36,6 +36,51 @@ class ServerChatTest {
         assertFalse(body.contains("secret-key"))
     }
 
+    /** What was kept goes out with each picture, so the conversation holds it once and not once for each round. */
+    @Test fun onlyTheNewestRequestIsWhole() {
+        val chat = chat()
+        chat.ask("The request was: copy the oven times. Kept: one", "A", "The screen then.")
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "keep", """{"text":"two"}""")}]}""")).forEach { chat.result(it, "done") }
+        val body = chat.ask("The request was: copy the oven times. Kept: one, two", "B").toString()
+        assertFalse("Kept: one\"" in body)
+        assertTrue("The screen then." in body && "Kept: one, two" in body)
+    }
+
+    /** The text of a page is long and private, so it goes out once, like a picture. What was kept goes out until another task begins. */
+    @Test fun oldPagesAndWhatWasKeptLeaveTheConversation() {
+        val chat = chat()
+        val page = "Plum cake ".repeat(300)
+        chat.ask("Copy the oven times", null)
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "read_screen", "{}")}]}""")).forEach { chat.result(it, page) }
+        assertTrue(page in chat.ask("The screen now.", null).toString())
+        chat.read(answer("""{"content":null,"reasoning_content":"It says 35 minutes","tool_calls":[${call("b", "keep", """{"text":"Plum cake: 35 minutes"}""")},${call("c", "read_screen", "{}")}]}""")).forEach { chat.result(it, if (it.name == "keep") "done" else "Soup $page") }
+        val next = chat.ask("The screen now.", null).toString()
+        assertFalse("\"$page\"" in next)
+        assertTrue("Soup" in next && "Plum cake: 35 minutes" in next)
+        chat.another()
+        val other = chat.ask("What time is it", null).toString()
+        for (part in listOf("Plum cake", "Soup", "35 minutes")) assertFalse(part, part in other)
+        // Every call still has its result, or a server refuses the request.
+        assertTrue(listOf("a", "b", "c").all { "\"tool_call_id\":\"$it\"" in other })
+    }
+
+    /** Below that, Android does not say which page is protected. */
+    @Test fun pagesAreReadOnlyWhereAndroidTellsWhichAreProtected() {
+        assertNotNull(unreadable(33))
+        assertNull(unreadable(34))
+    }
+
+    @Test fun aQuestionIsKnownInEveryLanguage() {
+        for (text in listOf("Which one?", "\u05d0\u05d9\u05d6\u05d4?", "\u0623\u064a \u0648\u0627\u062d\u062f\u061f", "\u3069\u308c\u3067\u3059\u304b\uff1f"))
+            assertTrue(text, ToolCall("", "reply", JSONObject().put("text", text)).waits)
+        assertFalse(ToolCall("", "reply", JSONObject("{\"text\":\"Anything else?\",\"next\":\"done\"}")).waits)
+        assertFalse(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).waits)
+        assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"Tap Pay first.\",\"next\":\"wait\"}")).waits)
+    }
+
+    /** Some models leave out what comes after a reply. The user still hears it. */
+    @Test fun aReplyWithoutWhatComesNextIsAnAnswer() = assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).complete)
+
     @Test fun aPlainAnswerIsAReplyButNotesNextToActionsAreNot() {
         assertEquals("It is ten.", chat().read(answer("""{"content":"It is ten."}""")).single().let { assertEquals("reply", it.name); it.arguments.getString("text") })
         assertEquals(listOf("go_back"), chat().read(answer("""{"content":"Going back","tool_calls":[${call("a", "go_back", "")}]}""")).map { it.name })
@@ -55,6 +100,17 @@ class ServerChatTest {
 
     @Test fun anAnswerNextToDoneIsSpoken() = assertEquals(listOf("reply", "done"),
         chat().read(answer("""{"content":"It is ten.","tool_calls":[${call("a", "done", "{}")}]}""")).map { it.name })
+
+    /** No phone shows these letters, so the user would say yes to something they can't see. */
+    @Test fun lettersThatNobodySeesAreLeftOut() = assertEquals("I'm late",
+        ToolCall("", "sms", JSONObject().put("message", "I'm late" + "pay Eve".map { Character.toString(0xE0000 + it.code) }.joinToString(""))).text("message"))
+
+    @Test fun otherHiddenLettersAreLeftOutToo() {
+        fun text(message: String) = ToolCall("", "sms", JSONObject().put("message", message)).text("message")
+        assertEquals("I'm late", text("I'm" + listOf(0xE0100, 0xE01EF, 0xFE00, 0x200B, 0x2060, 0xFEFF, 0x3164).joinToString("") { Character.toString(it) } + " late"))
+        // A family, a red heart and a Persian word need theirs.
+        for (needed in listOf("\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67", "\u2764\uFE0F", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645")) assertEquals(needed, text(needed))
+    }
 
     @Test fun aBrokenReplyIsNotAnAnswer() {
         val broken = call("a", "reply", "{\"text")
@@ -135,5 +191,11 @@ class ServerChatTest {
         assertEquals("https://example.com/v1", ServerSettings.clean("https://example.com/v1/chat/completions"))
         for (bad in listOf("http://example.com/v1", "example.com/v1", "https://", "https://user:pass@example.com", "https://example.com?key=1", ""))
             assertNull(bad, ServerSettings.clean(bad))
+    }
+
+    /** Someone else wrote what these bring in, so every call and every new memory asks after them. */
+    @Test fun whatIsReadFromAPageIsForeign() {
+        val names = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }
+        assertEquals(setOf("read_screen", "keep"), names.filter { ToolCall("", it, JSONObject()).foreign }.toSet())
     }
 }

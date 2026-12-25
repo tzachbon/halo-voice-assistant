@@ -93,6 +93,9 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
     }, events::finished, events::handed, events::silent, owner.said, owner::again, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }, owner::goOn, owner::voiceSaid) {
         update()
         owner.silent()
+    }.also {
+        it.simple = { text -> owner.instant(text) != null }
+        it.asked = { owner.asked("?") }
     }
 
     private fun send(event: JSONObject) {
@@ -233,6 +236,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         return true
     }
     override val reading get() = turns.talking
+    override val asks get() = turns.busy
     override fun cut() {
         turns.cut()
         update()

@@ -14,17 +14,28 @@ internal object Consent {
     private const val ASK = "^(?:(?:hey|hi|ok|okay|halo|please|and|also|can you|could you|i want you to|היי|הלו|בבקשה|וגם|אתה יכול|את יכולה|תוכל|תוכלי) )*"
     // Only these may stand before the note. A "not" or "never" there would turn it around.
     private const val REMEMBER = ASK + "(?:remember|memorize|(?:don ?t|do not) forget|keep in mind|תזכור|תזכרי|זכור|זכרי|לזכור|אל תשכח|אל תשכחי)(?: (?:that|i|im|am|my|the|a|an|את|אני|שאני|ש))* "
-    private const val REST = "(?: (?:and|please|thanks|thank you|בבקשה|תודה|ו\\S+)(?: .+)?)?$"
+    // The note has to go on to the end. "42 and a half" is not 42.
+    private const val REST = "(?: (?:please|thanks|thank you|בבקשה|תודה))*$"
 
     /**
-     * Whether [speech] itself asks Halo to remember [note]. A task can take many steps after "remember that I'm vegan and find me
-     * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember", in plain characters.
+     * What to save when [speech] itself asks Halo to remember [note], or null. A task can take many steps after "remember that I'm vegan and find me
+     * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember".
+     * It is saved with the user's own capitals, because "5 mW" is not "5 MW".
      */
-    fun remembers(speech: String, note: String): Boolean {
-        val said = Names.words(speech).joinToString(" ")
-        val words = Names.words(note).joinToString(" ")
-        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" }
+    fun remembers(speech: String, note: String): String? {
+        val said = plain(speech)
+        val wanted = plain(note)
+        if (Names.words(wanted).isEmpty()) return null
+        // Letter for letter and all at one place, because -50 is not 50, "O+" is not "O-" and "50 \u20aa" is not "50".
+        return said.indices.firstOrNull { at ->
+            val before = said.substring(0, at)
+            val after = said.drop(at + wanted.length)
+            said.startsWith(wanted, at, ignoreCase = true) && before.endsWith(" ") && before.all { it.isLetter() || it in " ,.!?'" } && after.matches(Regex("[.,!?;:]*(?: \\p{L}.*)?")) &&
+                Regex(REMEMBER).matches(Names.words(before).joinToString(" ", postfix = " ")) && Regex(REST).matches(Names.words(after).joinToString("") { " $it" })
+        }?.let { said.substring(it, it + wanted.length) }
     }
+
+    private fun plain(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
@@ -46,18 +57,24 @@ internal object Consent {
         "(?:תשלח|תשלחי|שלח|שלחי|לשלוח)(?: (?:את זה|את ההודעה|לה|לו|להם))?"
     private const val CALL = "call(?: (?:her|him|them))?|(?:תתקשר|תתקשרי|התקשר|התקשרי|להתקשר)(?: (?:אליה|אליו|אליהם|לה|לו|להם))?"
     private const val POLITE = "please|thanks|thank you|now|right now|בבקשה|תודה רבה|תודה|עכשיו"
+    // What people add when they have to say it twice: "send, I said".
+    private const val AGAIN = "i said|אמרתי"
     // The name that was read back can be part of the yes, as in "yes, call Dana".
-    private fun agreement(action: String) = Regex("^(?:(?:please|בבקשה) )?(?:(?:$YES) )*(?:$END|(?:$YES|$DO|$action)(?: (?:$POLITE))*)$")
+    private fun agreement(action: String) = Regex("^(?:(?:please|בבקשה|$AGAIN) )?(?:(?:$YES) )*(?:$END|(?:$YES|$DO|$action)(?: (?:$POLITE))*)(?: (?:$AGAIN))?$")
 
     private val toCall = agreement("$CALL|call (.+?)|(?:תתקשר|תתקשרי|התקשר|התקשרי) (?:ל ?|אל )(.+?)")
     private val toSend = agreement("$SEND|send (?:it|that|the message) to (.+?)|(?:text|message) (.+?)|(?:תשלח|תשלחי|שלח|שלחי) (?:ל ?|אל )(.+?)")
 
     private const val IT = "(?: (?:it|that|this|for it))?"
-    private const val PRESS = "(?:tap|press|confirm|approve)$IT|approved|looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תאשר|תאשרי|לאשר)(?: (?:את זה|על זה))?"
+    private const val PRESS = "(?:tap|press) the button|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ) על הכפתור|(?:tap|press|confirm|approve)$IT|approved|looks good|sounds good|(?:תלחץ|תלחצי|לחץ|לחצי|ללחוץ|תאשר|תאשרי|לאשר)(?: (?:את זה|על זה))?"
     private const val KEEP = "(?:save|remember|keep)$IT|(?:תשמור|תשמרי|שמור|שמרי|לשמור|תזכור|תזכרי|לזכור)(?: את זה)?"
     private val toDelete = agreement("$PRESS|(?:delete|remove)$IT|(?:תמחק|תמחקי|למחוק)(?: את זה)?")
     /** Whether [speech] is only a yes to deleting something of Halo's own. "Keep it" and "send it" are none. */
     fun deletes(speech: String) = toDelete.matches(Names.words(speech).joinToString(" "))
+
+    private val toPress = agreement(PRESS)
+    /** Whether [speech] is only a yes to pressing the button that Halo asked about. */
+    fun presses(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))
 
     private val toKeep = agreement(KEEP)
     private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")
@@ -94,10 +111,14 @@ internal object Consent {
     private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
-        "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
+        "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
+
+    private val again = Regex("^(?:$AGAIN) | (?:$AGAIN)$|(?:$AGAIN) (?=(?:${no.joinToString("|")})(?: |$))")
+    /** "I said no" and "no, I said stop" are only a no. "No, I said send it" is not, so it stays as it is. */
+    private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again, "").split(' ')
 
     /** The same for a no. */
-    fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
+    fun declines(speech: String) = once(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
 
     // ponytail: a list of verbs, because "don't you think" and "don't worry" stop nothing. Add the ones that users miss.
     // "על" belongs to a button there, and "אל על" is an airline.
@@ -148,8 +169,14 @@ internal object Consent {
         return (if (call) callOn else sendOn).matches(said.joinToString(" ")) || said.all(glad::contains) || said.size > 1 && Names.words(line).take(said.size) == said
     }
 
+    /** The same for a button that Halo is about to press. [line] begins with the name of the app or the chat, and that can be "No wait". */
+    fun letsPress(speech: String, line: String) = presses(speech) || lets(speech, line, call = false) && !objects(speech)
+
+    /** Whether there is a no in it at all. */
+    fun objects(speech: String) = Names.words(speech).any(no::contains)
+
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
-    fun refuses(speech: String, call: Boolean) = Names.words(speech).let { said ->
+    fun refuses(speech: String, call: Boolean) = once(speech).let { said ->
         said.any(no::contains) && said.all { it in no || it in extra || it in (if (call) calling else sending) }
     }
 }
