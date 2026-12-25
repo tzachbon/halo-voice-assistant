@@ -45,7 +45,7 @@ internal data class Instant(val verb: String, val app: String = "") {
             }
         }
 
-        private val anything = Regex("anything|everything|something|כלום|משהו|הכול|הכל|דבר")
+        private val anything = Regex("anything|everything|something|apps?|ה?אפליקציה|ה?אפליקציות|כלום|משהו|הכול|הכל|דבר")
         private val opening = Regex("open(?:s|ed|ing)?|launch(?:es|ed|ing)?|ש?פות[חל]\\S*|ל?פתוח|[תי]?פתחי?|פתיחה")
         private val asking = Regex("ask|asks|asking|confirm|check|permission|ת?שאלי?|לשאול|אישור|רשות|לאשר")
         private val limits = Regex("before|never|dont|do|not|no|without|unless|always|first|לפני|אל|לא|בלי|תמיד|קודם")

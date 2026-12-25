@@ -337,8 +337,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     /** Whether [part] stands in [whole], word for word. */
     private fun within(part: String, whole: String) = " ${Names.words(part).joinToString(" ")} ".let { it.isBlank() || it in " ${Names.words(whole).joinToString(" ")} " }
-    /** Whether both ask for the same, such as "go home" and "go home, please". */
-    private fun same(a: String, b: String) = Names.words(a) == Names.words(b) || Instant.read(a).let { it != null && it == Instant.read(b) }
+    /** Whether both ask for the same, such as "open the clock" and "open the Clock app, please". */
+    private fun same(a: String, b: String): Boolean {
+        val one = Instant.read(a)
+        val two = Instant.read(b)
+        return Names.words(a) == Names.words(b) || one != null && one.verb == two?.verb && (one.verb != "open" || Instant.same(one.app, two.app))
+    }
 
     private fun hold(id: String, text: String) {
         waiting?.let { drop(it.first) }

@@ -183,7 +183,7 @@ class LiveTurnsTest {
 
     /** "Open the clock" began after five seconds, and what is left of the sentence is no name. */
     @Test fun theRestAfterAnAppStillCounts() {
-        turns.simple = { Instant.read(it) == Instant("open", "the clock") }
+        turns.simple = { Instant.read(it)?.app in listOf("the clock", "the clock app") }
         turn("turn.created", "t1")
         handover("d1", "t1", "Open the clock")
         fire(5_000)
@@ -192,7 +192,7 @@ class LiveTurnsTest {
         assertEquals(listOf("Open the clock" to "", "Tell the time" to "open the clock and tell me the time"), work)
         // Without more, it is a repeat.
         turn("turn.created", "t2")
-        handover("d3", "t2", "Open the clock")
+        handover("d3", "t2", "Open the clock app")
         fire(5_000)
         turn("turn.done", "t2", "open the clock, please")
         handover("d4", "t2", "Show the clock")
