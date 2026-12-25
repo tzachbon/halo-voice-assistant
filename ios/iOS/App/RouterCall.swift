@@ -97,7 +97,7 @@ import Foundation
                             await self?.follow()
                         }
                     }
-                    do { try await onConnected?() } catch { gone = error is CancellationError; throw error }
+                    do { try await onConnected?() } catch { gone = true; throw error }
                 }
                 for try await words in ears.heard {
                     guard active else { return }
@@ -165,7 +165,7 @@ import Foundation
     private func listen(_ heard: PhoneEars.Words) {
         let all = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard all.contains(where: { $0.isLetter || $0.isNumber }) else { return }
-        guard let words = echo.user(all, began: heard.began) else {
+        guard let words = echo.user(all, began: heard.began, loud: microphone.lastLoud) else {
             if heard.final { counters["echo", default: 0] += 1; early?.gate.shut(); early = nil }
             return
         }
@@ -292,7 +292,9 @@ import Foundation
                     outcomes.append(Outcome(ok: false, note: "Not done yet. Look at the new screen first."))
                     return true
                 }
-                let result = await carryOut(step, words: words, first: outcomes.isEmpty, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
+                var result = await carryOut(step, words: words, first: outcomes.isEmpty, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
+                // The owner spoke while it was on its way. "It didn't arrive" would make the model do it again.
+                if Task.isCancelled, !result.ok, moved > 0 { result = Outcome(ok: false, note: "Interrupted while it was being done, so it may have happened. Look at the screen before doing it again.") }
                 outcomes.append(result)
                 return !Task.isCancelled
             }

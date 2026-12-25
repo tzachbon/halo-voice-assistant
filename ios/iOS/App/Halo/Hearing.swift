@@ -41,18 +41,19 @@ struct Echo {
     mutating func voice(at now: Double) { voiceAt = now }
 
     /// What the user said, or nil when it was only Halo's own voice. `began` is
-    /// when the first word was recognized. An answer often repeats the question's
+    /// when the first word was recognized, `loud` when the microphone last heard something. An answer often repeats the question's
     /// words, so after the voice has stopped nothing is an echo anymore.
     // ponytail: 0.3 s for a recognizer that lags behind. Measure it on an iPhone if echoes get through or quick answers get lost.
-    func user(_ heard: String, began: Double) -> String? {
+    func user(_ heard: String, began: Double, loud: Double) -> String? {
         let parts = Self.split(heard), words = parts.map { $0.lowercased() }
         for reply in replies where voiceAt > reply.at && began <= voiceAt + 0.3 {
             // One word is an echo only of a reply that says nothing else.
             if words.count < 2 { if words == reply.words { return nil }; continue }
             var left = reply.words, last = -1, same = 0
             for (i, word) in words.enumerated() { if let at = left.firstIndex(of: word) { left.remove(at: at); last = i; same += 1 } }
-            // The reply is over and the user answered in the same breath.
-            if last < words.count - 1, same * 4 >= (last + 1) * 3, same * 4 >= reply.words.count * 3 { return String(heard[parts[last + 1].startIndex...]) }
+            // The reply is over and the user answered in the same breath. Without a sound after
+            // Halo's voice, the rest is only its last word, heard wrong.
+            if loud > voiceAt + 0.1, last < words.count - 1, same * 4 >= (last + 1) * 3, same * 4 >= reply.words.count * 3 { return String(heard[parts[last + 1].startIndex...]) }
             if same * 4 >= words.count * 3 { return nil }
         }
         return heard

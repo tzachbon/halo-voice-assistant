@@ -101,7 +101,8 @@ import Speech
         if !sentence.sure {
             try? await analyzer.finalize(through: nil)
             let limit = now + 0.3
-            while !sentence.sure, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+            // It can come in several parts.
+            while !sentence.sure || sentence.end < end - 0.001, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
         }
         let text = sentence.give(through: end), first = began
         began = now
