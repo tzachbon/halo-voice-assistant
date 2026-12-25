@@ -81,6 +81,8 @@ class WristTest {
             event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
         }
         fun began() = event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        /** Its microphone hears a voice, or that is over. The service reports the words much later. */
+        fun voice(on: Boolean) = tell("voice") { put("on", on) }
         fun hands(id: String, text: String) = event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text))))
         fun cut() { to.close(); from.close() }
 
@@ -239,6 +241,69 @@ class WristTest {
         says("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Runs [then] at the watch's first answer, and lets the watch answer right after [first]. */
+    private fun once(first: () -> Unit, then: () -> Unit) {
+        var done = false
+        watch.beforePong = { if (!done) { done = true; first(); Thread(then).start() } }
+    }
+    /** A "no" that the watch hears now and the service reports 2.4 seconds later. */
+    private fun slowNo() = once({ watch.voice(true) }) {
+        SystemClock.sleep(1_200)
+        watch.voice(false)
+        SystemClock.sleep(1_200)
+        watch.user("no, wait")
+    }
+
+    /** Only the microphone knows about it when the text is due. */
+    @Test fun aNoThatTheServiceReportsLateStillCounts() {
+        open()
+        textDana()
+        slowNo()
+        watch.user("yes")
+        says("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** It began during Halo's own voice, so it has no beginning of its own. */
+    @Test fun aNoRightAfterHalosOwnVoiceStillCounts() {
+        open()
+        textDana()
+        watch.user("yes")
+        waitFor("the announcement") { SkydiveForeground.active?.pending == true }
+        watch.voice(true)
+        SystemClock.sleep(SpokenActions.CANCEL_MS + 2_400)
+        watch.user("no, wait")
+        watch.voice(false)
+        says("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun aNoiseOnTheWatchOnlyDelaysAText() {
+        open()
+        textDana()
+        var since = 0L
+        once({ watch.voice(true); since = SystemClock.uptimeMillis() }) { SystemClock.sleep(700); watch.voice(false) }
+        watch.user("yes")
+        waitFor("the text") { acts.isNotEmpty() }
+        assertTrue("It did not wait", SystemClock.uptimeMillis() - since >= Unreported.REPORT_MS - 200)
+        settled()
+        assertEquals(1, acts.size)
+    }
+
+    @Test fun noiseAfterNoiseOnTheWatchDoesNotLoseAText() {
+        open()
+        textDana()
+        once({ watch.voice(true) }) {
+            while (acts.isEmpty() && watch.ended == null) { SystemClock.sleep(700); watch.voice(false); SystemClock.sleep(100); watch.voice(true) }
+        }
+        watch.user("yes")
+        waitFor("the text", 25_000) { acts.isNotEmpty() }
+        settled()
+        assertEquals(1, acts.size)
     }
 
     /** Halo dropped such texts before. */
@@ -490,6 +555,21 @@ class WristTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** "Yes" and "no" in one breath. The report of the yes comes while the user already says no. */
+    @Test fun aNoRightAfterTheYesStopsThePress() {
+        askToSend()
+        watch.voice(true)
+        SystemClock.sleep(1_000)
+        watch.user("yes, send it")
+        SystemClock.sleep(700)
+        watch.voice(false)
+        SystemClock.sleep(1_300)
+        watch.user("no, wait")
+        says("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** The yes was for another text. The look at the screen has to come after the watch's answer. */
     @Test fun aPageThatChangesWhileTheWatchIsAskedIsNotPressed() {
         askToSend()
@@ -521,6 +601,15 @@ class WristTest {
     @Test fun aLateNoStopsAWhatsappMessageToo() {
         whatsappToDana()
         watch.beforePong = { watch.user("no, wait") }
+        watch.user("yes")
+        waitFor("the chat") { acts.isNotEmpty() }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun aNoThatTheServiceReportsLateStopsAWhatsappMessageToo() {
+        whatsappToDana()
+        slowNo()
         watch.user("yes")
         waitFor("the chat") { acts.isNotEmpty() }
         settled()

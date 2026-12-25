@@ -553,6 +553,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (method == "click") owner.hearOut()
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
+        val due = SystemClock.uptimeMillis()
+        while (method == "click" && owner.unsure(due)) { delay(100); owner.hearOut(due) }
+        params.put("due", due)
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         val height = owner.titleHeight

@@ -80,6 +80,8 @@ class ConversationTest {
     @Volatile private var slowly = false
     // Where the first part of a question ends, so an answer can come before the rest.
     @Volatile private var until = ""
+    // What happens right after that first part, before the question can open.
+    @Volatile private var meanwhile: (() -> Unit)? = null
     /** What GPT-Live reports while it talks. */
     private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
@@ -143,7 +145,8 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
+                    owner::yesToCard, owner::remind, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -156,6 +159,7 @@ class ConversationTest {
                     talk("turn.created")
                     val part = if (until.isNotEmpty() && until in text) text.indexOf(until) + until.length else text.length / 2
                     talk(text.take(part))
+                    if (told != null) meanwhile?.also { meanwhile = null }?.invoke()
                     main.postDelayed({ talk(text.drop(part)); talk("turn.done") }, if (slowly) 5_000 else 200)
                     return true
                 }
@@ -439,6 +443,135 @@ class ConversationTest {
         hears("Cancelled.")
         settled()
         assertTrue(acts.isEmpty())
+    }
+
+    /** The microphone hears a voice. The service tells much later that the user talks. */
+    private fun voice() = SkydiveForeground.active!!.run {
+        heard(DoubleArray(5))
+        heard(DoubleArray(5) { 1.0 })
+    }
+
+    @Test fun liveANoThatIsReportedLateStillStopsIt() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        // The text would go out about 2.7 seconds after the line began.
+        SystemClock.sleep(1_500)
+        assertTrue("$acts", acts.isEmpty())
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_400)
+        user("no, wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** A door that slams is no answer. */
+    @Test fun liveANoiseOnlyDelaysAText() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_000)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** The voice goes on after "Texting Dana Levi", so the time to cancel begins again. */
+    @Test fun liveMoreWordsGiveTheWholeTimeToCancelAgain() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
+        // Without that, it would be gone by now.
+        SystemClock.sleep(1_800)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    @Test fun liveANoThatIsReportedLateTakesAPressBack() {
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        driver.runOnMainSync {
+            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+            voice()
+        }
+        SystemClock.sleep(2_400)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** "Yes" over Halo's own voice and right after it "no". For the microphone all of that is one sound, which began long ago. */
+    @Test fun liveANoRightAfterAYesTakesAPressBack() {
+        fun sound(level: Double) = driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { level }) }
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        repeat(17) { sound(1.0); SystemClock.sleep(200) }
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        // The pause between the two words.
+        sound(0.0)
+        SystemClock.sleep(200)
+        sound(1.0)
+        SystemClock.sleep(700)
+        sound(0.0)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}""")) }
+        SystemClock.sleep(1_200)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** A tap while Halo still reads, and right after it "no". That is too close to Halo's own voice to have a beginning. */
+    @Test fun liveANoRightAfterATapTakesAPressBack() {
+        fun sound(level: Double) = driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { level }) }
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        repeat(17) { sound(1.0); SystemClock.sleep(200) }
+        val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+        sound(1.0)
+        driver.runOnMainSync { assertTrue(send.performClick()) }
+        SystemClock.sleep(400)
+        sound(1.0)
+        sound(0.0)
+        SystemClock.sleep(2_200)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The same for the Send button of WhatsApp. A noise costs time and no second question. */
+    @Test fun liveANoiseOnlyDelaysAWhatsappYes() {
+        whatsapp("Dana Levi") { driver.runOnMainSync(::voice) }
+        next("done" to "{}")
+        SystemClock.sleep(2_000)
+        assertTrue("$pressed", pressed.isEmpty())
+        waitFor("the message to be sent") { pressed.toList() == listOf("Send") }
+        assertNull(card())
     }
 
     /** It names someone, so it is more than a no, and it still stops the call first. */
@@ -1365,6 +1498,21 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 \ud83d\udc4d"), acts.toList())
     }
 
+    /** The voice can say nothing for a "?", so a spoken yes could be to a message that the user never heard. */
+    @Test fun liveAMessageWithoutWordsNeedsATap() {
+        next("sms" to """{"who":"Dana","message":"?"}""")
+        user("text Dana a question mark")
+        model("d1", "Text Dana a question mark")
+        hears(Phrases.needsTap.english)
+        user("yes")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        shows()
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 ?"), acts.toList())
+    }
+
     /** The first words of "Should I send it?" already open the question, and the rest must not say it again. */
     @Test fun liveAnEmojiNeedsATapAndHaloSaysItOnce() {
         slowly = true
@@ -2031,6 +2179,36 @@ class ConversationTest {
         assertFalse("$said", Phrases.needsTap.english in said)
     }
 
+    /** The voice model hands the yes over as work too. As a new request it would take the card away. */
+    @Test fun liveAYesThatCameTooEarlyKeepsTheCard() {
+        slowly = true
+        until = "Should"
+        meanwhile = {
+            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+            turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d2").put("target", "client").put("content", LiveTurns.content("The user confirmed"))))
+        }
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        model("d1", "Text Dana that the user is late")
+        hears(Phrases.needsTap.english)
+        slowly = false
+        SystemClock.sleep(1_500)
+        // Saying it again starts nothing new either.
+        said.clear()
+        user("yes, send it to Dana")
+        model("d3", "The user confirmed")
+        hears(Phrases.needsTap.english)
+        assertTrue(acts.isEmpty())
+        assertEquals(1, asked.size)
+        shows()
+        touch("Send")
+        hears("Sent.")
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
     @Test fun liveOtherWordsNeedATap() {
         misread = true
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
@@ -2169,6 +2347,38 @@ class ConversationTest {
         }
         assertEquals(results, 2, fingers)
         assertTrue("$gaps", gaps.last() > gaps.first() * 2)
+    }
+
+    /** A narrow window comes to the place where a finger of the zoom would land, after the picture. */
+    @Test fun aZoomDoesNotTouchAnotherWindow() {
+        page()
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        val screen = windows.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        val finger = SkydiveGesture.fingers(0f, screen.width(), true).first().first.toInt()
+        val other = View(page.context).apply { setOnTouchListener { _, _ -> pressed.add("other window"); true } }
+        val spot = IntArray(2)
+        var there = false
+        answers.add {
+            driver.runOnMainSync {
+                windows.addView(other, android.view.WindowManager.LayoutParams(20, 400, finger - 10, screen.height() / 2 - 200, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT })
+                there = true
+            }
+            SystemClock.sleep(800)
+            answer("zoom" to """{"x":0,"y":${height / 2},"in":true}""")
+        }
+        next("done" to "{}")
+        say("zoom in")
+        try {
+            waitFor("the refusal") { asked.size == 2 }
+            driver.runOnMainSync { other.getLocationOnScreen(spot) }
+            assertTrue("${spot[0]} is not around $finger", finger in spot[0] until spot[0] + 20)
+            assertTrue(results, "another window is in that place now" in results)
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { if (there) driver.runOnMainSync { windows.removeViewImmediate(other) } }
     }
 
     /** All strokes of one answer, each without lifting the finger. */
