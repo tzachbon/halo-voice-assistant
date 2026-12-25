@@ -226,6 +226,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = if (live) 2_500L else 0L
 
+    /** Whether no "no" can be missing in [speech]. The Hebrew model on the phone loses some. */
+    private fun sure(speech: String) = voice != Provider.PHONE || Consent.certain(speech)
+
     override fun heard(text: String, said: String) {
         mark("text ready")
         failures = 0
@@ -252,7 +255,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
         val closing = Consent.closes(said)
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
-        val certain = voice != Provider.PHONE || Consent.certain(said)
+        val certain = sure(said)
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !certain || !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
@@ -408,11 +411,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The next picture lets the model ask again.
                 if (outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 // Without the words, Halo asks before a call too. The Hebrew model on the phone mixes up names, and can lose a "don't".
-                run(command(call.name, "who", if (call.name == "call") "" else "message"), heard.takeIf { voice != Provider.PHONE || Consent.certain(it) })
+                run(command(call.name, "who", if (call.name == "call") "" else "message"), heard.takeIf(::sure))
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            "remember" -> if (Consent.remembers(heard, call.text("note"))) "said".also { run(command("remember", "note")) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            "remember" -> if (sure(heard) && Consent.remembers(heard, call.text("note"))) "said".also { run(command("remember", "note")) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED

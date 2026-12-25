@@ -273,6 +273,18 @@ class ConversationTest {
         assertTrue("$asked", asked.none { "לשלוח" in it || "תשלח" in it })
     }
 
+    /** A lost "not" would save the opposite, so Halo asks before it saves a Hebrew note. */
+    @Test fun ownAHebrewNoteIsAlwaysAQuestion() {
+        val notes = Memory(context).notes
+        next("remember" to """{"note":"אני אוכל בשר"}""")
+        say("תזכור שאני אוכל בשר")
+        shows()
+        assertEquals(notes, Memory(context).notes)
+        touch(Phrases.cancel.hebrew)
+        gone()
+        assertEquals(notes, Memory(context).notes)
+    }
+
     @Test fun ownAHebrewCallIsAlwaysAQuestion() {
         next("call" to """{"who":"שירה"}""")
         say("תתקשר לשירה")

@@ -79,6 +79,7 @@ internal object Consent {
     /**
      * Whether [speech] can be a yes when the small Hebrew model on the phone wrote it down. It can lose a "no", so "yes, but don't send"
      * could become "yes, send". So in Hebrew only a bare yes counts, with nothing in it that a lost word could have turned around.
+     * ponytail: "yes... no" can still come out as a bare yes. Only a better Hebrew model solves that, so the settings recommend a tap.
      */
     fun certain(speech: String) = !hebrew.containsMatchIn(speech) || Names.words(speech).all(plain::contains)
 
