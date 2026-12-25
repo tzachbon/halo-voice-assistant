@@ -222,7 +222,7 @@ class SkydiveWindows : AccessibilityService() {
     }
 
     /**
-     * The exact text of the focused window with the addresses of its links, in Android's own reading order: what belongs together in a grid
+     * The exact text of the focused window with the addresses of its links, in [readingOrder]: what belongs together in a grid
      * stays together, and a Hebrew row begins on the right. [shot] is that window alone. It leaves out
      * text on one plain colour, because nobody sees that, and says which text only describes something. ponytail: text that is hidden over a
      * picture still comes along. Compare it with the text in the picture when that matters.
@@ -250,7 +250,9 @@ class SkydiveWindows : AccessibilityService() {
             if (!part.node.isVisibleToUser) continue
             parts.add(part)
             if (part.secret) part.around.forEach { it.secret = true }
-            else for (i in part.node.childCount - 1 downTo 0) part.node.getChild(i)?.let { open.add(Part(it, part)) }
+            else readingOrder((0 until part.node.childCount).mapNotNull(part.node::getChild)) { child ->
+                Rect().also(child::getBoundsInScreen).run { intArrayOf(left, top, right, bottom) }
+            }.asReversed().mapTo(open) { Part(it, part) }
         }
         val used = mutableSetOf<Part>()
         class Shown(val part: Part, val words: String, val drawn: Boolean, val link: String)
@@ -401,6 +403,19 @@ class SkydiveWindows : AccessibilityService() {
         return Target(focused.id, pkg, all.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.id,
             field?.takeIf { it.isEditable }, input)
     }
+}
+
+/**
+ * What lies side by side stays in the order of the app, such as a grid or a Hebrew row. Anything else goes from top to bottom, because a chat
+ * can hand over its newest message first. [spot] is left, top, right and bottom.
+ */
+internal fun <T> readingOrder(parts: List<T>, spot: (T) -> IntArray): List<T> {
+    val all = parts.map { it to spot(it) }
+    fun apart(a: IntArray, b: IntArray, from: Int) = a[from + 2] <= b[from] || b[from + 2] <= a[from]
+    // An empty spot is beside nothing.
+    fun flat(a: IntArray) = a[2] <= a[0] || a[3] <= a[1]
+    val beside = all.indices.any { i -> (0 until i).any { k -> val (a, b) = all[i].second to all[k].second; !flat(a) && !flat(b) && apart(a, b, 0) && !apart(a, b, 1) } }
+    return if (beside) parts else all.sortedBy { it.second[1] }.map { it.first }
 }
 
 // Match specific panel contents because System UI also owns confirmation dialogs.
