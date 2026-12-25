@@ -1131,6 +1131,87 @@ class ConversationTest {
         assertEquals(1, asked.size)
     }
 
+    private fun turn(what: String, id: String, said: String) = driver.runOnMainSync {
+        turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", said)))
+    }
+    private fun model(id: String, from: String, text: String) = driver.runOnMainSync {
+        turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", from).put("content", LiveTurns.content(text))))
+    }
+
+    /** The user already says "search for it" when the words of the first sentence arrive. */
+    @Test fun liveALateTranscriptKeepsTheMissingApp() {
+        mapsAvailable = false
+        next("open_app" to """{"name":"Google Maps"}""")
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "t1", "")
+        model("d1", "t1", "Open my navigation app")
+        hears(Phrases.noApp("Google Maps").english)
+        turn("turn.created", "t2", "")
+        turn("turn.done", "t1", "Open my navigation app")
+        mapsAvailable = true
+        turn("turn.done", "t2", "Search for it")
+        hears("Opening Maps")
+        assertEquals(List(2) { "open Google Maps" }, acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** The app turned out to be missing only while the user said something else, so "it" is not that app any more. */
+    @Test fun liveAMissingAppBelongsToItsOwnRequest() {
+        mapsAvailable = false
+        answers.add {
+            SystemClock.sleep(1_500)
+            answer("open_app" to """{"name":"Google Maps"}""")
+        }
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "t1", "")
+        model("d1", "t1", "Open my navigation app")
+        turn("turn.done", "t1", "Open my navigation app")
+        turn("turn.created", "t2", "")
+        hears(Phrases.noApp("Google Maps").english)
+        turn("turn.done", "t2", "nice weather today")
+        mapsAvailable = true
+        next("reply" to """{"text":"Search for what?"}""")
+        turn("turn.created", "t3", "")
+        turn("turn.done", "t3", "Search for it")
+        model("d3", "t3", "Search for it")
+        hears("Search for what?")
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(2, asked.size)
+    }
+
+    /** The answer was handed over before its own words, and its app was missing. The question is over then. */
+    @Test fun liveAMissingAppAfterAQuestionIsSearchedOnThePhone() {
+        next("reply" to """{"text":"Which app?"}""")
+        user("open an app for me")
+        model("d1", "Open an app")
+        hears("Which app?")
+        mapsAvailable = false
+        next("open_app" to """{"name":"Google Maps"}""")
+        turn("turn.created")
+        model("d2", "Open my navigation app")
+        hears(Phrases.noApp("Google Maps").english)
+        turn("turn.done", "the navigation one")
+        mapsAvailable = true
+        user("Search for it")
+        hears("Opening Maps")
+        assertEquals(List(2) { "open Google Maps" }, acts.toList())
+        assertEquals(2, asked.size)
+    }
+
+    /** Until the words of that answer arrive, they are still an answer. */
+    @Test fun liveAnEarlyAnswerIsNoSwitch() {
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("reply" to """{"text":"Okay."}""")
+        turn("turn.created")
+        model("d1", "Write to Dana: open Google Maps")
+        hears("Okay.")
+        turn("turn.done", "open Google Maps")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertEquals(1, asked.size)
+    }
+
     @Test fun liveMapsDrawingReturnAndLocalSearch() {
         user("Enter Google Maps")
         hears("Opening Maps")
