@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,6 +40,157 @@ class SpokenActionsTest {
         assertFalse(actions.pending)
     }
 
+    @Test fun theFirstAnnouncementAllowsForAudioExactlyOnce() {
+        val live = LiveTurns({ false }, { actions.pending }, { false }, { _, _ -> }, {},
+            { ms, run -> queue = queue + (now + ms to run) }, {}, { null }, {}, announcementText = actions::announcementText) {}
+        val text = "Texting Dana"
+        for (end in listOf("turn.done", "deadline", "tail")) {
+            actions.add(end, line(text), agreed = true) { log.add(end) }
+            live.read(text, told = told)
+            if (end == "deadline") advance(8_000L + text.length * 100L - 100)
+            live.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"$text"}}"""))
+            if (end == "turn.done") live.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+            advance(LiveTurns.TAIL_MS + SpokenActions.CANCEL_MS - 1)
+            assertTrue(end, actions.pending)
+            advance(1)
+            assertEquals(end, log.last())
+        }
+    }
+
+    /** The service reports a voice up to 2.4 seconds late. Until then only the microphone knows. */
+    @Test fun nothingRunsBeforeAVoiceCouldBeReported() {
+        val voice = Unreported { now }
+        val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+            { _, done -> told = done }, { false }, Line("refused", "refused"), voice::left)
+        texts.add("a", line("one"), agreed = true) { log.add("did one") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.sounds()
+        advance(2_400)
+        voice.reported()
+        texts.talking(true)
+        assertTrue(log.isEmpty())
+        assertTrue(texts.cancel())
+        texts.talking(false)
+        advance(60_000)
+        assertTrue(log.isEmpty())
+        // A noise is never reported.
+        texts.add("b", line("two"), agreed = true) { log.add("did two") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.sounds()
+        advance(Unreported.REPORT_MS - 1)
+        assertTrue(log.isEmpty())
+        advance(1)
+        assertEquals(listOf("did two"), log)
+    }
+
+    /** "Yes" over Halo's own voice has no beginning. Its report comes while the user already says "no, wait", and must not end the wait for that. */
+    @Test fun aReportEndsNoWait() {
+        val voice = Unreported { now }
+        assertEquals(0, voice.left(now))
+        voice.sounds()
+        advance(700)
+        voice.reported()
+        assertEquals(Unreported.REPORT_MS - 700, voice.left(now))
+        advance(Unreported.REPORT_MS - 700)
+        assertEquals(0, voice.left(now))
+    }
+
+    /** "Yes" and right after it "no". The last sound counts, and never less than a voice that began after it. */
+    @Test fun aSentenceHoldsFromItsLastSound() {
+        val voice = Unreported { now }
+        val due = now - 1_000
+        // One long sound, without a beginning in it.
+        repeat(5) { voice.sounds(); advance(500) }
+        assertEquals(500, voice.left(due))
+        voice.ended()
+        assertEquals(Unreported.REPORT_MS - 500, voice.left(due))
+        advance(700)
+        voice.sounds()
+        voice.ended()
+        assertEquals(Unreported.REPORT_MS, voice.left(due))
+    }
+
+    /** A tap, and right after Halo's own voice a "no". Without any sound nothing waits, and music doesn't hold it up for long. */
+    @Test fun aSoundAroundThatTimeHoldsItUp() {
+        val quiet = Unreported { now }
+        assertEquals(0, quiet.left(now))
+        val voice = Unreported { now }
+        repeat(10) { voice.sounds(); advance(500) }
+        val due = now
+        advance(50)
+        voice.sounds()
+        advance(1)
+        assertEquals(Unreported.REPORT_MS - 1, voice.left(due))
+        while (now < due + Unreported.PAUSE_MS + Unreported.REPORT_MS) { voice.sounds(); assertTrue(voice.left(due) > 0); advance(100) }
+        assertEquals(0, voice.left(due))
+    }
+
+    /** The voice said "Texting Dana", and a second later it goes on. The time to cancel begins after its last word, and it still goes out once. */
+    @Test fun moreWordsGiveTheWholeTimeToCancelAgain() {
+        actions.add("a", line("one"), agreed = true) { log.add("did one") }
+        val more = told
+        more(true)
+        advance(1_200)
+        more(false)
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        // Also when it was due while the user talked.
+        actions.talking(true)
+        advance(1)
+        more(false)
+        actions.talking(false)
+        assertEquals(listOf("say one"), log)
+        advance(SpokenActions.CANCEL_MS)
+        assertEquals(listOf("say one"), log)
+        advance(LiveTurns.TAIL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        advance(1)
+        assertEquals(listOf("say one", "did one"), log)
+        more(false)
+        advance(60_000)
+        assertEquals(listOf("say one", "did one"), log)
+    }
+
+    /** What was due long ago still waits for a new voice once the user was heard in between. */
+    @Test fun aReportGivesTheNextVoiceItsWholeTime() {
+        val voice = Unreported { now }
+        val due = now
+        advance(Unreported.LONGEST_MS)
+        voice.sounds()
+        assertEquals(0, voice.left(due))
+        voice.reported()
+        assertEquals(Unreported.REPORT_MS, voice.left(due))
+    }
+
+    /** One noise after another delays something by ten seconds and no more. Noises before it was due use up none of that. */
+    @Test fun noisesDelayATextByTenSecondsAtMost() {
+        val voice = Unreported { now }
+        val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+            { _, done -> told = done }, { false }, Line("refused", "refused"), voice::left)
+        repeat(20) { voice.sounds(); advance(1_000) }
+        texts.add("a", line("one"), agreed = true) { log.add("did one") }
+        read()
+        val due = now + SpokenActions.CANCEL_MS
+        while (now < due + Unreported.LONGEST_MS - 1_000) { voice.sounds(); advance(700) }
+        assertTrue(log.isEmpty())
+        repeat(3) { voice.sounds(); advance(700) }
+        assertEquals(listOf("did one"), log)
+        // After those noises, a "no" still has its own time.
+        texts.add("b", line("two"), agreed = true) { log.add("did two") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.sounds()
+        advance(2_400)
+        voice.reported()
+        texts.talking(true)
+        assertTrue(texts.cancel())
+        texts.talking(false)
+        advance(60_000)
+        assertEquals(listOf("did one"), log)
+    }
+
     /** The words can come after the time is over, and could be a no. */
     @Test fun nothingRunsWhileTheUserTalks() {
         actions.add("a", line("one")) { log.add("did one") }
@@ -55,6 +207,21 @@ class SpokenActionsTest {
         advance(5_000)
         actions.cancel()
         actions.talking(false)
+        advance(60_000)
+        assertFalse("did two" in log)
+    }
+
+    /** The user said yes to a text. The voice can add words to "Texting Dana", and that changes nothing about it. */
+    @Test fun whatTheUserAgreedToRunsAlsoWhenItWasNotReadAsWritten() {
+        actions.add("a", line("one"), agreed = true) { log.add("did one") }
+        read(false)
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        advance(1)
+        assertEquals(listOf("say one", "did one"), log)
+        actions.add("b", line("two"), agreed = true) { log.add("did two") }
+        read(false)
+        assertTrue(actions.cancel())
         advance(60_000)
         assertFalse("did two" in log)
     }

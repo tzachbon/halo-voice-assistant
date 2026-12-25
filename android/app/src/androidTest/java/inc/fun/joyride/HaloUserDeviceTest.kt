@@ -20,6 +20,7 @@ class HaloUserDeviceTest {
         override fun getApplicationContext(): Context = this
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = real.getSharedPreferences("test_$name", mode).also { used += "test_$name" }
         override fun getNoBackupFilesDir() = folder
+        override fun getExternalFilesDir(type: String?) = folder
     }
     private fun prefs(name: String) = context.getSharedPreferences(name, 0)
     private val phone get() = PhoneCopy(context)
@@ -44,8 +45,10 @@ class HaloUserDeviceTest {
 
     @Test fun nothingIsLeftForTheNextPerson() {
         live()
+        val logs = listOf("halo-log.txt", "halo-log-old.txt").map { File(folder, it).apply { writeText("12-24 18:33:33.598 server request failed\n") } }
         phone.take("first")
         phone.wipe()
+        assertTrue("The log is about them too", logs.none(File::exists))
         for (name in listOf("account", "memory", "look", "voice", ServerSettings.ANSWERS, ServerSettings.SPEECH)) assertEquals(name, emptyMap<String, Any>(), prefs(name).all)
         assertEquals("Only that someone left", mapOf("left" to true), prefs("halo_user").all)
         assertTrue(Skills(context).all().isEmpty())
@@ -97,6 +100,18 @@ class HaloUserDeviceTest {
         phone.own("right")
         assertEquals("right", phone.owner)
         assertEquals(listOf("likes tea"), Memory(context).notes)
+    }
+
+    @Test fun theEndOfALoginIsRememberedUntilTheUserKnows() {
+        live()
+        prefs("setup").edit().putBoolean("needs_user", true).commit()
+        phone.own("first")
+        phone.loginEnded()
+        assertTrue("Also after a restart", PhoneCopy(context).ended)
+        assertFalse("This Halo needs a user, so it asks again", prefs("setup").getBoolean("asked_user", false))
+        assertEquals(listOf("likes tea"), Memory(context).notes)
+        phone.seen()
+        assertFalse(phone.ended)
     }
 
     @Test fun nobodyIsAskedAboutAnEmptyPhone() {

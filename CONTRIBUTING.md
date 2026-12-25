@@ -57,6 +57,7 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 |---|---|
 | `SkydiveForeground.kt` | The session itself: starting, stopping, taps, questions and handing the last tap over |
 | `ServerModel.kt`, `ServerChat.kt`, `PlanChat.kt` | Vision and intelligence: one request with a picture, then its actions |
+| `PhoneEars.kt`, and `PhoneVoice.kt` in `android/app/` | The voice on the phone: the microphone, the models and their download |
 | `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
@@ -79,6 +80,7 @@ Contributions are under the [MIT License](LICENSE).
 
 1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
 2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./android/scripts/release.sh`. It tests, signs and verifies.
+   It stops when one of the four `HALO_` values is missing, because the app would come out without its login and nobody would notice. To leave the login out on purpose, set `HALO_WITHOUT_LOGIN=1`. Halo then works as before and syncs nothing. That is for a release before the signed app is registered in the Firebase project: until then, logging in with Google can't work, and a new install would ask for it.
 3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `android/app/build/outputs/apk/release/`.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.

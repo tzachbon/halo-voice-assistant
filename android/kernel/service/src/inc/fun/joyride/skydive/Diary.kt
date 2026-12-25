@@ -56,12 +56,54 @@ internal object Diary {
         file.appendText("${clock.format(at)} $what\n")
     }
 
+    /** Forgets everything, also the lines that are still on their way. Blocks. */
+    fun clear(context: Context) {
+        val folder = context.getExternalFilesDir(null) ?: return
+        worker.submit { synchronized(this) { for (name in listOf("halo-log.txt", "halo-log-old.txt")) File(folder, name).delete() } }.get()
+        check(!File(folder, "halo-log.txt").exists() && !File(folder, "halo-log-old.txt").exists())
+    }
+
     // Every word and sound is a line too, and what went well explains nothing.
     private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|window ready|still the same there")
 
     /** The last [most] lines that say what Halo did and what went wrong. */
     fun recent(most: Int = 60): List<String> = runCatching { problems(File(folder ?: return emptyList(), "halo-log.txt").readLines(), most) }.getOrDefault(emptyList())
     fun problems(lines: List<String>, most: Int) = lines.filterNot { noise.matches(it.split(' ', limit = 3).getOrElse(2) { "" }) }.takeLast(most)
+
+    // Copy only timing events we recognize. Never export arbitrary log lines, even from an older version.
+    private val timing = Regex("""\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (?:session [\d.]+ (?:chatgpt|self) (?:chatgpt|self|phone)|connected in \d+ ms|""" +
+        """voice begins|voice ended \d+ ms ago|speech ended|text ready|asking(?: without a picture)?|answered(?: [a-z_]+){1,40}|""" +
+        """command open|app (?:opened|unavailable)|request interrupted|(?:click|drag|draw|pinch|type_text|press_key) (?:done|refused) in \d+ ms|""" +
+        """drew \d+(?: of \d+)?|nothing changed|main thread stalled \d+ ms|server request failed: [A-Za-z]+(?: \d+)?|""" +
+        """no picture(?:: (?:locked|nothing has the focus|another display|(?:system window|app) without content|no app name|system screen|password field))?|""" +
+        """(?:live voice refused|speech recognition failed): \d+|(?:Session ended|Connection lost|Connection timed out|Screen locked|Screen size changed|Max session length hit|""" +
+        """Could not start\. Check (?:Settings → Providers|Halo Controls and try again)\.|ChatGPT didn't accept your sign-in\. Open Settings → Switch account\.|""" +
+        """Your ChatGPT plan has no voice time left right now\.|Your phone has too little free memory for its own voice right now\. Close some apps and try again\.|The ChatGPT voice didn't start(?: \(error \d{3}\))?\. Try again, or choose another voice under Settings → Providers\.|""" +
+        """Speech recognition failed \(\d+\)) · \d+ pictures)""")
+
+    fun lastSession(lines: List<String>): String {
+        val start = lines.indexOfLast { it.drop(19).startsWith("session ") }
+        if (start < 0 || !timing.matches(lines[start])) return ""
+        val recent = lines.drop(start + 1).filter { line ->
+            timing.matches(line) && (!line.drop(19).startsWith("answered ") ||
+                line.substringAfter("answered ").split(' ').all { ServerChat.known(it) == it })
+        }.takeLast(200)
+        return (listOf(lines[start]) + recent).joinToString("\n")
+    }
+
+    /** Queue behind the final events of the session, also when Settings opened in a new process. */
+    fun lastSession(context: Context, done: (String?) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val text = runCatching {
+                val dir = checkNotNull(app.getExternalFilesDir(null))
+                fun read(name: String) = File(dir, name).let { if (it.exists()) it.readLines() else emptyList() }
+                val current = read("halo-log.txt")
+                lastSession(current).ifEmpty { lastSession(read("halo-log-old.txt") + current) }
+            }.getOrNull()
+            main.post { done(text) }
+        }
+    }
 
     private val beat = object : Runnable {
         override fun run() {

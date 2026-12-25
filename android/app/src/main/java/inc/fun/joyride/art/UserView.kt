@@ -219,7 +219,8 @@ internal object UserMenu {
 
     /** The phone is clear, or [failure] says why not. */
     private fun left(user: HaloUser, failure: Throwable?, done: Int?) = MainActivity.whenVisible { activity ->
-        val words = if (failure == null) done else loginError(failure)
+        // Firebase ended the login while it tried, see syncOnce.
+        val words = if (failure == null) done else if (user.loggedIn || user.unfinished) loginError(failure) else R.string.user_ended
         if (!user.loggedIn) activity.afterLeaving()
         if (words != null) activity.show(AlertDialog.Builder(activity).setMessage(words).setPositiveButton(android.R.string.ok, null).show())
     }
