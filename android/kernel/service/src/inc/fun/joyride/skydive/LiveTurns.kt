@@ -220,9 +220,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (quiet) { held.add { read(line, told) }; return }
         last = null
         if (told != null) {
-            val before = reading
+            // Older words can't be about this one. A mere result, such as "Sent.", takes nothing away.
+            before = ""
+            val old = reading
             val mine = Reading(line, told).also { reading = it }
-            before?.told?.invoke(false)
+            old?.told?.invoke(false)
             later(8_000L + line.length * 100L) { finish(mine, mine.open) }
         }
         // Without an order it takes the line for something the user said, and says nothing before the user has spoken.

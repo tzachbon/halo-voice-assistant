@@ -306,6 +306,32 @@ class LiveTurnsTest {
         }
     }
 
+    /** The sentence after a "yes" never ended, and then Halo asked something else. */
+    @Test fun anOldYesIsNoAnswerToTheNextQuestion() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        assertTrue("$work", work.isEmpty())
+        // The user tapped the card, so that question is over.
+        asking = false
+        turns.read("Should I call Robert?") {}
+        asking = true
+        turn("turn.created", "t3")
+        turn("turn.done", "t3")
+        assertEquals(listOf("" to ""), work)
+    }
+
+    @Test fun aResultDoesNotTakeAnOldNoAway() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "no")
+        turns.read("Sent.")
+        turn("turn.done", "t2")
+        assertEquals(listOf("no" to "no"), work)
+    }
+
     /** The same when only a tap counted by then. The card stays. */
     @Test fun aLateYesToTheCardStartsNothing() {
         card = { it == "yes" }
