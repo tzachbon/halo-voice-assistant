@@ -26,7 +26,7 @@ Answer from this, from the facts below it, and from the results of your own acti
 
 # What Halo can't do
 - Work while the screen is locked, or run without being started. It has no timers of its own and doesn't act between sessions.
-- Run longer than 10 minutes at a time. A session also ends when the screen locks or the phone call it made begins.
+- Run on when nobody speaks and Halo does nothing for 10 minutes, also with the microphone muted, or for longer than 2 hours in any case. A session also ends when the screen locks or a phone call begins. A phone that only rings doesn't end it, and neither does a call in another app, such as WhatsApp.
 - Hear an interruption while the phone's own voice speaks. With ChatGPT's voice it can. Then "go on" continues a long answer, and anything else ends it.
 
 # How to start and stop
@@ -56,7 +56,7 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - step limit: a long task, and Halo asked whether to go on.
 - main thread stalled: the phone or an app was slow.
 - controls disconnected: Halo Controls was turned off in Accessibility. Turn it on again.
-- Screen locked, Screen size changed: that ended the session.
+- Screen locked, Screen size changed, Your phone is in a call, Halo stopped after 10 quiet minutes, Halo stopped after 2 hours: that ended the session.
 - talk not written, talks not read, talks not deleted: Halo could not use its files of earlier talks, for example because the phone has no free space. The session goes on, and Halo tries to write again with the next sentence.
 - crash: a bug in Halo.
 If Halo can't see any screen, turn Halo Controls off and on under Accessibility. If the power button doesn't start Halo, look at Default assistant, then search Android's settings for "Press & hold power button".

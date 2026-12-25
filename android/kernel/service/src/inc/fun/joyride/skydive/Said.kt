@@ -65,6 +65,8 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis,
     private var cited: Pair<List<String>, List<Source>>? = null
     /** Runs after a line was finished. */
     var finished: () -> Unit = {}
+    /** Runs when someone said something. A noise has no words, and neither has what nobody heard. */
+    var stirs: () -> Unit = {}
 
     private fun begin(who: Who, id: String) = Line(who, id, now(), who == Who.YOU && muted()).also(lines::add)
 
@@ -85,6 +87,7 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis,
             mine.sources = sources
         }
         finished()
+        if (clean.isNotEmpty()) stirs()
         return mine
     }
 

@@ -36,6 +36,10 @@ internal class Outside(
     val whatsapp: String = "com.whatsapp",
     /** How long a sentence of the user waits to be sorted, in milliseconds. */
     val sorting: Long = Role.SORT.limit,
+    /** How long a talk stays open while nobody speaks and nothing runs, in milliseconds. A function, because that can change during a talk. */
+    val quiet: () -> Long = { 600_000L },
+    /** How long one can last in any case. */
+    val longest: () -> Long = { Quiet.LONGEST_MS },
     /** Finds old talks by words and day, in place of the ones that Halo kept. */
     val talks: (suspend (String, String) -> String)? = null
 ) {

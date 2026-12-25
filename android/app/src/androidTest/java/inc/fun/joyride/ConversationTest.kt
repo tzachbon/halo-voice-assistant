@@ -265,9 +265,15 @@ class ConversationTest {
                 override fun shutdown() {}
             } },
             plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
-            phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) })
+            phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) },
+            quiet = { quietFor }, longest = { longestFor })
         start()
     }
+
+    /** How long a talk stays open in silence. Halo looks every 5 seconds. */
+    @Volatile private var quietFor = Outside().quiet()
+    /** How long one lasts in any case. It counts for the next session. */
+    @Volatile private var longestFor = Outside().longest()
 
     /** What is found in old talks, in place of the ones that Halo kept. */
     @Volatile private var oldTalk: String? = null
@@ -4728,5 +4734,171 @@ class ConversationTest {
             for (key in listOf("welcomed", "finished", "providers", "asked_assistant")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
             editor.commit()
         }
+    }
+
+    // When a talk ends by itself. Every limit is a few seconds here.
+
+    /** With this limit, silence ends the session at one of the next two looks. */
+    private val short = 3_000L
+    /** Longer than two looks. */
+    private fun twoLooks() = SystemClock.sleep(11_000)
+    private fun pill(text: Int): Boolean {
+        var there = false
+        driver.runOnMainSync { there = WindowInspector.getGlobalWindowViews().any { it.isAttachedToWindow && (it as? android.widget.TextView)?.text?.toString() == context.getString(text) } }
+        return there
+    }
+    private fun anotherSession() {
+        quietFor = Outside().quiet()
+        driver.runOnMainSync { SkydiveForeground.active?.end() }
+        over()
+        said.clear()
+        phoneSide.asked.clear()
+        start()
+    }
+
+    @Test fun liveActivityGoesPastTheOldLimit() {
+        sorts = { "TALK" }
+        user("nice weather today")
+        quietFor = 7_000
+        // Three times as long as the limit.
+        for (i in 1..7) {
+            SystemClock.sleep(3_000)
+            assertNotNull("after sentence $i", SkydiveForeground.active)
+            user("and it was sunny on day $i")
+        }
+        over()
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** Neither the phone side nor the conversation side says a word while it works, and nobody else does. */
+    @Test fun liveAJobIsNotSilence() {
+        questionsAreTalk()
+        val job = CountDownLatch(1)
+        answers.add { job.await(30, TimeUnit.SECONDS); answer("reply" to """{"text":"There are two apps."}""") }
+        user("count the apps")
+        waitFor("the phone request") { asked.size == 1 }
+        quietFor = short
+        twoLooks()
+        assertNotNull(SkydiveForeground.active)
+        assertTrue("$said", said.isEmpty())
+        quietFor = Outside().quiet()
+        job.countDown()
+        hears("There are two apps.")
+        said.clear()
+        val question = CountDownLatch(1)
+        talks("Warm.", held = question)
+        user("What is Rome like?")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        quietFor = short
+        twoLooks()
+        assertNotNull(SkydiveForeground.active)
+        assertTrue("$said", said.isEmpty())
+        question.countDown()
+        hears("Warm.")
+        over()
+    }
+
+    @Test fun liveAnOpenCardIsNotSilence() {
+        liveTextDana()
+        quietFor = short
+        twoLooks()
+        assertNotNull(SkydiveForeground.active)
+        assertNotNull(card())
+        touch("Cancel")
+        over()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Also with noises, and also when the user turned the microphone off and forgot about it. */
+    @Test fun liveSilenceEndsATalk() {
+        sorts = { "TALK" }
+        user("nice weather today")
+        quietFor = short
+        waitFor("the end in spite of noises") {
+            driver.runOnMainSync {
+                SkydiveForeground.active?.run {
+                    heard(DoubleArray(5))
+                    heard(DoubleArray(5) { 1.0 })
+                }
+            }
+            SkydiveForeground.active == null
+        }
+        assertTrue(pill(R.string.pill_timeout))
+        anotherSession()
+        driver.runOnMainSync { SkydiveForeground.active!!.setMicrophoneMuted(true) }
+        assertEquals(true, SkydiveForeground.active!!.muted)
+        quietFor = short
+        over()
+    }
+
+    @Test fun aSelfHostedTalkEndsInSilenceToo() {
+        next("reply" to """{"text":"It is ten."}""")
+        say("tell me the time")
+        hears("It is ten.")
+        quietFor = short
+        over()
+        assertTrue(pill(R.string.pill_timeout))
+    }
+
+    /** Also in the middle of a job. */
+    @Test fun liveTwoHoursEndEverything() {
+        longestFor = 25_000
+        val from = SystemClock.uptimeMillis()
+        anotherSession()
+        val held = CountDownLatch(1)
+        answers.add { held.await(60, TimeUnit.SECONDS); answer("done" to "{}") }
+        try {
+            user("count the apps")
+            waitFor("the phone request") { asked.size == 1 }
+            while (SkydiveForeground.active != null && SystemClock.uptimeMillis() - from < 50_000) SystemClock.sleep(30)
+            over()
+            assertTrue("${SystemClock.uptimeMillis() - from}", SystemClock.uptimeMillis() - from >= longestFor)
+            assertTrue(pill(R.string.pill_longest))
+        } finally { held.countDown() }
+    }
+
+    /** Halo's own voice is a call to Android too. Setting the mode of a real call needs a permission that only the shell has. */
+    @Test fun liveAPhoneCallEndsTheTalk() {
+        val sound = context.getSystemService(android.media.AudioManager::class.java)!!
+        fun mode(next: Int) {
+            sound.mode = next
+            waitFor("the audio mode $next") { sound.mode == next }
+        }
+        automation.adoptShellPermissionIdentity("android.permission.MODIFY_PHONE_STATE")
+        try {
+            for (other in listOf(android.media.AudioManager.MODE_IN_COMMUNICATION, android.media.AudioManager.MODE_RINGTONE)) {
+                mode(other)
+                SystemClock.sleep(1_000)
+                assertNotNull("$other", SkydiveForeground.active)
+            }
+            fun ended() = File(context.getExternalFilesDir(null), "halo-log.txt").readLines().count { "Your phone is in a call." in it }
+            val before = ended()
+            mode(android.media.AudioManager.MODE_IN_CALL)
+            over()
+            waitFor("the reason in the log") { ended() == before + 1 }
+            // Nor does one go on that starts during a call. Android gives the microphone only to an app in front.
+            shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+            waitFor("Halo's app") { front == context.packageName }
+            context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+            waitFor("the refusal in the log") { ended() == before + 2 }
+            assertNull(SkydiveForeground.active)
+        } finally {
+            sound.mode = android.media.AudioManager.MODE_NORMAL
+            automation.dropShellPermissionIdentity()
+        }
+    }
+
+    /** Otherwise the search would keep the session busy. What it finds later calls nobody. */
+    @Test fun liveASearchForAContactIsGivenUp() {
+        val held = CountDownLatch(1).also { lookup = it }
+        val before = lookups
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        waitFor("the search") { lookups > before }
+        hears(Phrases.lookupFailed.english)
+        held.countDown()
+        lookup = null
+        settled()
+        assertTrue("$acts", acts.isEmpty())
     }
 }

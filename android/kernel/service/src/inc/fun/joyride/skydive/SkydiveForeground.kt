@@ -6,6 +6,7 @@ import android.content.*
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.*
 import android.util.Log
 import android.view.ViewConfiguration
@@ -48,6 +49,16 @@ internal fun captureSize(width: Int, height: Int): Pair<Int, Int> {
     return if (width > height) long to 540 else 540 to long
 }
 
+/**
+ * Why a talk is over [now], as the text to show, or null while it goes on. While Halo is [busy], it isn't quiet. While the user is still
+ * [talking], Halo waits up to twice the [limit], because a noise can look like that too, and the end of a sentence can get lost.
+ */
+internal fun ending(quiet: Quiet, now: Long, limit: Long, busy: Boolean, talking: Boolean): Int? = when {
+    quiet.over(now, Long.MAX_VALUE, busy) -> R.string.pill_longest
+    quiet.over(now, if (talking) 2 * limit else limit, busy = false) -> R.string.pill_timeout
+    else -> null
+}
+
 class SkydiveForeground : android.app.Service() {
     companion object {
         private val current = MutableStateFlow<SkydiveForeground?>(null)
@@ -55,9 +66,10 @@ class SkydiveForeground : android.app.Service() {
         val active get() = current.value
         private const val UNREAD = "Halo could not read the whole page, so it can't tell what that Send would do"
         private const val CONNECT_MS = 15_000L
-        private const val LONGEST_MS = 600_000L
         private const val BANNER_MS = 6_500L
         private const val UNHEARD_MS = 10_000L
+        private const val QUIET_MS = 5_000L
+        private const val IN_CALL = "Your phone is in a call."
         private const val CARRY_MS = 10_000L
         // Longer than most pages need. After that the model is hardly slower.
         private const val LOOK_MS = 500L
@@ -92,6 +104,19 @@ class SkydiveForeground : android.app.Service() {
     internal var tapped: AccessibilityNodeInfo? = null
     private val locked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = end("Screen locked")
+    }
+    // A new one for each session, because Android can start the next one in this same service.
+    private var quiet = Quiet(0)
+    /** ChatGPT must not hear the user's side of a phone call. Halo's own voice is a call to Android too, but another kind. */
+    private val calls = AudioManager.OnModeChangedListener { if (it == AudioManager.MODE_IN_CALL) end(IN_CALL) }
+    private val stillThere = object : Runnable {
+        override fun run() {
+            if (active !== this@SkydiveForeground) return
+            // Each of these ends by itself. A contact is looked up, and an agreed press is made, only while a request runs.
+            val works = busy || card != null || spoken.pending || peer?.answering == true || peer?.reading == true || speech?.speaking == true
+            val why = ending(quiet, SystemClock.uptimeMillis(), Outside.now.quiet(), works, spoken.unsettled)
+            if (why != null) end(getString(why), timedOut = true) else main.postDelayed(this, QUIET_MS)
+        }
     }
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -132,12 +157,16 @@ class SkydiveForeground : android.app.Service() {
             // Not say(), because a question that is being read stays open.
             if (active === this) spoken.result { utter(Phrases.voiceServerRefused) }
         } }?.also { it.idle = { spoken.idle() } }
-        said = Said { muted == true }
+        quiet = Quiet(SystemClock.uptimeMillis(), Outside.now.longest())
+        said = Said { muted == true }.apply { stirs = { quiet.stir(SystemClock.uptimeMillis()) } }
         kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks } }
         marked = false
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        getSystemService(AudioManager::class.java)!!.addOnModeChangedListener(mainExecutor, calls)
         try {
+            // One that began before this reports no change.
+            if (getSystemService(AudioManager::class.java)!!.mode == AudioManager.MODE_IN_CALL) { end(IN_CALL); return START_NOT_STICKY }
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
             controls = SkydiveOverlays(ax, BANNER_MS, ::interruptInput) { end() }
             gesture = SkydiveGesture(ax, screen, controls!!)
@@ -151,8 +180,7 @@ class SkydiveForeground : android.app.Service() {
             Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name} ${talk.name}".lowercase() }}")
             peer = ServerModel(this, ax, server) { voiceSettings.language }.also { it.start() }
             main.postDelayed(deadline, CONNECT_MS)
-            main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
-                LONGEST_MS)
+            main.postDelayed(stillThere, QUIET_MS)
         } catch (_: Exception) { end("Could not start. Check Halo Controls and try again.") }
         return START_NOT_STICKY
     }
@@ -1170,6 +1198,7 @@ class SkydiveForeground : android.app.Service() {
         contacts.shutdown()
         gesture?.cancel()
         unregisterReceiver(locked)
+        getSystemService(AudioManager::class.java)!!.removeOnModeChangedListener(calls)
         peer?.close()
         kept?.end()
         val pillShown = try {

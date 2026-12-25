@@ -57,6 +57,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
         private const val ACTION_MS = 5_000L
+        // A search for a contact takes a moment. One that never ends would keep the next request waiting.
+        private const val LOOKUP_MS = 10_000L
         // Reading a slow page once more takes up to 12 seconds. Noises can take 10 before that, and sorting what the user said 5.
         private const val PRESS_MS = 30_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
@@ -348,6 +350,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.tell(Phrases.questionFailed(mind, refusal(it)))
     }
+
+    /** Whether the conversation side works on a question. */
+    val answering get() = talk.busy
 
     /** Each sentence gets a new chat, so nothing but [text] goes out. */
     private fun sorting(text: String, done: (String?) -> Unit): () -> Unit = scope.launch {
@@ -816,9 +821,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
-    private suspend fun run(command: PhoneCommand, request: Request): Boolean = suspendCancellableCoroutine { done ->
-        owner.run(command, request, { done.isActive }) { if (done.isActive) done.resume(it) }
-    }
+    private suspend fun run(command: PhoneCommand, request: Request): Boolean = withTimeoutOrNull(LOOKUP_MS) {
+        suspendCancellableCoroutine { done -> owner.run(command, request, { done.isActive }) { if (done.isActive) done.resume(it) } }
+    } ?: false.also { owner.tell(Phrases.lookupFailed) }
 
     /** Every stroke is checked like a touch of its own, so the drawing stops when the window changes or the user touches it. */
     private suspend fun draw(job: Job, strokes: JSONArray, seen: Picture?): String {
