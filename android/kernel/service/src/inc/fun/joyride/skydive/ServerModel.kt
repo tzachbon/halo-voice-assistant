@@ -27,6 +27,17 @@ import kotlin.math.abs
 /** Why Halo can't read the text of a page on this version of Android, or null when it can. */
 internal fun unreadable(sdk: Int) = if (sdk >= 34) null else "reading exact text needs Android 14. Older versions don't tell Halo which pages are protected, so use the picture"
 
+/**
+ * Asks for something that Android answers later, and once more when it says nothing within [ms]. A no is an answer, so that is not asked again.
+ * The second value tells whether no answer came at all. [ask] gets the way to answer.
+ */
+internal suspend fun <T : Any> answered(ms: Long, ask: ((T?) -> Unit) -> Unit): Pair<T?, Boolean> {
+    repeat(2) {
+        withTimeoutOrNull(ms) { listOf(suspendCancellableCoroutine<T?> { done -> ask { if (done.isActive) done.resume(it) } }) }?.let { return it[0] to false }
+    }
+    return null to true
+}
+
 /** Answers with a ChatGPT model or the user's own server: speech to text, one request with a picture, its actions, then a new picture. */
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
     private val language: () -> String) : AutoCloseable, Listener.Events {
@@ -53,6 +64,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // How long a mark stays, unless Halo touches something first.
         const val MARK_MS = 12_000L
         private const val ANSWER_MS = 45_000L
+        // Android usually needs less than a second for a picture.
+        private const val SHOT_MS = 3_000L
         private const val NOT_OFFERED = "done, but Halo did not offer that again, so go on"
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
@@ -532,7 +545,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         unreadable(Build.VERSION.SDK_INT)?.let { return "failed".since(it) }
         val now = picture() ?: return "failed".since(BLIND)
         // Without Halo's own dots and pointer in it. Android gives none of a page that is protected.
-        val shot = window() ?: return "failed".since("Android gave Halo no picture of this page, so it can be protected. That doesn't mean it is empty")
+        val (picture, late) = answered(SHOT_MS) { back -> window(back) }
+        if (late) return "failed".since("the phone took too long to show Halo this page. That says nothing about the page, so try again")
+        val shot = picture ?: return "failed".since("Android gave Halo no picture of this page, so it can be protected. That doesn't mean it is empty")
         val text = withContext(Dispatchers.Default) { ax.page(shot) }
         owner.observe()
         if (owner.generation != now.epoch) return "failed".since(MOVED)
@@ -792,22 +807,19 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return null
     }
 
-    private suspend fun shoot(): Bitmap? = shot { ax.takeScreenshot(Display.DEFAULT_DISPLAY, ax.mainExecutor, it) }
+    private suspend fun shoot(): Bitmap? = withTimeoutOrNull(SHOT_MS) {
+        suspendCancellableCoroutine { done -> ax.takeScreenshot(Display.DEFAULT_DISPLAY, ax.mainExecutor, shot { if (done.isActive) done.resume(it) }) }
+    }
     /** The picture of the focused window alone. */
     @android.annotation.TargetApi(34)
-    private suspend fun window(): Bitmap? = shot { back -> ax.windows.firstOrNull { it.isFocused }?.let { ax.takeScreenshotOfWindow(it.id, ax.mainExecutor, back) } ?: back.onFailure(AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR) }
-        ?.copy(Bitmap.Config.ARGB_8888, false)
+    private fun window(back: (Bitmap?) -> Unit) {
+        val window = ax.windows.firstOrNull { it.isFocused } ?: return back(null)
+        ax.takeScreenshotOfWindow(window.id, ax.mainExecutor, shot { back(it?.copy(Bitmap.Config.ARGB_8888, false)) })
+    }
 
-    private suspend fun shot(take: (AccessibilityService.TakeScreenshotCallback) -> Unit): Bitmap? = withTimeoutOrNull(3_000) {
-        suspendCancellableCoroutine { done ->
-            take(object : AccessibilityService.TakeScreenshotCallback {
-                override fun onSuccess(result: AccessibilityService.ScreenshotResult) = result.hardwareBuffer.use {
-                    val bitmap = Bitmap.wrapHardwareBuffer(it, result.colorSpace)
-                    if (done.isActive) done.resume(bitmap)
-                }
-                override fun onFailure(code: Int) { if (done.isActive) done.resume(null) }
-            })
-        }
+    private fun shot(back: (Bitmap?) -> Unit) = object : AccessibilityService.TakeScreenshotCallback {
+        override fun onSuccess(result: AccessibilityService.ScreenshotResult) = result.hardwareBuffer.use { back(Bitmap.wrapHardwareBuffer(it, result.colorSpace)) }
+        override fun onFailure(code: Int) = back(null)
     }
 
     override fun close() {
