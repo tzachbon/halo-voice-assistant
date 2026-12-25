@@ -55,7 +55,8 @@ import AVFAudio
     /// The process in front before the owner came here.
     private var outside:Int32=0
     private var link:FlightPath?
-    private var restoreData=false
+    /// The check waits for Airplane Mode, or for the user to turn it off again.
+    private(set) var restoreData=false
     private var connector:FlightConnector?
     private var ticket=UUID()
     private var driver:FlightDriver?

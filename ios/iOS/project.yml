@@ -65,7 +65,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Halo.
         NSCameraUsageDescription: "The WebRTC library supports camera video. Halo shares only your screen and microphone during a session and does not request camera access."
-        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Halo session.
+        NSMicrophoneUsageDescription: Halo listens during a session. Your voice goes to OpenAI, or to ElevenLabs if you connect OpenRouter.
         UIBackgroundModes: [audio, screen-capture]
         NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]

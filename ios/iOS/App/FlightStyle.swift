@@ -73,7 +73,8 @@ struct FlightCloud: View {
                 let side = max(1, min(space.size.width, space.size.height))
                 ZStack {
                     Color.white.colorEffect(ShaderLibrary.haloRing(.float(side), .float(scale), .float(light.elapsed),
-                        .float(light.amplitude), .float(0), .float(min(300, max(40, (side * scale * 0.55).rounded())))))
+                        // Without motion, the glow still shows that Halo hears the voice.
+                        .float(reduced && live ? level : light.amplitude), .float(0), .float(min(300, max(40, (side * scale * 0.55).rounded())))))
                     if let symbol {
                         Image(systemName: symbol).font(.system(size: side * 0.2, weight: .bold, design: .rounded)).foregroundStyle(FlightPalette.ink)
                     }

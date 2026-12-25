@@ -7,6 +7,8 @@ import UIKit
 struct FlightGuide: View {
     @ObservedObject var model: FlightLive
     @ObservedObject var device: FlightModel
+    /// A sheet is in front, so nothing has to move here.
+    let covered: Bool
     let finish: () -> Void
     let test: () -> Void
     /// Opens the page about OpenRouter, the other account that works.
@@ -30,7 +32,8 @@ struct FlightGuide: View {
     private var picture: HaloScene.Kind? {
         if error || offer || model.signingIn || model.supportStep.busy { return nil }
         if step == 1 { return .pair }
-        return step == 2 && model.phase != .stopping ? .vpn : nil
+        // While it waits for Airplane Mode, the VPN is allowed already.
+        return step == 2 && model.phase != .stopping && !(busy && model.restoreData) ? .vpn : nil
     }
     private var title: String {
         if device.pairing || device.busy { return device.title }
@@ -53,6 +56,7 @@ struct FlightGuide: View {
         }
         if model.signingIn { return "Return here after approving in Safari." }
         if offer { return "One small download lets Halo tap, type and switch apps." }
+        if busy, picture == .vpn { return "If iOS asks to add a VPN, tap Allow and enter your passcode. \(model.status)" }
         if busy { return model.status.isEmpty ? "Keep Halo open." : model.status }
         if !device.paired {
             return device.info.isEmpty
@@ -65,7 +69,7 @@ struct FlightGuide: View {
         if verified {
             return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Halo."
         }
-        return "You’re paired. If iOS asks to add a VPN, tap Allow. It only connects this iPhone to itself."
+        return "You’re paired. If iOS asks to add a VPN, tap Allow and enter your passcode. It only connects this iPhone to itself."
     }
     private var note: String {
         if busy { return "" }
@@ -87,12 +91,12 @@ struct FlightGuide: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         if let kind = picture {
-                            HaloScene(kind: kind, paused: showingDetails).id(kind)
+                            HaloScene(kind: kind, paused: covered || showingDetails).id(kind)
                                 .frame(height: tight ? 150 : 200).padding(.horizontal, 22).padding(.bottom, tight ? 18 : 28)
                         } else {
                             FlightCloud(
                                 symbol: error ? "exclamationmark" : verified ? "checkmark" : nil,
-                                moving: busy, paused: showingDetails
+                                moving: busy, paused: covered || showingDetails
                             )
                             .frame(height: error ? (tight ? 88 : 124) : tight ? 140 : min(230, bounds.size.height * 0.32))
                             .padding(.bottom, error ? 12 : tight ? 14 : 22)

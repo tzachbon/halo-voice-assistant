@@ -50,7 +50,8 @@ struct LiveView: View {
     private var level: Double {
         model.level.isFinite ? max(0, min(1, Double(model.level))) : 0
     }
-    private var paused: Bool { sheet != nil || page != nil || showTest || scene != .active }
+    private var covered: Bool { sheet != nil || page != nil || showTest }
+    private var paused: Bool { covered || scene != .active }
     private var answer: String? {
         guard idle, setup.paired, model.signedIn, !interrupted, !micDenied,
             let text = model.lastAnswer, !text.isEmpty
@@ -84,7 +85,7 @@ struct LiveView: View {
                     HaloWelcome { withAnimation(reduced ? nil : .smooth(duration: 0.32)) { welcomed = true } }
                 } else if guided {
                     FlightGuide(
-                        model: model, device: setup,
+                        model: model, device: setup, covered: covered,
                         finish: {
                             pendingCheck = false
                             model.dismissError()
@@ -156,10 +157,13 @@ struct LiveView: View {
             model.pairingChanged()
             pendingCheck = paired
             completedSetup = false
+            if paired { welcomed = true }
         }
         .onAppear {
             // Setup often ends in a restart. Pick it up where it stopped.
             if setup.paired && !completedSetup { pendingCheck = true }
+            // Paired before there were first pages.
+            if setup.paired { welcomed = true }
         }
         .onChange(of: setup.pairingRevision) { _, _ in
             // A successful replacement keeps paired == true. It must still
@@ -243,7 +247,7 @@ struct LiveView: View {
         .accessibilityIdentifier(panel == .settings ? "flight.settings" : "flight.help")
     }
     @ViewBuilder private var orb: some View {
-        if model.phase == .sharing { HaloScene(kind: .share, paused: paused).frame(height: typeSize.isAccessibilitySize ? 130 : 200) } else { ring }
+        if model.phase == .sharing { HaloScene(kind: .share, paused: covered).frame(height: typeSize.isAccessibilitySize ? 130 : 200) } else { ring }
     }
     private var ring: some View {
         let size: CGFloat = typeSize.isAccessibilitySize ? 120 : answer != nil || interrupted ? 160 : live && (said != nil || model.ask != nil) ? 140 : 236
