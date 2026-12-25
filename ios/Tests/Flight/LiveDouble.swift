@@ -34,6 +34,11 @@ struct SelfCheckView: View {
         }
     }
 }
+/// The reading test needs a real iPhone, so it is not part of this target.
+struct ReadingPage: View {
+    let live: FlightLive
+    var body: some View { Text("Reading test") }
+}
 /// Stills of screens that otherwise need taps to reach.
 enum SelfCheck {
     static var requested: Int? {
