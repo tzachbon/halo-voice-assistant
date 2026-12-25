@@ -40,10 +40,10 @@ internal class Quotes(private val said: Said, private val side: Side = Side.PHON
  * A line gets its place when someone begins to talk, and its text when they are done.
  */
 internal class Said(private val now: () -> Long = System::currentTimeMillis,
-    /** Whether the user has turned the microphone off. */
-    private val muted: () -> Boolean = { false },
     /** Whether what begins now is said on a locked phone, or answers that. */
-    private val locked: () -> Boolean = { false }) {
+    private val locked: () -> Boolean = { false },
+    /** Whether the user has turned the microphone off. */
+    private val muted: () -> Boolean = { false }) {
     enum class Who(val label: String) { YOU("You"), HALO("Halo") }
     data class Source(val title: String, val url: String)
 
