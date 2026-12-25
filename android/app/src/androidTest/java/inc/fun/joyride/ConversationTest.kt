@@ -345,6 +345,72 @@ class ConversationTest {
         } }
     }
 
+    /** The user can tap Add in the middle of a sentence. Halo can't take an event back, so it hears that sentence out. */
+    @Test fun liveWordsAfterATapTakeAnEventBack() {
+        assumeTrue(TestCalendar.none(context))
+        TestCalendar(context).use { calendar ->
+            for ((words, added) in listOf("no, make it three" to false, "thanks" to true)) {
+                said.clear()
+                next(lunch)
+                user("add lunch with Dana to my calendar")
+                model("d-$words", "Add lunch with Dana to the calendar")
+                hears(lunchQuestion)
+                waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+                turn("turn.created")
+                touch("Add")
+                gone()
+                SystemClock.sleep(3_000)
+                assertEquals(emptyList<String>(), calendar.titles())
+                if (!added) next("done" to "{}")
+                turn("turn.done", words)
+                hears(if (added) "It's in your calendar." else "Cancelled.")
+                settled()
+                assertEquals(if (added) listOf("Lunch with Dana") else emptyList(), calendar.titles())
+            }
+        }
+    }
+
+    /** The same with the phone's own speech recognition. */
+    @Test fun wordsAfterATapTakeAnEventBack() {
+        assumeTrue(TestCalendar.none(context))
+        TestCalendar(context).use { calendar ->
+            next(lunch)
+            say("add lunch with Dana to my calendar")
+            hears(lunchQuestion)
+            waitFor("Halo to listen") { hearing != null }
+            driver.runOnMainSync { hearing!!.began() }
+            touch("Add")
+            gone()
+            SystemClock.sleep(3_000)
+            assertEquals(emptyList<String>(), calendar.titles())
+            next("done" to "{}")
+            say("no, make it three")
+            hears("Cancelled.")
+            settled()
+            assertEquals(emptyList<String>(), calendar.titles())
+        }
+    }
+
+    /** The end of that sentence never comes, so nobody knows whether it was a no. */
+    @Test fun liveASentenceWithoutAnEndAddsNothing() {
+        assumeTrue(TestCalendar.none(context))
+        TestCalendar(context).use { calendar ->
+            next(lunch)
+            user("add lunch with Dana to my calendar")
+            model("d1", "Add lunch with Dana to the calendar")
+            hears(lunchQuestion)
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            turn("turn.created")
+            touch("Add")
+            gone()
+            // It could have been a no, so after ten seconds Halo gives up.
+            hears("Cancelled.")
+            assertFalse(SkydiveForeground.active!!.pending)
+            settled()
+            assertEquals(emptyList<String>(), calendar.titles())
+        }
+    }
+
     /** A list with a timer and an event is finished without a look at the screen, and the event is added once. */
     @Test fun aListGoesOnAfterAnEvent() {
         assumeTrue(TestCalendar.none(context))
