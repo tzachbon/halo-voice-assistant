@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import inc.`fun`.joyride.CalendarActions
 import inc.`fun`.joyride.CalendarEvent
+import inc.`fun`.joyride.CalendarPlace
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.HaloUser
 import inc.`fun`.joyride.Instant
@@ -632,16 +633,16 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
-    /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it on the card.
+    /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it and [place] on the card.
      * [adding] runs after the yes, and what it returns learns whether the phone took it. */
-    internal fun offerEvent(event: CalendarEvent, adding: () -> (Boolean) -> Unit) {
+    internal fun offerEvent(event: CalendarEvent, place: CalendarPlace, adding: () -> (Boolean) -> Unit) {
         if (active !== this) return
         val at = shown(Phrases.moment(event))
         lateinit var question: Question
         question = Question(false, null, yes = Consent::adds) { done ->
             val known = adding()
             contacts.execute {
-                val added = runCatching { CalendarActions(this).add(event) }.getOrDefault(false)
+                val added = runCatching { CalendarActions(this).add(event, place) }.getOrDefault(false)
                 main.post {
                     say(if (added) Phrases.eventAdded else Phrases.eventNotAdded)
                     question.worked = added
@@ -650,7 +651,7 @@ class SkydiveForeground : android.app.Service() {
                 }
             }
         }
-        ask(Phrases.offerEvent(event), question, Phrases.eventTitle, event.title, listOf(at, event.place).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+        ask(Phrases.offerEvent(event, place.title), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
     }
 
     internal fun offerForgetting(words: String) {

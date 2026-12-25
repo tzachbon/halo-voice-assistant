@@ -1,6 +1,7 @@
 package inc.`fun`.joyride
 
 import inc.`fun`.joyride.skydive.Line
+import inc.`fun`.joyride.skydive.LiveTurns
 import inc.`fun`.joyride.skydive.Phrases
 import inc.`fun`.joyride.skydive.ToolCall
 import org.json.JSONObject
@@ -91,11 +92,23 @@ class CalendarActionsTest {
         } finally { java.util.TimeZone.setDefault(before) }
     }
 
+    /** It can be a shared one, so the user hears and sees where it goes. */
+    @Test fun haloNamesTheCalendar() {
+        for ((place, title) in listOf(CalendarPlace(1, "Family", "dana@example.com") to "Family (dana@example.com)", CalendarPlace(1, "dana@example.com", "Dana@example.com") to "dana@example.com",
+            CalendarPlace(1, "", "dana@example.com") to "dana@example.com", CalendarPlace(1, "Work\n\u200b", "") to "Work")) {
+            assertEquals(title, place.title)
+            val line = Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false), place.title)
+            assertTrue(line.english, " to the calendar $title: " in line.english && title in line.hebrew)
+            // ChatGPT's voice has to say it word for word, or only a tap counts.
+            assertTrue(LiveTurns.covers(line.english, line.english) && !LiveTurns.covers(line.english, line.english.replace(title, "yours")))
+        }
+    }
+
     @Test fun haloAsksWithTheDayAndTheTime() {
         val today = java.time.LocalDate.of(2026, 12, 25)
         assertEquals(Line("Saturday, 26 December, 13:00 to 14:30", "יום שבת, 26 בדצמבר, 13:00 עד 14:30"), Phrases.moment(CalendarEvent("", at("2026-12-26T13:00"), at("2026-12-26T14:30"), false), today))
         assertEquals("Friday, 1 January 2027 to Sunday, 3 January 2027, all day", Phrases.moment(CalendarEvent("", at("2027-01-01T00:00"), at("2027-01-04T00:00"), true), today).english)
-        assertTrue("What was not read aloud can't be agreed to", Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false, "Cafe")).english.endsWith("13:00 to 14:00, at Cafe?"))
+        assertTrue("What was not read aloud can't be agreed to", Phrases.offerEvent(CalendarEvent("Lunch", at("2026-12-26T13:00"), at("2026-12-26T14:00"), false, "Cafe"), "Family (dana@example.com)").english.endsWith("13:00 to 14:00, at Cafe?"))
         assertTrue(Consent.adds("yes, add it") && Consent.adds("כן תוסיף") && Consent.adds("yes"))
         assertFalse(Consent.adds("add it on Sunday") || Consent.adds("no") || Consent.adds("send it"))
     }

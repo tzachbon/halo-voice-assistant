@@ -32,7 +32,7 @@ class CalendarDeviceTest {
             val lunch = CalendarEvent("Lunch $zone", at("2027-03-14T13:00"), at("2027-03-14T14:00"), false, "Cafe")
             val birthday = CalendarEvent("Birthday $zone", at("2027-03-15T00:00"), at("2027-03-16T00:00"), true)
             val night = CalendarEvent("Night $zone", at("2027-03-15T23:00"), at("2027-03-16T01:00"), false)
-            for (event in listOf(lunch, birthday, night)) assertTrue(event.title, halo.add(event))
+            for (event in listOf(lunch, birthday, night)) assertTrue(event.title, halo.add(event, halo.place()!!))
             fun on(day: String) = halo.read(at("${day}T00:00"), at("${day}T00:00").plusDays(1))!!.filter { zone in it.title }
             assertEquals(listOf(lunch), on("2027-03-14"))
             assertEquals(setOf(birthday, night), on("2027-03-15").toSet())
@@ -47,8 +47,11 @@ class CalendarDeviceTest {
     }
 
     @Test fun withoutACalendarThatTakesItHaloSaysSo() {
+        val place = CalendarActions(context).place()!!
+        assertEquals("Halo test (halo-test)", place.title)
         calendar?.close()
         calendar = null
-        assertFalse(CalendarActions(context).add(CalendarEvent("Lunch", at("2027-03-14T13:00"), at("2027-03-14T14:00"), false)))
+        assertNull(CalendarActions(context).place())
+        assertFalse(CalendarActions(context).add(CalendarEvent("Lunch", at("2027-03-14T13:00"), at("2027-03-14T14:00"), false), place))
     }
 }

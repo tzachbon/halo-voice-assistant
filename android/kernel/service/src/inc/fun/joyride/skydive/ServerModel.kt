@@ -776,8 +776,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "calendar_read" -> calendar(call)
             "calendar_add" -> if (!CalendarActions(owner).mayAdd) "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
-                else CalendarActions.event(call)?.let(::add)
-                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, and the end is not before the start")
+                else CalendarActions.event(call)?.let { add(it) }
+                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, the end is not before the start, and both times have to exist: in spring the clocks skip an hour")
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
@@ -808,10 +808,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** Halo asks the user, so nothing follows until they answer. Once it is added, this task can't add it again. */
-    private fun add(event: CalendarEvent): String {
+    private suspend fun add(event: CalendarEvent): String {
         val what = Errand.line("${event.title} was added to the calendar for ${event.start}")
         if (errand.happened(what)) return "failed".since("that is in the calendar already")
-        owner.offerEvent(event) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        val place = withContext(Dispatchers.IO) { runCatching { CalendarActions(owner).place() }.getOrNull() }
+            ?: return "stopped".since("no calendar on the phone takes it").also { owner.tell(Phrases.eventNotAdded) }
+        owner.offerEvent(event, place) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
         return "stopped"
     }
 
