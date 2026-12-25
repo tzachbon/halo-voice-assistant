@@ -225,7 +225,7 @@ class SetupTest {
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
                 assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.send_apps, R.string.default_assistant, R.string.watch,
-                    R.string.switch_account, R.string.sign_out, R.string.reset),
+                    R.string.copy_log, R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }
         }
@@ -305,6 +305,36 @@ class SetupTest {
             scenario.choose(R.string.brain, Provider.SELF)
             assertEquals(Provider.SELF to Provider.CHATGPT, Look(context).run { brain to voice })
             picture("providers-mixed")
+        }
+    } }
+
+    /** The page of the voice on the phone, without its files. Nothing is downloaded. */
+    @Test fun theVoiceOnThePhoneNeedsItsFiles() = withSetup(true, true, true) { withoutProviders {
+        assumeTrue(PhoneVoice(context).state().first == PhoneVoice.State.MISSING)
+        Look(context).voice = Provider.PHONE
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun row(text: String) = scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+            }
+            scenario.awaitText("Settings")
+            row("Settings")
+            scenario.awaitText(context.getString(R.string.providers))
+            row(context.getString(R.string.providers))
+            scenario.awaitText(context.getString(R.string.providers_who))
+            // Nothing here may say that a speech provider or ChatGPT gets the sound.
+            scenario.awaitText(context.getString(R.string.sharing_brain_only) + "\n\n" + context.getString(R.string.own_voice_note))
+            picture("providers-own-voice")
+            scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == context.getString(R.string.own_voice_title) }.let { ((it.parent as View).parent as View).performClick() }
+            }
+            scenario.awaitText(context.getString(R.string.own_voice_notice))
+            picture("own-voice")
+            scenario.onActivity { a ->
+                assertTrue(a.button(context.getString(R.string.own_voice_download)).isShown)
+                assertTrue(a.controls().filterIsInstance<Button>().none { it.text == context.getString(R.string.own_voice_remove) })
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+            }
+            scenario.awaitText(context.getString(R.string.providers_who))
         }
     } }
 
@@ -521,7 +551,7 @@ class SetupTest {
             }
             scenario.onActivity { a ->
                 for (title in (if (Look(context).voice == Provider.SELF) listOf(context.getString(R.string.phone_voice), "Speaking speed") else emptyList()) + listOf("Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
-                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
+                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Copy last session log", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.
                 assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == "Microphone" })

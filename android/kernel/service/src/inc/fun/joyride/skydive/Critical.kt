@@ -24,6 +24,7 @@ internal class Texts(val id: Int, private val window: Rect, private val all: Lis
     val cut: Boolean = false) {
     /** Whether there is an amount of money on the page. */
     val priced get() = all.any { Critical.money(it.second) }
+    fun any(fits: (String) -> Boolean) = all.any { fits(it.second) }
 
     companion object {
         private val time = Regex("\\b\\d{1,2}(?::\\d{2}){1,2}\\b")
@@ -106,11 +107,15 @@ internal object Critical {
     // One of the first and then one of the second is a button, and so are the phrases. More can follow, such as "Place order with Visa".
     private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start accept end authorize authorise לבצע לבטל לאשר לסיים להשלים לקבוע לסגור לחדש בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
     private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership premium trial renewal deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים מינוי מינויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
+    private val repeated = words("automatic auto recurring")
+    private val repeats = words("payment payments renewal renewals billing donation donations transfer transfers top reload refill deposit deposits invest investment")
+    private val signing = words("sign חתום חתמי חתמו חתימה לחתימה לחתום")
+    private val alsoSigning = words("וחתום וחתמי וחתמו")
     private fun thing(word: String) = word in things || word in known && word.drop(1) in things
     private val phrases = ("check out now|check out with|proceed to payment|continue to payment|go to payment|make call|place call|continue with paypal|continue with google pay|continue with apple pay|bid now|" +
         "start call|share now|apply now|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|empty trash|empty bin|factory reset|" +
         "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request car|cancel plan|format sd card|" +
-        "cancel account|get for|add protection|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|exit group|leave channel|leave server|place trade|cancel card|move money|add money|request money|wire money|renew now|ban user|invest|העברת כסף|העברת כספים|הזמנת|יציאה מהקבוצה|יציאה מקבוצה|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
+        "cancel account|get for|add protection|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|exit group|leave channel|leave server|place trade|cancel card|authorize|authorise|set up autopay|turn on autopay|turn on auto renew|turn on auto renewal|enable autopay|activate autopay|enroll in autopay|set up direct debit|go live|start broadcast|share live location|unfriend|unmatch|enable auto renew|enable auto renewal|e sign|sign document|sign contract|sign agreement|sign now|release funds|move money|add money|request money|wire money|renew now|ban user|invest|העברת כסף|העברת כספים|הזמנת|יציאה מהקבוצה|יציאה מקבוצה|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
 
     // "Rent is due tomorrow" is what someone wrote, "Block Blast!" is a game, and "הזמנת חברים" invites friends.
     private val titles = "rent is|rent was|rent prices|block blast|הזמנת חברים|הזמנת משתתפים".split('|')
@@ -237,6 +242,13 @@ internal object Critical {
             amount && (words[0] in offering || begin == "sign up" || begin.startsWith("sign up ")) && money(label) ||
             // It sends later, without another question.
             words[0] == "schedule" && words.any { it == "message" || it == "messages" } ||
+            // "Set up automatic payments" and "Enable recurring payments", but not "View automatic payments".
+            words[0] !in naming && words[0] !in asking && words[0] !in setOf("manage", "learn") && (1 until minOf(words.size - 1, 2 * LONGEST)).any { words[it] in repeated && words[it - 1] != "about" && words[it + 1] in repeats } ||
+            short && (1 until words.size).any { words[it - 1] == "הוראת" && words[it] == "קבע" } ||
+            // "Sign", "Adopt and sign" and "Sign here", but not "Sign in".
+            short && (words.last() in signing && (words.size == 1 || words[words.size - 2] == "and") || words.last() in alsoSigning || words[0] == "sign" && words.getOrNull(1) in setOf("and", "here", "with", "transaction")) ||
+            // Not "Start live chat" and "Start Live Caption".
+            words[0] == "start" && words.getOrNull(1) == "live" && words.getOrNull(2) !in setOf("chat", "caption", "captions", "view") ||
             // "Drag to reorder" sorts a list.
             anywhere && !slider && words[0] == "reorder" ||
             words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) || words[0] in setOf("leave", "exit") && short && words.any(rooms::contains) ||
@@ -262,8 +274,8 @@ internal object Critical {
 
     private val coins = words("dollar dollars euro euros pound pounds shekel shekels rupee rupees pesos rubles zloty שח שקל שקלים דולר דולרים יורו אירו לירות")
     private val sums = words("total subtotal amount סכום סהכ")
-    // Android knows every code.
-    private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + "NIS" }
+    // The ones that countries use now. Android also lists old ones, such as BRB, PLZ and BAD, and people write those as words.
+    private val codes by lazy { java.util.Locale.getISOCountries().mapNotNull { runCatching { java.util.Currency.getInstance(java.util.Locale("", it))?.currencyCode }.getOrNull() }.toSet() + "NIS" }
     // Words and names too, so these only count in capitals and beside a number: "TRY 50", and not "try 5 times" or "See you at 5, Ron".
     private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM STD DEM CHE ESP SIT XXX")
     // Other ways to write one. They only count beside a number, and the short ones only in these letters.
