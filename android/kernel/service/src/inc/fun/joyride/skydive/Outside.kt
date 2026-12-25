@@ -19,6 +19,8 @@ internal interface Ears : AutoCloseable {
     fun speak(text: String) = false
     fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = false
     val reading get() = false
+    /** Whether it still waits for the words of an older sentence. */
+    val overdue get() = false
     fun cut() {}
     /** Something it should know but not say. */
     fun note(text: String) {}

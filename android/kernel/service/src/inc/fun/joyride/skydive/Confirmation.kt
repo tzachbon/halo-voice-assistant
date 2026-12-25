@@ -10,11 +10,15 @@ import inc.`fun`.joyride.Consent
 internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val yes: (String) -> Boolean = { false },
     /** Whether it presses a button in an app. That waits until the user has finished talking. */
     val presses: Boolean = false,
+    /** Not null when it waits until the user has finished talking, because nobody can undo it. Halo says this when that end never comes. */
+    val late: Line? = if (presses) Phrases.notPressed else null,
     val act: (done: (Boolean) -> Unit) -> Unit) {
     /** Whether it is about something of Halo's own, such as a note or a workflow. */
     val own get() = names == null && !presses
-    /** False when the user agreed, and the phone then did not do it. */
-    var worked = true
+    /** False when the user agreed, and the phone then did not do it. Null when it was not tried, because the yes was taken back. */
+    var worked: Boolean? = true
+    /** Whether it still happens after [speech], which came after the yes. [line] is what Halo said. */
+    fun lets(speech: String, line: String) = Consent.letsPress(speech, line) || own && agreed(speech)
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }

@@ -8,9 +8,12 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - New: when something is in the way, Halo goes back or takes another way by itself. It talks to you only after several ways failed. Paying, posting, deleting, booking and calling stay yours, and Halo looks for no second way to do them.
 - New: ask “How far are you?” or “What's done?” at any time. Halo tells you and goes on with its work. The question answers no card and stops nothing, except with the voice on your phone: there, a Hebrew question right after “Texting Dana” cancels the text, because a “לא” before it can get lost.
 - New: alarms, timers, music, volume and the flashlight work without opening an app.
-- New: ask Halo about any day in your calendar, and add events by voice. Halo reads them back and waits for your yes.
+- New: ask Halo about any day in your calendar, and add events by voice. Halo says which calendar it takes, waits for your yes and until you finish talking, and then adds it only there.
 - New: talk to Halo on a Wear OS watch, also while your phone is locked. It is off until you turn on **Settings → Halo on your watch**, and nobody has tried it on a real watch yet.
 - New: the source code has a login with Google or email, so your name, memory and look can follow you to another phone. This release leaves it out.
+- Safer: with ChatGPT's voice, a “no, wait” also counts when you say something else right after it. Texts, calls and agreed presses wait until the words of every sentence have arrived. If words never arrive, Halo cancels what waits after 10 seconds, and you have to ask again.
+- Safer: when one noise after another keeps a text, call, agreed press or calendar entry waiting for 10 seconds, Halo cancels it and tells you, because the last noise could be a “no”. For a WhatsApp message it asks again. Before, it went out.
+- Safer: after Halo left a button to you, it doesn't tap, swipe or draw on a button without a name in that app.
 - Changed: with the media volume at zero, a call shows a card and waits for your tap.
 - Faster: when an answer has several actions, Halo goes home, opens an app or highlights something while the rest is still being written.
 - Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task. Halo now keeps a list of the parts of a long task, and a correction changes only the part it is about.
@@ -25,6 +28,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 - New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
 - New: a voice that works on your phone. Under **Settings → Providers → Voice**, choose **On this phone** and download 314 MB over Wi-Fi. Halo then listens in English and Hebrew without ChatGPT and without a server, and no sound leaves the phone. What you say still goes as text to your provider for vision and intelligence. It needs a 64-bit phone with about 6 GB of memory or more. You can stop the download and remove the files again.
+- Not tried on a real phone yet: this voice passed its tests with recorded sentences on an emulated phone. Its microphone part and its files for real phones have never run. If it doesn't work, switch back under **Settings → Providers → Voice**.
 - Hebrew with this voice is much weaker than English, and it can miss a “לא”. So the only spoken Hebrew yes is a plain “כן”, and after anything less clear only a tap on the card counts. Halo also asks before every call and every note in Hebrew. A “כן” that you take back in the same breath can still count, so a tap is safer.
 - Changed: the download of the app is about 1 MB bigger. Android now unpacks parts of it, so the installed app takes more room.
 - New: After ending a session, tap **Settings > On this phone > Copy last session log** to share recent timings without your words or screen contents.

@@ -15,7 +15,7 @@ class BarrierTest {
     private val waiting = mutableListOf<Pair<Long, () -> Unit>>()
     private val barrier = Barrier({ time }, { ms, run -> waiting.add(time + ms to run) }, { asked.add(it) }) { due -> talking || voice.left(due) > 0 }
 
-    private fun pass() = barrier.pass(time, { wanted }) { results.add(it) }
+    private fun pass() = time.let { due -> barrier.pass(due, { wanted && !voice.lost(due) }) { results.add(it) } }
     private fun pause(ms: Long) {
         val end = time + ms
         while (true) {
@@ -120,20 +120,40 @@ class BarrierTest {
         assertEquals(listOf(true), results)
     }
 
-    /** Otherwise the barrier would give up, and a text that the user agreed to would be lost. */
-    @Test fun noiseAfterNoiseEndsBeforeTheBarrierDoes() {
+    /** Any of them could be a "no". It ends before the barrier would give up by itself, which means that the watch is silent. */
+    @Test fun noiseAfterNoiseStopsItAfterTenSeconds() {
         pass()
         voice.voice(true)
         barrier.answered(asked.single(), secure = true)
-        while (asked.size == 1) {
-            assertTrue(time < Barrier.LONGEST_MS - Barrier.ANSWER_MS)
+        while (results.isEmpty()) {
+            assertTrue(time < Barrier.LONGEST_MS)
             pause(700)
             voice.voice(false)
             pause(100)
             voice.voice(true)
         }
-        assertTrue(time >= Unreported.LONGEST_MS)
+        assertTrue(time in Unreported.LONGEST_MS..Unreported.LONGEST_MS + 1_000)
+        assertEquals(listOf(false), results)
+        assertEquals("The watch is not asked again", 1, asked.size)
+    }
+
+    /** The watch was asked in a quiet moment, and the voice begins before its answer. */
+    @Test fun aVoiceDuringTheLastQuestionStopsIt() {
+        pass()
+        // Every noise costs three seconds.
+        repeat(3) {
+            voice.voice(true)
+            barrier.answered(asked.last(), secure = true)
+            pause(100)
+            voice.voice(false)
+            pause(3_000)
+        }
+        assertEquals(4, asked.size)
+        pause(Unreported.LONGEST_MS - time)
+        assertEquals(emptyList<Boolean>(), results)
+        voice.voice(true)
         barrier.answered(asked.last(), secure = true)
-        assertEquals(listOf(true), results)
+        pause(5_000)
+        assertEquals(listOf(false), results)
     }
 }

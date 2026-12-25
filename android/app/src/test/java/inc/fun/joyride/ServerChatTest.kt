@@ -198,7 +198,7 @@ class ServerChatTest {
         override fun post(body: JSONObject, wanted: Request): JSONObject {
             streams.add(body.getBoolean("stream"))
             val answer = left.removeAt(0)
-            if (answer == "400") throw Refused(400)
+            answer.toIntOrNull()?.let { throw Refused(it) }
             return whole(answer.lineSequence(), wanted::offer)
         }
     }
@@ -211,6 +211,38 @@ class ServerChatTest {
             assertEquals(first, listOf(true, false), server.streams)
             assertFalse(server.ask("Again", null).getBoolean("stream"))
         }
+    }
+
+    /** Some servers break on a stream with actions, and answer the same request without one. */
+    @Test fun aServerThatBreaksOnAStreamIsAskedOnceMoreForTheWholeAnswer() {
+        for (status in listOf("500", "503")) {
+            val server = Server(status, """{"choices":[{"message":{"content":"It is ten."}}]}""")
+            assertEquals("It is ten.", server.read(server.send(server.ask("What time is it?", null), ServerChat.Request { true })).single().text("text"))
+            assertEquals(status, listOf(true, false), server.streams)
+            assertFalse(server.ask("Again", null).getBoolean("stream"))
+        }
+    }
+
+    /** Both requests fail, so the stream was not the reason. */
+    @Test fun aServerThatIsDownIsAskedForAStreamAgainNextTime() {
+        val server = Server("503", "502")
+        val refused = assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("What time is it?", null), ServerChat.Request { true }) }
+        assertEquals(502, refused.status)
+        assertEquals(listOf(true, false), server.streams)
+        assertTrue(server.ask("Again", null).getBoolean("stream"))
+    }
+
+    @Test fun noSecondRequestWhenItCannotHelpOrAnActionBegan() {
+        for (status in listOf("401", "429")) Server(status).let { server ->
+            assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("Go home", null), ServerChat.Request { true }) }
+            assertEquals(status, listOf(true), server.streams)
+        }
+        var asked = 0
+        val server = object : ServerChat("https://example.com/v1", "", "m", "") {
+            override fun post(body: JSONObject, wanted: Request): JSONObject { asked++; wanted.offer(offered("go_home", "{}")); throw Refused(500) }
+        }
+        assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("Go home", null), ServerChat.Request { true }) }
+        assertEquals(1, asked)
     }
 
     /** The limit cut the answer off after its first action had started. */
