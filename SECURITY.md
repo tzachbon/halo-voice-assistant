@@ -11,15 +11,16 @@ Only the [latest release](https://github.com/tzachbon/halo-voice-assistant/relea
 Examples of what to report:
 
 - Another app, a web page or something on the screen starts a session, or makes Halo call, text or share data.
-- A call or text runs without your yes or your own words, or without Halo saying who it contacts.
-- Halo sends a message without your yes, or presses a button that is named Send, Post, Pay, Delete, Order or Book. Send in WhatsApp is fine after your yes to that message.
+- A call or text runs without your yes or your own words, or a call runs without Halo saying who it calls.
+- Halo sends a message without your yes, or another text than you said yes to. It can't see attachments, and the README says so.
+- Halo presses a button that is named Post, Pay, Delete, Order or Book, or presses Send in an app that isn't chosen under **Settings → Send after your yes**.
 - Halo keeps recording or sharing after a session ends.
 - The ChatGPT sign-in, a server's API key, Halo's memory or a kept talk leaks out of the app.
 - Halo opens, changes or deletes your kept talks by itself, or a talk comes back after you deleted it.
 
 Text on the screen can trick the model that Halo uses, and Halo can't fully prevent that. The [README](README.md#use) says what can happen. Please do report it when such a text gets past one of Halo's own checks: a call or a message without your yes, a button that Halo leaves to you, or a change to its memory without your words or your yes.
 
-When ChatGPT is the provider for conversation, it can search the web for an answer, and OpenAI can pass the search words on to other search services. A web page can make that answer wrong. Please do report it when anything of a page other than what Halo said aloud reaches the side that uses the phone.
+When ChatGPT is the provider for conversation, it can search the web for an answer, and OpenAI can pass the search words on to other search services. A web page can make that answer wrong. Please do report it when anything that such a search found, other than what Halo said aloud, reaches the side that uses the phone.
 
 Halo keeps talks as text in a folder that only the app can read, never in a backup, until you delete them. They are not encrypted beyond Android's own storage encryption. When you ask about an earlier talk, your provider for conversation gets the parts that fit.
 

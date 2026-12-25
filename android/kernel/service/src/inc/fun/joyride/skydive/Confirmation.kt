@@ -8,13 +8,17 @@ import inc.`fun`.joyride.Consent
  * [act] runs after a yes, and always reports whether the screen shows what comes next. A server's model then learns [after].
  */
 internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val yes: (String) -> Boolean = { false },
+    /** Whether it presses a button in an app. That waits until the user has finished talking. */
+    val presses: Boolean = false,
     val act: (done: (Boolean) -> Unit) -> Unit) {
     /** The job that asked. After a yes, that one goes on. */
     var job: Job? = null
-    fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names)
+    /** Whether it is about something of Halo's own, such as a note or a workflow. */
+    val own get() = names == null && !presses
+    fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
     /** The last check before [act]. A yes that began before this question, or under another one, is none. */
     fun agreed(request: Request) = request.turn.answers(this) && agreed(request.said)
-    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall)
+    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }
 
 /** Holds one question. It counts only for the very next thing the user says, and only when all of it was read aloud. */
@@ -34,8 +38,8 @@ internal class Confirmation(private val now: () -> Long) {
             open = question
             since = now()
         }
-        /** More was said after it, so a yes could be about that. */
-        fun unread() { if (current) open = null }
+        /** It was not read as written, or more was said after it, so a yes could be about that. Only the card can answer it now. */
+        fun unread() { if (current) drop() }
     }
 
     fun ask(question: Question): Asked {

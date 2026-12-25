@@ -1,5 +1,7 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
+
 /** Where a sentence of the user belongs. */
 internal enum class Lane {
     /** A job on the phone. */
@@ -23,7 +25,7 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     val leave: () -> Unit = {}) {
     /** Whether the voice model waits for something from Halo. */
     var handed = false
-    /** The user said something after it that nobody could sort. It can have been a correction, so a call asks first. */
+    /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
     var doubted = false
     /** What Halo began to do for these words. */
     var became: Job? = null
@@ -46,3 +48,65 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
 
 /** What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request. */
 internal class Job(val request: Request, val words: String = request.said)
+
+/**
+ * Keeps a sentence that the user finished before a yes from taking back what they agreed to after it. Sorting can take seconds, so its work
+ * can come later than that yes. Then it waits until what they agreed to is done.
+ */
+internal class Behind(
+    /** Whether something is under way that the user said yes to. */
+    private val delivering: () -> Boolean, private val later: (Long, () -> Unit) -> Unit) {
+    companion object { private const val LOOK_MS = 100L }
+    private val finished = mutableSetOf<Turn>()
+    private val older = mutableSetOf<Turn>()
+    private var waiting: Any? = null
+    /** Whether a sentence still waits. */
+    val waits get() = waiting != null
+
+    /** The user finished this sentence, and it is not known yet where it belongs. */
+    fun ended(turn: Turn) { finished.add(turn) }
+    /** The user said yes to something. */
+    fun agreed() {
+        older.addAll(finished)
+        finished.clear()
+    }
+    /** Runs [work] for [request], now or once nothing is under way that it could take back. A newer one takes its place, as always. */
+    fun start(request: Request, work: () -> Unit) {
+        finished.remove(request.turn)
+        val mine = Any().also { waiting = it }
+        val old = request.turn in older
+        fun look() {
+            if (waiting !== mine) return
+            if (old && delivering()) return later(LOOK_MS, ::look)
+            waiting = null
+            work()
+        }
+        look()
+    }
+    /** Halo was stopped, so nothing that waits may start. */
+    fun clear() { waiting = null }
+}
+
+/** Whether Halo or its voice asked something that the user can be answering now. Nobody answers a question much later. */
+internal class Asking(private val now: () -> Long) {
+    private var until = 0L
+    // How often the user began to talk, now and at that question.
+    private var talked = 0
+    private var at = 0
+
+    /** What the user says next can be the answer, also when it sounds like a request. */
+    val waits get() = now() < until
+    /** Halo said [text]. What it says after a question, such as "Sent.", does not take that back. */
+    fun asked(text: String) {
+        if ('?' !in text) return
+        until = now() + Confirmation.ANSWER_MS + text.length * 100L
+        at = talked
+    }
+    fun began() { talked++ }
+    /** With a voice that hears the user all the time, they can have begun before the question. Then their words are no answer to it. */
+    private fun heard(live: Boolean) = !live || talked != at
+    /** The user said something. */
+    fun answered(live: Boolean) { if (heard(live)) until = 0L }
+    /** Whether [speech] is only a no, and not the answer to a question. */
+    fun drops(speech: String, live: Boolean) = Consent.drops(speech) && !(waits && heard(live))
+}

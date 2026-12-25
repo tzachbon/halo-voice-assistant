@@ -8,7 +8,6 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.ScrollView
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.art.HomeView
 import inc.`fun`.joyride.art.SettingsPanel
@@ -35,7 +34,7 @@ class PictureTest {
 
     private fun stage(color: Int, body: (MainActivity, FrameLayout) -> Unit, look: () -> Unit) {
         // A system dialog, such as an app not responding, would cover every picture.
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             scenario.onActivity { activity ->
                 val stage = FrameLayout(activity).apply { setBackgroundColor(color) }
                 activity.addContentView(stage, LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -102,7 +101,7 @@ class PictureTest {
         try {
             setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).commit()
             account.edit().putString("session", "test-only").commit()
-            androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            Page.open { scenario ->
                 Thread.sleep(2_000)
                 picture("home-real")
                 fun android.view.View.all(): Sequence<android.view.View> = sequence {

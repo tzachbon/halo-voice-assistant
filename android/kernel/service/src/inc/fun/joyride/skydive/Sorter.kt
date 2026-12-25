@@ -62,7 +62,7 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         mine.asked = true
         val job = mine.turn.about?.takeIf(runs)
         // In the order that was tested.
-        mine.stop = ask("Phone job running now: ${job?.words ?: "none"}\nThe user says: ${mine.request.said}" +
+        mine.stop = ask("Phone job running now: ${job?.words?.replace('\n', ' ') ?: "none"}\nThe user says: ${mine.request.said}" +
             if (mine.before.isEmpty()) "" else "\nJust before that:\n" + mine.before.joinToString("\n")) { decide(mine, it) }
     }
 
