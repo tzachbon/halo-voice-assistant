@@ -165,7 +165,8 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         let read = ScreenReading.decode(Data(json.utf8))
         precondition(read.elements[1].label == "שלח \"x\"" && read.elements[1].over && read.elements[1].frame == CGRect(x: 340, y: 500, width: 50, height: 44))
         let refused = ScreenReading.decode(Data(#"{"ok":false,"reason":"timeout"}"#.utf8))
-        precondition(!refused.answered && !refused.complete && refused.gaps == ["timeout"] && judge(at(200, 720), refused, pid: 0) != nil)
+        precondition(!refused.answered && !refused.complete && refused.gaps == ["timeout"])
+        check("an answer that says why there is none", judge(at(200, 720), refused, pid: 0), left)
         precondition(ScreenReading.decode(Data(#"{"ok":false,"reason":"Dana said hi"}"#.utf8)).gaps == ["other"] && ScreenReading.decode(Data()).gaps == ["not-json"])
         guard wrong == 0 else { print("\(wrong) of \(ran) wrong"); exit(1) }
         print("\(ran) touches judged as they should be")
