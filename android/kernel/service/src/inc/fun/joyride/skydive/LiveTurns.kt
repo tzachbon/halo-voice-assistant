@@ -192,6 +192,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private val dealt = mutableSetOf<String>()
     // Turns whose request began before their sentence ended, and the parts that began.
     private val released = mutableMapOf<String, List<String>>()
+    val overdue get() = false
     // Which request waits, because a turn can be without an ID.
     private var holds = 0
 

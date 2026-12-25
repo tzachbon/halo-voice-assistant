@@ -393,6 +393,104 @@ class LiveTurnsTest {
         }
     }
 
+    /** A text that waits here as in a session: [turns] says when the user talks and what they said, and [SpokenActions] when it goes out. */
+    private inner class Texting {
+        var now = 0L
+        var sent = 0
+        private var clock = listOf<Pair<Long, () -> Unit>>()
+        private val actions = SpokenActions({ now }, { at, run -> clock = clock + (at to run) }, {}, { _, told -> told(true) }, { false }, Phrases.notAnnounced,
+            { if (live.overdue) Unreported.PAUSE_MS else 0L })
+        val waits get() = actions.pending
+        // Only "thanks" lets it go on. Any other words cancel it, and so does nothing at all.
+        val live: LiveTurns = LiveTurns({ false }, { actions.pending }, Consent::closes, { _, own -> if (own != "thanks") actions.cancel(); actions.talking(false) }, {},
+            { ms, run -> clock = clock + (now + ms to run) }, { actions.talking(it) }, { null }, {}) {}.also { it.observes = Status::asks }
+        init { actions.add("sms", Phrases.notAnnounced, agreed = true) { sent++ } }
+        fun turn(what: String, id: String, text: String = "") = live.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        fun pass(ms: Long) {
+            val end = now + ms
+            while (true) {
+                val next = clock.filter { it.first <= end }.minByOrNull { it.first } ?: break
+                clock = clock - next
+                now = maxOf(now, next.first)
+                next.second()
+            }
+            now = end
+        }
+    }
+
+    /** The words of "no, wait" arrive after those of the next sentence. Until then nobody knows them, so the text stays. */
+    @Test fun aTextWaitsForTheWordsOfEverySentence() {
+        for (ids in listOf("a" to "b", "" to "")) for (newer in listOf("are you done yet?", "thanks")) for (late in listOf("no, wait", null)) Texting().run {
+            val what = "$ids, $newer, $late"
+            turn("turn.created", ids.first)
+            pass(500)
+            turn("turn.created", ids.second)
+            turn("turn.done", ids.second, newer)
+            pass(4_000)
+            assertEquals(what, 0 to true, sent to waits)
+            if (late != null) turn("turn.done", ids.first, late)
+            // An end that never comes is no yes, and it holds up nothing for good.
+            pass(60_000)
+            assertEquals(what, 0 to false, sent to waits)
+            assertFalse(what, live.overdue)
+        }
+    }
+
+    /** That one was only about how far Halo is, so the text still goes out. */
+    @Test fun aLateStatusQuestionKeepsTheText() = Texting().run {
+        turn("turn.created", "a")
+        turn("turn.created", "b")
+        turn("turn.done", "b", "thanks")
+        pass(4_000)
+        assertEquals(0, sent)
+        turn("turn.done", "a", "are you done yet?")
+        pass(4_000)
+        assertEquals(1 to false, sent to waits)
+    }
+
+    /** Nothing waited when the end got lost. What the user agrees to later is not held up by that. */
+    @Test fun aLostEndHoldsNothingUpLater() {
+        turn("turn.created", "a")
+        user("what time is it")
+        assertTrue(turns.overdue)
+        for (ms in timers.map { it.first }.distinct()) fire(ms)
+        assertFalse(turns.overdue)
+        assertTrue("$work", work.isEmpty())
+    }
+
+    /** The same handover can come twice after its sentence, also when the user said something else meanwhile. */
+    @Test fun aLateHandoverRunsOnce() {
+        for ((i, ends) in listOf(true, false).withIndex()) {
+            work.clear()
+            turn("turn.created", "a$i")
+            if (ends) turn("turn.done", "a$i", "set a timer for ten minutes and copy the oven times")
+            turn("turn.created", "b$i")
+            turn("turn.done", "b$i", "hm")
+            handover("d$i", "a$i", "Set a timer for ten minutes")
+            handover("e$i", "a$i", "Set a timer for ten minutes")
+            assertEquals(listOf("Set a timer for ten minutes" to ""), work)
+            assertEquals(1, closed("e$i"))
+            // Another part of it still runs, and the model knows about the first one.
+            handover("f$i", "a$i", "Copy the oven times")
+            assertEquals(2, work.size)
+            assertTrue(work.last().first, work.last().first.startsWith("Copy the oven times\n") && "\n- Set a timer for ten minutes\n" in work.last().first)
+        }
+    }
+
+    /** The handover can come even before the service says that the user talks. */
+    @Test fun aHandoverBeforeItsTurnRunsOnce() {
+        maps = true
+        turns.simple = { Instant.read(it) != null || PhoneActions.appRequest(it, null) != null }
+        for ((i, words) in listOf("open Google Maps", "open the clock", "set a timer for ten minutes").withIndex()) {
+            work.clear()
+            handover("d$i", "a$i", words)
+            turn("turn.created", "a$i")
+            turn("turn.done", "a$i", words)
+            handover("e$i", "a$i", words)
+            assertEquals(listOf(words to ""), work)
+        }
+    }
+
     /** "Yes" began before the question was open, so it is no answer to it. The card needs a tap then. */
     @Test fun aLateYesFromBeforeTheQuestionIsNoAnswer() {
         for ((i, newest) in listOf("", "thanks").withIndex()) {
