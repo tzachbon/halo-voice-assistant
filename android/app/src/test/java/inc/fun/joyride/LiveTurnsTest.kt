@@ -41,6 +41,8 @@ class LiveTurnsTest {
     private fun handover(id: String, turn: String, text: String) = turns.event(JSONObject().put("type", "delegation.created").put("item",
         JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", turn).put("content", LiveTurns.content(text))))
 
+    /** The request of an older sentence. The model learns its words, and they agree to nothing. */
+    private fun late(request: String, words: String) = "$request\n(In the user's own words: $words)" to ""
     /** How often the voice model was told that [id] is over. */
     private fun closed(id: String) = sent.count { it.optString("delegation_item_id") == id }
 
@@ -89,10 +91,10 @@ class LiveTurnsTest {
         turn("turn.done", "t1", "that one again")
         turn("turn.created", "t2")
         handover("d1", "t1", "Go back")
-        assertEquals(listOf("Go back" to "that one again"), work)
+        assertEquals(listOf(late("Go back", "that one again")), work)
         turn("turn.done", "t2", "what is this")
         handover("d2", "t2", "Describe the screen")
-        assertEquals(listOf("Go back" to "that one again", "Describe the screen" to "what is this"), work)
+        assertEquals(listOf(late("Go back", "that one again"), "Describe the screen" to "what is this"), work)
     }
 
     /** "What does the mail say" can arrive only after "go home" was done, and is still a request. */
@@ -104,7 +106,7 @@ class LiveTurnsTest {
         turn("turn.done", "t2", "go home")
         assertEquals(listOf("go home" to "go home"), work)
         handover("d1", "t1", "Read the mail")
-        assertEquals("Read the mail" to "what does the mail say", work.last())
+        assertEquals(late("Read the mail", "what does the mail say"), work.last())
         assertEquals(0, closed("d1"))
         handover("d2", "t2", "Go home")
         assertEquals(2, work.size)
@@ -167,7 +169,7 @@ class LiveTurnsTest {
         turn("turn.done", "t2", "go home")
         handover("d2", "t1", "Read the mail")
         // It waited for the end of its sentence, and that was simple.
-        assertEquals(listOf("go home" to "go home", "Read the mail" to "what does the mail say"), work)
+        assertEquals(listOf("go home" to "go home", late("Read the mail", "what does the mail say")), work)
     }
 
     /** The model did it in other words, and the voice hands it over once more. */
@@ -241,7 +243,7 @@ class LiveTurnsTest {
         turn("turn.done", "t1", "that one again")
         // The sentence is over, so there is nothing to wait for.
         handover("d1", "t1", "Go back")
-        assertEquals(listOf("Go back" to "that one again"), work)
+        assertEquals(listOf(late("Go back", "that one again")), work)
         turn("turn.created", "t2")
         turn("turn.done", "t2", "go home")
         assertEquals(2, work.size)
@@ -353,7 +355,7 @@ class LiveTurnsTest {
         assertEquals(1, work.size)
         assertEquals(1, closed("d1"))
         handover("d2", "t1", "Read the mail")
-        assertEquals("Read the mail" to "what does the mail say", work.last())
+        assertEquals(late("Read the mail", "what does the mail say"), work.last())
         assertEquals(0, closed("d2"))
     }
 
@@ -469,7 +471,7 @@ class LiveTurnsTest {
             turn("turn.done", "b$i", "hm")
             handover("d$i", "a$i", "Set a timer for ten minutes")
             handover("e$i", "a$i", "Set a timer for ten minutes")
-            assertEquals(listOf("Set a timer for ten minutes" to if (ends) "set a timer for ten minutes and copy the oven times" else ""), work)
+            assertEquals(listOf(if (ends) late("Set a timer for ten minutes", "set a timer for ten minutes and copy the oven times") else "Set a timer for ten minutes" to ""), work)
             assertEquals(1, closed("e$i"))
             // With the user's words, the first one brought all of it. Without them, another part still runs, and the model knows about the first one.
             handover("f$i", "a$i", "Copy the oven times")
@@ -484,7 +486,7 @@ class LiveTurnsTest {
         turn("turn.done", "a", "call Dana")
         turn("turn.created", "b")
         handover("d1", "a", "Call Dana")
-        assertEquals("Call Dana" to "call Dana", work.last())
+        assertEquals(late("Call Dana", "call Dana"), work.last())
         turn("turn.done", "b", "what time is it")
         handover("d2", "b", "Tell the time")
         assertEquals("Tell the time" to "what time is it", work.last())
@@ -494,8 +496,50 @@ class LiveTurnsTest {
         handover("d4", "e", "Read the mail")
         turn("turn.done", "c", "copy the oven times")
         handover("d3", "c", "Copy the oven times")
-        assertEquals("Copy the oven times" to "copy the oven times", work.last())
+        assertEquals(late("Copy the oven times", "copy the oven times"), work.last())
         assertEquals(3, work.size)
+    }
+
+    /** "No, wait" came after it, so the older sentence calls nobody and saves nothing without a question. */
+    @Test fun wordsOfAnOlderSentenceAgreeToNothing() {
+        for ((i, words) in listOf("call Dana", "remember that I am allergic to peanuts").withIndex()) for (ends in listOf(true, false)) {
+            turn("turn.created", "a$i$ends")
+            turn("turn.done", "a$i$ends", words)
+            turn("turn.created", "b$i$ends")
+            if (ends) turn("turn.done", "b$i$ends", "no, wait")
+            handover("d$i$ends", "a$i$ends", "The user wants this: $i")
+            val (request, own) = work.last()
+            assertTrue(request, words in request)
+            assertFalse(own, Consent.plainCall("Dana", own))
+            assertNull(Consent.remembers(own, "I am allergic to peanuts"))
+        }
+        // The newest sentence still does.
+        turn("turn.created", "c")
+        turn("turn.done", "c", "call Dana")
+        handover("d", "c", "Call Dana")
+        assertTrue(Consent.plainCall("Dana", work.last().second))
+    }
+
+    /** The handover of an older sentence waited for the end of the newer one, and each keeps its own words. */
+    @Test fun aHeldRequestKeepsItsSentence() {
+        missing = true
+        turn("turn.created", "a")
+        turn("turn.done", "a", "call Dana")
+        turn("turn.created", "b")
+        handover("d1", "a", "Call Dana")
+        assertTrue("$work", work.isEmpty())
+        turn("turn.done", "b", "what time is it")
+        assertEquals(listOf(late("Call Dana", "call Dana")), work)
+        handover("d2", "b", "Tell the time")
+        assertEquals("Tell the time" to "what time is it", work.last())
+    }
+
+    @Test fun onlyTheLastSentencesAreKept() {
+        for (i in 1..30) { turn("turn.created", "t$i"); turn("turn.done", "t$i", "sentence $i") }
+        handover("d1", "t5", "Do it")
+        assertEquals("Do it" to "", work.last())
+        handover("d2", "t25", "Do that")
+        assertEquals(late("Do that", "sentence 25"), work.last())
     }
 
     /** What the user said before a card or a question is about something else, also when its handover comes later. */
@@ -656,9 +700,9 @@ class LiveTurnsTest {
         turn("turn.created", "t2")
         handover("d1", "t2", "Go back")
         handover("d2", "t1", "Read the mail")
-        assertEquals(listOf("Read the mail" to "what does the mail say"), work)
+        assertEquals(listOf(late("Read the mail", "what does the mail say")), work)
         turn("turn.done", "t2", "go back")
-        assertEquals(listOf("Read the mail" to "what does the mail say", "go back" to "go back"), work)
+        assertEquals(listOf(late("Read the mail", "what does the mail say"), "go back" to "go back"), work)
         assertEquals(0, closed("d1"))
     }
 
@@ -670,7 +714,7 @@ class LiveTurnsTest {
         turn("turn.done", "t1", "go home")
         assertTrue(work.isEmpty())
         handover("d1", "t1", "Go home")
-        assertEquals(listOf("Go home" to "go home"), work)
+        assertEquals(listOf(late("Go home", "go home")), work)
         turn("turn.done", "t2", "what is this")
         handover("d2", "t2", "Describe the screen")
         assertEquals("Describe the screen" to "what is this", work.last())
@@ -771,7 +815,7 @@ class LiveTurnsTest {
         turn("turn.created", "t2")
         turn("turn.done", "t2", "call Dana")
         handover("d1", "t1", "Copy the oven times and call Dana")
-        assertEquals("Copy the oven times and call Dana" to "copy the oven times", work.last())
+        assertEquals(late("Copy the oven times and call Dana", "copy the oven times"), work.last())
         handover("d2", "t2", "Call Dana, and remember the oven times")
         assertEquals("Call Dana, and remember the oven times" to "call Dana", work.last())
     }
@@ -800,7 +844,7 @@ class LiveTurnsTest {
         handover("d1", "t1", "Copy the oven times")
         handover("d2", "t1", "Text Dana that the user is late")
         // The first one brought the whole sentence, so the second half is in it.
-        assertEquals(listOf("Copy the oven times" to "copy the oven times and text Dana that I'm late"), work)
+        assertEquals(listOf(late("Copy the oven times", "copy the oven times and text Dana that I'm late")), work)
         assertEquals(1, closed("d2"))
     }
 
