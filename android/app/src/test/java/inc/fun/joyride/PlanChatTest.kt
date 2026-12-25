@@ -57,6 +57,14 @@ class PlanChatTest {
             assertThrows(IOException::class.java) { PlanChat.answer(sequenceOf(tap) + end) }
     }
 
+    @Test fun theFirstActionIsKnownBeforeTheAnswerEnds() {
+        val seen = mutableListOf<String>()
+        var line = 0
+        PlanChat.answer(sequenceOf(item("""{"type":"reasoning","summary":[]}"""), item("""{"type":"function_call","call_id":"c0","name":"go_home","arguments":"{}"}"""), tap, done).onEach { line++ }) {
+            seen.add("${it.getString("id")} ${it.getJSONObject("function").getString("name")} at line $line") }
+        assertEquals(listOf("c0 go_home at line 2"), seen)
+    }
+
     @Test fun twoMessagesDoNotRunTogether() {
         val both = PlanChat.answer(sequenceOf("One.", "Two.").map { item("""{"type":"message","content":[{"type":"output_text","text":"$it"}]}""") } + """data: {"type":"response.completed"}""")
         assertEquals("One.\nTwo.", ServerChat("", "", "m", "").read(both).single().text("text"))
@@ -78,13 +86,13 @@ class PlanChatTest {
         private val left = refusals.toMutableList()
         val sent = mutableListOf<JSONObject>()
         val tokens = mutableListOf<String>()
-        override fun post(body: JSONObject, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+        override fun post(body: JSONObject, credentials: ChatCredentials, wanted: Call): JSONObject {
             sent.add(JSONObject(body.toString()))
             tokens.add(credentials.token)
             left.removeFirstOrNull()?.let { throw Refused(it) }
             return JSONObject("""{"choices":[{"message":{"content":"Fine."}}]}""")
         }
-        fun ask() = send(ask("Will it rain?", null).apply { if (role === Role.TALK) put("tools", Talk.TOOLS).put("tool_choice", "auto") }) { true }
+        fun ask() = send(ask("Will it rain?", null).apply { if (role === Role.TALK) put("tools", Talk.TOOLS).put("tool_choice", "auto") }, Call { true })
     }
     private val search = """{"type":"web_search","external_web_access":true,"search_context_size":"low"}"""
     private fun tools(request: JSONObject) = request.optJSONArray("tools")?.objects().orEmpty()
