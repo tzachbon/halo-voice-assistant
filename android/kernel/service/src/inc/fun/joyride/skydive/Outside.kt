@@ -33,7 +33,9 @@ internal class Outside(
     val phone: (Context) -> PhoneActions = ::PhoneActions,
     val whatsapp: String = "com.whatsapp",
     /** How long a sentence of the user waits to be sorted, in milliseconds. */
-    val sorting: Long = Role.SORT.limit
+    val sorting: Long = Role.SORT.limit,
+    /** Finds old talks by words and day. ponytail: none are kept yet, so the conversation side isn't offered this. */
+    val talks: suspend (String, String) -> String = { _, _ -> "There are no old talks." }
 ) {
     companion object { var now = Outside() }
 }

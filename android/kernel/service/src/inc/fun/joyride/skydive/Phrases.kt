@@ -89,6 +89,9 @@ internal object Phrases {
         429 -> Line("Your ChatGPT plan has reached its limit for now.", "הגעת למגבלה של תוכנית ChatGPT שלך כרגע.")
         else -> Line("ChatGPT answered with error $status. Please try again later.", "ChatGPT החזיר שגיאה $status. אפשר לנסות שוב מאוחר יותר.")
     }
+    val questionFailed = Line("I couldn't look that up. Want me to try again?", "לא הצלחתי לברר את זה. לנסות שוב?")
+    /** After a long part of an answer. */
+    val goOn = Line("Should I go on?", "להמשיך?")
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")

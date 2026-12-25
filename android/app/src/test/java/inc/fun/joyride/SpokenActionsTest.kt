@@ -685,4 +685,82 @@ class SpokenActionsTest {
         advance(60_000)
         assertEquals(2, live.lines.size)
     }
+
+    /** Halo asks instead at the last moment. After a yes, the same call has to go out, and only once. */
+    @Test fun anActionThatDidNotGoOutIsNoRepeat() {
+        var asks = true
+        fun call() = actions.add("a", line("one"), { !asks.also { if (it) log.add("asked") } }) { log.add("did one") }
+        call()
+        read()
+        advance(SpokenActions.CANCEL_MS)
+        assertEquals(listOf("say one", "asked"), log)
+        assertFalse(actions.pending)
+        asks = false
+        call()
+        read()
+        advance(SpokenActions.CANCEL_MS)
+        assertEquals(listOf("say one", "asked", "say one", "did one"), log)
+        call()
+        advance(1_000)
+        assertEquals(4, log.size)
+    }
+
+    @Test fun aVeryLongAnswerHasParts() {
+        assertEquals(listOf("Short.\nAnd two."), SpokenActions.parts("Short.\nAnd two."))
+        val text = List(160) { "This is sentence number $it of a long answer." }.joinToString(" ")
+        val parts = SpokenActions.parts(text)
+        assertEquals(3, parts.size)
+        assertTrue(parts.all { it.length <= 3_000 && it.endsWith(".") })
+        assertEquals(text, parts.joinToString(" "))
+    }
+
+    /** Halo asked whether to go on, and only the next thing the user says can be the answer. */
+    @Test fun theNextPartWaitsForAYes() {
+        fun asked(live: Live) = live.actions.reply("text", listOf("One.", "Should I go on?"), { live.answer("Two.") }) { live.turns.read(it) }
+        fun read(live: Live) { asked(live); live.reads("One."); live.reads("Should I go on?"); advance(5_000) }
+        for (yes in listOf("yes", "Yes, go on.", "כן, תמשיכי")) {
+            val live = Live()
+            read(live)
+            live.user(yes)
+            assertTrue(yes, live.sorted.isEmpty())
+            advance(3_000)
+            assertEquals(yes, listOf("One.", "Should I go on?", "Two."), live.lines)
+            // It counts once.
+            live.reads("Two.")
+            live.user(yes)
+            assertEquals(listOf(yes), live.sorted)
+        }
+        // The user is faster than the end of the question.
+        val early = Live()
+        asked(early)
+        early.reads("One.")
+        early.interrupts(early.says("Should I go"), "Should I go", "yes")
+        advance(3_000)
+        assertEquals("Two.", early.lines.last())
+        // Words that nobody understood leave it open.
+        val unheard = Live()
+        read(unheard)
+        unheard.user("")
+        unheard.user("yes")
+        advance(3_000)
+        assertEquals("Two.", unheard.lines.last())
+        val ends = mapOf<String, (Live) -> Unit>("other words" to { it.user("what about Paris") }, "a stop" to { it.user("stop"); it.reads("Cancelled.") },
+            "a card" to { it.card = Any(); it.line("Should I send it?", own = true); it.reads("Should I send it?"); it.card = null; it.actions.idle() },
+            "the next answer" to { it.answer("It is ten."); it.reads("It is ten.") })
+        for ((what, end) in ends) {
+            val live = Live()
+            read(live)
+            end(live)
+            val before = live.lines.size
+            live.user("yes")
+            advance(10_000)
+            assertEquals(what, before, live.lines.size)
+            assertEquals(what, "yes", live.sorted.last())
+        }
+        // An open card needs its own answer.
+        val card = Live()
+        read(card)
+        card.card = Any()
+        assertFalse(card.actions.goOn("yes"))
+    }
 }

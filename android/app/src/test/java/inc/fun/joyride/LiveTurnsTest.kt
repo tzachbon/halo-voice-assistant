@@ -703,4 +703,10 @@ class LiveTurnsTest {
         // The service answers 403 to a session with either of these.
         assertFalse(session.has("type") || session.getJSONObject("audio").has("input"))
     }
+
+    @Test fun theVoiceKnowsWhatToHandOver() {
+        val prompt = LiveCall.body("v=0").getJSONObject("session").getString("instructions")
+        for (part in listOf("take the time it needs", "facts that can have changed", "every question about Halo itself", "never make one up", "calls, sends or presses Send", "read exactly those words", "Never say that it is done"))
+            assertTrue(part, part in prompt)
+    }
 }

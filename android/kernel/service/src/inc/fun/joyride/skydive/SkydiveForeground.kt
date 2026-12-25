@@ -122,6 +122,7 @@ class SkydiveForeground : android.app.Service() {
             if (active === this) spoken.result { utter(Phrases.voiceServerRefused) }
         } }?.also { it.idle = { spoken.idle() } }
         said = Said()
+        marked = false
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -216,6 +217,11 @@ class SkydiveForeground : android.app.Service() {
     /** What was said in this session. */
     internal var said = Said()
         private set
+    /** Whether a model read something in this session that others wrote. Then the user is asked before every call and every new memory. */
+    internal var marked = false
+        private set
+    /** Call this for any result that came from outside, such as a web page, before anything else happens with it. It counts until the session ends. */
+    internal fun outside() { marked = true }
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
@@ -283,13 +289,17 @@ class SkydiveForeground : android.app.Service() {
     internal fun hold() = spoken.talking()
     internal fun cancelPending() { if (active === this && spoken.pending) cancel() }
 
+    /** They are still here, so nothing ends after a goodbye. */
+    internal fun stay() {
+        leaving = false
+        spoken.stay()
+    }
+
     /** What the user was asked, now that they said something. */
     internal fun question(): Question? {
-        // They are still here.
-        leaving = false
+        stay()
         // A new request can be about another message.
         agreed = ""
-        spoken.stay()
         closeCard()
         carrying = false
         return confirmation.take()
@@ -732,20 +742,26 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. */
+    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. */
     internal fun answer(text: String, sources: List<Said.Source> = emptyList()) {
         if (active !== this || text.isBlank()) return
-        val pieces = if (peer?.talks == true) SpokenActions.pieces(text) else listOf(text)
+        val parts = SpokenActions.parts(text)
+        val part = parts.first()
+        val more = if (parts.size > 1) shown(Phrases.goOn) else null
+        val pieces = if (peer?.talks == true) SpokenActions.pieces(part) + listOfNotNull(more) else listOf(listOfNotNull(part, more).joinToString(" "))
         var first = true
-        spoken.reply(text, pieces) { piece ->
-            if (first) said.cite(pieces, sources)
+        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" ")) } }) { piece ->
+            if (first) {
+                said.cite(pieces, sources)
+                // Not earlier, because it can wait behind a card.
+                controls?.announce(part)
+            }
             first = false
             if (peer?.read(piece, null) != true) {
                 said.add(Said.Who.HALO, piece)
                 speech?.reply(piece)
             }
         }
-        controls?.announce(text)
     }
 
     /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
@@ -803,33 +819,40 @@ class SkydiveForeground : android.app.Service() {
     private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (!toCall || person.close || request == null || !Consent.plainCall(command.target, request.said)) {
-            val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
-                "Press Send if the picture shows that chat.") { asked ->
-                val opened = contact(command, person, turn)
-                if (opened) {
-                    agreed = command.text.trim()
-                    agreedTo = person.name
-                    agreedAt = SystemClock.uptimeMillis()
-                    inChat = false
-                }
-                asked(opened)
-            }
-            ask(Phrases.confirm(command.verb, person.name, command.text), question, Phrases.contactTitle(command.verb, person.name),
-                if (command.verb == "whatsapp") "WhatsApp · ${person.number}" else person.number, command.text,
-                if (toCall) Line("Call", "להתקשר") else Phrases.send)
+        if (!toCall || person.close || request == null || marked || !Consent.plainCall(command.target, request.said)) {
+            confirm(command, person, turn)
             return done(false)
         }
-        done(contact(command, person, turn))
+        done(contact(command, person, turn, asked = false))
     }
 
-    /** True when a chat came to the front. [turn] is where the request comes from. */
-    private fun contact(command: PhoneCommand, person: Person.Found, turn: Turn): Boolean {
+    /** Asks before a call or a message. */
+    private fun confirm(command: PhoneCommand, person: Person.Found, turn: Turn) {
+        val toCall = command.verb == "call"
+        val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
+            "Press Send if the picture shows that chat.") { asked ->
+            val opened = contact(command, person, turn, asked = true)
+            if (opened) {
+                agreed = command.text.trim()
+                agreedTo = person.name
+                agreedAt = SystemClock.uptimeMillis()
+                inChat = false
+            }
+            asked(opened)
+        }
+        ask(Phrases.confirm(command.verb, person.name, command.text), question, Phrases.contactTitle(command.verb, person.name),
+            if (command.verb == "whatsapp") "WhatsApp · ${person.number}" else person.number, command.text,
+            if (toCall) Line("Call", "להתקשר") else Phrases.send)
+    }
+
+    /** True when a chat came to the front. [turn] is where the request comes from, and [asked] whether the user said yes to exactly this. */
+    private fun contact(command: PhoneCommand, person: Person.Found, turn: Turn, asked: Boolean): Boolean {
         if (turn.old(round)) return false
         // The same person in another spelling or language is still a repeat.
         val key = PhoneCommand(command.verb, person.number, command.text)
         when (command.verb) {
-            "call" -> spoken.add(key, Phrases.calling(person.name)) {
+            // Something can come from outside while this is read aloud. Then nothing goes out before a yes.
+            "call" -> spoken.add(key, Phrases.calling(person.name), { (asked || !marked).also { if (!it) confirm(command, person, turn) } }) {
                 // The call needs the microphone.
                 if (actions.call(person.number)) end() else say(Phrases.callFailed, keep = true)
             }

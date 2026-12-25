@@ -71,6 +71,9 @@ internal class Look(private val context: Context) {
             if (server.enabled && !store.getBoolean("live", false)) Provider.SELF else Provider.CHATGPT
         set(value) = store.edit().putString("voice", value.name).apply()
 
+    /** Who answers questions. Until it is chosen, ChatGPT if anything else uses it, so the user's own server alone stays alone. */
+    val talk: Provider get() = pick<Provider>(store.getString("talk", null)) ?: if (chatGpt) Provider.CHATGPT else Provider.SELF
+
     /** Whether anything needs the ChatGPT sign-in. */
     val chatGpt get() = brain == Provider.CHATGPT || voice == Provider.CHATGPT
 

@@ -29,8 +29,8 @@ internal class Role(val prompt: String, val tools: JSONArray,
     companion object {
         /** Sees the screen and uses the phone. */
         val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
-        /** Talks with the user, and never gets a picture. Nothing asks it yet, so it has no prompt and no tools. */
-        val TALK = Role("", JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
+        /** Talks with the user, and never gets a picture. [Talk] adds the tools of its own. */
+        val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
         /** Says with one word where a sentence of the user belongs. */
         val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
     }
@@ -208,6 +208,8 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("delete_workflow", "Delete a workflow, only when the user asks", "name" to "string"),
             tool("forget", "Forget something the user takes back. Halo asks the user first. Call it after the rest of the request", "words" to "string"),
             tool("about_halo", "What Halo can and can't do, its settings and state right now, and why something failed or stopped. Call it before you answer a question about Halo itself"),
+            tool("discuss", "Hand a question that needs no phone and no screen to the part of Halo that talks things through: general knowledge, news, advice, opinions, or a longer explanation. " +
+                "It gets the user's own words and answers them itself, so say nothing yourself"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
                 "glow: calm, normal or vivid. speed: slow, normal or fast. close button, a small × at the edge: on or off.", "setting" to "string", "value" to "string"),
             tool("reply", "Say one short sentence to the user: an answer, a question or the result", "text" to "string"),

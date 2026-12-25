@@ -53,8 +53,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val live = Look(owner).voice == Provider.CHATGPT
     private val plan = Look(owner).brain == Provider.CHATGPT
+    private val mind = Look(owner).talk == Provider.CHATGPT
     private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
     private lateinit var chat: ServerChat
+    private lateinit var talkChat: ServerChat
     private var wanted = false
     // Halo's own Job has the same name.
     private var task: kotlinx.coroutines.Job? = null
@@ -70,10 +72,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         scope.launch {
             try {
                 check(ax.canCapture)
-                chat = withContext(Dispatchers.IO) {
-                    val briefing = Briefing.collect(owner)
-                    if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing, Role.PHONE)
-                    else Outside.now.chat(settings.address, settings.key(), settings.model, briefing, Role.PHONE)
+                withContext(Dispatchers.IO) {
+                    chat = chat(plan, Briefing.collect(owner), Role.PHONE)
+                    talkChat = chat(mind, Briefing.collect(owner, workflows = false), Role.TALK)
                 }
                 ears.open()
                 owner.connected()
@@ -90,6 +91,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
         }
     }
+
+    private fun chat(plan: Boolean, briefing: String, role: Role) = if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing, role)
+        else Outside.now.chat(settings.address, settings.key(), settings.model, briefing, role)
 
     /** The status of an answer that refused the request. A sign-in that can't be renewed is refused as well. */
     private fun refusal(e: Exception): Int? = when (e) {
@@ -235,6 +239,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Halo was stopped, so what is still being sorted starts nothing. */
     fun forget() = sorter.clear()
 
+    private val quotes = Quotes(owner.said)
+    // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
+    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks,
+        owner::answer, { hear(it, null) }) {
+        mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
+        owner.tell(Phrases.questionFailed)
+    }
+
     /** Each sentence gets a new chat, so nothing but [text] goes out. */
     private fun sorting(text: String, done: (String?) -> Unit): () -> Unit = scope.launch {
         done(try {
@@ -266,8 +278,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun begin(request: Request, known: Known?) {
         kept(request)
         when (request.lane) {
-            // ponytail: one side does it all, and a new request replaces the one that runs. ASK gets its own side, and CHANGE its own job.
-            Lane.PHONE, Lane.CHANGE, Lane.ASK -> hear(request, known)
+            // ponytail: a new request replaces the one that runs. CHANGE gets its own job.
+            Lane.PHONE, Lane.CHANGE -> hear(request, known)
+            // It leaves the phone job, an open card and an announced call as they are.
+            Lane.ASK -> {
+                Voices.spoken(language(), request.said)?.let(owner::follow)
+                owner.stay()
+                talk.ask(request)
+            }
             Lane.TALK, null -> Unit
         }
     }
@@ -287,7 +305,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         failures = 0
         val said = request.said
         // Sorting takes a while, so the user can be saying something else by now. A stop or a goodbye was dealt with before it.
-        val fresh = !live || request.lane == null
+        // The same goes for one that the conversation side handed over.
+        val fresh = !request.moved && (!live || request.lane == null)
         val closing = fresh && Consent.closes(said)
         val stop = fresh && !closing && Consent.halts(said)
         if (!closing && !stop && old(request)) {
@@ -299,11 +318,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             return
         }
         if (fresh) spoke = false
+        // With its own voice, this was asked before the sentence came here.
+        if (fresh && !live && !closing && !stop && owner.goOn(said)) {
+            forgetEarly()
+            request.turn.leave()
+            return owner.rested()
+        }
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = known?.line ?: owner.told
         owner.told = ""
-        // A stop also ends the task that was paused.
-        val unfinished = if (stop || !owner.carding) "" else paused
+        // A stop also ends the task that was paused, and what the conversation side hands over is no answer to its card.
+        val unfinished = if (stop || request.moved || !owner.carding) "" else paused
         paused = ""
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
@@ -320,7 +345,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         // What is left of the sentence after that is a new request.
-        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said) else request
+        val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said, request.moved) else request
         if (fresh) owner.rested()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
         val asks = !closing && !request.late && !(stop && Consent.onlyHalts(said)) && !(halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) &&
@@ -334,7 +359,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before anything that waited can be said.
         if (question != null && question.agreed(request)) owner.carry(true)
         // What was said before a goodbye starts nothing after it.
-        if (closing) sorter.clear()
+        if (closing) { sorter.clear(); talk.stop() }
         request.turn.leave()
         val mine = if (asks) Job(next, if (unfinished.isEmpty()) said else "$unfinished The user then said: $said") else null
         request.turn.became = mine
@@ -364,9 +389,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** Ends the request that runs now. */
+    /** Ends the request that runs now, and every question. */
     fun halt() {
         task?.cancel()
+        talk.stop()
         job = null
         // Its card closes as well.
         paused = ""
@@ -415,6 +441,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
+            // Only now, because the user can go on while the picture is taken, and then the next request still needs these lines.
+            if (it == 0) text = quotes.before(job.request) + text
             val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
@@ -441,6 +469,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // An interrupted answer would otherwise make the server refuse the next request.
                 for (call in calls.drop(told)) chat.result(call, "stopped, because the user said something else")
             }
+            // The phone's own recognizer must not listen while an answer can begin at any moment.
+            if (over && !live) talk.done()
             if (over || said) return
             delay(SETTLE_MS)
             next = picture(acted = true) ?: return owner.tell(Phrases.cannotSee)
@@ -503,7 +533,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            "remember" -> if (Consent.remembers(job.request.said, call.text("note"))) "said".also { run(command("remember", "note"), job.request) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            // Once something came from outside, it asks about every note.
+            "remember" -> if (!owner.marked && Consent.remembers(job.request.said, call.text("note"))) "said".also { run(command("remember", "note"), job.request) } else "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
@@ -514,6 +545,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "The steps of ${it.title}:\n${it.steps}"
             } ?: "There is no such workflow. Tell the user."
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
+            "discuss" -> if (job.request.moved) "failed".since("the conversation side gave you this, so answer it yourself")
+                else "finished".also { talk.ask(Request(job.request.turn, Lane.ASK, job.request.said, moved = true)) }
             "change_setting" -> "said".also { run(command("set", "setting", "value"), job.request) }
             // Halo has already said why when nothing opened.
             "open_app" -> {

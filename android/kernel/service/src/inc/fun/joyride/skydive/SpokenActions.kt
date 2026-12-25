@@ -26,17 +26,23 @@ internal class SpokenActions(
         private const val REPEAT_MS = 10_000L
         // Told to read more at once, ChatGPT's voice tells its own short version.
         private const val PIECE = 400
+        // In characters. That is about three and a half minutes, and Android's voice takes no more than 4,000 at once.
+        private const val PART = 3_000
         // Not after "3 p.m." in the middle of a sentence.
         private val end = Regex("(?<=[.!?\u2026][\"\u201d\u2019)]{0,2})\\s+(?=\\P{Ll})")
 
         private fun sentences(text: String) = text.trim().split(end).filter(String::isNotBlank)
 
         /** Parts of whole sentences for a voice that can't read everything at once. A longer sentence is a part of its own. */
-        fun pieces(text: String): List<String> {
+        fun pieces(text: String) = split(text) { it.toByteArray().size <= PIECE }
+        /** What Halo says before it asks whether to go on. */
+        fun parts(text: String) = if (text.length <= PART) listOf(text) else split(text) { it.length <= PART }
+
+        private fun split(text: String, fits: (String) -> Boolean): List<String> {
             val all = mutableListOf<String>()
             for (next in sentences(text.replace(Regex("\\s+"), " "))) {
                 val longer = all.lastOrNull()?.let { "$it $next" }
-                if (longer != null && longer.toByteArray().size <= PIECE) all[all.lastIndex] = longer else all.add(next)
+                if (longer != null && fits(longer)) all[all.lastIndex] = longer else all.add(next)
             }
             return all
         }
@@ -54,7 +60,7 @@ internal class SpokenActions(
         }
     }
 
-    private class Waiting(val key: Any, val line: Line, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val goes: () -> Boolean = { true }, val action: () -> Unit)
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -64,7 +70,7 @@ internal class SpokenActions(
     private val held = ArrayDeque<Held>()
 
     /** An answer, piece by piece. */
-    private class Answer(pieces: List<String>, val speak: (String) -> Unit) {
+    private class Answer(pieces: List<String>, val then: (() -> Unit)?, val speak: (String) -> Unit) {
         val rest = ArrayDeque(pieces)
         var piece = ""
         /** What the voice said since that piece was sent. */
@@ -92,6 +98,8 @@ internal class SpokenActions(
     }
     // The answer that is being read. Its next piece goes out when the last one is over.
     private var answer: Answer? = null
+    // The last answer asked whether to go on. A yes counts until Halo says something else.
+    private var further: (() -> Unit)? = null
     // A result is being read. It is said only once, so an answer must not replace it.
     private var telling = false
     // The first announcement waits for that result.
@@ -128,23 +136,35 @@ internal class SpokenActions(
 
     /**
      * Whether [speech] only lets an answer go on that the user interrupted. Anything else ends that answer. An open card and an announced
-     * call or text need their own answer, so there it never counts. Empty when the user said nothing after all.
+     * call or text need their own answer, so there it never counts. Empty when the user said nothing after all. It also answers whether
+     * Halo should go on with a very long answer.
      */
     fun goOn(speech: String): Boolean {
-        val mine = answer?.takeIf { it.cut } ?: return false
-        mine.on = !pending && !asks() && (speech.isBlank() || Consent.goOn(speech)) && mine.more
-        if (!mine.on) answer = null
-        return mine.on
+        val free = !pending && !asks()
+        answer?.takeIf { it.cut }?.let { mine ->
+            mine.on = free && (speech.isBlank() || Consent.goOn(speech)) && mine.more
+            if (mine.on) return true
+            answer = null
+            // They already heard enough of the question.
+            if (mine.rest.isEmpty()) further = mine.then
+        }
+        // Silence is no yes, and no other answer either.
+        if (speech.isBlank() && free) return false
+        val next = further.also { further = null } ?: return false
+        return (free && Consent.goOn(speech)).also { if (it) next() }
     }
 
     /** What the voice really says, so that nothing of an interrupted answer is read twice or left out. */
     fun heard(text: String) { answer?.said?.append(text) }
 
-    /** A repeat of the same request is ignored, so one instruction never sends twice. */
-    fun add(key: Any, line: Line, action: () -> Unit) {
+    /**
+     * A repeat of the same request is ignored, so one instruction never sends twice. [goes] is the last check. When it says no, nothing
+     * went out, so the same request is no repeat.
+     */
+    fun add(key: Any, line: Line, goes: () -> Boolean = { true }, action: () -> Unit) {
         ran.values.removeAll { now() >= it + REPEAT_MS }
         if (key in ran || queue.any { it.key == key }) return
-        queue.add(Waiting(key, line, action))
+        queue.add(Waiting(key, line, goes, action))
         if (queue.size == 1) announce()
     }
 
@@ -156,6 +176,7 @@ internal class SpokenActions(
         deferred = waits
         if (deferred) return
         telling = false
+        further = null
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
@@ -178,13 +199,16 @@ internal class SpokenActions(
 
     private fun proceed() { if (pending) announce() else resume() }
 
-    /** An answer waits for its turn like every line. [speak] gets one of its [pieces] at a time. */
-    fun reply(text: String, pieces: List<String> = listOf(text), speak: (String) -> Unit) {
+    /**
+     * An answer waits for its turn like every line. [speak] gets one of its [pieces] at a time. The last piece asks whether to go on when
+     * there is something to do [then].
+     */
+    fun reply(text: String, pieces: List<String> = listOf(text), then: (() -> Unit)? = null, speak: (String) -> Unit) {
         // Drawing and clearing marks come without text.
         if (text.isBlank()) return
         // Nobody needs the rest of one that the user interrupted.
         if (answer?.cut == true) answer = null
-        held.add(Held(Answer(pieces, speak)))
+        held.add(Held(Answer(pieces, then, speak)))
         resume()
     }
 
@@ -204,6 +228,7 @@ internal class SpokenActions(
     fun hush() {
         held.removeAll { !it.keep }
         answer = null
+        further = null
     }
 
     /** Call this when the speaker falls silent, or when a card closed. */
@@ -237,14 +262,14 @@ internal class SpokenActions(
 
     private fun resume() {
         // The user has something else to decide now.
-        if (asks()) answer = null
+        if (asks()) { answer = null; further = null }
         while (!pending && !speaking()) {
-            if (answer?.run { rest.isEmpty() && !cut } == true) answer = null
+            answer?.takeIf { it.rest.isEmpty() && !it.cut }?.let { further = it.then; answer = null }
             // Between two pieces of an answer the user still hears that something was sent, but no other answer.
             val next = held.firstOrNull { (it.own || !asks()) && (it.answer == null || answer == null && !unsettled) }
             if (next == null) {
                 if (answer == null || unsettled) return
-            } else held.remove(next)
+            } else { held.remove(next); further = null }
             telling = next != null && next.answer == null
             if (next == null) read(answer!!)
             else if (next.answer == null) next.speak()
@@ -266,9 +291,11 @@ internal class SpokenActions(
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
         if (unsettled) { due = next; return }
-        ran[next.key] = now()
         queue.removeFirst()
-        next.action()
+        if (next.goes()) {
+            ran[next.key] = now()
+            next.action()
+        }
         proceed()
         settle()
     }
