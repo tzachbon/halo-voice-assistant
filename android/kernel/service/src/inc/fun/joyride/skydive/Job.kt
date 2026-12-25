@@ -50,7 +50,11 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
  * What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request.
  * It can go on after its last action, for example while a card is open. Whatever it still waits for holds it.
  */
-internal class Job(val request: Request, val words: String = request.said) {
+internal class Job(val request: Request, val words: String = request.said,
+    /** The one that this goes on with. Both are the same task, so they share what is known about it. No other job ever sees that. */
+    from: Job? = null) {
+    val errand: Errand = from?.errand ?: Errand()
+    val obstacle: Obstacle = from?.obstacle ?: Obstacle()
     private val holds = mutableSetOf<Any>()
     /** Whether something of it is still going on, so nothing else may begin. */
     val held get() = holds.isNotEmpty()

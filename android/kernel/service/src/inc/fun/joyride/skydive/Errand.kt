@@ -34,6 +34,9 @@ internal class Errand {
     val kept: List<String> get() = notes
     private val notes = mutableListOf<String>()
 
+    /** The workflow that is being followed. A long one can outlast the conversation that is kept. */
+    var workflow = ""
+
     // Whether nothing was done since then but a command such as "go home".
     private var aside = false
     /** With [more], these words go on with the last errand. [command]: they are only something like "go home", which is done at once. */
@@ -43,7 +46,7 @@ internal class Errand {
         joined = more
         open = true
         waiting = false
-        if (!more) { notes.clear(); spoken.clear() }
+        if (!more) { notes.clear(); spoken.clear(); workflow = "" }
     }
 
     /** The user said no to it, or it is under way. */
