@@ -1,0 +1,2 @@
+- Safer: Halo finds pay buttons and text fields that some apps embed in their pages, such as Google's pay button.
+- Safer: Halo leaves Send to you when another button could lie on top of it and the app doesn't say which one is above.

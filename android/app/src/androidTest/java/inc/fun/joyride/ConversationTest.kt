@@ -1153,12 +1153,7 @@ class ConversationTest {
 
     /** What a view is called inside the app, as Android tells it to Halo. */
     private fun View.called(id: String) {
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.viewIdResourceName = "com.example:id/$id"
-            }
-        }
+        tells { it.viewIdResourceName = "com.example:id/$id" }
     }
 
     /** The user agrees to everything that is typed, so only the address of the browser itself is left out. */
@@ -1252,8 +1247,9 @@ class ConversationTest {
             driver.runOnMainSync {
                 for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
                 page.addView(android.widget.FrameLayout(page.context).apply {
-                    addView(Button(context).apply { text = "Send"; elevation = if (top == "Send") 20f else 0f; setOnClickListener { pressed.add("Send") } }, android.widget.FrameLayout.LayoutParams(300, 160, android.view.Gravity.CENTER))
-                    addView(Button(context).apply { text = "Kaufen"; elevation = if (top == "Kaufen") 20f else 0f; setOnClickListener { pressed.add("Kaufen") } }, 400, 200)
+                    // Android gives buttons their own elevation, so the last one is on top.
+                    for (name in listOf("Send", "Kaufen").sortedBy { it == top }) addView(Button(context).apply { text = name; setOnClickListener { pressed.add(name) } },
+                        android.widget.FrameLayout.LayoutParams(if (name == "Send") 300 else 400, if (name == "Send") 160 else 200, android.view.Gravity.CENTER))
                 }, 400, 200)
             }
             SystemClock.sleep(800)
@@ -1269,6 +1265,81 @@ class ConversationTest {
             assertNull(card())
             assertEquals(if (top == "Send") listOf("Send") else emptyList<String>(), pressed.toList())
         }
+    }
+
+    /** Changes what this view tells Halo about itself. */
+    private fun View.tells(change: (android.view.accessibility.AccessibilityNodeInfo) -> Unit) {
+        // Otherwise Android leaves out a box without a function.
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                change(info)
+            }
+        }
+    }
+
+    /** Jetpack Compose tells what is on top only by the order of its parts, and web pages and Flutter don't tell it at all. */
+    @Test fun aSendButtonCountsOnlyWhereTheOrderIsKnown() {
+        for ((compose, last) in listOf(true to "Send", true to "Kaufen", false to "Send")) {
+            pressed.clear()
+            said.clear()
+            page()
+            driver.runOnMainSync {
+                for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+                page.addView(android.widget.FrameLayout(page.context).apply {
+                    if (compose) tells { it.availableExtraData = listOf("androidx.compose.ui.semantics.id") }
+                    // Android hands over what is further to the left first.
+                    for ((name, width) in listOf("Send" to 300, "Kaufen" to 400).sortedBy { it.first == if (compose) last else "Kaufen" }) addView(Button(context).apply {
+                        text = name
+                        setOnClickListener { pressed.add(name) }
+                        tells { it.drawingOrder = 0 }
+                    }, android.widget.FrameLayout.LayoutParams(width, width / 2).apply { leftMargin = if (name == last) 40 else 0 })
+                }, 460, 200)
+            }
+            SystemClock.sleep(800)
+            next(at("Send").let { (x, y) -> "tap" to """{"x":$x,"y":$y,"critical":true}""" })
+            say("send it")
+            val sent = compose && last == "Send"
+            if (sent) {
+                waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+                next("done" to "{}")
+                say("yes")
+                waitFor("the press") { pressed.toList() == listOf("Send") }
+            } else waitFor("the handover") { handed("Send") }
+            settled()
+            assertNull(card())
+            assertEquals("$compose $last", if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
+        }
+    }
+
+    /** Jetpack Compose says that the box around an Android view can't be seen, such as the one around Google's pay button. */
+    @Test fun whatStandsInAnUnseenBoxCounts() {
+        page("")
+        driver.runOnMainSync {
+            for (old in page.all().filter { it is Button || it is EditText }.toList()) page.removeView(old)
+            page.addView(LinearLayout(page.context).apply {
+                orientation = LinearLayout.VERTICAL
+                tells { it.isVisibleToUser = false }
+                addView(Button(context).apply { text = "Pay now"; setOnClickListener { pressed.add("Pay now") } })
+                addView(EditText(context).apply { setText("Ten minutes late") })
+            })
+            page.addView(Button(page.context).apply { text = "Reply"; setOnClickListener { pressed.add("Reply") } })
+        }
+        SystemClock.sleep(800)
+        next(tap("Pay now"))
+        say("open that")
+        waitFor("the handover") { handed("Pay now") }
+        settled()
+        said.clear()
+        next(tap("Reply"))
+        say("reply to it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Ten minutes late" in it })
+        say("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     /** With a text in the field, "Reply" sends it. */

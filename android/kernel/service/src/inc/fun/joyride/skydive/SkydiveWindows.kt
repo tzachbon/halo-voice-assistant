@@ -137,6 +137,16 @@ class SkydiveWindows : AccessibilityService() {
         return SystemClock.uptimeMillis() <= end
     }
 
+    /**
+     * Whether something on the screen can be inside a [node] that says it can't be seen. Jetpack Compose says so about the box around every
+     * Android view in it, such as Google's pay button.
+     */
+    private fun holds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+        .intersect(getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds)
+
+    // What the parts of a Jetpack Compose page offer.
+    private val COMPOSE = "androidx.compose.ui.semantics.id"
+
     // In Chrome and most others, Samsung Internet and Firefox.
     private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
 
@@ -154,7 +164,7 @@ class SkydiveWindows : AccessibilityService() {
         // An emoji can be the whole name, and what stands below it then only says "online".
         var sign: Pair<Int, String>? = null
         val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
-            node.isVisibleToUser.also { seen ->
+            node.isVisibleToUser.let { seen ->
                 val text = node.text?.toString()?.trim().orEmpty()
                 // The address of a browser says where this goes, and nobody wrote it.
                 val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
@@ -166,6 +176,7 @@ class SkydiveWindows : AccessibilityService() {
                     if (Names.words(text).isEmpty()) { if (top <= height && top < (sign?.first ?: Int.MAX_VALUE)) sign = top to text }
                     else if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
                 }
+                seen || holds(node)
             }
         }
         // With the emoji in it, the question needs a tap, because nobody hears which of the two is the name.
@@ -198,12 +209,13 @@ class SkydiveWindows : AccessibilityService() {
         return windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
             val found = mutableListOf<Pair<Rect, String>>()
             val all = walk(window.root, end) { node ->
-                node.isVisibleToUser.also { seen ->
+                node.isVisibleToUser.let { seen ->
                     // What is ticked or chosen is part of a row as well. Another tap would undo it.
                     @Suppress("DEPRECATION")
                     val state = if (node.isCheckable) if (node.isChecked) "\u2611" else "\u2610" else if (node.isSelected) "\u25c9" else null
                     if (seen) (listOfNotNull(node.text, node.contentDescription).filter { !node.isPassword } + listOfNotNull(state))
                         .mapTo(found) { text -> Rect().also(node::getBoundsInScreen) to text.toString() }
+                    seen || holds(node)
                 }
             }
             Texts(window.id, Rect().also(window::getBoundsInScreen), found, cut = !all)
@@ -238,11 +250,12 @@ class SkydiveWindows : AccessibilityService() {
             val spot = open.removeLast()
             val node = spot.node
             node.getBoundsInScreen(at)
-            if (!at.contains(x, y) || !node.isVisibleToUser) continue
+            if (!at.contains(x, y)) continue
             val area = at.width().toLong() * at.height()
-            if (node.isClickable) pressable.add(spot)
-            if (node.isClickable && area <= size) { found = spot; size = area }
-            if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) labelled = node
+            val seen = node.isVisibleToUser
+            if (seen && node.isClickable) pressable.add(spot)
+            if (seen && node.isClickable && area <= size) { found = spot; size = area }
+            if (seen && (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank())) labelled = node
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { open.add(Spot(it, spot, i)) }
                 if (SystemClock.uptimeMillis() > end) return unknown
@@ -265,14 +278,13 @@ class SkydiveWindows : AccessibilityService() {
         // Nor Reply before Send. An empty field makes Reply harmless, and Send can still send a picture.
         if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical.firstOrNull { Critical.users(it.texts, app) } ?: critical[0]).copy(sole = false)
         // One that is drawn after it gets the touch instead, whatever it is called. A field there only gets the focus.
-        // Jetpack Compose gives no order, but it hands over what is on top last. A web page tells neither.
+        // Jetpack Compose hands over what is on top last. Web pages and others that tell no order could have it on top.
         fun covers(other: Spot): Boolean {
-            val beside = generateSequence(other) { it.inside }.toSet()
-            val upper = generateSequence(other) { it.inside }.takeWhile { it !in around }.last()
-            val lower = generateSequence(found) { it.inside }.takeWhile { it !in beside }.lastOrNull() ?: return true
-            if (beside.any { it.node.className == "android.webkit.WebView" }) return true
+            val upper = generateSequence(other) { it.inside }.first { it.inside in around }
+            val lower = generateSequence(found) { it.inside }.firstOrNull { it.inside === upper.inside } ?: return true
+            if (COMPOSE in upper.inside!!.node.availableExtraData) return upper.place > lower.place
             val (over, under) = upper.node.drawingOrder to lower.node.drawingOrder
-            return if (over == 0 || under == 0) upper.place > lower.place else over >= under
+            return over == 0 || under == 0 || over >= under
         }
         val sole = pressable.none { it !in around && !it.node.isEditable && covers(it) }
         val button = found?.node ?: labelled ?: return null

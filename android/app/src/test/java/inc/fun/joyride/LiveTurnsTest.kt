@@ -535,6 +535,15 @@ class LiveTurnsTest {
         assertEquals(listOf(true), told)
     }
 
+    /** Its last words can also arrive after its end. */
+    @Test fun wordsAfterTheEndOfNewsStillCount() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        model("turn.done")
+        talk(" that you are late.")
+        assertEquals(listOf(true, false), told)
+    }
+
     /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */
     @Test fun aHarmlessWordAfterNewsIsTold() {
         turns.read("Calling Dana") { told.add(it) }

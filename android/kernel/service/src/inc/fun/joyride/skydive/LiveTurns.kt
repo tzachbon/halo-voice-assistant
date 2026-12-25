@@ -229,6 +229,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     }
 
     private fun heardModel(kind: String, text: String) {
+        // What the voice says in its next sentence is not about the news before it.
+        if (kind == "turn.created" && reading == null && last?.question == false) last = null
         val mine = reading ?: return last?.let {
             it.said += text
             val holds = it.holds(kind != "text")
@@ -251,11 +253,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         mine.turn++
         if (kind == "turn.done" && !mine.cut && !mine.covered) opens(mine, true)
         if (reading !== mine) return
-        if (kind == "turn.done") if (mine.over) {
-            finish(mine, true)
-            // What the voice says in its next sentence is not about this news.
-            if (last === mine && !mine.question) last = null
-        } else expire(mine)
+        if (kind == "turn.done") if (mine.over) finish(mine, true) else expire(mine)
     }
 
     /** The user can say yes as soon as they know who gets what. Anything but the rest of the question after that can turn it around. */
