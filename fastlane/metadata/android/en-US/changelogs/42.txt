@@ -1,0 +1,5 @@
+- New: a voice that runs on your phone, in English and Hebrew. Choose it under Settings, Providers. It is a 314 MB download.
+- New: “open the clock”, “go home” and “go back” run at once.
+- Fixed: Halo opens and returns to Google Maps, and “search for it” looks for the app on your phone.
+- Faster: a new request can start sooner, and drawing is quicker.
+- Safer: Halo finds more pay buttons, and leaves Send to you when another button could cover it.
