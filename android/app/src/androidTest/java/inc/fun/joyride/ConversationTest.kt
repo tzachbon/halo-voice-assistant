@@ -1511,6 +1511,8 @@ class ConversationTest {
             waitFor("the announcement") { said.count { it == "Calling Dana Levi" } == i + 1 }
             settled()
             assertTrue("$acts", acts.isEmpty())
+            // The model hears about the thanks.
+            if (i == 1) next("done" to "{}")
             turn("turn.done", "b$i", words)
             if (i == 0) hears("Cancelled.") else waitFor("the call") { acts.isNotEmpty() }
             if (i == 0) settled()
