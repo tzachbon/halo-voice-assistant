@@ -754,7 +754,7 @@ class ConversationTest {
         val talk = fake("", "", "m", "", Role.TALK)
         for ((chat, text, picture) in listOf(Triple(phone, "Open the clock", null), Triple(phone, ServerChat.HIDDEN, null),
             Triple(talk, "What is Rome like?", "AAAA"))) {
-            assertThrows(IOException::class.java) { chat.send(chat.ask(text, picture)) { true } }
+            assertThrows(IOException::class.java) { chat.send(chat.ask(text, picture), ServerChat.Call { true }) }
             assertEquals(1, wrong.size)
             wrong.clear()
         }
@@ -762,8 +762,8 @@ class ConversationTest {
         talkSide.asked.clear()
         next("done" to "{}")
         talkSide.answers.add { JSONObject("""{"choices":[{"message":{"content":"Warm."}}]}""") }
-        assertEquals("Warm.", talk.read(talk.send(talk.ask("And in May?", null)) { true }).single().text("text"))
-        assertEquals("done", phone.read(phone.send(phone.ask("Go home", "AAAA")) { true }).single().name)
+        assertEquals("Warm.", talk.read(talk.send(talk.ask("And in May?", null), ServerChat.Call { true })).single().text("text"))
+        assertEquals("done", phone.read(phone.send(phone.ask("Go home", "AAAA"), ServerChat.Call { true })).single().name)
         assertEquals(listOf("And in May?") to listOf("Go home"), talkSide.asked.toList() to asked.toList())
         // Also what was said before, but no picture.
         assertTrue("What is Rome like?" in talkSide.requests.last() && "AAAA" !in phoneSide.requests.last())
