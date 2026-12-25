@@ -184,7 +184,7 @@ import XCTest
         capture(app, "providers-self")
         button(app, "providers.done").tap()
         visible(app, "Self-hosted")
-        visible(app, "Language you speak")
+        visible(app, "The one you speak")
         capture(app, "settings-self")
     }
     func testMemoryAndWorkflows() {

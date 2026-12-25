@@ -229,7 +229,7 @@ struct HearsRow: View {
     @State private var languages = [Locale]()
     private func name(_ locale: Locale) -> String { Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier }
     var body: some View {
-        FlightRow(title: "Language you speak", note: "Your iPhone turns it into text", icon: "globe", hue: .sky) {
+        FlightRow(title: "Language", note: "The one you speak", icon: "globe", hue: .sky) {
             Picker("Language you speak", selection: $chosen) {
                 Text("Automatic").tag("")
                 ForEach(languages.sorted { name($0) < name($1) }, id: \.identifier) { Text(name($0)).tag($0.identifier) }
