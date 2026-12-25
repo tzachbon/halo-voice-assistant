@@ -253,7 +253,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
         if (!question.presses || !spoke) tapped()
         arm(question)
-        born = owner.away
+        born = owner.away || born && errand.goes
         turn { go(question) }
     }
 
@@ -420,7 +420,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         val closing = Consent.closes(said)
-        born = owner.bornAway
+        // Something unfinished from a locked phone stays without the screen, whatever the user adds to it.
+        born = owner.bornAway || born && errand.goes
         val parts = Consent.parts(said) && sure(said)
         // "Thanks" while Halo is about to press takes nothing back.
         val lets = sure(said) && if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)

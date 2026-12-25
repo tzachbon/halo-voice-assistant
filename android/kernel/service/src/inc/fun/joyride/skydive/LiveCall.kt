@@ -58,6 +58,8 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         update()
         owner.silent()
     }.also {
+        it.begins = owner::turnBegan
+        it.about = owner::dealsWith
         it.simple = owner::simple
         it.asked = { owner.asked("?") }
         it.passed = owner::passed

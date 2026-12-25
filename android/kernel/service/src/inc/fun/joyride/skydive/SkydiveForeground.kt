@@ -127,10 +127,14 @@ class SkydiveForeground : android.app.Service() {
     /** Whether there is no phone screen to work with, because it is off or locked. A session without a watch ends then, so there it stays false. */
     internal var away = false
         private set
-    /** What [away] was when the user began the sentence that they said last. */
-    // ponytail: one for all sentences. Move it to each of them once they have a class of their own.
+    /** What [away] was when the user began the sentence that Halo deals with now. */
     internal var bornAway = false
         private set
+    // The turns that began with a phone screen. A request can arrive after a newer sentence began, and it names its own turn.
+    private val seenTurns = mutableSetOf<String>()
+    internal fun turnBegan(id: String) { if (!away && id.isNotEmpty()) seenTurns.add(id) }
+    /** What comes next is from these [turns]. One that Halo doesn't know could be from before an unlock. */
+    internal fun dealsWith(turns: List<String>) { if (wrist != null) bornAway = !seenTurns.containsAll(turns) }
     /** Whether anything personal is allowed. A watch without a PIN could be on anyone's wrist. */
     internal val trusted get() = wrist?.secure != false
     private val quiet by lazy { Quiet(SystemClock.uptimeMillis()) }
