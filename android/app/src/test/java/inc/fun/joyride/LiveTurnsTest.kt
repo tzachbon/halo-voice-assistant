@@ -1605,6 +1605,22 @@ class LiveTurnsTest {
         assertEquals(word, LiveTurns.chunks(word).joinToString("").replace(" ", ""))
     }
 
+    @Test fun theVoiceLearnsWhatWasSaidBefore() {
+        assertFalse(LiveCall.body("v=0").getJSONObject("session").has("initial_items"))
+        val said = Said()
+        said.recall(Said.Who.YOU, "What about Rome?", 1_800_000_000_000)
+        said.recall(Said.Who.HALO, "Go in May.", 1_800_000_001_000)
+        val session = LiveCall.body("v=0", said.known).getJSONObject("session")
+        val items = session.getJSONArray("initial_items")
+        assertEquals(listOf("user input_text What about Rome?", "assistant output_text Go in May."), List(items.length(), items::getJSONObject).map {
+            val part = it.getJSONArray("content").getJSONObject(0)
+            "${it.getString("role")} ${part.getString("type")} ${part.getString("text")}"
+        })
+        assertTrue(session.getString("instructions"), "January, " in session.getString("instructions"))
+        repeat(200) { said.recall(Said.Who.YOU, "Line $it", 1_800_000_002_000) }
+        assertEquals(60, said.known.size)
+    }
+
     @Test fun theCallHoldsNoTypeOrInputBlock() {
         val session = LiveCall.body("v=0").getJSONObject("session")
         assertEquals("client", session.getJSONObject("delegation").getString("type"))

@@ -9,6 +9,7 @@ import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.*
 import org.webrtc.PeerConnection.*
@@ -66,8 +67,16 @@ Halo can see the screen and use the phone, but only through the work you hand ov
 After a handover, say so in a few words and go on talking about anything else the user brings up. Never say that it is done before you are told. Never say on your own that you can't see the screen or can't do something on the phone: hand it over. Never guess about the phone.
 Halo itself decides when to ask before it calls, sends or presses Send, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. Never turn a message around: "I'm late" stays "I'm late". After a question, wait for the user, and do not ask it again."""
 
-        fun body(sdp: String): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL).put("instructions", PROMPT)
-            .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")))
+        /** With what was said [before], when it goes on with a talk. */
+        fun body(sdp: String, before: List<Said.Line> = emptyList()): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL)
+            .put("instructions", PROMPT + before.lastOrNull { it.earlier.isNotEmpty() }?.let { "\nThis talk began in an earlier session, and its last words then were said on ${it.earlier}. Go on from there when the user does." }.orEmpty())
+            .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")).apply {
+                if (before.isNotEmpty()) put("initial_items", JSONArray(before.map { line ->
+                    val you = line.who == Said.Who.YOU
+                    JSONObject().put("type", "message").put("role", if (you) "user" else "assistant").put("content", JSONArray().put(JSONObject()
+                        .put("type", if (you) "input_text" else "output_text").put("text", line.text)))
+                }))
+            })
     }
 
     override val steady get() = true
@@ -113,7 +122,9 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         }
     }
 
-    override suspend fun open() {
+    private var before = emptyList<Said.Line>()
+    override suspend fun open(before: List<Said.Line>) {
+        this.before = before
         withContext(worker) {
             initialize(owner.applicationContext)
             val device = JavaAudioDeviceModule.builder(owner.applicationContext).setSamplesReadyCallback(::loud).createAudioDeviceModule()
@@ -197,7 +208,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
             request.setRequestProperty("OpenAI-Alpha", "quicksilver=v2")
             request.setRequestProperty("originator", "halo")
             credentials.authorize(request)
-            request.outputStream.use { it.write(body(sdp).toString().toByteArray()) }
+            request.outputStream.use { it.write(body(sdp, before).toString().toByteArray()) }
             // The answer to a refusal can repeat the request, so only its number is kept.
             if (request.responseCode / 100 != 2) throw Refused(request.responseCode)
             return String(request.inputStream.use { it.readNBytes(131_072) }).also { if (!it.startsWith("v=0")) throw IOException() }

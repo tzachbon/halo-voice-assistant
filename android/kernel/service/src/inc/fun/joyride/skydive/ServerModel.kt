@@ -95,11 +95,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         scope.launch {
             try {
                 check(ax.canCapture)
+                owner.goOn(withContext(Dispatchers.IO) { owner.earlier() })
                 withContext(Dispatchers.IO) {
                     chat = chat(plan, Briefing.collect(owner), Role.PHONE)
                     talkChat = chat(mind, Briefing.collect(owner, workflows = false), Role.TALK)
                 }
-                ears.open()
+                ears.open(owner.said.known)
                 owner.connected()
             } catch (e: Exception) {
                 Log.w("Joyride", "Server setup failed: " + e.javaClass.simpleName)

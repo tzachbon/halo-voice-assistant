@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import kotlin.math.roundToInt
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** A call or message starts only from a current picture. [seen] is the window in its picture, or null without one. */
 internal fun outdated(seen: Long?, now: Long) = seen != now || now < 0
@@ -54,6 +55,9 @@ class SkydiveForeground : android.app.Service() {
         val session = current.asStateFlow()
         val active get() = current.value
         private const val UNREAD = "Halo could not read the whole page, so it can't tell what that Send would do"
+        /** Which talk the session goes on with: its ID, or [NEW]. Without this, the one that was used last. */
+        const val TALK = "talk"
+        const val NEW = 0L
         private const val CONNECT_MS = 15_000L
         private const val LONGEST_MS = 600_000L
         private const val BANNER_MS = 6_500L
@@ -133,7 +137,8 @@ class SkydiveForeground : android.app.Service() {
             if (active === this) spoken.result { utter(Phrases.voiceServerRefused) }
         } }?.also { it.idle = { spoken.idle() } }
         said = Said { muted == true }
-        kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks } }
+        kept = null
+        wanted = intent?.takeIf { it.hasExtra(TALK) }?.getLongExtra(TALK, NEW)
         marked = false
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
@@ -238,7 +243,27 @@ class SkydiveForeground : android.app.Service() {
     internal var marked = false
         private set
     /** Call this for any result that came from outside, such as a web page, before anything else happens with it. It counts until the session ends. */
-    internal fun outside() { marked = true }
+    internal fun outside() {
+        if (!marked) kept?.outside()
+        marked = true
+    }
+    // The talk that the user chose, or null for the one that was used last.
+    private var wanted: Long? = null
+    /** The talk that this session goes on with, or null for a new one. It reads files, so not on the main thread. When that takes too long, a new one begins. */
+    internal fun earlier(): Talks.Kept? {
+        if (!Look(this).keepTalks) return null
+        val talks = Talks.of(this)
+        return runCatching { (wanted?.let(talks::one) ?: talks.last()).get(2, TimeUnit.SECONDS) }.getOrNull()?.takeIf { it.lines.isNotEmpty() }
+    }
+    /** Before anyone can say something. */
+    internal fun goOn(talk: Talks.Kept?) {
+        if (active !== this) return
+        val look = Look(this)
+        val talks = Talks.of(this)
+        marked = talk?.outside == true
+        kept = if (talk == null) talks.keep(said) { look.keepTalks } else talks.goOn(said, talk) { look.keepTalks }
+        Diary.note(if (talk == null) "a new talk" else "goes on with a talk")
+    }
     private val unreported = Unreported(SystemClock::uptimeMillis)
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },

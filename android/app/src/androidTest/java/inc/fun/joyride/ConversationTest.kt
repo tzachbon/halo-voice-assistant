@@ -272,10 +272,11 @@ class ConversationTest {
     /** What is found in old talks, in place of the ones that Halo kept. */
     @Volatile private var oldTalk: String? = null
 
-    private fun start() {
+    /** A new talk, unless it [goesOn] with the last one, as Halo does without being told. */
+    private fun start(goesOn: Boolean = false) {
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
-        context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+        context.startForegroundService(Intent(context, SkydiveForeground::class.java).apply { if (!goesOn) putExtra(SkydiveForeground.TALK, SkydiveForeground.NEW) })
         if (real) return
         waitFor("the session") { SkydiveForeground.active != null }
         waitFor("the greeting") { said.size == 1 && hearing != null }
@@ -5374,10 +5375,33 @@ class ConversationTest {
         assertTrue(Talks.of(context).delete(0).get(10, TimeUnit.SECONDS))
         said.clear()
     }
-    private fun again() {
+    private fun again(goesOn: Boolean = false) {
         closes()
         for (side in listOf(phoneSide, talkSide)) side.asked.clear()
+        start(goesOn)
+    }
+
+    /** Halo closed, and the next session goes on with the same talk: both sides know it, it stays one talk, and what came from the web still counts. */
+    @Test fun liveATalkGoesOnInTheNextSession() {
+        questionsAreTalk()
+        talks("Rome is warm in May.") { put("annotations", JSONArray("""[{"type":"url_citation","url_citation":{"title":"Weather","url":"https://example.com/weather"}}]""")) }
+        user("When should I go to Rome?")
+        knows("Rome is warm in May.")
+        waitFor("the talk on the phone") { kept().singleOrNull()?.lines?.any { it.text == "Rome is warm in May." } == true }
+        again(goesOn = true)
+        assertTrue(SkydiveForeground.active!!.marked)
+        talks("Pack a hat.")
+        user("What should I pack for it?")
+        knows("Pack a hat.")
+        assertTrue(talkSide.asked.last(), "When should I go to Rome?" in talkSide.asked.last() && "Rome is warm in May." in talkSide.asked.last())
+        closes()
+        val talk = kept().single()
+        assertEquals(listOf("When should I go to Rome?", "Rome is warm in May.", "What should I pack for it?", "Pack a hat."),
+            talk.lines.map { it.text }.filter { "Rome" in it || "pack" in it || "hat" in it })
+        // A new one knows nothing of it by itself.
         start()
+        assertFalse(SkydiveForeground.active!!.marked)
+        assertTrue(SkydiveForeground.active!!.said.known.none { "Rome" in it.toString() })
     }
 
     /** The second session finds the first and not itself. From then on it asks before a call, also because the old answer came from a web page. */

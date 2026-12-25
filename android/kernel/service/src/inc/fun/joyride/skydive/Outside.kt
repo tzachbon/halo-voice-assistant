@@ -12,8 +12,8 @@ internal interface Ears : AutoCloseable {
 
     /** True when it hears the user also while Halo works or talks. */
     val steady get() = false
-    /** Runs before the session starts. */
-    suspend fun open() {}
+    /** Runs before the session starts. A voice of its own learns what was said [before]. */
+    suspend fun open(before: List<Said.Line> = emptyList()) {}
     /** Only for one that also talks. See [ServerModel]. */
     fun read(line: String, told: ((Boolean) -> Unit)?) = false
     /** Whether its voice talks now, or is about to. */
