@@ -24,7 +24,8 @@ class BehindTest {
         now = end
     }
 
-    private val spoken: SpokenActions = SpokenActions({ now }, { at, run -> later(at - now, run) }, {}, { line, done -> log.add(line.english); read = done }, { false }, Line("refused", "refused"))
+    private val voice = Unreported { now }
+    private val spoken: SpokenActions = SpokenActions({ now }, { at, run -> later(at - now, run) }, {}, { line, done -> log.add(line.english); read = done }, { false }, Line("refused", "refused"), unknown = { voice.left(it) })
     private val sorter = Sorter({ _, done -> answer = done; {} }, ::later, 5_000, { now }, { round }, { false }, {})
     private val behind = Behind({ spoken.next == "text" }, ::later)
     private var count = 0
@@ -78,6 +79,19 @@ class BehindTest {
         advance(10_000)
         assertEquals(listOf("Texting Dana", "sent", "work: what is on the screen"), log)
         assertFalse(behind.waits)
+    }
+
+    /** The microphone hears a noise on top of that. The text waits for it, the older sentence waits for the text, and both happen. */
+    @Test fun aVoiceThatNobodyReportedHoldsNothingForever() {
+        sort(begins(), "what is on the screen")
+        yes()
+        advance(2_000)
+        answer("PHONE")
+        voice.begins()
+        advance(Unreported.REPORT_MS - 1)
+        assertEquals(listOf("Texting Dana"), log)
+        advance(10_000)
+        assertEquals(listOf("Texting Dana", "sent", "work: what is on the screen"), log)
     }
 
     /** What the user says after the yes counts at once, and then nothing older comes back either. */

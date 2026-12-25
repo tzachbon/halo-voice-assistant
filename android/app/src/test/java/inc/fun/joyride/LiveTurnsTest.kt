@@ -31,8 +31,14 @@ class LiveTurnsTest {
     private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
     private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
         { card }, { pending }, { Consent.closes(it) || Consent.halts(it) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
-        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ }) { idle++ }
-    private fun act(request: Request) { requests.add(request); asking = false; pending = false }
+        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ },
+        { turn -> onCard?.takeIf { turn.question == null || turn.question === shown } }, { reminded++ }) { idle++ }
+    private fun act(request: Request) { requests.add(request); asking = false; pending = false; onCard = null }
+    /** What is a yes to the card on the screen, also when only a tap counts any more. */
+    private var onCard: ((String) -> Boolean)? = null
+    /** The question of that card. */
+    private var shown: Any? = null
+    private var reminded = 0
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
     private var newest = "none"
@@ -892,7 +898,10 @@ class LiveTurnsTest {
     private fun talk(text: String) = turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
     private fun model(event: String) = turns.event(JSONObject("""{"type":"$event","turn":{"role":"assistant","transcript":"so"}}"""))
     private val question = "A text to Dana Levi: I'm late. Should I send it?"
-    private fun ask() = turns.read(question) { told.add(it) }
+    private fun ask() {
+        onCard = { Consent.agrees(it, false, listOf("Dana Levi")) }
+        turns.read(question) { told.add(it) }
+    }
 
     /** Before the user has spoken, the service says only what it is ordered to say. */
     @Test fun halosOwnLinesAreAnOrder() {
@@ -1147,11 +1156,64 @@ class LiveTurnsTest {
     /** "Text her" is a yes to a message, and something new after a question about a call. */
     @Test fun aRequestDuringAnotherQuestionIsOne() {
         turns.read("Should I call Dana Levi?") { told.add(it) }
+        onCard = { Consent.agrees(it, true, listOf("Dana Levi")) }
         model("turn.created")
         talk("Should I call")
         user("text her")
         model("d1", "Text Dana")
         assertEquals(listOf("text her" to "text her"), work)
+    }
+
+    /** The name can be part of it, and it can come after Halo already asked for a tap. The card stays, and nothing starts. */
+    @Test fun anyYesToTheCardIsNoRequest() {
+        val dana = listOf("Dana Levi", "Dana")
+        for ((yes, agrees) in listOf<Pair<String, (String) -> Boolean>>("yes, send it to Dana" to { Consent.agrees(it, false, dana) },
+            "yes, call her" to { Consent.agrees(it, true, dana) }, "press it" to { Consent.presses(it) }, "save it" to { Consent.keeps(it) })) {
+            ask()
+            onCard = agrees
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            user(yes)
+            model("d1", "The user confirmed")
+            assertTrue(yes, work.isEmpty())
+            val before = reminded
+            assertNotNull(onCard)
+            // Nothing is being read any more.
+            user(yes)
+            model("d2", "The user confirmed")
+            assertTrue(yes, work.isEmpty())
+            assertEquals(yes, before + 1, reminded)
+            assertEquals("d2", sent.last().getString("delegation_item_id"))
+        }
+        user("text Robert")
+        model("d3", "Text Robert")
+        assertEquals(listOf("text Robert" to "text Robert"), work)
+    }
+
+    /** The question closed while the user was already answering it. Its card is still there, and their yes doesn't take it away. */
+    @Test fun aYesToAQuestionThatJustClosedKeepsTheCard() {
+        ask()
+        talk(question)
+        fire(1_000)
+        asking = true
+        shown = card
+        begins()
+        asking = false
+        ends("yes")
+        assertTrue(requests.isEmpty())
+        assertNotNull(onCard)
+        assertTrue(holding.isEmpty())
+        // One that began under another card is about that one, so it is no yes to this one.
+        begins()
+        shown = Any()
+        ends("yes")
+        assertTrue(requests.isEmpty())
+        asking = true
+        begins()
+        asking = false
+        model("d1", "yes")
+        ends("yes")
+        assertEquals("yes", requests.single().said)
     }
 
     /** The whole question can arrive as text while the voice still says the message. */

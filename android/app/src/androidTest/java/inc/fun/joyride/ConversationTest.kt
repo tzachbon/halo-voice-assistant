@@ -204,7 +204,8 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { signedIn.add(null); turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::goOn, owner::voiceSaid, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
+                init { signedIn.add(null); turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
+                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<Pair<String, Boolean>>()
                 private fun utter(text: String, question: Boolean) {
@@ -1470,6 +1471,93 @@ class ConversationTest {
         assertTrue(acts.isEmpty())
     }
 
+    /** The microphone hears a voice. The service tells much later that the user talks. */
+    private fun voice() = SkydiveForeground.active!!.run {
+        heard(DoubleArray(5))
+        heard(DoubleArray(5) { 1.0 })
+    }
+
+    @Test fun liveANoThatIsReportedLateStillStopsIt() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        // The text would go out about 2.7 seconds after the line began.
+        SystemClock.sleep(1_500)
+        assertTrue("$acts", acts.isEmpty())
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_400)
+        user("no, wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** A door that slams is no answer. */
+    @Test fun liveANoiseOnlyDelaysAText() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_000)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** An older sentence is still being sorted, and the microphone hears a voice too. The text waits for both, and goes out once. */
+    @Test fun liveAVoiceAndAnOlderSentenceOnlyDelayAText() {
+        liveTextDana()
+        sorts = { SystemClock.sleep(3_000); "PHONE" }
+        next("reply" to """{"text":"Two apps."}""")
+        driver.runOnMainSync {
+            val session = SkydiveForeground.active!!
+            val turn = Turn("older", session.round, false, null, null, null, session.hold()).also { it.handed = true }
+            hearing!!.finished(Request(turn, null, "count the apps"))
+        }
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_000)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        hears("Two apps.")
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertFalse("$said", "Cancelled." in said)
+    }
+
+    @Test fun liveANoThatIsReportedLateTakesAPressBack() {
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        driver.runOnMainSync {
+            begins()
+            ends("yes")
+            voice()
+        }
+        SystemClock.sleep(2_400)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The same for the Send button of WhatsApp. A noise costs time and no second question. */
+    @Test fun liveANoiseOnlyDelaysAWhatsappYes() {
+        whatsapp("Dana Levi") { driver.runOnMainSync(::voice) }
+        next("done" to "{}")
+        SystemClock.sleep(2_000)
+        assertTrue("$pressed", pressed.isEmpty())
+        waitFor("the message to be sent") { pressed.toList() == listOf("Send") }
+        assertNull(card())
+    }
+
     /** It names someone, so it is more than a no, and it still stops the call first. */
     @Test fun liveDontCallHerStopsTheCall() {
         next("call" to """{"who":"Dana"}""")
@@ -1897,6 +1985,26 @@ class ConversationTest {
             hears("Cancelled.")
             startsNew("what is on the screen")
         }
+    }
+
+    /** A button that only the model warned about stays refused for its task. After a stop there is no such task any more. */
+    @Test fun liveAStopForgetsTheRefusedButtons() {
+        page()
+        name("Open", "Senden")
+        SystemClock.sleep(500)
+        val (x, y) = at("Senden")
+        next("tap_critical" to """{"x":$x,"y":$y}""")
+        next("reply" to """{"text":"Which Dana?","next":"wait"}""")
+        user("text Dana I'm late")
+        hears("Which Dana?")
+        assertTrue("$pressed", pressed.isEmpty())
+        user("stop")
+        hears("Cancelled.")
+        next(tap("Senden"))
+        next("done" to "{}")
+        user("show me the next page")
+        waitFor("the press") { pressed.toList() == listOf("Open") }
+        assertFalse(asked.last(), "text Dana" in asked.last())
     }
 
     /** What Halo did at once before the stop is no news for the next request either. */
@@ -3924,6 +4032,11 @@ class ConversationTest {
         hears(Phrases.needsTap.english)
         lasts = 200
         SystemClock.sleep(1_500)
+        // Saying it again starts nothing new either.
+        said.clear()
+        user("yes, send it to Dana")
+        model("d3", "The user confirmed")
+        hears(Phrases.needsTap.english)
         assertTrue(acts.isEmpty())
         assertEquals(1, asked.size)
         shows()

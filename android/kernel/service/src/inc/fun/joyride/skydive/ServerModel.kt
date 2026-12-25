@@ -56,8 +56,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val BLIND = "Halo could not see the screen"
         private const val MOVED = "the page moved or changed after the picture"
         private const val ACTION_MS = 5_000L
-        // Reading a slow page once more takes up to 12 seconds, and the user can still be talking.
-        private const val PRESS_MS = 20_000L
+        // Reading a slow page once more takes up to 12 seconds. Noises can take 10 before that, and sorting what the user said 5.
+        private const val PRESS_MS = 30_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
     }
@@ -888,6 +888,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
+        val due = SystemClock.uptimeMillis()
+        while (method == "click" && owner.unsure(due)) delay(100)
+        params.put("due", due)
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         // Before the last look, so that one stays right before the touch.
