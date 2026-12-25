@@ -18,6 +18,9 @@ internal class Errand {
         private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen")
         // These say themselves whether they worked, so no picture has to show it.
         private val SURE = QuickActions.NAMES + "calendar_read"
+        // What a part calls the thing that such a tool does. Without one of these words, the model decides which part it was.
+        private val CALLED = mapOf("set_timer" to listOf("timer", "timers", "טיימר"), "set_alarm" to listOf("alarm", "wake", "מעורר"),
+            "flashlight" to listOf("flashlight", "torch", "פנס"), "volume" to listOf("volume", "ווליום"))
         // What can stand beside a name in a part that is only a text to that person.
         private val TEXTING = Obstacle.messaging + setOf("a", "the", "to")
         /** Whether the task can go on without a picture after [tools], because what they did needs no screen. */
@@ -89,6 +92,7 @@ internal class Errand {
         whom = ""
         proven = false
         sure = 0
+        saved = 0
         found = 0
         held = 0
         revised = false
@@ -139,6 +143,8 @@ internal class Errand {
     private var proven = false
     // How many actions said themselves that they worked. Each shows that one part is done.
     private var sure = 0
+    // The same for a note, a setting and an event. Such a part can name someone whose text failed.
+    private var saved = 0
     // The same for what was only read, such as the calendar.
     private var found = 0
     // That from before the last action on the screen. It counts again once a picture shows that this one worked.
@@ -153,11 +159,14 @@ internal class Errand {
     private val ran = mutableListOf<String>()
     private var contact = ""
     private var whom = ""
-    // Who got a text that no part was marked for yet, and whose text Android did not send. Only for people that a part names.
+    // What a tool did for a part that names it, such as "timer", until that part is marked.
+    // Also who got a text that no part was marked for yet, and whose text Android did not send. Only for people that a part names.
     private val sent = mutableListOf<String>()
     private val unsent = mutableSetOf<String>()
     /** Whether [part] is about [who]. "לדנה" is "to דנה". */
     private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
+    /** Whether [part] can be a text or a call. */
+    private fun reaches(part: Part) = Names.words(part.text).any { it in Obstacle.messaging || Critical.of(it) }
     /** The only part that is left, when it is surely a text to [who] and to nobody else. */
     private fun last(who: String) = left.singleOrNull()?.takeIf { part -> names(part, who) &&
         Names.words(part.text).all { it in TEXTING || it in Names.words(who) || it.removePrefix("ל") in Names.words(who) } }
@@ -178,8 +187,9 @@ internal class Errand {
         when (state) {
             "done" -> {
                 val mine = sent.filter { names(part, it) }.distinct()
-                if (unsent.any { it !in mine && names(part, it) }) return "that call or message did not go out, and what else worked does not count for it"
-                if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (found > 0) found-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
+                val lacks = unsent.any { it !in mine && names(part, it) }
+                if (lacks && (saved == 0 || reaches(part))) return "that call or message did not go out, and what else worked does not count for it"
+                if (lacks) saved-- else if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (saved > 0) saved-- else if (found > 0) found-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
                 part.state = State.DONE
             }
             "failed" -> part.state = State.FAILED
@@ -211,7 +221,7 @@ internal class Errand {
     }
 
     /** Something that needs no picture worked, such as a saved note. It shows that one part is done. */
-    fun proved() { sure++ }
+    fun proved() { saved++ }
 
     /** An action was interrupted, so nobody knows whether it worked. */
     fun lost() { proven = false }
@@ -253,7 +263,7 @@ internal class Errand {
         ran.add(what)
         return { ok ->
             // The model marks the part, because only it knows which one this was.
-            if (mine == task) { if (ok) sure++ else ran.remove(what) }
+            if (mine == task) { if (ok) saved++ else ran.remove(what) }
         }
     }
 
@@ -301,7 +311,10 @@ internal class Errand {
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
             counted -> acted = true
-            call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) { if (call.name == "calendar_read") found++ else sure++ }
+            call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) {
+                val thing = CALLED[call.name]?.firstOrNull { word -> left.count { names(it, word) } > sent.count(word::equals) }
+                if (thing != null) sent.add(thing) else if (call.name == "calendar_read") found++ else sure++
+            }
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true
             call.name == "read_screen" -> read = true
