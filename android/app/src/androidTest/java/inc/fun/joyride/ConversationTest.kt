@@ -635,29 +635,26 @@ class ConversationTest {
     /** The picture came with only a part of the page's text. That is no change, so Halo still asks. */
     @Test fun aPageThatWasReadInPartGetsTheQuestion() {
         page()
-        var slow = 0
+        lateinit var many: View
         driver.runOnMainSync {
-            page.all().filterIsInstance<EditText>().single().apply {
-                accessibilityDelegate = object : View.AccessibilityDelegate() {
-                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                        super.onInitializeAccessibilityNodeInfo(host, info)
-                        if (asked.isEmpty()) { slow++; SystemClock.sleep(3_200) }
-                    }
-                }
-                setText("Nine minutes late")
-            }
+            // More than Halo reads, in one row of pixels, so the page looks the same without them.
+            many = android.widget.FrameLayout(page.context).apply { addView(LinearLayout(context).apply { repeat(850) { addView(android.widget.TextView(context).apply { text = "Line" }) } }) }
+            page.addView(many, LinearLayout.LayoutParams(400, 1))
         }
-        next(tap("Send"))
+        SystemClock.sleep(1_000)
+        val send = tap("Send")
+        answers.add {
+            driver.runOnMainSync { page.removeView(many) }
+            SystemClock.sleep(500)
+            answer(send)
+        }
         say("send it")
-        waitFor("the first request") { asked.isNotEmpty() }
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
-        assertTrue(slow > 0)
         // Not a second try with a new picture.
         assertEquals(1, asked.size)
-        // The page itself was cut for the picture, and not only slow.
         val log = File(context.getExternalFilesDir(null), "halo-log.txt").readLines()
-        assertTrue(log.takeLast(60).joinToString("\n"), log.drop(log.indexOfLast { " session " in it }).any { "read in part for the picture" in it })
-        assertTrue("$said", said.any { "Nine minutes late" in it && "Should I send it?" in it })
+        assertTrue(log.takeLast(40).joinToString("\n"), log.drop(log.indexOfLast { " session " in it }).any { "read in part for the picture" in it })
+        assertTrue("$said", said.any { "Ten minutes late" in it && "Should I send it?" in it })
         assertTrue("$pressed", pressed.isEmpty())
     }
 
