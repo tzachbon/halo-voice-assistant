@@ -5,7 +5,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 ## 0.13.4
 
 - Safer: Halo finds buttons and fields that an app puts as classic Android views into a page made with Jetpack Compose, such as Google's pay button. Before, only the model could notice them.
-- Safer: when an app doesn't say which of two overlapping buttons is on top, as with Flutter, Halo leaves Send to you. A web page below Send no longer does that.
+- Safer: when an app doesn't say which of two overlapping buttons is on top, as with Flutter, Halo leaves Send to you.
 - Safer: Halo presses Send only when no other button can lie on top of it, whatever that button is called.
 - Safer: a message with a line or field without words needs a tap, such as a mail with only “?” below its subject.
 - Safer: when ChatGPT's voice changes “Texting Dana” and talks for long, you still have 2.5 seconds to cancel after its last word.

@@ -117,32 +117,40 @@ class SkydiveWindows : AccessibilityService() {
     } == true
 
     /**
-     * Goes through a window from the top of its tree. [visit] says whether to look inside. False when there was more than fits in the
-     * limits, and with [strict] also when an app did not hand over a part of it.
+     * A [node] with what is around it, and its [place] in there. Jetpack Compose says that the box around every Android view in it can't be
+     * seen, such as the one around Google's pay button. It also doesn't cut off what stands in there, so a message that is half scrolled away
+     * would begin above the title. So a part in such a box ends where the visible part around it does.
      */
-    private fun walk(root: AccessibilityNodeInfo?, end: Long, strict: Boolean = false, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
-        val open = ArrayDeque(listOfNotNull(root))
+    private class Spot(val node: AccessibilityNodeInfo, val inside: Spot?, val place: Int = 0) {
+        val seen = node.isVisibleToUser
+        private val boxed: Boolean = inside != null && (inside.boxed || !inside.seen)
+        val at = Rect().also(node::getBoundsInScreen)
+        /** Whether nothing of it is on the screen, and nothing in it either. */
+        val gone = inside != null && (boxed || !seen) && (!at.intersect(inside.at) || at.isEmpty)
+    }
+
+    /**
+     * Goes through a window from the top of its tree. False when there was more than fits in the limits, and with [strict] also when an app
+     * did not hand over a part of it.
+     */
+    private fun walk(root: AccessibilityNodeInfo?, end: Long, strict: Boolean = false, visit: (Spot) -> Unit): Boolean {
+        val open = ArrayDeque(listOfNotNull(root?.let { Spot(it, null) }))
         if (strict && root == null) return false
         var left = NODES
         while (open.isNotEmpty()) {
             if (left-- == 0) return false
-            val node = open.removeFirst()
-            if (visit(node)) for (i in 0 until node.childCount) {
-                val child = node.getChild(i)
+            val spot = open.removeFirst()
+            if (spot.gone) continue
+            if (spot.seen) visit(spot)
+            for (i in 0 until spot.node.childCount) {
+                val child = spot.node.getChild(i)
                 // An app that hangs hands over nothing, after seconds.
                 if (SystemClock.uptimeMillis() > end) return false
-                if (child != null) open.add(child) else if (strict) return false
+                if (child != null) open.add(Spot(child, spot, i)) else if (strict) return false
             }
         }
         return SystemClock.uptimeMillis() <= end
     }
-
-    /**
-     * Whether something on the screen can be inside a [node] that says it can't be seen. Jetpack Compose says so about the box around every
-     * Android view in it, such as Google's pay button.
-     */
-    private fun holds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
-        .intersect(getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds)
 
     // What the parts of a Jetpack Compose page offer.
     private val COMPOSE = "androidx.compose.ui.semantics.id"
@@ -163,20 +171,18 @@ class SkydiveWindows : AccessibilityService() {
         var heading: Pair<Int, String>? = null
         // An emoji can be the whole name, and what stands below it then only says "online".
         var sign: Pair<Int, String>? = null
-        val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
-            node.isVisibleToUser.let { seen ->
-                val text = node.text?.toString()?.trim().orEmpty()
-                // The address of a browser says where this goes, and nobody wrote it.
-                val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
-                if (seen && node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
-                // A back button drawn as a letter or a sign, such as "‹" or "←", is no title.
-                else if (seen && LiveTurns.titles(text)) {
-                    // A pinned message or someone in a group stands below the title.
-                    val top = Rect().also(node::getBoundsInScreen).top
-                    if (Names.words(text).isEmpty()) { if (top <= height && top < (sign?.first ?: Int.MAX_VALUE)) sign = top to text }
-                    else if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
-                }
-                seen || holds(node)
+        val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { spot ->
+            val node = spot.node
+            val text = node.text?.toString()?.trim().orEmpty()
+            // The address of a browser says where this goes, and nobody wrote it.
+            val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
+            if (node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
+            // A back button drawn as a letter or a sign, such as "‹" or "←", is no title.
+            else if (LiveTurns.titles(text)) {
+                // A pinned message or someone in a group stands below the title.
+                val top = spot.at.top
+                if (Names.words(text).isEmpty()) { if (top <= height && top < (sign?.first ?: Int.MAX_VALUE)) sign = top to text }
+                else if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
             }
         }
         // With the emoji in it, the question needs a tap, because nobody hears which of the two is the name.
@@ -208,15 +214,12 @@ class SkydiveWindows : AccessibilityService() {
     internal fun texts(end: Long = SystemClock.uptimeMillis() + READ_MS): List<Texts> {
         return windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }.map { window ->
             val found = mutableListOf<Pair<Rect, String>>()
-            val all = walk(window.root, end) { node ->
-                node.isVisibleToUser.let { seen ->
-                    // What is ticked or chosen is part of a row as well. Another tap would undo it.
-                    @Suppress("DEPRECATION")
-                    val state = if (node.isCheckable) if (node.isChecked) "\u2611" else "\u2610" else if (node.isSelected) "\u25c9" else null
-                    if (seen) (listOfNotNull(node.text, node.contentDescription).filter { !node.isPassword } + listOfNotNull(state))
-                        .mapTo(found) { text -> Rect().also(node::getBoundsInScreen) to text.toString() }
-                    seen || holds(node)
-                }
+            val all = walk(window.root, end) { spot ->
+                val node = spot.node
+                // What is ticked or chosen is part of a row as well. Another tap would undo it.
+                @Suppress("DEPRECATION")
+                val state = if (node.isCheckable) if (node.isChecked) "\u2611" else "\u2610" else if (node.isSelected) "\u25c9" else null
+                (listOfNotNull(node.text, node.contentDescription).filter { !node.isPassword } + listOfNotNull(state)).mapTo(found) { spot.at to it.toString() }
             }
             Texts(window.id, Rect().also(window::getBoundsInScreen), found, cut = !all)
         }
@@ -236,11 +239,10 @@ class SkydiveWindows : AccessibilityService() {
             if (!sends || x < at.right - at.width() / 5 || y < at.bottom - at.height() * 45 / 100) return null
             return Button("Send", Rect(at.right - at.width() / 5, at.bottom - at.height() * 45 / 100, at.right, at.bottom))
         }
-        class Spot(val node: AccessibilityNodeInfo, val inside: Spot?, val place: Int = 0)
         val pressable = mutableListOf<Spot>()
         var found: Spot? = null
         var size = Long.MAX_VALUE
-        var labelled: AccessibilityNodeInfo? = null
+        var labelled: Spot? = null
         val root = window.root
         val app = root?.packageName?.toString()
         val open = ArrayDeque(listOfNotNull(root?.let { Spot(it, null) }))
@@ -249,13 +251,11 @@ class SkydiveWindows : AccessibilityService() {
         while (open.isNotEmpty()) {
             val spot = open.removeLast()
             val node = spot.node
-            node.getBoundsInScreen(at)
-            if (!at.contains(x, y)) continue
-            val area = at.width().toLong() * at.height()
-            val seen = node.isVisibleToUser
-            if (seen && node.isClickable) pressable.add(spot)
-            if (seen && node.isClickable && area <= size) { found = spot; size = area }
-            if (seen && (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank())) labelled = node
+            if (spot.gone || !spot.at.contains(x, y)) continue
+            val area = spot.at.width().toLong() * spot.at.height()
+            if (spot.seen && node.isClickable) pressable.add(spot)
+            if (spot.seen && node.isClickable && area <= size) { found = spot; size = area }
+            if (spot.seen && (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank())) labelled = spot
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { open.add(Spot(it, spot, i)) }
                 if (SystemClock.uptimeMillis() > end) return unknown
@@ -272,7 +272,7 @@ class SkydiveWindows : AccessibilityService() {
             val (texts, shown) = label(other.node, end) ?: return unknown
             // "Reply" sends too when something is written.
             if (!Critical.users(texts, app) && !Critical.writes(texts.joinToString(" "))) continue
-            critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))
+            critical.add(Button(texts.joinToString(" "), other.at, window.id, texts = texts, shown = shown, app = app))
             if (other !== found) beside = true
         }
         // Nor Reply before Send. An empty field makes Reply harmless, and Send can still send a picture.
@@ -287,11 +287,10 @@ class SkydiveWindows : AccessibilityService() {
             return over == 0 || under == 0 || over >= under
         }
         val sole = pressable.none { it !in around && !it.node.isEditable && covers(it) }
-        val button = found?.node ?: labelled ?: return null
-        if (button.isEditable) return null
-        button.getBoundsInScreen(at)
-        val (texts, shown) = label(button, end) ?: return unknown
-        return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app, sole = sole)
+        val button = found ?: labelled ?: return null
+        if (button.node.isEditable) return null
+        val (texts, shown) = label(button.node, end) ?: return unknown
+        return Button(texts.joinToString(" "), button.at, window.id, texts = texts, shown = shown, app = app, sole = sole)
     }
 
     /** The texts of a button, and whether the user can see or hear them. Null when the app did not say it in time. */

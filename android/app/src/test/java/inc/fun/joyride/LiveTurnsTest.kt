@@ -504,9 +504,28 @@ class LiveTurnsTest {
         talk(" that you are late.")
         assertEquals(listOf(false, false, false), told)
         model("turn.done")
-        val all = told.size
+        // The real one can still come.
+        model("turn.created")
+        talk("Texting Dana")
+        assertTrue(told.last())
+    }
+
+    /** The voice can take longer than Halo waits to begin with it. */
+    @Test fun newsThatBeginsLateIsStillHeard() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("One moment.")
+        model("turn.done")
+        fire(3_000)
+        assertEquals(listOf(false), told)
+        model("turn.created")
+        talk("Texting")
+        talk(" Dana")
+        // The time to cancel begins again with the sentence and with each word of it.
+        assertEquals(listOf(false, false, false, true), told)
+        model("turn.done")
+        model("turn.created")
         talk("Anything else?")
-        assertEquals(all, told.size)
+        assertEquals(4, told.size)
     }
 
     /** The line was over, and then the voice went on. Every further word counts, because the time to cancel begins after the last one. */
@@ -520,6 +539,7 @@ class LiveTurnsTest {
         assertEquals(listOf(true, false, false), told)
         model("turn.done")
         val all = told.size
+        model("turn.created")
         talk("Anything else?")
         assertEquals(all, told.size)
     }
@@ -542,6 +562,16 @@ class LiveTurnsTest {
         model("turn.done")
         talk(" that you are late.")
         assertEquals(listOf(true, false), told)
+        // Also when the end came a while after them.
+        told.clear()
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        model("turn.done")
+        assertEquals(listOf(true), told.take(1))
+        val all = told.size
+        talk(" that you are late.")
+        assertEquals(all + 1, told.size)
     }
 
     /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */

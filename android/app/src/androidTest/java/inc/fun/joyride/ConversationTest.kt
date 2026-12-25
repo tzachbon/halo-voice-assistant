@@ -782,6 +782,30 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** Jetpack Compose doesn't cut off an Android view that is half scrolled out of a list, so its text would begin above the title. */
+    @Test fun aMessageThatIsHalfScrolledAwayIsNoName() {
+        page()
+        driver.runOnMainSync {
+            page.setPadding(40, 100, 200, 0)
+            page.addView(android.widget.TextView(page.context).apply { text = "Dana Levi"; textSize = 10f }, 0)
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                tells { }
+                addView(android.widget.FrameLayout(context).apply {
+                    tells { it.isVisibleToUser = false; it.setBoundsInScreen(Rect(0, 0, 600, 400)) }
+                    addView(android.widget.TextView(context).apply { text = "See you at the station"; tells { it.setBoundsInScreen(Rect(0, 0, 600, 400)) } })
+                })
+            }, 1)
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Dana Levi: Ten minutes late. Should I send it?" in it })
+        say("no")
+        hears("Cancelled.")
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** Android also knows currencies that nobody uses any more. The Java on a computer doesn't, so this needs a device. */
     @Test fun oldCurrenciesAreWords() {
         for (text in listOf("brb", "plz", "Bad", "MVP")) assertFalse(text, Critical.money(text))

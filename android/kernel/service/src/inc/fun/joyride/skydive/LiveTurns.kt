@@ -175,7 +175,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // Changes when the user or the voice model begins or ends a sentence.
         var turn = 0
         val covered get() = covers(line, said)
-        // Whether the user has heard who gets what, so a yes already counts.
+        // Whether the user has heard who gets what, so a yes already counts, or all of the news.
         var open = false
         // Set once that much arrived as text. The voice can still be saying the end of the message then.
         var soon: Any? = null
@@ -221,6 +221,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun finish(mine: Reading, ok: Boolean) {
         if (reading !== mine) return
         reading = null
+        if (ok) mine.open = true
         if (!mine.cut) mine.told(ok)
         // News in other words can go on for longer than Halo waits, and the time to cancel begins after its last one.
         if ((ok || !mine.question) && !mine.cut && reading == null) last = mine
@@ -229,16 +230,18 @@ internal class LiveTurns(private val asking: () -> Boolean,
     }
 
     private fun heardModel(kind: String, text: String) {
-        // What the voice says in its next sentence is not about the news before it.
-        if (kind == "turn.created" && reading == null && last?.question == false) last = null
+        // The voice's next sentence is not about news that the user already heard. It can be the news, when the voice took long to begin.
+        if (kind == "turn.created" && reading == null) last?.takeIf { !it.question }?.let {
+            if (it.open) last = null else it.said = ""
+            return
+        }
         val mine = reading ?: return last?.let {
             it.said += text
             val holds = it.holds(kind != "text")
             // A question is closed now. News can go on, and the time to cancel it begins after its last word, also after a harmless "now".
             if (it.question && !holds) last = null
+            if (holds) it.open = true
             if (!holds || !it.question && Names.words(text).isNotEmpty()) it.told(holds)
-            // Only a question stays open after its sentence.
-            if (kind == "turn.done" && last === it && !it.question) last = null
         } ?: Unit
         if (kind == "text") {
             mine.said += text
