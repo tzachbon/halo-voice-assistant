@@ -676,6 +676,8 @@ class ConversationTest {
         hears("All of them are in.")
         settled()
         assertEquals("$asked", 1, asked.size)
+        // The end of the sentence must not take the place of the whole request.
+        for (part in listOf("Copy the oven times from the recipes", "do not take the soup")) assertTrue("$part in ${asked.last()}", part in asked.last())
     }
 
     /** A tap on a field moves the focus into it. That is what the tap was for, so the text can follow. */
