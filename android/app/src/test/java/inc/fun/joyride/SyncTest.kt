@@ -15,6 +15,8 @@ class SyncTest {
     /** Enough of Firestore for one document. [between] runs once, after a read and before the write. */
     private class Store(var saved: Synced? = null) {
         var time = 1
+        /** The mark that a deletion leaves. The rules let nobody replace or remove it. */
+        var marked = false
         var between: () -> Unit = {}
         /** Firebase gives a deleted user no new login. */
         var exists = true
@@ -23,13 +25,15 @@ class SyncTest {
         fun put(copy: Synced?) { saved = copy; time++ }
         fun post(path: String, body: JSONObject): Pair<Int, String> {
             bodies += body.toString()
+            if (path == ":batchGet" && marked) return 200 to """[{"found":{"fields":{"deleted":{"booleanValue":true}},"updateTime":"t$time"}}]"""
             if (path == ":batchGet") return 200 to JSONArray().put(saved?.let { JSONObject().put("found", JSONObject().put("fields", it.fields()).put("updateTime", "t$time")) }
                 ?: JSONObject().put("missing", "x")).toString()
             between().also { between = {} }
             val write = body.getJSONArray("writes").getJSONObject(0)
             if (write.has("delete")) return (200 to "{}").also { put(null) }
+            if (write.getJSONObject("update").getJSONObject("fields").has("deleted")) return (200 to "{}").also { put(null); marked = true }
             val wanted = write.getJSONObject("currentDocument")
-            if (if (saved == null) wanted.optBoolean("exists", true) else wanted.optString("updateTime") != "t$time")
+            if (if (saved == null && !marked) wanted.optBoolean("exists", true) else wanted.optString("updateTime") != "t$time")
                 return 400 to """{"error":{"status":"FAILED_PRECONDITION"}}"""
             put(Synced.read(write.getJSONObject("update").getJSONObject("fields")))
             return 200 to "{}"
@@ -115,6 +119,14 @@ class SyncTest {
         assertNull(store.saved)
     }
 
+    /** This phone was told that the user exists, and then the user was deleted on another one before the first upload arrived. */
+    @Test fun aLateFirstUploadDoesNotBringADeletedUserBack() {
+        val store = Store()
+        store.between = { store.between = {}; store.cloud.delete(); store.exists = false }
+        assertEquals(Outcome.GONE, store.cloud.sync(null, copy("Sam", "note")).outcome)
+        assertNull(store.saved)
+    }
+
     @Test fun aNewLoginIsAskedForOnlyToStart() {
         val store = Store()
         store.cloud.sync(null, copy("Sam"))
@@ -164,6 +176,7 @@ class SyncTest {
         cloud.delete()
         cloud.delete()
         assertEquals(Outcome.GONE, cloud.sync(first, first).outcome)
+        assertEquals("Also a phone that just logged in with a login that still counts", Outcome.GONE, cloud.sync(null, first).outcome)
     }
 
     /** A phone that is logged in. Firebase ends that login by itself, just before it says that it can't be renewed. */
