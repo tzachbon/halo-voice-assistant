@@ -14,7 +14,7 @@ class BarrierTest {
     private val barrier = Barrier({ time }, { ms, run -> waiting.add(time + ms to run) }, { asked.add(it) }) { talking }
 
     private fun pass() = barrier.pass({ wanted }) { results.add(it) }
-    private fun wait(ms: Long) {
+    private fun pause(ms: Long) {
         val end = time + ms
         while (true) {
             val next = waiting.filter { it.first <= end }.minByOrNull { it.first } ?: break
@@ -27,18 +27,18 @@ class BarrierTest {
 
     @Test fun nothingGoesOutBeforeTheWatchAnswers() {
         pass()
-        wait(2_999)
+        pause(2_999)
         assertEquals(emptyList<Boolean>(), results)
         barrier.answered(asked.single(), secure = true)
         assertEquals(listOf(true), results)
         // The time that ran for the answer changes nothing afterwards.
-        wait(60_000)
+        pause(60_000)
         assertEquals(listOf(true), results)
     }
 
     @Test fun withoutAnAnswerNothingGoesOut() {
         pass()
-        wait(3_000)
+        pause(3_000)
         assertEquals(listOf(false), results)
         barrier.answered(asked.single(), secure = true)
         assertEquals(listOf(false), results)
@@ -56,10 +56,10 @@ class BarrierTest {
         pass()
         talking = true
         barrier.answered(asked.single(), secure = true)
-        wait(5_000)
+        pause(5_000)
         assertEquals(emptyList<Boolean>(), results)
         talking = false
-        wait(100)
+        pause(100)
         // An answer from before those words says nothing about them.
         barrier.answered(asked.first(), secure = true)
         assertEquals(emptyList<Boolean>(), results)
@@ -76,7 +76,7 @@ class BarrierTest {
     @Test fun nobodyWaitsForever() {
         talking = true
         pass()
-        wait(20_100)
+        pause(20_100)
         assertEquals(listOf(false), results)
         assertEquals(emptyList<Int>(), asked)
     }
