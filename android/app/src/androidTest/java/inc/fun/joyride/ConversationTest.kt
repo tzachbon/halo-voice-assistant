@@ -59,6 +59,8 @@ class ConversationTest {
     private val said = CopyOnWriteArrayList<String>()
     private val phoneSaid = CopyOnWriteArrayList<String>()
     private val acts = CopyOnWriteArrayList<String>()
+    /** What ChatGPT's voice was told in silence. */
+    private val notes = CopyOnWriteArrayList<String>()
     /** What reached the server. */
     private val asked = CopyOnWriteArrayList<String>()
     /** What the model learned about its last actions. */
@@ -148,7 +150,8 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
+                    owner::yesToCard, owner::remind, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") }; it.observes = owner::observes; it.update = owner::update } }
+                override fun note(text: String) { notes.add(text) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -1045,6 +1048,129 @@ class ConversationTest {
         hears("All of them are in.")
         // The "no" in it reaches Halo at once, so these are the user's own words and not those of the voice model.
         for (text in asked.drop(1)) for (part in listOf("Copy the oven times from the recipes", "no soup, only the cakes")) assertTrue("$part in $text", part in text)
+        assertFalse("$said", "The old answer." in said)
+    }
+
+    /** The user corrects a long task after its first part, asks how far it is while Halo waits, and goes on. The voice always knows the state. */
+    @Test fun liveALongTaskOutlastsACorrectionAndAStatusQuestion() {
+        next("plan" to """{"parts":["the Pelican cake","the bread","the soup"]}""", "open_app" to """{"name":"Clock"}""")
+        next("mark" to """{"part":1,"state":"done"}""", "reply" to """{"text":"Which bread?","next":"wait"}""")
+        user("copy three recipes")
+        model("d1", "Copy three recipes")
+        hears("Which bread?")
+        waitFor("the state") { notes.lastOrNull()?.let { "1 of 3 parts are done" in it && "waits for the user's answer" in it } == true }
+        user("How far are you?")
+        model("d2", "Finish the task and tell the user")
+        settled()
+        assertEquals("$asked", 2, asked.size)
+        next("mark" to """{"part":3,"state":"dropped"}""", "plan" to """{"parts":["the rolls"]}""", "go_home" to "{}")
+        next("mark" to """{"part":2,"state":"done"}""", "done" to "{}")
+        next("mark" to """{"part":4,"state":"failed"}""", "reply" to """{"text":"I found no rolls.","next":"done"}""")
+        user("the white one, and rolls, no soup")
+        model("d3", "The white one, and rolls without soup")
+        hears("I found no rolls.")
+        for (part in listOf("copy three recipes", "1. the Pelican cake (done)", "2. the bread (now)", "3. the soup (left)")) assertTrue("$part in ${asked[2]}", part in asked[2])
+        for (part in listOf("3. the soup (dropped)", "4. the rolls (left)")) assertTrue("$part in ${asked[3]}", part in asked[3])
+        // Done was refused while the rolls were still open.
+        assertEquals("$asked", 5, asked.size)
+        waitFor("the end of the task") { "No task is going on" in notes.last() }
+        assertTrue("$notes", notes.none { "Pelican" in it || "bread" in it })
+    }
+
+    /** The question comes while the model still thinks. That request goes on, and it is not asked again. */
+    @Test fun liveAStatusQuestionRestartsNothing() {
+        answers.add {
+            SystemClock.sleep(3_000)
+            answer("reply" to """{"text":"All of them are in.","next":"done"}""")
+        }
+        user("copy the oven times")
+        model("d1", "Copy the oven times")
+        waitFor("the first request") { asked.size == 1 }
+        user("Are you done yet?")
+        model("d2", "Are you done yet?")
+        hears("All of them are in.")
+        settled()
+        assertEquals("$asked", 1, asked.size)
+    }
+
+    /** It is no answer to the card. After it only a tap counts. */
+    @Test fun liveAStatusQuestionLeavesTheCard() {
+        liveTextDana()
+        hears(question)
+        user("How far are you?")
+        hears(Phrases.needsTap.english)
+        settled()
+        shows()
+        user("yes")
+        settled()
+        assertTrue("$acts $said", acts.isEmpty() && "Cancelled." !in said)
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** With the phone's own speech recognition, Halo says it itself. */
+    @Test fun aStatusQuestionEndsNoTask() {
+        next("reply" to """{"text":"Which cook book is it?","next":"wait"}""")
+        say("copy the oven times")
+        hears("Which cook book is it?")
+        say("What are you doing?")
+        hears(Phrases.progress(working = false, waiting = true, done = 0, all = 0).english)
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        say("the red one")
+        hears("All of them are in.")
+        for (part in listOf("copy the oven times", "Which cook book is it?", "the red one")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
+    /** The end comes together with the last action, so the model first has to see what that did. */
+    @Test fun aCorrectedTaskIsComparedOnceBeforeItEnds() {
+        next("reply" to """{"text":"Which cook book is it?","next":"wait"}""")
+        say("copy the oven times")
+        hears("Which cook book is it?")
+        next("open_app" to """{"name":"Clock"}""", "reply" to """{"text":"Too early.","next":"done"}""")
+        next("go_home" to "{}", "reply" to """{"text":"All of them are in.","next":"done"}""")
+        say("the red one, without the soup")
+        hears("All of them are in.")
+        settled()
+        assertEquals("$asked", 3, asked.size)
+        for (part in listOf("copy the oven times", "the red one, without the soup")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        assertFalse("$said", "Too early." in said)
+    }
+
+    /** The text goes out, and Halo goes on with the rest by itself. */
+    @Test fun theRestGoesOnAfterAText() {
+        next("plan" to """{"parts":["text Dana","open the notes"]}""", "sms" to """{"who":"Dana","message":"I'm late"}""")
+        next("mark" to """{"part":1,"state":"done"}""", "mark" to """{"part":2,"state":"failed"}""", "reply" to """{"text":"There are no notes.","next":"done"}""")
+        say("text Dana I'm late and then open the notes")
+        hears(question)
+        say("yes")
+        hears("There are no notes.")
+        assertTrue(asked.last(), "sms to Dana was handed to Android" in asked.last())
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** A stop is no success, and nothing of the task comes back. */
+    @Test fun liveAStopIsNotFinished() {
+        next("reply" to """{"text":"Which cook book is it?","next":"wait"}""")
+        user("copy the oven times")
+        model("d1", "Copy the oven times")
+        hears("Which cook book is it?")
+        answers.add {
+            SystemClock.sleep(2_000)
+            answer("reply" to """{"text":"The old answer."}""")
+        }
+        user("the red one")
+        model("d2", "The red one")
+        waitFor("the second request") { asked.size == 2 }
+        user("stop")
+        hears(Phrases.stopped.english)
+        waitFor("the state") { "was stopped before it was finished" in notes.last() }
+        next("reply" to """{"text":"It is ten.","next":"done"}""")
+        user("what time is it")
+        model("d3", "Tell the time")
+        hears("It is ten.")
+        assertFalse(asked.last(), "oven times" in asked.last())
         assertFalse("$said", "The old answer." in said)
     }
 

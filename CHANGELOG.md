@@ -6,7 +6,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 - New: Halo can do longer tasks over several apps. It reads exact text and links from the page, keeps what it needs and types it in the other app.
 - New: when something is in the way, Halo goes back or takes another way by itself. It talks to you only after several ways failed. Before, it stopped at the first button that it may not press. Paying, posting, deleting, booking and calling stay yours, and Halo looks for no second way to do them.
-- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task.
+- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task. Halo now keeps a list of the parts of a long task, and a correction changes only the part it is about.
+- New: ask “How far are you?” or “What's done?” at any time. Halo tells you and goes on with its work. The question answers no card and stops nothing.
+- Fixed: ChatGPT's voice could say that it doesn't know what you mean while Halo was working. It now hears how far the task is. It doesn't get the names of the parts or anything from your screen.
+- Fixed: when you said several things quickly one after the other, a new request could begin before the old one had stopped.
 - Fixed: Halo could drop the first part of what you said when the sentence had a "no" or "not" in it.
 - Fixed: Halo couldn't type right after it tapped a field.
 

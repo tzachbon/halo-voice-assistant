@@ -166,6 +166,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
     var simple: (String) -> Boolean = { false }
     /** The voice model asked the user something in its own words, so what comes next can be the answer. */
     var asked: () -> Unit = {}
+    /** Whether some words of the user only ask how far Halo is with something. */
+    var observes: (String) -> Boolean = { false }
+    /** How far that is. */
+    var update: () -> String = { "" }
+    // Turns that only asked this. The voice model can answer it from the last update, or hand it over, also much later.
+    private val looks = mutableSetOf<String>()
     // Whether [waiting] is a request that waits for the end of its sentence. It usually arrives a second before that, and the user can go on with "and tell me the time".
     private var early = false
     private var talking = false
@@ -310,6 +316,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 handled = false
                 working.remove("")
                 ended.remove("")
+                looks.remove("")
                 greeted = true
                 // Without an ID, it stands only for the last turn.
                 dealt.remove("")
@@ -332,6 +339,14 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     val id = it.optString("id").ifEmpty { turn }
                     val text = it.optString("transcript").trim()
                     ended.add(id)
+                    // Before anything else, because these words answer nothing, stop nothing and begin nothing.
+                    if (observes(text)) {
+                        if (id == turn) talking = false
+                        observed(id)
+                        if (id == turn) talks(false)
+                        return
+                    }
+                    looks.remove(id)
                     // A newer sentence has begun, and can be over too, so nobody knows what this one was about. It is never a yes, and it can be a no.
                     if (id != turn && (pending() || asking() || card() != null)) {
                         dealt.add(id)
@@ -358,6 +373,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 val from = item.optString("user_bidi_turn_id").ifEmpty { turn }
                 when {
                     // The sentence can still go on, so only the same request again is a repeat.
+                    from in looks && from !in dealt -> { dealt.add(from); if (card() != null || pending()) drop(id) else tell(id) }
                     handled || from in dealt || released[from]?.any { same(it, text) } == true -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
                     asking() || pending() || talking && card() != null -> { hold(id, text); early = false }
@@ -373,6 +389,26 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 }
             }
         }
+    }
+
+    /** The user only asked how far Halo is. A card stays, and so does a call or text that was announced. */
+    private fun observed(id: String) {
+        looks.add(id)
+        // It could be about an older question, so a later yes needs a tap.
+        if (id != turn) return unsettle()
+        early = false
+        val held = waiting.also { waiting = null }
+        if (held != null) dealt.add(id)
+        if (card() != null) {
+            held?.let { drop(it.first) }
+            return if (reading == null && !(asking() && last != null)) remind() else unsettle()
+        }
+        // More words now would spoil what is being announced.
+        if (held != null) if (pending()) drop(held.first) else tell(held.first)
+    }
+
+    private fun tell(id: String) {
+        if (quiet) held.add { tell(id) } else append(id, SPOKEN, "Tell the user in one short sentence how far this is, and only what stands here: ${update()}")
     }
 
     /** The end of the turn [id]. Halo never saw one that ended only after the next one began, so that only has to be safe. */
@@ -481,6 +517,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
     }
 
     private fun start(id: String, text: String, from: String = turn) {
+        // The user's own words are not known yet, and this only asks how far Halo is. Whatever else they say still counts.
+        if ((from != saidIn || said.isEmpty()) && observes(text)) {
+            looks.add(from)
+            return tell(id)
+        }
         working.add(from)
         current?.let(::drop)
         current = id
@@ -493,7 +534,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (from == saidIn) said = ""
     }
 
-    private fun drop(id: String) = append(id, SILENT, "Halo already took care of this. Say nothing about it.")
+    private fun drop(id: String) = append(id, SILENT, "Halo has this already. Say nothing about it.")
 
     private fun append(id: String?, channel: String, text: String) {
         for (part in chunks(text)) send(JSONObject().put("type", if (id == null) "session.context.append" else "delegation.context.append").apply {
@@ -511,7 +552,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     /** The work is over, also when there was nothing to say. */
     fun done() {
-        current?.let { append(it, SILENT, "This is finished. Say nothing more about it.") }
+        current?.let { append(it, SILENT, "This request is over. Say nothing more about it now. It doesn't mean that everything worked.") }
         current = null
     }
 }

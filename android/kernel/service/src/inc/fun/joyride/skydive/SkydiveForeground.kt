@@ -228,6 +228,8 @@ class SkydiveForeground : android.app.Service() {
         { main.removeCallbacksAndMessages(waiting) },
         { line, told ->
             this.told = shown(line)
+            // Then it doesn't run, so it is still to do.
+            if (line == Phrases.notAnnounced) peer?.unheard()
             controls?.announce(shown(line))
             read(line, told = told)
         },
@@ -245,6 +247,8 @@ class SkydiveForeground : android.app.Service() {
 
     /** The last of Halo's own lines, so a server knows what the user is answering. */
     internal var told = ""
+    /** Whether Halo just asked what to write, so the next words can be a message. */
+    internal val dictating get() = Phrases.whatMessage.let { told == it.english || told == it.hebrew }
 
     private val confirmation = Confirmation(SystemClock::uptimeMillis)
 
@@ -377,6 +381,7 @@ class SkydiveForeground : android.app.Service() {
         }
         if (how == Card.Answer.YES || how == Card.Answer.NO) peer?.note("The user tapped ${how.name.lowercase()} on the card. Say nothing about it.")
         old.answered(how)
+        peer?.sync()
     }
 
     // The question that is being read now.
@@ -568,6 +573,7 @@ class SkydiveForeground : android.app.Service() {
             was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             if (unsure(p.optLong("due", SystemClock.uptimeMillis()))) return true.also { why = "Halo hears a voice, and that could be a no. The user already said yes, so look again and try once more" }
             agreed = ""
+            sending = true
             return false
         }
         controls?.point(x.toFloat(), y.toFloat(), false)
@@ -672,6 +678,7 @@ class SkydiveForeground : android.app.Service() {
                         agreeing = null
                         gesture!!.apply("click", p, w, h) { ok ->
                             Diary.note("agreed press ${if (ok) "done" else "refused"}")
+                            if (ok && active === this) peer?.pressed()
                             if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed)
                             done(ok)
                         }
@@ -843,6 +850,10 @@ class SkydiveForeground : android.app.Service() {
         controls?.dismissGreeting()
         return ax.performGlobalAction(if (key == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)
     }
+    /** Whether [speech] only asks how far Halo is with something. Then nothing may change. */
+    internal fun observes(speech: String) = active === this && peer?.observes(speech) == true
+    /** How far that is, for the voice. */
+    internal fun update() = peer?.update().orEmpty()
     /** Whether [speech] only takes back what Halo is still working on. */
     internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))
 
@@ -920,16 +931,18 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "call" -> spoken.add(key, Phrases.calling(person.name)) {
                 // The call needs the microphone.
-                if (actions.call(person.number)) end() else say(Phrases.callFailed)
+                if (actions.call(person.number)) end() else { say(Phrases.callFailed); peer?.sending()?.invoke(false) }
             }
             "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text), agreed = true) {
                 val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)
+                val result = peer?.sending()
                 actions.sms(person.number, command.text) { ok ->
                     if (active === this) {
                         say(if (ok) Phrases.sent else Phrases.notSent(person.name))
                         known()
+                        result?.invoke(ok)
                     }
                 }
             }
@@ -1012,7 +1025,10 @@ class SkydiveForeground : android.app.Service() {
         return controls?.draw(p, w, h) == true
     }
 
+    // Whether the touch that runs now sends a message that the user said yes to before.
+    private var sending = false
     private fun perform(method: String, p: JSONObject, done: (Boolean) -> Unit) {
+        sending = false
         if (active !== this) return done(false)
         observe()
         val window = target ?: return refuse("Android gives Halo no access to the window that is open", done)
@@ -1037,7 +1053,7 @@ class SkydiveForeground : android.app.Service() {
                     else refuse("no text field was ready for typing, or it is a password field, which is the user's", done)
                 "press_key" -> if (ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)) done(true)
                     else refuse("Android refused to go back or home", done)
-                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
+                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok && sending) { sending = false; peer?.pressed() }; if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
             }
         } catch (_: Exception) { refuse("something was wrong or missing in the call", done) }
     }

@@ -1228,4 +1228,66 @@ class LiveTurnsTest {
         // The service answers 403 to a session with either of these.
         assertFalse(session.has("type") || session.getJSONObject("audio").has("input"))
     }
+
+    /** "How far are you?" only looks. The voice gets the state, and nothing begins, ends or is answered. */
+    @Test fun aStatusQuestionTouchesNothing() {
+        turns.observes = Status::asks
+        turns.update = { "1 of 3 parts are done." }
+        fun told(id: String) = sent.filter { it.optString("delegation_item_id") == id }.map { it.getString("channel") to it.getJSONArray("content").getJSONObject(0).getString("text") }
+        // The handover comes before the end of the sentence, after it, and long after it.
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Tell the status")
+        turn("turn.done", "t1", "How far are you?")
+        fire(5_000)
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "What's done?")
+        handover("d2", "t2", "Finish the task")
+        turn("turn.created", "t3")
+        turn("turn.done", "t3", "What have you done so far?")
+        turn("turn.created", "t4")
+        handover("d3", "t3", "Say what was done")
+        for (id in listOf("d1", "d2", "d3")) assertTrue("$id ${told(id)}", told(id).single().let { (channel, text) -> channel == "speakable" && "1 of 3 parts" in text })
+        // The same one again says nothing more.
+        handover("d4", "t2", "Finish the task")
+        assertEquals("commentary", told("d4").single().first)
+        assertTrue("$work", work.isEmpty())
+        // The user's words are not known yet.
+        turn("turn.done", "t4", "")
+        handover("d5", "t4", "What's the status?")
+        assertTrue("$work", work.isEmpty() && told("d5").single().first == "speakable")
+        turn("turn.created", "t5")
+        turn("turn.done", "t5", "only the cakes")
+        handover("d6", "t5", "Only the cakes")
+        assertEquals(1, work.size)
+    }
+
+    /** The handover had only the beginning of a slow sentence. */
+    @Test fun whatFollowsAStatusQuestionIsNotLost() {
+        turns.observes = Status::asks
+        turn("turn.created", "t1")
+        handover("d1", "t1", "How far are you?")
+        fire(5_000)
+        assertTrue(work.isEmpty())
+        turn("turn.done", "t1", "How far are you, and leave out the soup")
+        assertTrue("$work", work.single().first.contains("leave out the soup"))
+    }
+
+    @Test fun aStatusQuestionLeavesACardAndACall() {
+        turns.observes = Status::asks
+        card = { true }
+        user("How far are you?")
+        assertEquals(1, reminded)
+        assertNotNull(card)
+        card = null
+        pending = true
+        busy = true
+        user("Are you done yet?")
+        model("d1", "Cancel the call")
+        assertTrue("$work", pending && work.isEmpty())
+        // It is over now, and nobody may take that for a success.
+        turns.done()
+        user("stop")
+        turns.done()
+        assertFalse("$sent", sent.any { "finished" in it.toString() })
+    }
 }
