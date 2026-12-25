@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -37,6 +38,23 @@ class SpokenActionsTest {
         advance(1)
         assertEquals("did one", log.last())
         assertFalse(actions.pending)
+    }
+
+    @Test fun theFirstAnnouncementAllowsForAudioExactlyOnce() {
+        val live = LiveTurns({ false }, { actions.pending }, { false }, { _, _ -> }, {},
+            { ms, run -> queue = queue + (now + ms to run) }, {}, { null }, {}, announcementText = actions::announcementText) {}
+        val text = "Texting Dana"
+        for (end in listOf("turn.done", "deadline", "tail")) {
+            actions.add(end, line(text), agreed = true) { log.add(end) }
+            live.read(text, told = told)
+            if (end == "deadline") advance(8_000L + text.length * 100L - 100)
+            live.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"$text"}}"""))
+            if (end == "turn.done") live.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+            advance(LiveTurns.TAIL_MS + SpokenActions.CANCEL_MS - 1)
+            assertTrue(end, actions.pending)
+            advance(1)
+            assertEquals(end, log.last())
+        }
     }
 
     /** The service reports a voice up to 2.4 seconds late. Until then only the microphone knows. */

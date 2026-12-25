@@ -520,6 +520,22 @@ class LiveTurnsTest {
         assertEquals(listOf(true), told)
     }
 
+    @Test fun aQuestionAfterAnotherSentenceStillNeedsTheWholeMessage() {
+        for (words in listOf(question, question.replace("I'm late.", ""), question.replace("Dana Levi", "Robert"))) {
+            told.clear()
+            ask()
+            talk("One moment.")
+            model("turn.done")
+            model("turn.created")
+            talk(words)
+            model("turn.done")
+            assertTrue(told.isEmpty())
+            fire(LiveTurns.TAIL_MS)
+            fire(3_000)
+            assertEquals(words, listOf(words == question), told)
+        }
+    }
+
     @Test fun okayDoesNotLoseALateAnnouncement() {
         val live = LiveTurns({ false }, { true }, Consent::closes, { _, _ -> }, {}, { ms, run -> timers.add(ms to run) },
             {}, { null }, {}) {}

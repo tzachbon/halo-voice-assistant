@@ -65,10 +65,13 @@ internal object Diary {
     // Copy only timing events we recognize. Never export arbitrary log lines, even from an older version.
     private val timing = Regex("""\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (?:session [\d.]+ (?:chatgpt|self) (?:chatgpt|self)|connected in \d+ ms|""" +
         """voice begins|voice ended \d+ ms ago|speech ended|text ready|asking(?: without a picture)?|answered(?: [a-z_]+){1,40}|""" +
-        """command open|app (?:opened|unavailable)|request interrupted|(?:click|drag|draw|type_text|press_key) (?:done|refused) in \d+ ms|""" +
+        """command open|app (?:opened|unavailable)|request interrupted|(?:click|drag|draw|pinch|type_text|press_key) (?:done|refused) in \d+ ms|""" +
         """drew \d+(?: of \d+)?|nothing changed|main thread stalled \d+ ms|server request failed: [A-Za-z]+(?: \d+)?|""" +
         """no picture(?:: (?:locked|nothing has the focus|another display|(?:system window|app) without content|no app name|system screen|password field))?|""" +
-        """(?:live voice refused|speech recognition failed): \d+|(?:Session ended|Connection lost|Connection timed out|Screen locked|Screen size changed|Speech recognition failed \(\d+\)) · \d+ pictures)""")
+        """(?:live voice refused|speech recognition failed): \d+|(?:Session ended|Connection lost|Connection timed out|Screen locked|Screen size changed|Max session length hit|""" +
+        """Could not start\. Check (?:Settings → Providers|Halo Controls and try again)\.|ChatGPT didn't accept your sign-in\. Open Settings → Switch account\.|""" +
+        """Your ChatGPT plan has no voice time left right now\.|The ChatGPT voice didn't start(?: \(error \d{3}\))?\. Try again, or choose another voice under Settings → Providers\.|""" +
+        """Speech recognition failed \(\d+\)) · \d+ pictures)""")
 
     fun lastSession(lines: List<String>): String {
         val start = lines.indexOfLast { it.drop(19).startsWith("session ") }

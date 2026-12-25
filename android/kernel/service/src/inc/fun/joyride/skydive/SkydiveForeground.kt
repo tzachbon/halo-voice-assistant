@@ -124,6 +124,8 @@ class SkydiveForeground : android.app.Service() {
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
+            val version = packageManager.getPackageInfo(packageName, 0).versionName
+            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name}".lowercase() }}")
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
             controls = SkydiveOverlays(ax, BANNER_MS, ::interruptInput) { end() }
             gesture = SkydiveGesture(ax, screen, controls!!)
@@ -133,8 +135,6 @@ class SkydiveForeground : android.app.Service() {
             // Comparing names is slow the first time, so do it before the user asks for someone.
             Thread(actions::prepare).start()
             val server = ServerSettings(this)
-            val version = packageManager.getPackageInfo(packageName, 0).versionName
-            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name}".lowercase() }}")
             peer = ServerModel(this, ax, server) { voiceSettings.language }.also { it.start() }
             main.postDelayed(deadline, CONNECT_MS)
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
@@ -231,6 +231,7 @@ class SkydiveForeground : android.app.Service() {
     }
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
+    internal fun announcementText() = spoken.announcementText()
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 

@@ -21,6 +21,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     /** Says once more that the card needs a tap. */
     private val remind: () -> Unit,
     private val waitingForApp: () -> Boolean = { false },
+    private val announcementText: () -> Unit = {},
     /** Runs when a line from [read] is over. */
     private val idle: () -> Unit) {
     companion object {
@@ -244,6 +245,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (kind == "text") {
             mine.said += text
             if (mine.cut) return
+            if (!mine.question && text.isNotBlank()) announcementText()
             opens(mine, false)
             if (reading !== mine || !mine.covered) return
             // The user can answer a question while its last word is still playing.
@@ -252,7 +254,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             return
         }
         // A new voice turn can start without a leading space after "One moment."
-        if (kind == "turn.created" && !mine.question && mine.said.lastOrNull() in listOf('.', '!', '?')) mine.said += " "
+        if (kind == "turn.created" && mine.said.lastOrNull() in listOf('.', '!', '?')) mine.said += " "
         mine.turn++
         if (kind == "turn.done" && !mine.cut && !mine.covered) opens(mine, true)
         if (reading !== mine) return

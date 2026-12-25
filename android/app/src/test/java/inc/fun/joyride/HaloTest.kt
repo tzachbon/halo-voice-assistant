@@ -46,20 +46,23 @@ class HaloTest {
     }
 
     @Test fun appSearchFollowsOnlyTheMissingApp() {
-        for (request in listOf("Enter Google Maps", "Return to Google Maps.", "Go back to the Google Maps app", "תחזור לגוגל מפות"))
+        for (request in listOf("Enter Google Maps", "Return to Google Maps.", "Go back to the Google Maps app", "תחזור לגוגל מפות",
+            "תוכל לפתוח את גוגל מפות", "אתה יכול לחזור לגוגל מפות", "תוכלי לעבור לגוגל מפות", "את יכולה להיכנס לגוגל מפות"))
             assertEquals(request, "Google Maps", PhoneActions.appRequest(request, null))
         assertEquals("Clock", PhoneActions.appRequest("search for it", "Clock"))
         assertEquals("Clock", PhoneActions.appRequest("Can you search for it?", "Clock"))
         assertEquals("Clock", PhoneActions.appRequest("Okay, could you please find it on my phone?", "Clock"))
         assertNull(PhoneActions.appRequest("Could you search for it online?", "Clock"))
-        assertEquals("Google Maps", PhoneActions.appRequest("תחפש אותה בטלפון", "Google Maps"))
+        for (request in listOf("תחפש אותה בטלפון", "תוכל לחפש אותה בטלפון?", "תוכלי לנסות שוב"))
+            assertEquals(request, "Google Maps", PhoneActions.appRequest(request, "Google Maps"))
+        assertNull(PhoneActions.appRequest("תוכל לחפש אותה באינטרנט?", "Google Maps"))
         assertNull(PhoneActions.appRequest("search for it", null))
         for (request in listOf("search for it online", "open Maps and go home", "don't open Maps", "draw a horse", "go back to Maps tomorrow"))
             assertNull(request, PhoneActions.appRequest(request, "Clock"))
     }
 
     @Test fun drawingCanInterruptAfterAPause() {
-        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "עכשיו, תצייר סוס"))
+        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "עכשיו, תצייר סוס", "אתה יכול לצייר סוס"))
             assertTrue(words, PhoneActions.draws(words))
         assertFalse(PhoneActions.draws("Don't draw a horse"))
     }

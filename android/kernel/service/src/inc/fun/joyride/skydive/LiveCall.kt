@@ -99,7 +99,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         if (request.isEmpty()) events.nothing() else events.heard(request, said)
         update()
     }, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() },
-        owner::yesToCard, owner::remind, { owner.missingApp != null }) {
+        owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText) {
         update()
         owner.silent()
     }

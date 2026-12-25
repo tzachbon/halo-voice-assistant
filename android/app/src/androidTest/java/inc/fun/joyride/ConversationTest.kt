@@ -154,7 +154,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::silent) }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -481,7 +481,7 @@ class ConversationTest {
         liveTextDana()
         user("yes")
         hears("Texting Dana Levi")
-        // The text would go out about 2.7 seconds after the line began.
+        // The text would go out about 3.7 seconds after the line began.
         SystemClock.sleep(1_500)
         assertTrue("$acts", acts.isEmpty())
         driver.runOnMainSync(::voice)
@@ -513,7 +513,7 @@ class ConversationTest {
         SystemClock.sleep(1_500)
         driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
         // Without that, it would be gone by now.
-        SystemClock.sleep(1_800)
+        SystemClock.sleep(2_600)
         assertTrue("$acts", acts.isEmpty())
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
