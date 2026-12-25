@@ -10,26 +10,27 @@ internal class Unreported(private val now: () -> Long) {
         const val REPORT_MS = 3_000L
         // It is never reported sooner than this, so a report then is about an earlier voice.
         const val SOONEST_MS = 600L
-        // One noise after another holds nothing up for longer.
+        // One noise after another holds nothing up for longer than this after it was due.
         const val LONGEST_MS = 10_000L
+        // Closer together, it is one voice.
+        private const val APART_MS = 600L
     }
-    // When each voice began that can still be reported, and when the first of them did, or the last report came.
+    // When each voice began that can still be reported.
     private val voices = ArrayDeque<Long>()
-    private var since = 0L
-    /** How long nothing may go out from now on. */
-    val left get() = voices.lastOrNull()?.let { maxOf(0L, minOf(it + REPORT_MS, since + LONGEST_MS) - now()) } ?: 0L
+    // When the last report came.
+    private var heard = 0L
+    /** How long something still has to wait that was [due] then. */
+    fun left(due: Long) = voices.lastOrNull()?.let { maxOf(0L, minOf(it + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now()) } ?: 0L
     private fun forget() { voices.removeAll { now() - it >= REPORT_MS } }
     fun begins() {
         forget()
-        if (voices.isEmpty()) since = now()
-        voices.add(now())
+        if (voices.isEmpty() || now() - voices.last() >= APART_MS) voices.add(now())
     }
     /** It is about the oldest voice. After "yes" and then "no, wait", the report of the yes says nothing about the no. */
     fun reported() {
+        heard = now()
         forget()
-        if (voices.isEmpty() || now() - voices.first() < SOONEST_MS) return
-        voices.removeFirst()
-        since = now()
+        if (voices.isNotEmpty() && now() - voices.first() >= SOONEST_MS) voices.removeFirst()
     }
 }
 
@@ -43,15 +44,15 @@ internal class SpokenActions(
     private val speaking: () -> Boolean,
     /** Said instead of running an action that could not be read aloud. */
     private val refusal: Line,
-    /** How long to wait for the words of a voice that nobody has reported yet. */
-    private val unknown: () -> Long = { 0L }
+    /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
+    private val unknown: (Long) -> Long = { 0L }
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) { var due: Long? = null }
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -170,8 +171,9 @@ internal class SpokenActions(
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
+        val since = next.due ?: now().also { next.due = it }
         if (talking) { due = next; return }
-        val wait = unknown()
+        val wait = unknown(since)
         if (wait > 0) return at(now() + wait) { run(next) }
         ran[next.key] = now()
         queue.removeFirst()

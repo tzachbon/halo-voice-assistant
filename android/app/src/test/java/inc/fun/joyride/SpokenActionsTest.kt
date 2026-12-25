@@ -43,7 +43,7 @@ class SpokenActionsTest {
     @Test fun nothingRunsBeforeAVoiceCouldBeReported() {
         val voice = Unreported { now }
         val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
-            { _, done -> told = done }, { false }, Line("refused", "refused"), { voice.left })
+            { _, done -> told = done }, { false }, Line("refused", "refused"), voice::left)
         texts.add("a", line("one"), agreed = true) { log.add("did one") }
         read()
         advance(SpokenActions.CANCEL_MS - 100)
@@ -69,26 +69,17 @@ class SpokenActionsTest {
 
     @Test fun aVoiceWaitsForItsOwnReport() {
         val voice = Unreported { now }
-        assertEquals(0, voice.left)
+        assertEquals(0, voice.left(now))
         voice.begins()
         // Too soon, so that was an earlier one.
         advance(200)
         voice.reported()
-        assertEquals(Unreported.REPORT_MS - 200, voice.left)
+        assertEquals(Unreported.REPORT_MS - 200, voice.left(now))
+        // Still the same voice.
+        voice.begins()
         advance(1_000)
         voice.reported()
-        assertEquals(0, voice.left)
-        // One noise after another, for no longer than this.
-        val from = now
-        while (now - from < Unreported.LONGEST_MS) { voice.begins(); advance(500) }
-        assertEquals(0, voice.left)
-        // The next one of them starts no new wait.
-        voice.begins()
-        assertEquals(0, voice.left)
-        // After a pause it does.
-        advance(Unreported.REPORT_MS)
-        voice.begins()
-        assertEquals(Unreported.REPORT_MS, voice.left)
+        assertEquals(0, voice.left(now))
     }
 
     /** "Yes", and a second later "no, wait". The report of the yes comes when the no is already being said. */
@@ -99,23 +90,44 @@ class SpokenActionsTest {
         voice.begins()
         advance(700)
         voice.reported()
-        assertEquals(Unreported.REPORT_MS - 700, voice.left)
+        assertEquals(Unreported.REPORT_MS - 700, voice.left(now))
         advance(600)
         voice.reported()
-        assertEquals(0, voice.left)
+        assertEquals(0, voice.left(now))
         // A noise that nobody reported in time is not what a later report is about.
         voice.begins()
         advance(Unreported.REPORT_MS)
         voice.begins()
         advance(1_300)
         voice.reported()
-        assertEquals(0, voice.left)
-        // Noises before the yes don't use up the time of the no after it.
+        assertEquals(0, voice.left(now))
+    }
+
+    /** One noise after another delays something by ten seconds and no more. Noises before it was due use up none of that. */
+    @Test fun noisesDelayATextByTenSecondsAtMost() {
+        val voice = Unreported { now }
+        val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+            { _, done -> told = done }, { false }, Line("refused", "refused"), voice::left)
         repeat(20) { voice.begins(); advance(1_000) }
-        assertEquals(0, voice.left)
-        voice.reported()
+        texts.add("a", line("one"), agreed = true) { log.add("did one") }
+        read()
+        val due = now + SpokenActions.CANCEL_MS
+        while (now < due + Unreported.LONGEST_MS - 1_000) { voice.begins(); advance(700) }
+        assertTrue(log.isEmpty())
+        repeat(3) { voice.begins(); advance(700) }
+        assertEquals(listOf("did one"), log)
+        // After those noises, a "no" still has its own time.
+        texts.add("b", line("two"), agreed = true) { log.add("did two") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
         voice.begins()
-        assertEquals(Unreported.REPORT_MS, voice.left)
+        advance(2_400)
+        voice.reported()
+        texts.talking(true)
+        assertTrue(texts.cancel())
+        texts.talking(false)
+        advance(60_000)
+        assertEquals(listOf("did one"), log)
     }
 
     /** The words can come after the time is over, and could be a no. */
