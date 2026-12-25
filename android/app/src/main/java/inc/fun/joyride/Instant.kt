@@ -5,6 +5,10 @@ package inc.`fun`.joyride
  * Only a sentence that is nothing else counts. The model gets all others, because a wrong guess is worse than a slow answer.
  */
 internal data class Instant(val verb: String, val app: String = "") {
+    /** The same with "for me" or "please" behind it, because an app can be called "Notes For Me". */
+    var whole = app
+        private set
+
     companion object {
         private const val BEFORE = "(?:(?:hey|hi|ok|okay|halo|please|now|can you|could you|היי|הלו|היילו|אוקיי|אוקי|בבקשה|עכשיו|אתה יכול|את יכולה|תוכל|תוכלי) )*"
         private const val AFTER = "(?: (?:please|now|for me|thanks|thank you|בבקשה|עכשיו|תודה))*"
@@ -43,7 +47,7 @@ internal data class Instant(val verb: String, val app: String = "") {
             return when {
                 home.matches(said) -> Instant("home")
                 back.matches(said) -> Instant("back")
-                else -> open.matchEntire(said)?.let { Instant("open", it.groupValues[1]) }
+                else -> open.matchEntire(said)?.let { found -> Instant("open", found.groupValues[1]).also { it.whole = said.substring(found.groups[1]!!.range.first) } }
             }
         }
 

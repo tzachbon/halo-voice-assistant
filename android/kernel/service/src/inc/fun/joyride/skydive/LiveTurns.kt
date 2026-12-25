@@ -444,6 +444,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     /** Starts the simple request that waited for the end of its sentence. */
     private fun release(text: String? = null) {
         early = false
+        // Another request asked something meanwhile. Without the user's words this would only take the card away, so it goes on waiting for them.
+        if (text == null && (asking() || pending() || card() != null)) return
         val (id, request) = waiting ?: return
         waiting = null
         // As a whole too, because one part can have a line break in it.

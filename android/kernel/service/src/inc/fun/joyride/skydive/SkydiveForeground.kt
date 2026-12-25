@@ -761,11 +761,11 @@ class SkydiveForeground : android.app.Service() {
     /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
         if (active !== this || busy || asks || asking || pending || card != null) return null
-        return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it.app) != null }
+        return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it) != null }
     }
 
     /** The app that [wish] means. */
-    internal fun named(wish: Instant) = actions.named(wish.app).orEmpty()
+    internal fun named(wish: Instant) = actions.named(wish).orEmpty()
     /** Whether the page in front can have a button that is called like an app. */
     internal val paged get() = !actions.home(ax.target()?.app)
 
@@ -775,7 +775,7 @@ class SkydiveForeground : android.app.Service() {
      */
     internal fun unclear(wish: Instant, app: String, page: Boolean): Boolean =
         Skills(this).all().let { all -> wish.taught(app, Memory(this).notes, all.flatMap { listOf(it.title, it.description) }) } ||
-            wish.verb == "open" && !actions.still(wish.app, app) ||
+            wish.verb == "open" && !actions.still(wish, app) ||
             page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
 
     /** The window in front, or null on a screen that Halo leaves to the user, such as a password. */

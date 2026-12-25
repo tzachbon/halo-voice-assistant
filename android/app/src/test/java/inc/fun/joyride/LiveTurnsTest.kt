@@ -352,6 +352,25 @@ class LiveTurnsTest {
         assertEquals(1, closed("d2"))
     }
 
+    /** Another request asked something while a simple one waited for its sentence, so only the user's words may touch the card. */
+    @Test fun aHeldRequestDoesNotTakeANewerCardAway() {
+        turns.simple = { Instant.read(it) != null }
+        for ((i, end) in listOf("timer", "sentence").withIndex()) {
+            card = null
+            work.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Go home")
+            card = { it == "yes" }
+            if (end == "timer") fire(5_000) else turn("turn.created", "b$i")
+            assertTrue("$end: $work", work.isEmpty())
+            assertNotNull(end, card)
+            // The words themselves still count, and only the request of the same sentence starts with them.
+            turn("turn.done", if (end == "timer") "a$i" else "b$i", "go home and tell me the time")
+            assertEquals(end, if (end == "timer") listOf("Go home" to "go home and tell me the time") else emptyList<Pair<String, String>>(), work)
+        }
+        assertEquals(1, closed("d1"))
+    }
+
     /** The simple one still waits for its own sentence. */
     @Test fun aSimpleRequestSurvivesALateOne() {
         turns.simple = { Instant.read(it) != null }
