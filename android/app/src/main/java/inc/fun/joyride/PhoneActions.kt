@@ -44,9 +44,10 @@ internal open class PhoneActions(private val context: Context) {
         private val drawing = Regex("$BEFORE(?:draw|ת?ציירי?|לצייר) (.+?)(?: please| בבקשה)?")
         // ponytail: only shortcut a simple indefinite subject. Let voice resolve longer descriptions in context.
         private val directDrawing = Regex("(?:me )?an? [a-z]+|(?:לי )?(?!ה)[א-ת]+")
-        private val reference = Regex("את|אות(?:ו|ה|ם|ן|י|נו|ך|כם|כן)|כ?(?:זה|זאת|זו|אלה|אלו)|של(?:ו|ה|הם|הן|י|נו|ך|כם|כן)|אחר|אחרת|אחד|אחת|עוד|שוב|לי")
+        private val reference = Regex("picture|drawing|copy|sketch|portrait|one|please|תמונה|ציור|העתק|משהו|בבקשה|עכשיו|שניהם|שתיהן|שניים|שתיים|" +
+            "את|אות(?:ו|ה|ם|ן|י|נו|ך|כם|כן)|כ?(?:זה|זאת|זו|אלה|אלו)|של(?:ו|ה|הם|הן|י|נו|ך|כם|כן)|אחר|אחרת|אחד|אחת|עוד|שוב|לי")
         fun drawingSubject(speech: String) = drawing.matchEntire(Names.words(speech).joinToString(" "))?.groupValues?.get(1)
-        fun draws(speech: String) = drawingSubject(speech)?.let { directDrawing.matches(it) && !reference.matches(it.removePrefix("לי ")) } == true
+        fun draws(speech: String) = drawingSubject(speech)?.let { directDrawing.matches(it) && !reference.matches(it.substringAfterLast(' ')) } == true
 
         /** Only a whole request. "Search for it online" and directions in Maps still go to the model. */
         fun appRequest(speech: String, missing: String?): String? {
