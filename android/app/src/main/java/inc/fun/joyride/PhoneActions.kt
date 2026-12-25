@@ -32,7 +32,7 @@ internal sealed interface Person {
 internal open class PhoneActions(private val context: Context) {
     companion object {
         val PERMISSIONS = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
-            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR)
+            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         private const val SENT = "dev.tzach.joyride.SMS_SENT"
 
         // The launcher calls Google Maps "Maps", "מפות" or another local name.

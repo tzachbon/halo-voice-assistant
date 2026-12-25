@@ -13,7 +13,10 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import inc.`fun`.joyride.CalendarActions
+import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.HaloUser
 import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.Instant.Companion.taught
 import inc.`fun`.joyride.MainActivity
@@ -205,7 +208,8 @@ class SkydiveForeground : android.app.Service() {
         if (active != null) { from?.refuse("Halo is already busy on your phone."); return START_NOT_STICKY }
         val access = SkydiveWindows.instance
         wrist = from
-        if (access?.canCapture != true) { stopSelf(); return START_NOT_STICKY }
+        // Also never with the data of someone who just left.
+        if (access?.canCapture != true || HaloUser.working || HaloUser(this).unfinished) { stopSelf(); return START_NOT_STICKY }
         Diary.open(this)
         Diary.watch(true)
         ax = access
@@ -381,6 +385,10 @@ class SkydiveForeground : android.app.Service() {
     private fun read(line: Line, message: Boolean = false, told: (Boolean) -> Unit) {
         if (peer?.read(shown(line), message, told) != true) speech?.say(line, told) ?: told(false)
     }
+    /** Halo's own voice follows the media volume, so at zero nobody hears it. ChatGPT's plays like a phone call, which Android never turns off. */
+    // ponytail: a phone with a volume of its own for assistants is judged by the media volume too.
+    private val inaudible get() = peer?.talks != true && getSystemService(AudioManager::class.java)!!.run { isStreamMute(AudioManager.STREAM_MUSIC) || getStreamVolume(AudioManager.STREAM_MUSIC) == 0 }
+
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
     internal fun announcementText() = spoken.announcementText()
@@ -570,7 +578,7 @@ class SkydiveForeground : android.app.Service() {
                 // Also when only a tap counts, such as after a mute.
                 if (active === this && card === mine && !timed) { timed = true; expire(SystemClock.uptimeMillis() + Confirmation.ANSWER_MS) }
                 if (active === this && asked.current) {
-                    if (read && !seen) asked.read() else {
+                    if (read && !seen && !inaudible) asked.read() else {
                         asked.unread()
                         controls?.hint(shown(Phrases.tapToAnswer))
                         say(Phrases.needsTap)
@@ -618,6 +626,27 @@ class SkydiveForeground : android.app.Service() {
             done(false)
         }, Phrases.rememberTitle, "", clean, Phrases.save)
         return true
+    }
+
+    /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it on the card.
+     * [adding] runs after the yes, and what it returns learns whether the phone took it. */
+    internal fun offerEvent(event: CalendarEvent, adding: () -> (Boolean) -> Unit) {
+        if (active !== this) return
+        val at = shown(Phrases.moment(event))
+        lateinit var question: Question
+        question = Question(false, null, yes = Consent::adds) { done ->
+            val known = adding()
+            contacts.execute {
+                val added = runCatching { CalendarActions(this).add(event) }.getOrDefault(false)
+                main.post {
+                    say(if (added) Phrases.eventAdded else Phrases.eventNotAdded)
+                    question.worked = added
+                    known(added)
+                    done(false)
+                }
+            }
+        }
+        ask(Phrases.offerEvent(event), question, Phrases.eventTitle, event.title, listOf(at, event.place).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
     }
 
     internal fun offerForgetting(words: String) {
@@ -1101,7 +1130,8 @@ class SkydiveForeground : android.app.Service() {
     private fun reach(command: PhoneCommand, person: Person, request: String?, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
-        if (!toCall || person.close || request == null || wrist != null || !Consent.plainCall(command.target, request)) {
+        // Without a sound the user could not stop a call to the wrong person, so they have to tap.
+        if (!toCall || person.close || request == null || wrist != null || inaudible || !Consent.plainCall(command.target, request)) {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
@@ -1293,5 +1323,10 @@ class SkydiveForeground : android.app.Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
-    override fun onDestroy() { end(); super.onDestroy() }
+    override fun onDestroy() {
+        end()
+        // What the user asked Halo to remember or change.
+        HaloUser.syncSoon(this)
+        super.onDestroy()
+    }
 }

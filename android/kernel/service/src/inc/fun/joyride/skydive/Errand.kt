@@ -1,5 +1,7 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.QuickActions
+
 /** What the user wants done, until all of it is done. It says which words belong together. It never decides about a call, a text or a note. */
 internal class Errand {
     companion object {
@@ -13,11 +15,15 @@ internal class Errand {
         private val LIST = setOf("plan", "mark")
         // What can show that a part of the task is done.
         private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen")
+        // These say themselves whether they worked, so no picture has to show it.
+        private val SURE = QuickActions.NAMES + "calendar_read"
+        /** Whether the task can go on without a picture after [tools], because what they did needs no screen. */
+        fun blind(tools: List<String>) = tools.any { it != "reply" } && tools.all { it in SURE || it in LIST || it == "done" || it == "reply" }
         // What such a command takes, and how it ends.
         private val COMMAND = setOf("go_home", "go_back", "open_app", "reply", "done")
         private val CONTACT = setOf("call", "sms", "whatsapp")
         // What a user can want in the middle of something else.
-        private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting")
+        private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add")
 
         /** On one line, without letters that nobody sees, so a text from a page can never look like the next line of a request, such as "Then the user said: ...". */
         fun line(text: String) = text.replace(ToolCall.tags, "").replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").replace('"', '\'').trim()
@@ -69,6 +75,7 @@ internal class Errand {
         words = ""
         contact = ""
         proven = false
+        sure = 0
         revised = false
         corrected = false
         for (each in listOf(notes, spoken, parts, ran)) each.clear()
@@ -111,6 +118,8 @@ internal class Errand {
     private var used = false
     // Whether the newest picture confirms the last actions, so a part can be done now.
     private var proven = false
+    // How many actions said themselves that they worked. Each shows that one part is done.
+    private var sure = 0
     // Whether the user said something since the list was made, so a part can be off it now.
     private var revised = false
     // Whether the user added to this or corrected it.
@@ -135,8 +144,7 @@ internal class Errand {
         if (part.state == State.DONE) return if (state == "done") null else "that part is done already"
         when (state) {
             "done" -> {
-                if (!proven) return "the newest picture does not confirm the last action. If it is done already, don't do it again: look closely or use read_screen, and mark it after that"
-                used = true
+                if (sure > 0) sure-- else if (!proven) return "the newest picture does not confirm the last action. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else used = true
                 part.state = State.DONE
             }
             "failed" -> part.state = State.FAILED
@@ -191,6 +199,19 @@ internal class Errand {
         }
     }
 
+    /** Whether [what] was done in this task, or is being done. */
+    fun happened(what: String) = what in ran
+
+    /** The user agreed to put [what] in the calendar. The function that this returns learns whether it is there. One of an older task changes nothing here. */
+    fun adding(what: String): (Boolean) -> Unit {
+        val mine = task
+        ran.add(what)
+        return { ok ->
+            // The model marks the part, because only it knows which one this was.
+            if (mine == task) { if (ok) sure++ else ran.remove(what) }
+        }
+    }
+
     /** The list for the model that does the work. It goes out with each picture, so it outlasts the conversation that is kept. */
     val known get() = (if (parts.isEmpty()) "" else {
         val next = parts.indexOfFirst { it.state == State.LEFT }
@@ -229,6 +250,7 @@ internal class Errand {
         if (call.name in LIST) return
         if (call.name !in COMMAND) aside = false
         when {
+            call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) sure++
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true
             call.name == "read_screen" -> read = true
@@ -242,8 +264,8 @@ internal class Errand {
                 open = waiting || aside && call.name != "close"
                 if (waiting) asked(call.text("text"))
             }
-            // It was all that the user wanted, or it came in between. Then the rest is still left.
-            call.name in ASIDE -> if (first && !joined && !over && (outcome == "said" || outcome == "stopped")) open = false
+            // It was all that the user wanted, or it came in between. Then the rest is still left, and so are the parts of a list.
+            call.name in ASIDE -> if (first && !joined && !over && left.isEmpty() && (outcome == "said" || outcome == "stopped")) open = false
             // An unclear name, a missing message and a question that the user has not answered are not the end.
             call.name in CONTACT && outcome == "stopped" -> { open = !announced; underway = announced; if (open) asked(told) }
             outcome == "stopped" -> open = true

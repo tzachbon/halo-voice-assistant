@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.Names
 import java.lang.Character.UnicodeScript
 
@@ -52,6 +53,33 @@ internal object Phrases {
 
     fun opening(app: String) = Line("Opening $app", "פותחים את $app")
     fun noApp(name: String) = Line("I couldn't find an app called $name.", "לא מצאתי אפליקציה בשם $name.")
+
+    val noClock = Line("Your clock app didn't take that.", "אפליקציית השעון לא קיבלה את זה.")
+    fun flashlight(on: Boolean) = if (on) Line("Flashlight on.", "הפנס דולק.") else Line("Flashlight off.", "הפנס כבוי.")
+    val noVolume = Line("Your phone won't let me change the volume right now.", "הטלפון לא נותן לי לשנות את עוצמת הקול כרגע.")
+    val noFlashlight = Line("I can't use the flashlight right now.", "אין לי גישה לפנס כרגע.")
+    private val englishDays = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+    private val hebrewDays = listOf("ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת")
+    /** [days] are Android's, from 1 for Sunday. The time is said as it was set, so a wrong one is noticed. */
+    fun settingAlarm(hour: Int, minute: Int, days: List<Int>): Line {
+        val hebrew = "%d:%02d".format(java.util.Locale.US, hour, minute)
+        val english = "%d:%02d %s".format(java.util.Locale.US, (hour + 11) % 12 + 1, minute, if (hour < 12) "AM" else "PM")
+        fun every(names: List<String>, and: String) = days.map { names[it - 1] }.let { if (it.size < 2) it.joinToString("") else it.dropLast(1).joinToString(", ") + and + it.last() }
+        return when (days.size) {
+            0 -> Line("Setting an alarm for $english.", "מכוונים את השעון המעורר ל-$hebrew.")
+            7 -> Line("Setting an alarm for $english every day.", "מכוונים את השעון המעורר ל-$hebrew בכל יום.")
+            else -> Line("Setting an alarm for $english every ${every(englishDays, " and ")}.", "מכוונים את השעון המעורר ל-$hebrew בכל יום ${every(hebrewDays, " ו")}.")
+        }
+    }
+    fun settingTimer(seconds: Int): Line {
+        val parts = listOf(seconds / 3600, seconds / 60 % 60, seconds % 60)
+        fun time(one: List<String>, many: List<String>, and: String, order: (Int, String) -> String) = parts.indices.filter { parts[it] > 0 }
+            .map { if (parts[it] == 1) one[it] else order(parts[it], many[it]) }
+            .let { if (it.size < 2) it.joinToString("") else it.dropLast(1).joinToString(", ") + and + it.last() }
+        val number = { count: Int, unit: String -> "$count $unit" }
+        return Line("Setting a timer for ${time(listOf("1 hour", "1 minute", "1 second"), listOf("hours", "minutes", "seconds"), " and ", number)}.",
+            "מכוונים טיימר ל${time(listOf("שעה", "דקה", "שנייה"), listOf("שעות", "דקות", "שניות"), " ו", number)}.")
+    }
 
     fun remembered(note: String) = Line("Got it, I'll remember: $note", "הבנתי, אזכור: $note")
     val memoryFull = Line("My memory is full. Ask me to forget something first.",
@@ -129,6 +157,29 @@ internal object Phrases {
     val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
     val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
     val forgetTitle = Line("Delete from memory?", "למחוק מהזיכרון?")
+    private val hebrew = java.util.Locale.forLanguageTag("he")
+    /** When something in the calendar is, with the year only if it is not this one. */
+    fun moment(event: CalendarEvent, today: java.time.LocalDate = java.time.LocalDate.now()): Line {
+        fun day(at: java.time.LocalDateTime, language: java.util.Locale) =
+            java.time.format.DateTimeFormatter.ofPattern(if (language == hebrew) "EEEE, d בMMMM" else "EEEE, d MMMM", language).format(at) + if (at.year == today.year) "" else " ${at.year}"
+        fun time(at: java.time.LocalDateTime) = "%d:%02d".format(java.util.Locale.US, at.hour, at.minute)
+        val last = if (event.allDay) event.end.minusDays(1) else event.end
+        fun line(language: java.util.Locale, until: String, whole: String): String {
+            val more = if (last.toLocalDate() == event.start.toLocalDate()) "" else day(last, language)
+            return day(event.start, language) + if (event.allDay) (if (more.isEmpty()) "" else " $until $more") + ", $whole"
+                else ", ${time(event.start)} $until ${if (more.isEmpty()) "" else "$more, "}${time(event.end)}"
+        }
+        return Line(line(java.util.Locale.US, "to", "all day"), line(hebrew, "עד", "כל היום"))
+    }
+    fun offerEvent(event: CalendarEvent): Line = moment(event).let {
+        val at = if (event.place.isEmpty()) "" else ", at ${event.place}"
+        val there = if (event.place.isEmpty()) "" else ", במקום: ${event.place}"
+        Line("Should I add ${event.title} to your calendar: ${it.english}$at?", "להוסיף ליומן את ${event.title}: ${it.hebrew}$there?")
+    }
+    val eventTitle = Line("Add this to your calendar?", "להוסיף את זה ליומן?")
+    val add = Line("Add", "להוסיף")
+    val eventAdded = Line("It's in your calendar.", "זה ביומן.")
+    val eventNotAdded = Line("I couldn't add that to your calendar.", "לא הצלחתי להוסיף את זה ליומן.")
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")

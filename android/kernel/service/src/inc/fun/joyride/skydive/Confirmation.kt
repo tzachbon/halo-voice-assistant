@@ -13,6 +13,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     val act: (done: (Boolean) -> Unit) -> Unit) {
     /** Whether it is about something of Halo's own, such as a note or a workflow. */
     val own get() = names == null && !presses
+    /** False when the user agreed, and the phone then did not do it. */
+    var worked = true
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }

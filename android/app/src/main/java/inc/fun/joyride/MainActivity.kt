@@ -36,14 +36,23 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import java.net.UnknownHostException
 
+/** What Home says about the last sync, once nothing else is there and no session runs. It goes away with the problem. */
+internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?): Int? = when {
+    live || message.isNotEmpty() -> null
+    ended -> R.string.user_ended
+    outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
+    else -> null
+}
+
 class MainActivity : ComponentActivity() {
     // Only the state-checked loopback request can authenticate the user.
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, OWN_VOICE, ACCESS, ASSISTANT, HOME, SETTINGS }
+    private enum class Page { WELCOME, USER, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, OWN_VOICE, ACCESS, ASSISTANT, HOME, SETTINGS }
     private val login by lazy { ChatLogin(applicationContext) }
     private val memory by lazy { Memory(this) }
+    private val user by lazy { HaloUser(applicationContext) }
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
     private val live get() = SkydiveForeground.active != null
     private val connected get() = SkydiveWindows.instance != null
@@ -82,6 +91,7 @@ class MainActivity : ComponentActivity() {
     // Setup can run again after it was finished. It ends on Home.
     private var replaying = false
     private val firstSetup get() = !finished || replaying
+    private val needsUser get() = setup.getBoolean("needs_user", false)
     // They have a voice of their own, or said that the phone should read.
     private var voiceSettled = false
     // The user was asked to choose the assistant. Halo starts when they come back with it chosen.
@@ -90,6 +100,8 @@ class MainActivity : ComponentActivity() {
     private var offerWidget = false
     private var pendingStart = false
     private var dialog: AlertDialog? = null
+    // Stays until the phone is cleared, so nothing personal can be opened or changed meanwhile.
+    private var waiting: AlertDialog? = null
     private var wasLive = false
 
     override fun onCreate(state: Bundle?) {
@@ -108,22 +120,30 @@ class MainActivity : ComponentActivity() {
         pages = FrameLayout(this)
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
         setContentView(container)
+        val tidied = user.unfinished
+        // Android ended Halo while it was clearing the phone.
+        if (tidied) runCatching { user.tidy() }.onFailure { android.util.Log.w("Joyride", "Not cleared: " + it.javaClass.simpleName) }
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
         controlsWait.deadline = state?.getLong("controlsDeadline") ?: 0L
         awaitingAssistant = state?.getBoolean("awaitingAssistant") == true
         widgetStart = state?.getBoolean("widgetStart") ?: isWidgetStart(intent)
-        brain = state?.getString("brain")?.let(Provider::valueOf) ?: look.brain
-        voice = state?.getString("voice")?.let(Provider::valueOf) ?: look.voice
+        brain = state?.takeUnless { tidied }?.getString("brain")?.let(Provider::valueOf) ?: look.brain
+        voice = state?.takeUnless { tidied }?.getString("voice")?.let(Provider::valueOf) ?: look.voice
         choosing = state?.getBoolean("choosing") == true
         replaying = state?.getBoolean("replaying") == true
         voiceSettled = state?.getBoolean("voiceSettled") == true
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
+            tidied && user.available -> Page.USER
             live -> if (saved == Page.SETTINGS) saved else Page.HOME
             saved != null -> saved
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
+            // Closing Halo is no answer to whose data this is.
+            user.foreign -> Page.USER
+            // People who finished setup before Halo users existed see it once.
+            user.available && !user.loggedIn && !setup.getBoolean("asked_user", false) && !(finished && widgetStart) -> Page.USER
             needsLogin -> if (finished) Page.SIGN_IN else Page.PROVIDERS
             !finished -> if (chosen) Page.ACCESS else Page.PROVIDERS
             // People who finished setup before this step existed see it once.
@@ -155,14 +175,18 @@ class MainActivity : ComponentActivity() {
         page = next
         if (next == Page.WELCOME) replaying = true else if (next == Page.HOME) replaying = false
         val intro = (current as? WelcomeView)?.takeIf {
-            next == Page.PROVIDERS && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
+            (next == Page.PROVIDERS || next == Page.USER) && it.width > 0 && ValueAnimator.areAnimatorsEnabled()
         }
         if (intro == null) pages.removeAllViews()
         val screen = when (next) {
             Page.WELCOME -> WelcomeView(this, memory.name) {
+                // Only a Halo that was never opened before. Someone who updates can be anywhere in setup, and must not be locked out.
+                if (user.available && !setup.getBoolean("welcomed", false)) setup.edit().putBoolean("needs_user", true).apply()
                 setup.edit().putBoolean("welcomed", true).apply()
-                show(Page.PROVIDERS)
+                show(if (user.loggedIn && !user.foreign || !user.available) Page.PROVIDERS else Page.USER)
             }
+            // A new Halo needs a user, also after they left.
+            Page.USER -> UserView(this, user, ::goBack, if (needsUser) null else ::afterUser, ::afterUser)
             Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = firstSetup, pick = { nextBrain, nextVoice ->
                 if (!live) {
                     brain = nextBrain
@@ -200,6 +224,11 @@ class MainActivity : ComponentActivity() {
 
     private fun goBack() {
         when (page) {
+            Page.USER -> when {
+                (current as? UserView)?.close() == true -> Unit
+                firstSetup || needsUser && !user.loggedIn -> show(Page.WELCOME)
+                else -> afterUser()
+            }
             Page.PROVIDERS -> show(if (firstSetup) Page.WELCOME else Page.SETTINGS)
             Page.SIGN_IN -> {
                 // Also during the first setup, when nothing counts yet.
@@ -230,8 +259,15 @@ class MainActivity : ComponentActivity() {
         wasLive = live
         if (page == Page.ASSISTANT && live) return finishAssistant()
         if (page == Page.ASSISTANT && isAssistant && awaitingAssistant) return meetHalo()
+        if (!HaloUser.working) { waiting?.dismiss(); waiting = null }
+        else if (waiting == null) {
+            dialog?.dismiss()
+            waiting = AlertDialog.Builder(this).setMessage(R.string.user_wait).setCancelable(false).show()
+        }
+        // Also when the login ended on a screen that is gone.
+        if (page == Page.USER && !live && !UserView.busy && !HaloUser.working && user.settled) return afterUser()
         // Halo could change these itself, and the form can hold a key.
-        if (live && page in setOf(Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER, Page.OWN_VOICE)) return show(Page.HOME)
+        if (live && page in setOf(Page.USER, Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER, Page.OWN_VOICE)) return show(Page.HOME)
         if (page == Page.SIGN_IN && awaitingLogin && login.signedIn) {
             awaitingLogin = false
             return advance()
@@ -276,6 +312,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             is SettingsPage -> view.update()
+            is UserView -> view.update()
             is ProvidersView -> view.update()
             is HomeView -> {
                 if (awaitingLogin && !live) {
@@ -296,10 +333,11 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                if (!widgetStart && !live && !pendingStart && message.isEmpty() && visible.value === this) {
+                val notice = notice(message, live, user.ended, HaloUser.outcome)
+                if (!widgetStart && !live && !pendingStart && message.isEmpty() && notice == null && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
-                val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else message
+                val status = if (controlsWait.deadline != 0L) getString(R.string.controls_wait) else notice?.let(::getString) ?: message
                 view.show(live, pendingStart, status, if (offerWidget) ::addWidget else null)
             }
         }
@@ -500,7 +538,8 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.TOP or Gravity.START
             setText(text)
         }
-        val name = field(R.string.memory_name, memory.name, 1)
+        val called = memory.name
+        val name = field(R.string.memory_name, called, 1)
         val before = memory.notes
         val notes = field(R.string.memory_notes, before.joinToString("\n"), 5)
         val form = LinearLayout(this).apply {
@@ -512,7 +551,8 @@ class MainActivity : ComponentActivity() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.memory).setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.save) { _, _ ->
-                memory.name = name.text.toString()
+                // A sync can have brought one while this was open.
+                if (name.text.toString() != called) memory.name = name.text.toString()
                 val lines = Memory.merge(before, notes.text.lines().map(Memory::clean).filter { it.isNotEmpty() }, memory.notes)
                 var skipped = false
                 memory.notes = lines.fold(emptyList()) { all, line -> Memory.remember(all, line) ?: all.also { skipped = true } }
@@ -569,6 +609,39 @@ class MainActivity : ComponentActivity() {
             shown.dismiss()
             refresh()
         }
+    }
+
+    /** They logged in, or don't want to now. */
+    private fun afterUser() {
+        val asked = setup.getBoolean("asked_user", false)
+        setup.edit().putBoolean("asked_user", true).apply()
+        UserView.reset()
+        user.seen()
+        // The phone can have been cleared since these were read.
+        if (!finished) { brain = look.brain; voice = look.voice }
+        HaloUser.syncSoon(this)
+        show(when {
+            firstSetup -> if (chosen && !replaying) Page.ACCESS else Page.PROVIDERS
+            asked -> Page.SETTINGS
+            else -> Page.HOME
+        })
+    }
+
+    /** Nothing personal is left on the phone, so setup starts again with the login. */
+    internal fun afterLeaving() {
+        message = ""
+        UserView.reset()
+        replaying = false
+        brain = look.brain
+        voice = look.voice
+        endSignIn()
+        show(Page.USER)
+    }
+    internal fun confirmUser() = show(Page.USER)
+    /** One dialog at a time. Halo must never press one of these, and it can come after a session has started. */
+    internal fun show(next: AlertDialog) {
+        dialog?.dismiss()
+        if (live) next.dismiss() else dialog = next
     }
 
     private fun openProviders() {
@@ -777,6 +850,21 @@ class MainActivity : ComponentActivity() {
                     else microphone()?.let { SkydiveForeground.active?.setMicrophoneMuted(!it) }
                     refresh()
                 }),
+            R.string.settings_you to listOf(
+                Setting(R.string.halo_user, {
+                    when {
+                        !user.loggedIn -> getString(R.string.user_not_logged_in)
+                        user.deleting -> getString(R.string.user_unfinished)
+                        user.foreign -> getString(R.string.user_foreign)
+                        !user.confirmed -> getString(R.string.user_unconfirmed)
+                        // It would be in the next picture.
+                        live -> getString(R.string.user_logged_in)
+                        HaloUser.outcome == CloudCopy.Outcome.TOO_LONG -> getString(R.string.user_too_long)
+                        else -> user.email
+                    }
+                }, personal = true, shown = { user.available }) {
+                    if (user.loggedIn && !user.foreign) UserMenu.open(this, user) else show(Page.USER)
+                }),
             R.string.voice to listOf(
                 Setting(R.string.phone_voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }, shown = { look.voice != Provider.CHATGPT }) {
                     // Dismissing the dialog also closes its speech engine.
@@ -835,7 +923,7 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     private fun startVoice() {
-        if (page != Page.HOME || signing || live || pendingStart) return
+        if (page != Page.HOME || signing || live || pendingStart || HaloUser.working) return
         offerWidget = false
         message = ""
         if (!chosen) return show(Page.PROVIDERS)
@@ -884,7 +972,9 @@ class MainActivity : ComponentActivity() {
 
     private fun begin() {
         pendingStart = false
-        if (!needsLogin && !live) {
+        // Starting again clears the phone first.
+        if (user.unfinished) return recreate()
+        if (!needsLogin && !live && !HaloUser.working) {
             if (!connected) message = getString(R.string.controls_timeout)
             else startForegroundService(Intent(this, SkydiveForeground::class.java))
         }
@@ -904,13 +994,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         visible.value = this
         refresh()
+        HaloUser.syncSoon(this)
+        HaloUser.pickerGone()
         if (widgetStart) {
             widgetStart = false
             // Setup must not swallow a shortcut. Start asks for anything that is still missing.
             if (page == Page.ASSISTANT && isAssistant && !live && !pendingStart && !needsLogin) {
                 // The page just asked the user to try this, so say what it promised.
                 meetHalo()
-            } else if (page != Page.HOME && !pendingStart && !needsLogin) {
+            } else if (page != Page.HOME && !pendingStart && !needsLogin && (page != Page.USER || finished && !user.foreign && !UserView.busy)) {
                 accessStep = AccessStep.INTRO
                 show(Page.HOME)
             }
@@ -925,11 +1017,14 @@ class MainActivity : ComponentActivity() {
         main.removeCallbacks(reconnectTimeout)
         offerWidget = false
         visible.compareAndSet(this, null)
+        // Such as a new note or another pointer.
+        HaloUser.syncSoon(this)
         super.onPause()
     }
 
     override fun onDestroy() {
         dialog?.dismiss()
+        waiting?.dismiss()
         super.onDestroy()
     }
 
@@ -953,6 +1048,11 @@ class MainActivity : ComponentActivity() {
         private var signInError: String? = null
         private var dropped = false
         private var message = ""
+
+        internal val inFront get() = visible.value != null
+
+        /** At once, or when Halo is in front again. */
+        internal fun whenVisible(run: (MainActivity) -> Unit) { HaloUser.scope.launch { run(visible.filterNotNull().first()) } }
 
         fun update(text: String? = null) {
             if (text != null) message = text

@@ -18,7 +18,8 @@ Examples of what to report:
 - A watch or another app reaches Halo on the phone while **Settings → Halo on your watch** is off, or one that isn't yours reaches it at all.
 - A watch without a PIN or pattern, or one that is locked, gets anything personal or makes Halo act on the phone.
 - On a locked phone, a session from the watch shows, reads or touches the screen, or does so after you unlock it without a new request.
-- The ChatGPT sign-in, a server's API key or Halo's memory leaks out of the app.
+- The ChatGPT sign-in or a server's API key leaks out of the app, or Halo's memory goes anywhere the README doesn't name.
+- Someone reads, changes or deletes the cloud copy of another Halo user. [`firestore.rules`](firestore.rules) must prevent that.
 
 Text on the screen can trick the model that Halo uses, and Halo can't fully prevent that. The [README](README.md#use) says what can happen. Please do report it when such a text gets past one of Halo's own checks: a call or a message without your yes, a button that Halo leaves to you, or a change to its memory without your words or your yes.
 

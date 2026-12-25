@@ -10,11 +10,14 @@ import android.util.Log
 import android.view.Display
 import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
+import inc.`fun`.joyride.CalendarActions
+import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
+import inc.`fun`.joyride.QuickActions
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
 import kotlinx.coroutines.*
@@ -275,7 +278,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // The text or call is announced now.
             if (owner.pending) errand.close(announced = true)
             // Such as a note that was saved in the middle of something else.
-            else if (shows == false && question.own) rest("yes to that, and it is done")
+            else if (shows == false && question.own) rest(if (question.worked) "yes to that, and it is done" else "yes to that, but the phone did not take it, and they heard that. Don't try it again")
             return
         }
         delay(SETTLE_MS)
@@ -606,7 +609,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (over || said && !errand.open || errand.task != mine) return
             sync()
             delay(SETTLE_MS)
-            next = picture(acted = true) ?: if (screenless || !owner.trusted) null else return owner.tell(Phrases.cannotSee)
+            // Pausing a film works also where Android hides the screen.
+            next = picture(acted = true) ?: if (screenless || !owner.trusted || Errand.blind(calls.map { it.name })) null else return owner.tell(Phrases.cannotSee)
             val now = next
             front = now?.let { page(it) }
             // What was refused or skipped led nowhere.
@@ -763,6 +767,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 workflow = it.title
                 "The steps of ${it.title}:\n${it.steps}"
             } ?: "There is no such workflow. Tell the user."
+            in QuickActions.NAMES -> Outside.now.quick(ax).run(call).let {
+                it.line?.let(owner::tell)
+                // Several timers on one page are no circle.
+                if (it.done) pages.clear()
+                // The model goes on after a failure: it corrects a wrong call, or does the rest of the request.
+                if (!it.done) "failed".since(it.note) else if (it.note.isEmpty()) "done" else "done, ${it.note}"
+            }
+            "calendar_read" -> calendar(call)
+            "calendar_add" -> if (!CalendarActions(owner).mayAdd) "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
+                else CalendarActions.event(call)?.let(::add)
+                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, and the end is not before the start")
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
@@ -789,6 +804,29 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "type_text" -> input("type_text", seen, false) { put("text", a.getString("text").replace(ToolCall.tags, "")) }.also { if (it == "done") pages.clear() }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
             else -> "failed".since("Halo has no tool with that name")
+        }
+    }
+
+    /** Halo asks the user, so nothing follows until they answer. Once it is added, this task can't add it again. */
+    private fun add(event: CalendarEvent): String {
+        val what = Errand.line("${event.title} was added to the calendar for ${event.start}")
+        if (errand.happened(what)) return "failed".since("that is in the calendar already")
+        owner.offerEvent(event) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        return "stopped"
+    }
+
+    private suspend fun calendar(call: ToolCall): String {
+        val calendar = CalendarActions(owner)
+        if (!calendar.mayRead) return "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
+        val from = CalendarActions.moment(call.text("from"))
+        val to = CalendarActions.moment(call.text("to"), endOfDay = true)
+        if (from == null || to == null) return "failed".since("from and to are like 2026-12-25 or 2026-12-25T13:00")
+        return try {
+            withContext(Dispatchers.IO) { calendar.read(from, to) }?.let { CalendarActions.text(it, from, to) } ?: "failed".since("from has to be before to, and at most a year")
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            // A broken calendar must not look like an empty one.
+            "failed".since("the phone's calendar gave an error: " + e.javaClass.simpleName)
         }
     }
 

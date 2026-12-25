@@ -16,6 +16,8 @@ cd halo-voice-assistant/android
 
 Install `android/app/build/outputs/apk/debug/app-debug.apk`. Look for **Halo Dev** and **Halo Controls (Dev)**. The debug app has its own sign-in and can sit next to a release install.
 
+The Halo user (login and sync) needs a Firebase project of your own. Set `HALO_FIREBASE_PROJECT`, `HALO_FIREBASE_APP`, `HALO_FIREBASE_KEY` and `HALO_GOOGLE_CLIENT` before you build. Without them, Halo works and leaves the login out.
+
 ## Check your change
 
 Run every `./gradlew` command in `android/`. CI runs these on every pull request:
@@ -23,6 +25,8 @@ Run every `./gradlew` command in `android/`. CI runs these on every pull request
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 ```
+
+If you changed `firestore.rules` or the sync, also run `npm ci && npm test && npm run sync` in `functions/`. CI does. It needs Node 22 or later and starts Firebase's emulator, never a real project.
 
 One test class: `./gradlew testDebugUnitTest --tests '*CriticalTest'`.
 
@@ -78,6 +82,7 @@ Contributions are under the [MIT License](LICENSE).
 
 1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. Give the watch app in `android/wear/build.gradle.kts` the same `versionName`, and its own `versionCode` plus one. `ReleaseTest` says which notes are missing.
 2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./android/scripts/release.sh`. It tests, signs and verifies.
+   It stops when one of the four `HALO_` values is missing, because the app would come out without its login and nobody would notice. To leave the login out on purpose, set `HALO_WITHOUT_LOGIN=1`. Halo then works as before and syncs nothing. That is for a release before the signed app is registered in the Firebase project: until then, logging in with Google can't work, and a new install would ask for it.
 3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk`, `halo-watch-<version>.wear.zip` and their `.sha256` files from `android/app/build/outputs/apk/release/`. Never attach the watch app as an APK, because Obtainium could then install it on a phone in place of Halo.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.

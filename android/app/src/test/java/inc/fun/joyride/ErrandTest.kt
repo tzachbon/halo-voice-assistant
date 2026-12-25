@@ -182,6 +182,52 @@ class ErrandTest {
         assertTrue(errand.progress(), "1 of 3 parts are done. 1 could not be done." in errand.progress())
     }
 
+    /** A timer says itself that it was set, so no picture has to show it. It is proof for one part only. */
+    @Test fun aTimerProvesItself() {
+        long()
+        for (outcome in listOf("failed", "skipped", "stopped")) { after("set_timer", outcome); assertNotNull(outcome, errand.mark(1, "done")) }
+        after("set_timer", "done")
+        assertNull(errand.mark(1, "done"))
+        assertNotNull("the same proof twice", errand.mark(2, "done"))
+        after("media", "done, Halo sent play")
+        // Android hides the screen now.
+        errand.looked(changed = false)
+        assertNull(errand.mark(2, "done"))
+        after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
+        assertNull(errand.mark(3, "done"))
+        assertTrue(Errand.blind(listOf("set_timer", "mark", "done")) && Errand.blind(listOf("calendar_read")))
+        assertFalse(Errand.blind(listOf("set_timer", "tap")) || Errand.blind(listOf("reply")) || Errand.blind(emptyList()))
+    }
+
+    /** The other parts wait for the answer to that question and then go on, and the event is never added twice. */
+    @Test fun anEventLeavesTheOtherPartsOpen() {
+        val lunch = "Lunch was added to the calendar for 2027-03-14T13:00"
+        long()
+        after("calendar_add", "stopped", first = true, told = "Should I add Lunch to your calendar?")
+        assertTrue(errand.open)
+        assertFalse(errand.happened(lunch))
+        val result = errand.adding(lunch)
+        assertTrue("also before the phone has answered", errand.happened(lunch))
+        result(true)
+        assertTrue(errand.open && "never do it again:\n- $lunch" in errand.known)
+        errand.begin(errand.words, more = true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        // The phone did not take it, so it is still to do.
+        errand.adding("Dinner")(false)
+        assertFalse(errand.happened("Dinner"))
+        assertEquals(1 to 3, errand.done)
+        // It was all there was.
+        errand.begin("add lunch", more = false)
+        after("calendar_add", "stopped", first = true)
+        assertFalse(errand.open)
+        // The user went on with something else before the phone answered.
+        val late = errand.adding(lunch)
+        errand.begin("copy", more = false)
+        late(true)
+        assertTrue(errand.open && !errand.happened(lunch))
+    }
+
     /** A text counts only once Android says so. Then the other parts go on, and it never goes out twice. */
     @Test fun aTextIsDoneWhenItWentOut() {
         long()
