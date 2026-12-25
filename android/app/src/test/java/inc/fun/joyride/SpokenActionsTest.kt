@@ -931,4 +931,45 @@ class SpokenActionsTest {
         card.card = Any()
         assertFalse(card.actions.goOn("yes"))
     }
+
+    /** "That's done." is no part of an answer, and never cuts into what the user says. A message that was sent is still heard in between. */
+    @Test fun aLineForLaterWaitsForTheWholeAnswerAndTheUser() {
+        val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, {}, { _, _ -> }, { speaking }, Line("refused", "refused"), { false })
+        texts.reply("One. Two.", listOf("One.", "Two.")) { log.add(it); speaking = true }
+        texts.result(after = true) { log.add("done"); speaking = true }
+        texts.result { log.add("sent"); speaking = true }
+        fun over() { speaking = false; texts.idle() }
+        over()
+        assertEquals(listOf("One.", "sent"), log)
+        over()
+        assertEquals("Two.", log.last())
+        val sentence = texts.talking()
+        over()
+        assertEquals("Two.", log.last())
+        sentence()
+        assertEquals(listOf("One.", "sent", "Two.", "done"), log)
+        over()
+        // Once, and a stop forgets it.
+        val next = texts.talking()
+        texts.result(after = true) { log.add("late") }
+        texts.hush()
+        next()
+        assertEquals(4, log.size)
+    }
+
+    /** Halo asked "Should I go on?", and the yes still counts. */
+    @Test fun aLineForLaterClosesNoQuestion() {
+        for (after in listOf(true, false)) {
+            log.clear()
+            val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, {}, { _, _ -> }, { speaking }, Line("refused", "refused"), { false })
+            texts.reply("One.", listOf("One."), then = { log.add("the rest") }) { speaking = true }
+            texts.result(after = after) { log.add("line"); speaking = true }
+            speaking = false
+            texts.idle()
+            speaking = false
+            texts.idle()
+            assertEquals(after, texts.goOn("yes"))
+            assertEquals(if (after) listOf("line", "the rest") else listOf("line"), log)
+        }
+    }
 }

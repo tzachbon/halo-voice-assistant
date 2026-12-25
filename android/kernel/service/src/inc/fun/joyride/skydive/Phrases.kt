@@ -79,6 +79,8 @@ internal object Phrases {
     /** A second request waits until the first one is done. */
     val doneNext = Line("I'll do that next.", "אעשה את זה מיד אחרי.")
     val oneAtATime = Line("One thing at a time. Ask me again in a moment.", "דבר אחד בכל פעם. אפשר לבקש שוב עוד רגע.")
+    /** After a request that ended without a word while the user talked. With [more], another one waited for it. */
+    fun finished(more: Boolean) = if (more) Line("The first one is done.", "הבקשה הראשונה בוצעה.") else Line("That's done.", "זה בוצע.")
     /** What the user wanted to correct was over already. */
     val alreadyDone = Line("That one is done. What should I do?", "זה כבר נגמר. מה לעשות?")
 

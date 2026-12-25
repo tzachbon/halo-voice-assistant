@@ -2105,11 +2105,13 @@ class ConversationTest {
         prepare()
     }
     private fun opens() = waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+    /** A request without the lines that Halo only quotes from the talk. */
+    private fun unquoted(request: String) = request.lines().filterNot { it.startsWith("> ") }.joinToString("\n")
     /** The request that waited is on its way, without anything of the first one. */
     private fun begun(requests: Int) {
         waitFor("the second request") { asked.size == requests }
-        assertTrue(asked.last(), second in asked.last())
-        for (part in listOf("text Dana", "oven times", "not finished")) assertFalse("$part in ${asked.last()}", part in asked.last())
+        assertTrue(asked.last(), second in unquoted(asked.last()))
+        for (part in listOf("text Dana", "oven times", "not finished")) assertFalse("$part in ${asked.last()}", part in unquoted(asked.last()))
     }
 
     @Test fun liveStopStopsTheJobAndWhatWaits() {
@@ -2192,7 +2194,7 @@ class ConversationTest {
         next("sms" to """{"who":"Dana","message":"Ten minutes"}""")
         user("no, tell her ten minutes")
         hears("A text to Dana Levi: Ten minutes. Should I send it?")
-        for (part in listOf("text Dana I'm late", "no, tell her ten minutes")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        for (part in listOf("text Dana I'm late", "no, tell her ten minutes")) assertTrue("$part in ${asked.last()}", part in unquoted(asked.last()))
         opens()
         settled()
         assertEquals("$asked", 2, asked.size)
@@ -2224,7 +2226,7 @@ class ConversationTest {
         hears("Cancelled.")
         hears("It is ten.")
         hears("Should I call Robert?")
-        assertTrue(asked.last(), "Robert instead" in asked.last() && "already cancelled" in asked.last())
+        assertTrue(asked.last(), unquoted(asked.last()).let { "Robert instead" in it && "already cancelled" in it })
         opens()
         settled()
         assertEquals("$asked", 2, asked.size)
@@ -2267,7 +2269,7 @@ class ConversationTest {
                 if (it == "call Dana" && sorting) thinks.await(4, TimeUnit.SECONDS)
                 when (it) { "um" -> "TALK"; "no, Robert instead" -> "CHANGE"; else -> "PHONE" }
             }
-            repeat(2) { answers.add { if ("Robert" in asked.last()) answer("call" to """{"who":"Robert"}""") else { SystemClock.sleep(3_000); answer("call" to """{"who":"Dana"}""") } } }
+            repeat(2) { answers.add { if ("Robert" in unquoted(asked.last())) answer("call" to """{"who":"Robert"}""") else { SystemClock.sleep(3_000); answer("call" to """{"who":"Dana"}""") } } }
             user("call Dana")
             if (sorting) {
                 user("um")
@@ -2394,7 +2396,7 @@ class ConversationTest {
         user("yes")
         hears("Two apps.")
         assertEquals(listOf("Send"), pressed.toList())
-        assertTrue(asked.last(), second in asked.last() && "WhatsApp that" !in asked.last())
+        assertTrue(asked.last(), unquoted(asked.last()).let { second in it && "WhatsApp that" !in it })
     }
 
     /** The model of the first one can't use the words of the second one. */
@@ -2454,6 +2456,266 @@ class ConversationTest {
         user("yes")
         hears("Sent.")
         assertEquals(listOf("sms 0502222222 On my way"), acts.toList())
+    }
+
+    private val finished = Phrases.finished(false).english
+    /** Halo works on something until [held] is over, and ends without a word. */
+    private fun worksSilently(held: CountDownLatch, end: () -> JSONObject = { answer("done" to "{}") }) {
+        answers.add { held.await(20, TimeUnit.SECONDS); end() }
+        user("copy the oven times into my notes")
+        waitFor("the request") { asked.size == 1 }
+    }
+    private fun idle() = waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+
+    @Test fun liveTalkingDuringAJobLetsItGoOn() {
+        page()
+        questionsAreTalk()
+        val first = CountDownLatch(1)
+        val later = CountDownLatch(1)
+        val open = tap("Open")
+        answers.add { first.await(20, TimeUnit.SECONDS); answer(open) }
+        answers.add { later.await(20, TimeUnit.SECONDS); answer(open) }
+        next("done" to "{}")
+        user("open both of them")
+        waitFor("the request") { asked.size == 1 }
+        talks("Warm.")
+        user("What is Rome like?")
+        hears("Warm.")
+        first.countDown()
+        waitFor("the first tap") { pressed.size == 1 }
+        waitFor("the second picture") { asked.size == 2 }
+        talks("Rainy.")
+        user("And Oslo?")
+        hears("Rainy.")
+        later.countDown()
+        waitFor("the second tap") { pressed.toList() == listOf("Open", "Open") }
+        hears(finished)
+        settled()
+        assertEquals("$asked", 3, asked.size)
+        assertEquals("$said", listOf("Warm.", "Rainy.", finished), said.toList())
+    }
+
+    /** A question that fails is about the talk. The job must not take it for something that it asked itself. */
+    @Test fun liveAFailedQuestionLeavesTheJobAlone() {
+        questionsAreTalk()
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("tap" to """{"x":4,"y":600}""") }
+        next("done" to "{}")
+        next("reply" to """{"text":"Two apps."}""")
+        user("copy the oven times into my notes")
+        waitFor("the request") { asked.size == 1 }
+        waits()
+        talkSide.answers.add { throw IOException() }
+        user("What is Rome like?")
+        hears(Phrases.questionFailed.english)
+        held.countDown()
+        // Nobody has to answer that question before the next request begins.
+        hears("Two apps.")
+        assertFalse(results, "look that up" in results)
+        begun(3)
+    }
+
+    @Test fun liveIDontKnowStopsNothing() {
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { "TALK" }
+        user("I don't know")
+        driver.runOnMainSync { talk("turn.created"); talk("Do you like soup?"); talk("turn.done") }
+        user("no")
+        settled()
+        assertTrue("$said", said.isEmpty())
+        held.countDown()
+        hears("All of them are in.")
+        settled()
+        assertEquals("$asked", 1, asked.size)
+        // It had an answer of its own.
+        assertEquals("$said", 1, said.size)
+    }
+
+    @Test fun liveAFinishedJobIsSaidAfterTheTalk() {
+        // Not while the user talks.
+        var held = CountDownLatch(1)
+        worksSilently(held)
+        sorts = { "TALK" }
+        driver.runOnMainSync { begins() }
+        held.countDown()
+        idle()
+        SystemClock.sleep(1_500)
+        assertTrue("$said", said.isEmpty())
+        driver.runOnMainSync { ends("it was a long day") }
+        hears(finished)
+        settled()
+        assertEquals("$said", listOf(finished), said.toList())
+        // Not while the voice talks.
+        anew()
+        held = CountDownLatch(1)
+        worksSilently(held)
+        sorts = { "TALK" }
+        user("it was a long day")
+        driver.runOnMainSync { talk("turn.created"); talk("Then you should") }
+        held.countDown()
+        idle()
+        SystemClock.sleep(1_500)
+        assertTrue("$said", said.isEmpty())
+        driver.runOnMainSync { talk("rest now."); talk("turn.done") }
+        hears(finished)
+        settled()
+        assertEquals("$said", listOf(finished), said.toList())
+        // Nobody talked, so nobody waits for it.
+        anew()
+        held = CountDownLatch(1)
+        worksSilently(held)
+        held.countDown()
+        idle()
+        settled()
+        assertTrue("$said", said.isEmpty())
+        // It fails.
+        anew()
+        held = CountDownLatch(1)
+        worksSilently(held) { throw IOException() }
+        sorts = { "TALK" }
+        user("it was a long day")
+        held.countDown()
+        hears(Phrases.serverFailed.english)
+        settled()
+        assertEquals("$said", 1, said.size)
+        // It is stopped.
+        anew()
+        held = CountDownLatch(1)
+        worksSilently(held)
+        sorts = { "TALK" }
+        user("it was a long day")
+        user("stop")
+        hears(Phrases.stopped.english)
+        held.countDown()
+        settled()
+        assertEquals("$said", 1, said.size)
+    }
+
+    /** It is about the first one, and the yes is for the question of the second one. */
+    @Test fun liveAFinishedJobTakesNoYesFromTheNext() {
+        val held = CountDownLatch(1)
+        worksSilently(held)
+        waits("text Dana I'm late")
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        held.countDown()
+        hears(Phrases.finished(true).english)
+        hears(question)
+        opens()
+        assertFalse("$said", finished in said)
+        user("yes")
+        hears("Sent.")
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals("$said", 1, said.count { it == Phrases.finished(true).english })
+    }
+
+    /** The user needs the page for that tap. After that the second one begins. */
+    @Test fun liveASecondJobWaitsForAButtonThatIsTheUsers() {
+        page()
+        val pay = tap("Pay now")
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer(pay) }
+        user("pay for it")
+        waitFor("the request") { asked.size == 1 }
+        waits()
+        held.countDown()
+        waitFor("the handover") { handed("Pay now") }
+        waitFor("the circle") { inked() }
+        SystemClock.sleep(5_000)
+        assertEquals("$asked", 1, asked.size)
+        assertTrue(inked())
+        next("reply" to """{"text":"Two apps."}""")
+        begun(2)
+        hears("Two apps.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertFalse("$said", finished in said || Phrases.finished(true).english in said)
+    }
+
+    /** The last of 40 rounds is held back, so there is time for a second request. */
+    private fun playsUntilTheLimit() {
+        val held = CountDownLatch(1)
+        repeat(39) { next("tap" to """{"x":4,"y":600}""") }
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("tap" to """{"x":4,"y":600}""") }
+        user("play the game")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        waits()
+        held.countDown()
+        hears(Phrases.tooManySteps.english)
+        shows()
+    }
+
+    @Test fun liveALongTaskGoesOnWhileAnotherWaits() {
+        playsUntilTheLimit()
+        sorts = { "TALK" }
+        next("reply" to """{"text":"Checkmate."}""")
+        next("reply" to """{"text":"Two apps."}""")
+        user("yeah, sure")
+        hears("Checkmate.")
+        gone()
+        for (part in listOf("yeah, sure", "play the game")) assertTrue(asked[40], part in unquoted(asked[40]))
+        assertFalse(asked[40], second in unquoted(asked[40]))
+        hears("Two apps.")
+        begun(42)
+        assertFalse(asked.last(), "play the game" in unquoted(asked.last()))
+    }
+
+    /** Nobody answers whether the long one should go on. */
+    @Test fun liveASecondJobOutlastsTheStepLimit() {
+        playsUntilTheLimit()
+        SystemClock.sleep(22_000)
+        assertEquals(40, asked.size)
+        next("reply" to """{"text":"Two apps."}""")
+        SystemClock.sleep(6_000)
+        begun(41)
+        hears("Two apps.")
+        assertNull(card())
+    }
+
+    /** The first one looks for a contact and never finds an end. */
+    @Test fun liveASecondJobOutlastsAContactLookup() {
+        val held = CountDownLatch(1)
+        thinksOfAText(held)
+        waits()
+        val hangs = CountDownLatch(1).also { lookup = it }
+        val before = lookups
+        next("reply" to """{"text":"Two apps."}""")
+        held.countDown()
+        waitFor("the lookup") { lookups > before }
+        hears(Phrases.lookupFailed.english)
+        begun(2)
+        hears("Two apps.")
+        // What it finds now is too late.
+        hangs.countDown()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNull(card())
+        assertFalse("$said", question in said)
+    }
+
+    /** A text that the user said yes to still goes out. What waits does not begin. */
+    @Test fun liveAGoodbyeEndsWhatWaits() {
+        for (text in listOf(false, true)) {
+            if (SkydiveForeground.active == null) { said.clear(); start() }
+            anew()
+            val held = CountDownLatch(1)
+            if (text) thinksOfAText(held) else works(held)
+            waits()
+            if (text) {
+                held.countDown()
+                hears(question)
+                opens()
+                user("yes")
+                hears("Texting Dana Levi")
+            }
+            user("bye")
+            // The stand-in for the server can't tell that Halo closed the connection.
+            held.countDown()
+            over()
+            assertEquals("$asked", 1, asked.size)
+            assertEquals(if (text) listOf("sms 0501111111 I'm late") else emptyList<String>(), acts.toList())
+        }
     }
 
     @Test fun liveANoWhenNothingRunsDoesNothing() {

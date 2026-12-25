@@ -194,4 +194,15 @@ class JobTest {
         assertTrue(turn.old(0))
         assertFalse(waiting.request.turn.old(0))
     }
+
+    /** Only a job that ended well and in silence, while the user talked about something else. */
+    @Test fun aSilentJobIsSaidToBeDoneAfterATalk() {
+        for (talked in listOf(true, false)) for (spoke in listOf(true, false)) for (done in listOf(true, false)) for (replaced in listOf(true, false)) {
+            val mine = job("copy the oven times")
+            mine.talked = talked
+            mine.spoke = spoke
+            mine.request.turn.over = replaced
+            assertEquals("$talked $spoke $done $replaced", talked && !spoke && done && !replaced, mine.unsaid(done))
+        }
+    }
 }

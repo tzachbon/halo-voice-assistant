@@ -882,16 +882,16 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. */
-    internal fun answer(text: String, sources: List<Said.Source> = emptyList()) {
+    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting. */
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false) {
         if (active !== this || text.isBlank()) return
         val parts = SpokenActions.parts(text)
         val part = parts.first()
         val more = if (parts.size > 1) shown(Phrases.goOn) else null
         val pieces = if (peer?.talks == true) SpokenActions.pieces(part) + listOfNotNull(more) else listOf(listOfNotNull(part, more).joinToString(" "))
-        asks(listOfNotNull(part, more).joinToString(" "))
+        listOfNotNull(part, more).joinToString(" ").let { if (talk) asked(it) else asks(it) }
         var first = true
-        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" ")) } }) { piece ->
+        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), talk = talk) } }) { piece ->
             if (first) {
                 said.cite(pieces, sources)
                 // Not earlier, because it can wait behind a card.
@@ -905,7 +905,13 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
-    internal fun again() { if (active === this && card == null) say(Phrases.sayAgain) }
+    internal fun again() { if (active === this && card == null) aside(Phrases.sayAgain) }
+    /** Something about the talk. While Halo works on the phone, that request must not take it for its own. */
+    internal fun aside(line: Line) {
+        if (peer?.talks != true || !busy && peer?.waits != true) return tell(line)
+        asked(shown(line))
+        news(line) { false }
+    }
     internal fun tell(line: Line, own: Boolean = false) { if (active === this) say(line, own = own) }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
@@ -930,8 +936,14 @@ class SkydiveForeground : android.app.Service() {
         questions.answered(live = peer?.talks == true)
         if (!questions.waits) asks = 0L
     }
-    /** Tells the user about a request that waits, without closing a question. Not once that is [over]. */
-    internal fun news(line: Line, over: () -> Boolean) { if (active === this) spoken.result { if (!over()) utter(line) } }
+    /** Tells the user about a request, without closing a question. Not once that is [over]. With [after], nobody is interrupted for it. */
+    internal fun news(line: Line, after: Boolean = false, over: () -> Boolean) {
+        if (active === this) spoken.result(after = after) {
+            if (over()) return@result
+            utter(line)
+            controls?.announce(shown(line))
+        }
+    }
     internal val closing get() = leaving
     /** Whether [speech] is a no to what Halo is doing on the phone. A card and an announcement have their own rules, and a no can answer a question. */
     internal fun dropped(speech: String) = (busy || peer?.waits == true) && !pending && card == null && !asking && questions.drops(speech, live = peer?.talks == true)

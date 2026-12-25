@@ -70,6 +70,12 @@ internal class Job(val request: Request, val words: String = request.said,
     /** All of the task until now, also before its work began. */
     val all get() = errand.words.ifEmpty { words }
     val obstacle: Obstacle = from?.obstacle ?: Obstacle()
+    /** The user said something else while it ran. */
+    var talked = false
+    /** Halo said something for it, so the user knows how it went. */
+    var spoke = false
+    /** Whether the user still has to hear that it is over. [done]: the model said that nothing is left to do. */
+    fun unsaid(done: Boolean) = done && talked && !spoke && !request.turn.over && !errand.open
     private val holds = mutableSetOf<Any>()
     /** Whether something of it is still going on, so nothing else may begin. */
     val held get() = holds.isNotEmpty()

@@ -193,6 +193,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var spoke = false
     override fun began() {
         spoke = true
+        if (live) job?.talked = true
         sorter.began()
         owner.spoke()
     }
@@ -374,9 +375,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val quotes = Quotes(owner.said)
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
     private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
-        { text, sources -> owner.kept?.answered(); owner.answer(text, sources) }, { request -> place(request, null) }) {
+        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true) }, { request -> place(request, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
-        owner.tell(Phrases.questionFailed(mind, refusal(it)))
+        owner.aside(Phrases.questionFailed(mind, refusal(it)))
     }
 
     /** Each sentence gets a new chat, so nothing but [text] goes out. */
@@ -719,13 +720,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             mark(if (seen == null) "asking without a picture" else "asking")
             // Only now, because the user can go on while the picture is taken, and then the next request still needs these lines.
             if (round == 0) quotes.before(job.request).let { text = it + text; brief = it + brief }
-            val done = if (meanwhile.isEmpty()) "" else "(Since your last turn, Halo did this for the user without you:$meanwhile)\n\n"
+            val since = if (meanwhile.isEmpty()) "" else "(Since your last turn, Halo did this for the user without you:$meanwhile)\n\n"
             meanwhile = ""
-            val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data, "$done$brief")
+            val body = chat.ask("$since$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data, "$since$brief")
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
             var over = false
+            var done = false
             var dropped = false
             var said = false
             var told = 0
@@ -746,6 +748,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // An answer ends the turn, but not before the rest of the same request ran.
                 if (outcome == "finished" || outcome == "stopped") over = true
                 said = outcome == "said"
+                if (outcome == "finished" && call.name == "done") done = true
+                // An answer, a line of Halo's, or a question that the other side answers.
+                if (owner.told != before || call.name in setOf("reply", "discuss") && outcome in setOf("done", "finished")) job.spoke = true
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome.startsWith("failed") || outcome == "stopped" || outcome == "skipped") dropped = true
                 chat.result(call, outcome + reason + if (owner.told == before) "" else ". Halo told the user: ${owner.told}")
@@ -756,10 +761,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             // Nothing of the task is left to do now but that button. When the model says nothing about it, Halo does.
             if (over && obstacle.blocked) calls.lastOrNull { it.name == "reply" || it.name == "done" }?.let { end ->
-                if (obstacle.gives(end)) owner.handLeft(aloud = false) else if (end.name == "done" && !obstacle.tried) owner.handLeft()
+                if (obstacle.gives(end)) owner.handLeft(aloud = false) else if (end.name == "done" && !obstacle.tried) { done = false; owner.handLeft() }
             }
             // The phone's own recognizer must not listen while an answer can begin at any moment.
             if (over && !live) talk.done()
+            if (over && live && job.unsaid(done)) owner.news(Phrases.finished(waits), after = true) { false }
             // "Remember that I'm vegan" can come in the middle of something longer.
             if (over || said && !errand.open) return
             delay(SETTLE_MS)

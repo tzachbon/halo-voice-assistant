@@ -88,8 +88,8 @@ internal class SpokenActions(
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
 
-    /** [answer] is there when it is one. A line of a card's [own] is said while that is open. */
-    private class Held(val answer: Answer? = null, val keep: Boolean = false, val own: Boolean = false, val speak: () -> Unit = {})
+    /** [answer] is there when it is one. A line of a card's [own] is said while that is open, and one for [after] when nobody is in the middle of something. */
+    private class Held(val answer: Answer? = null, val keep: Boolean = false, val own: Boolean = false, val after: Boolean = false, val speak: () -> Unit = {})
     private val held = ArrayDeque<Held>()
 
     /** An answer, piece by piece. */
@@ -237,10 +237,10 @@ internal class SpokenActions(
 
     /**
      * A result never cuts off an answer or an announcement. With [keep], the user hears it also after a stop, because it has happened.
-     * With [own], it belongs to the open card.
+     * With [own], it belongs to the open card. With [after], it also waits for the user and for all of an answer, and closes no question.
      */
-    fun result(keep: Boolean = false, own: Boolean = false, speak: () -> Unit) {
-        held.add(Held(null, keep, own, speak))
+    fun result(keep: Boolean = false, own: Boolean = false, after: Boolean = false, speak: () -> Unit) {
+        held.add(Held(null, keep, own, after, speak))
         resume()
     }
 
@@ -289,10 +289,10 @@ internal class SpokenActions(
         while (!pending && !speaking()) {
             answer?.takeIf { it.rest.isEmpty() && !it.cut }?.let { further = it.then; answer = null }
             // Between two pieces of an answer the user still hears that something was sent, but no other answer.
-            val next = held.firstOrNull { (it.own || !asks()) && (it.answer == null || answer == null && !unsettled) }
+            val next = held.firstOrNull { (it.own || !asks()) && (it.answer == null && !it.after || answer == null && !unsettled) }
             if (next == null) {
                 if (answer == null || unsettled) return
-            } else { held.remove(next); further = null }
+            } else { held.remove(next); if (!next.after) further = null }
             telling = next != null && next.answer == null
             if (next == null) read(answer!!)
             else if (next.answer == null) next.speak()
