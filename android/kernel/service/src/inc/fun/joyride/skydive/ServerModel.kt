@@ -372,7 +372,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun sure(speech: String) = voice != Provider.PHONE || Consent.certain(speech)
 
     override fun heard(text: String, said: String) {
-        if (observes(said.ifEmpty { text })) return observed()
+        // A "no" before the question can be lost, so then it also stops what was announced.
+        if (observes(said.ifEmpty { text }) && (!owner.pending || sure(said))) return observed()
         mark("text ready")
         failures = 0
         if (voice == Provider.PHONE && owner.unsure(said)) {

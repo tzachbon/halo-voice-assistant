@@ -327,12 +327,15 @@ class ConversationTest {
         }
     }
     /** "No, thanks" can lose its "no". */
-    @Test fun ownAHebrewThanksCancelsTheText() {
+    @Test fun ownAHebrewThanksCancelsTheText() = cancelsTheText("תודה")
+    /** The same for a question about how far Halo is. */
+    @Test fun ownAHebrewQuestionCancelsTheText() = cancelsTheText("מה נשאר")
+    private fun cancelsTheText(words: String) {
         textDana()
         say("yes")
         hears("Texting Dana Levi: I'm late")
         next("done" to "{}")
-        say("תודה")
+        say(words)
         waitFor("the end of the text") { Phrases.cancelled.english in said || Phrases.cancelled.hebrew in said }
         settled()
         assertTrue("$acts", acts.isEmpty())
