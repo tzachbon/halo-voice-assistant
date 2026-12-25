@@ -37,7 +37,8 @@ class OverlayTest {
                 }
                 activity.addContentView(pointer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
-            assertTrue(shown.await(3, TimeUnit.SECONDS))
+            // GitHub's emulator can need more than three seconds.
+            assertTrue(shown.await(15, TimeUnit.SECONDS))
             // The dots never stop, so nothing here waits for a quiet screen.
             val frames = mutableListOf<Bitmap>()
             val positions = mutableSetOf<List<Float>>()

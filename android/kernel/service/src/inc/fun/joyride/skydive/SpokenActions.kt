@@ -1,6 +1,32 @@
 package inc.`fun`.joyride.skydive
 
-/** Calls and messages run only after they were read aloud, one at a time, with time left to cancel. */
+/**
+ * GPT-Live says up to 2.4 seconds late that the user talks, and the microphone knows it at once. So nothing goes out until the service
+ * had time to report a voice, because it can be a "no, wait". A voice that it never reports was a noise, or Halo's own.
+ * ponytail: a "no" that begins while another sound goes on, such as music, has no beginning of its own, so it counts only once it is reported.
+ */
+internal class Unreported(private val now: () -> Long) {
+    companion object {
+        const val REPORT_MS = 3_000L
+        // It is never reported sooner than this, so a report then is about an earlier voice.
+        const val SOONEST_MS = 600L
+        // One noise after another holds nothing up for longer.
+        const val LONGEST_MS = 10_000L
+    }
+    private var since = 0L
+    private var until = 0L
+    private var latest = 0L
+    /** How long nothing may go out from now on. */
+    val left get() = maxOf(0L, until - now())
+    fun begins() {
+        if (left == 0L) since = now()
+        until = minOf(now() + REPORT_MS, since + LONGEST_MS)
+        latest = now()
+    }
+    fun reported() { if (now() - latest >= SOONEST_MS) until = 0L }
+}
+
+/** Calls and messages run one at a time, with time left to cancel. A call has to be read aloud first. A text also runs when that went wrong, because the user said yes to it. */
 internal class SpokenActions(
     private val now: () -> Long,
     private val at: (Long, () -> Unit) -> Unit,
@@ -9,14 +35,16 @@ internal class SpokenActions(
     private val speak: (Line, (Boolean) -> Unit) -> Unit,
     private val speaking: () -> Boolean,
     /** Said instead of running an action that could not be read aloud. */
-    private val refusal: Line
+    private val refusal: Line,
+    /** How long to wait for the words of a voice that nobody has reported yet. */
+    private val unknown: () -> Long = { 0L }
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val key: Any, val line: Line, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit)
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -42,11 +70,11 @@ internal class SpokenActions(
         if (!on) due?.let { due = null; run(it) }
     }
 
-    /** A repeat of the same request is ignored, so one instruction never sends twice. */
-    fun add(key: Any, line: Line, action: () -> Unit) {
+    /** A repeat of the same request is ignored, so one instruction never sends twice. [agreed]: the user already said yes to exactly this, so [line] is only news. */
+    fun add(key: Any, line: Line, agreed: Boolean = false, action: () -> Unit) {
         ran.values.removeAll { now() >= it + REPEAT_MS }
         if (key in ran || queue.any { it.key == key }) return
-        queue.add(Waiting(key, line, action))
+        queue.add(Waiting(key, line, agreed, action))
         if (queue.size == 1) announce()
     }
 
@@ -57,7 +85,7 @@ internal class SpokenActions(
         val next = queue.first()
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
-                if (read) at(now() + CANCEL_MS) { run(next) } else refuse()
+                if (read || next.agreed) at(now() + CANCEL_MS) { run(next) } else refuse()
             }
         }
     }
@@ -136,6 +164,8 @@ internal class SpokenActions(
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
         if (talking) { due = next; return }
+        val wait = unknown()
+        if (wait > 0) return at(now() + wait) { run(next) }
         ran[next.key] = now()
         queue.removeFirst()
         next.action()

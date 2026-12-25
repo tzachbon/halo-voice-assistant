@@ -39,6 +39,51 @@ class SpokenActionsTest {
         assertFalse(actions.pending)
     }
 
+    /** The service reports a voice up to 2.4 seconds late. Until then only the microphone knows. */
+    @Test fun nothingRunsBeforeAVoiceCouldBeReported() {
+        val voice = Unreported { now }
+        val texts = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+            { _, done -> told = done }, { false }, Line("refused", "refused"), { voice.left })
+        texts.add("a", line("one"), agreed = true) { log.add("did one") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.begins()
+        advance(2_400)
+        voice.reported()
+        texts.talking(true)
+        assertTrue(log.isEmpty())
+        assertTrue(texts.cancel())
+        texts.talking(false)
+        advance(60_000)
+        assertTrue(log.isEmpty())
+        // A noise is never reported.
+        texts.add("b", line("two"), agreed = true) { log.add("did two") }
+        read()
+        advance(SpokenActions.CANCEL_MS - 100)
+        voice.begins()
+        advance(Unreported.REPORT_MS - 1)
+        assertTrue(log.isEmpty())
+        advance(1)
+        assertEquals(listOf("did two"), log)
+    }
+
+    @Test fun aVoiceWaitsForItsOwnReport() {
+        val voice = Unreported { now }
+        assertEquals(0, voice.left)
+        voice.begins()
+        // Too soon, so that was an earlier one.
+        advance(200)
+        voice.reported()
+        assertEquals(Unreported.REPORT_MS - 200, voice.left)
+        advance(1_000)
+        voice.reported()
+        assertEquals(0, voice.left)
+        // One noise after another, for no longer than this.
+        val from = now
+        while (now - from < Unreported.LONGEST_MS) { voice.begins(); advance(500) }
+        assertEquals(0, voice.left)
+    }
+
     /** The words can come after the time is over, and could be a no. */
     @Test fun nothingRunsWhileTheUserTalks() {
         actions.add("a", line("one")) { log.add("did one") }
@@ -55,6 +100,21 @@ class SpokenActionsTest {
         advance(5_000)
         actions.cancel()
         actions.talking(false)
+        advance(60_000)
+        assertFalse("did two" in log)
+    }
+
+    /** The user said yes to a text. The voice can add words to "Texting Dana", and that changes nothing about it. */
+    @Test fun whatTheUserAgreedToRunsAlsoWhenItWasNotReadAsWritten() {
+        actions.add("a", line("one"), agreed = true) { log.add("did one") }
+        read(false)
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(listOf("say one"), log)
+        advance(1)
+        assertEquals(listOf("say one", "did one"), log)
+        actions.add("b", line("two"), agreed = true) { log.add("did two") }
+        read(false)
+        assertTrue(actions.cancel())
         advance(60_000)
         assertFalse("did two" in log)
     }

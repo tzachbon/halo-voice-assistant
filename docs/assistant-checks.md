@@ -14,7 +14,7 @@
 | AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |
 | AC9 | The phone | Long-press power on the unlocked phone and repeat AC5 by voice |
-| AC12 | Calls and texts wait until read aloud, can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
+| AC12 | A call waits until it was read aloud. A text waits for a yes, and then for the voice to end. Both can be cancelled, and never run twice | `SpokenActionsTest`, `SpeechSafetyTest` |
 | AC13 | A person or memory is never guessed when more than one fits. For an app, Halo opens the closest name and says which | `HaloTest` |
 | AC24 | Halo saves a memory at once only when all of it is in the user's own request, asks before it saves another one or deletes one, and can't use its own memory page during a session | `ConsentTest`, `ConversationTest`, `SetupTest` |
 | AC14 | The model learns the user's memory and briefing | `HaloTest` |
