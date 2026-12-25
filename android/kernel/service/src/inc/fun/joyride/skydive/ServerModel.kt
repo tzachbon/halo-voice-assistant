@@ -661,6 +661,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val last = task
         // Before anything else runs, so a contact that is still being looked up is not called any more.
         last?.cancel()
+        // They can be in the middle of the next sentence already.
+        if (live && owner.unsettled) next?.talked = true
         job = next
         task = scope.launch {
             last?.cancelAndJoin()

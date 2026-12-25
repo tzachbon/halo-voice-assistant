@@ -2652,6 +2652,19 @@ class ConversationTest {
         hears(finished)
         settled()
         assertEquals("$said", listOf(finished), said.toList())
+        // The user goes on talking before Halo even begins with it.
+        anew()
+        held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("done" to "{}") }
+        sorts = { if ("oven" in it) { SystemClock.sleep(1_000); "PHONE" } else "TALK" }
+        user("copy the oven times into my notes")
+        driver.runOnMainSync { begins() }
+        waitFor("the request") { asked.size == 1 }
+        driver.runOnMainSync { ends("it was a long day") }
+        held.countDown()
+        hears(finished)
+        settled()
+        assertEquals("$said", listOf(finished), said.toList())
         // Nobody talked, so nobody waits for it.
         anew()
         held = CountDownLatch(1)
