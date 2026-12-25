@@ -1562,9 +1562,12 @@ class ConversationTest {
                 settled()
                 assertTrue("$acts", acts.isEmpty())
                 assertEquals(listOf("vegan"), memory.notes)
+                // After a no to a note, the model can go on with the rest.
+                if ("remember" in words) next("done" to "{}")
                 touch("Cancel")
                 gone()
             }
+            settled()
         } finally { memory.notes = before }
     }
 

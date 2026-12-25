@@ -520,6 +520,15 @@ class LiveTurnsTest {
         assertTrue(Consent.plainCall("Dana", work.last().second))
     }
 
+    /** It has a "no" in it, so it reaches Halo at once while that works, but it saves nothing without a question. */
+    @Test fun anOlderDontForgetIsNoConsent() {
+        busy = true
+        turn("turn.created", "a")
+        turn("turn.created", "b")
+        turn("turn.done", "a", "don't forget that I am allergic to peanuts")
+        assertEquals(listOf("don't forget that I am allergic to peanuts" to ""), work)
+    }
+
     /** The handover of an older sentence waited for the end of the newer one, and each keeps its own words. */
     @Test fun aHeldRequestKeepsItsSentence() {
         missing = true

@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.Names
 import inc.`fun`.joyride.PhoneActions
@@ -41,6 +42,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private const val END_MS = 5_000L
         // Words that never arrive hold nothing up for longer, and what waits for them is cancelled.
         private const val LOST_MS = 10_000L
+        // Sentences whose request never came.
+        private const val KEPT = 20
 
         // What it may put around a line. Anything else could change what the user agrees to.
         private const val BEFORE = "ok|okay|sure|alright|all right|right|great|perfect|got it|of course|no problem|so|well|and|im|i am|just|בסדר|אוקיי|אוקי|סבבה|טוב|בטח|הנה|אז|אני"
@@ -358,6 +361,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 questioned = false
                 // Without an ID, words from an earlier turn would be what the user says now.
                 said.remove("")
+                if (said.size > KEPT) said.remove(said.keys.first())
                 turn = event.optJSONObject("turn")!!.optString("id")
                 talks(true)
                 begins(turn)
@@ -508,7 +512,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
             current = held?.first
             // The rest of the question that they just answered.
             val answered = reading?.takeIf { it.open }
-            work(text, text)
+            // "Don't forget ..." has a no in it. The user went on since then, so it only counts as a no when it is nothing else.
+            val no = Consent.refuses(text, true) || Consent.refuses(text, false) || Consent.closes(text)
+            work(text, if (older && Consent.objects(text) && !no) "" else text)
             answered?.let { finish(it, false) }
             return
         }
@@ -530,7 +536,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said[id] = if (open) "" else text
-        if (held != null) { about(waitsFrom + own); start(held.first, held.second) } else unsettle()
+        if (held != null) { about(waitsFrom + own); start(held.first, held.second, waitsFrom.last().ifEmpty { turn }) } else unsettle()
     }
 
     /** A later yes could be about something else than the open question, so that needs a tap now. */
@@ -590,7 +596,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
         // The whole sentence goes to work here, so whatever else comes for it is a repeat. Without its words, a second half can still come.
         if (from.isNotEmpty() && from in ended && words.isNotEmpty()) dealt.add(from)
         val request = text.ifEmpty { words }
-        work(missing(request, from), words)
+        // The user went on after an older sentence, such as with "no, wait". The model learns its words, but they agree to nothing.
+        if (from == turn || words.isEmpty()) work(missing(request, from), words)
+        else work(missing("$request\n(In the user's own words: $words)", from), "")
         // Without the user's words, the same part again is a repeat, and another part is not.
         if (from in released || from.isNotEmpty() && from !in dealt && (from != turn || !talking)) released[from] = released[from].orEmpty() + request.lines() + request
         said.remove(from)
