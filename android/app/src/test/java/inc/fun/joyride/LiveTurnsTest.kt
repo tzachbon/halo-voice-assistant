@@ -13,10 +13,11 @@ class LiveTurnsTest {
     private val told = mutableListOf<Boolean>()
     private var idle = 0
     private var began = 0
+    private var rested = 0
     private val work = mutableListOf<Pair<String, String>>()
     private val sent = mutableListOf<JSONObject>()
     private val turns = LiveTurns({ asking }, { pending }, Consent::closes, { request, said -> work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
-        { if (it) began++ }, { card }, { reminded++ }) { idle++ }
+        { if (it) began++ else rested++ }, { card }, { reminded++ }) { idle++ }
     private var card: ((String) -> Boolean)? = null
     private var reminded = 0
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
@@ -265,6 +266,44 @@ class LiveTurnsTest {
         handover("d2", "t1", "Read the mail")
         assertEquals("Read the mail" to "", work.last())
         assertEquals(0, closed("d2"))
+    }
+
+    /** What waits for the user's words must not run when an older sentence ends late. */
+    @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        assertEquals(2 to 0, began to rested)
+        turn("turn.done", "t2", "no, wait")
+        assertEquals(1, rested)
+        // Without an ID, it is the last one.
+        user("thanks")
+        assertEquals(2, rested)
+    }
+
+    /** The older sentence alone would let a waiting text go while the user is still saying "no, wait". */
+    @Test fun anAnswerThatEndsLateWaitsForTheNextSentence() {
+        for ((late, newest, all) in listOf(Triple("thanks", "no, wait", "thanks no, wait"), Triple("no, wait", "", "no, wait"))) {
+            work.clear()
+            rested = 0
+            pending = true
+            turn("turn.created", "a $all")
+            turn("turn.created", "b $all")
+            turn("turn.done", "a $all", late)
+            assertTrue("$work", work.isEmpty())
+            assertEquals(0, rested)
+            turn("turn.done", "b $all", newest)
+            assertEquals(listOf(all to all), work)
+            assertEquals(1, rested)
+            // It is over, so it is not part of what comes next.
+            turn("turn.created", "c $all")
+            handover("d $all", "a $all", "The user said $late")
+            assertEquals(1, work.size)
+            assertEquals(1, closed("d $all"))
+            turn("turn.done", "c $all", "what is this")
+            handover("e $all", "c $all", "Describe the screen")
+            assertEquals("Describe the screen" to "what is this", work.last())
+        }
     }
 
     /** The same when only a tap counted by then. The card stays. */

@@ -168,6 +168,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private val working = mutableSetOf<String>()
     private val started get() = turn in working
     private var turn = ""
+    // An older answer that is read together with the sentence after it.
+    private var before = ""
     // Turns that Halo dealt with as a whole sentence. The voice model can hand them over again, also much later.
     private val dealt = mutableSetOf<String>()
     // Turns whose simple request began before their sentence ended, and the parts it came in.
@@ -312,12 +314,20 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 if (it.optString("role") == "user") {
                     reading?.let(::expire)
                     val id = it.optString("id").ifEmpty { turn }
+                    val text = it.optString("transcript").trim()
+                    // An answer that ends only during the next sentence, such as "yes" before "no, wait". Alone it would let go what waits for that one.
+                    if (id != turn && talking && (pending() || asking() && begun)) {
+                        dealt.add(id)
+                        before = "$before $text".trim()
+                        return
+                    }
                     if (id == turn) talking = false
-                    heard(it.optString("transcript").trim(), id)
+                    heard(if (id == turn) "$before $text".trim().also { before = "" } else text, id)
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
                     if (!asking()) last = null
-                    talks(false)
+                    // The user can still be saying the newer sentence, and that can be a "no".
+                    if (id == turn) talks(false)
                 } else heardModel("turn.done", "")
             }
             "output_transcript.added" -> heardModel("text", event.optJSONObject("item")?.optString("text").orEmpty())
