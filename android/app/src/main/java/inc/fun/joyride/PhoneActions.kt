@@ -42,10 +42,12 @@ internal open class PhoneActions(private val context: Context) {
         private val enter = Regex("$BEFORE(?:(?:open|launch|enter|go to|go back to|return to|take me back to|switch to|back to) |(?:ת?פתחי?|לפתוח|[תל]?חזור|ת?חזרי|[תל]?עבור|ת?עברי|(?:[תה]י?)?כנסי?|להיכנס) (?:את |ל|אל )?)(.+?)(?: please| בבקשה)?")
         private val retry = Regex("$BEFORE(?:search for it|search for the app|find it|look for it|try again|(?:לחפש|ת?חפשי?) (?:אותה|אותו|את זה)|(?:ת?נס[הי]|לנסות) שוב)(?: on my phone| on the phone| בטלפון)?(?: please| בבקשה)?")
         private val drawing = Regex("$BEFORE(?:draw|ת?ציירי?|לצייר) (.+?)(?: please| בבקשה)?")
-        // Only the voice model may have heard what "it" refers to.
-        private val reference = Regex("(?:^| )(?:it|its|that|this|him|his|her|hers|them|their|theirs|ones?|these|those|same|אותו|אותה|אותם|אותן|זה|זאת|זו|אלה|אלו|שלו|שלה|שלהם|שלהן)(?: |$)")
+        // ponytail: only shortcut a simple indefinite subject. Let voice resolve longer descriptions in context.
+        private val directDrawing = Regex("(?:me )?an? [a-z]+|(?:לי )?(?!ה)[א-ת]+")
+        private val reference = Regex("picture|drawing|copy|sketch|portrait|one|please|תמונה|ציור|העתק|משהו|בבקשה|עכשיו|שניהם|שתיהן|שניים|שתיים|" +
+            "את|אות(?:ו|ה|ם|ן|י|נו|ך|כם|כן)|כ?(?:זה|זאת|זו|אלה|אלו)|של(?:ו|ה|הם|הן|י|נו|ך|כם|כן)|אחר|אחרת|אחד|אחת|עוד|שוב|לי")
         fun drawingSubject(speech: String) = drawing.matchEntire(Names.words(speech).joinToString(" "))?.groupValues?.get(1)
-        fun draws(speech: String) = drawingSubject(speech)?.let { !reference.containsMatchIn(it) } == true
+        fun draws(speech: String) = drawingSubject(speech)?.let { directDrawing.matches(it) && !reference.matches(it.substringAfterLast(' ')) } == true
 
         /** Only a whole request. "Search for it online" and directions in Maps still go to the model. */
         fun appRequest(speech: String, missing: String?): String? {
@@ -54,7 +56,8 @@ internal open class PhoneActions(private val context: Context) {
             val name = enter.matchEntire(words)?.groupValues?.get(1) ?: return null
             return when (mapName(name)) {
                 null -> null
-                "maps", "מפות" -> "Maps"
+                "maps" -> "Maps"
+                "מפות" -> "מפות"
                 else -> "Google Maps"
             }
         }
@@ -65,7 +68,11 @@ internal open class PhoneActions(private val context: Context) {
             if (map != null) {
                 packages.indexOf("com.google.android.apps.maps").takeIf { it >= 0 }?.let { return it }
                 if (map != "maps" && map != "מפות") return null
-                return names().indexOfFirst { it.equals(map, true) }.takeIf { it >= 0 }
+                val labels = names()
+                val other = if (map == "maps") "מפות" else "maps"
+                return labels.indexOfFirst { it.equals(map, true) }.takeIf { it >= 0 }
+                    ?: labels.indexOfFirst { it.equals(other, true) }.takeIf { it >= 0 }
+                    ?: bestMatch(map, labels) ?: bestMatch(other, labels)
             }
             return bestMatch(words, names())
         }

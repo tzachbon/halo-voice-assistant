@@ -41,7 +41,14 @@ class HaloTest {
             assertEquals(name, 1, PhoneActions.launcher(name, packages) { error("No need to read every app label") })
         }
         assertNull(PhoneActions.launcher("Google Maps", packages.take(1)) { listOf("Google Maps Guide") })
+        assertNull(PhoneActions.launcher("גוגל מפות", packages.take(1)) { listOf("מפות") })
         assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Maps") })
+        assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Organic Maps") })
+        assertEquals(0, PhoneActions.launcher("מפות", packages.take(1)) { listOf("Organic Maps") })
+        val others = listOf("other.maps", "local.maps")
+        assertEquals(1, PhoneActions.launcher("Maps", others) { listOf("Organic Maps", "מפות") })
+        val hebrew = PhoneActions.appRequest("פתח מפות", null)!!
+        assertEquals(1, PhoneActions.launcher(hebrew, others) { listOf("Maps", "מפות") })
         assertEquals(0, PhoneActions.launcher("Maps Go", packages) { listOf("Maps Go", "מפות") })
     }
 
@@ -67,7 +74,8 @@ class HaloTest {
     }
 
     @Test fun drawingCanInterruptAfterAPause() {
-        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "עכשיו, תצייר סוס", "אתה יכול לצייר סוס"))
+        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "Draw me an elephant",
+            "עכשיו, תצייר סוס", "אתה יכול לצייר סוס", "צייר לי סוס"))
             assertTrue(words, PhoneActions.draws(words))
         assertFalse(PhoneActions.draws("Don't draw a horse"))
     }

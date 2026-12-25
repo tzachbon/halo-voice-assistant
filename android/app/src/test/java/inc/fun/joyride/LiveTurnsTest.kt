@@ -621,7 +621,13 @@ class LiveTurnsTest {
         val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
             sent::add, { _, _ -> }, {}, { null }, {}) {}
         for (words in listOf("Draw it.", "Please draw that one", "Draw a picture of it", "Draw me one", "Draw two of them",
-            "תצייר אותה בבקשה", "צייר את זה", "צייר לי אותה", "צייר לי את זה")) for (early in listOf(true, false)) {
+            "תצייר תמונה של החיה", "צייר לי ציור של החיה", "תצייר חתול על הסוס", "תצייר החיה",
+            "Draw both animals", "Draw two more", "Draw what I described", "צייר לי כזה", "צייר שוב",
+            "Draw a picture", "Draw me a copy", "Draw a drawing", "תצייר בבקשה", "תצייר עכשיו", "צייר שניהם", "תצייר שתיהן",
+            "צייר שניים", "צייר שתיים", "תצייר תמונה", "צייר לי ציור", "תצייר משהו",
+            "Draw another", "Draw the animal", "Draw me the animal", "Draw a picture of the animal",
+            "תצייר את החיה", "צייר לי את החיה", "תצייר אותה בבקשה", "צייר את זה", "צייר לי אותה", "צייר לי את זה",
+            "תצייר את החיה הזאת", "צייר את הסוג הזה", "תצייר עוד אחד", "צייר את החיה ההיא")) for (early in listOf(true, false)) {
             work.clear()
             val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"draw","content":[{"text":"Draw a giraffe"}]}}""")
             live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
