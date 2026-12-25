@@ -475,6 +475,16 @@ class TalksTest {
         assertEquals(listOf("Rome?", "Yes."), texts.single())
     }
 
+    @Test fun aSearchInTheListNeedsEveryWord() {
+        talk("What about Rome?", "Go in May.")
+        talk("מה עם רומא?", "במאי.")
+        fun which(words: String) = talks.list(words).get().map { it.first }
+        assertEquals(listOf("What about Rome?"), which("may rome"))
+        assertEquals(listOf("מה עם רומא?"), which("רומא"))
+        assertTrue(which("Rome June").isEmpty())
+        assertEquals(2, which(" ").size)
+    }
+
     @Test fun theTalkThatWasUsedLastComesFirst() {
         talk("Rome?", "Yes.", date = "2026-12-01")
         talk("Oslo?", "No.", date = "2026-12-02")

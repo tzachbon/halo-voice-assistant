@@ -98,7 +98,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
             return lines.takeLastWhile { left -= it.toString().length; left >= 0 }
         }
     }
-    class Head(val id: Long, val first: String, val last: Long)
+    class Head(val id: Long, val first: String, val last: Long = id)
 
     private fun file(id: Long) = File(folder, "$id.jsonl")
 
@@ -117,8 +117,12 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     /** All of them, newest first, also the one that is running. It reads files, so not on the main thread. */
     fun all(): List<Kept> = each().toList()
 
-    /** All of them for a list, newest first, after every delete that was asked for before. One that can't be read is there too, so that it can be deleted. */
-    fun list(): Future<List<Head>> = FutureTask { files().map(::load).map { Head(it.id, it.first, it.last) }.toList() }.also(worker::execute)
+    /**
+     * All of them for a list, the one that was used last first, after every delete that was asked for before. One that can't be read is there too,
+     * so that it can be deleted. With [words], only those that have all of them.
+     */
+    fun list(words: String = ""): Future<List<Head>> = FutureTask { val wanted = Names.words(words).distinct(); files().map(::load).filter { talk ->
+        wanted.isEmpty() || talk.lines.flatMap { hits(wanted, it.text) }.distinct().size == wanted.size }.map { Head(it.id, it.first, it.last) }.toList() }.also(worker::execute)
     /** The talk that was used last, or null when there is none. */
     fun last(): Future<Kept?> = FutureTask { each().firstOrNull() }.also(worker::execute)
     /** One talk, or null when it is gone. */

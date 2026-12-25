@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity() {
     private var pendingStart = false
     // On the Talks page, the one that is open. Null for the list.
     private var openTalk: Long? = null
+    // The talk that the session goes on with once it can start.
+    private var nextTalk: Long? = null
     private var dialog: AlertDialog? = null
     private var wasLive = false
 
@@ -128,6 +130,7 @@ class MainActivity : ComponentActivity() {
         replaying = state?.getBoolean("replaying") == true
         voiceSettled = state?.getBoolean("voiceSettled") == true
         openTalk = state?.takeIf { it.containsKey("openTalk") }?.getLong("openTalk")
+        nextTalk = state?.takeIf { it.containsKey("nextTalk") }?.getLong("nextTalk")
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
             live -> if (saved == Page.SETTINGS) saved else Page.HOME
@@ -157,6 +160,7 @@ class MainActivity : ComponentActivity() {
         out.putBoolean("pendingStart", pendingStart)
         out.putLong("controlsDeadline", controlsWait.deadline)
         openTalk?.let { out.putLong("openTalk", it) }
+        nextTalk?.let { out.putLong("nextTalk", it) }
     }
 
     private fun show(next: Page, rebuild: Boolean = false) {
@@ -451,7 +455,7 @@ class MainActivity : ComponentActivity() {
         val resumeStart = pendingStart
         pendingStart = false
         show(if (offer && !resumeStart && offerAssistant) Page.ASSISTANT else Page.HOME)
-        if (resumeStart) startVoice()
+        if (resumeStart) startVoice(nextTalk)
     }
 
     /** Android lets only the user choose the assistant, so this opens the page where they can. */
@@ -594,7 +598,12 @@ class MainActivity : ComponentActivity() {
         show(Page.TALKS, rebuild = true)
     }
 
-    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::goBack).also(::readTalks)
+    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::talkIn, { (current as? TalksView)?.let(::readTalks) }, ::goBack).also(::readTalks)
+
+    private fun talkIn(talk: Long) {
+        show(Page.HOME)
+        startVoice(talk)
+    }
 
     private fun readTalks(view: TalksView) {
         val one = openTalk
@@ -605,7 +614,9 @@ class MainActivity : ComponentActivity() {
             // The user can have left the page, and a session can have closed it.
             withContext(Dispatchers.Main) { if (current === view) found.onSuccess(done).onFailure { view.problem(R.string.talks_unreadable) } }
         }
-        if (one == null) later(talks.list(), view::list) else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it) }
+        val words = view.query
+        // An older search can end after a newer one.
+        if (one == null) later(talks.list(words)) { if (view.query == words) view.list(it) } else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it) }
     }
 
     /** [one] is null for all of them. */
@@ -871,12 +882,14 @@ class MainActivity : ComponentActivity() {
     private fun openAppSettings() =
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
-    private fun startVoice() {
+    /** In the [talk] with this ID, or null for the one that was used last. */
+    private fun startVoice(talk: Long? = null) {
         if (page != Page.HOME || signing || live || pendingStart) return
         offerWidget = false
         message = ""
         if (!chosen) return show(Page.PROVIDERS)
         if (needsLogin) return show(Page.SIGN_IN)
+        nextTalk = talk
         pendingStart = true
         controlsWait.begin(SystemClock.uptimeMillis())
         refresh()
@@ -918,7 +931,8 @@ class MainActivity : ComponentActivity() {
         pendingStart = false
         if (!needsLogin && !live) {
             if (!connected) message = getString(R.string.controls_timeout)
-            else startForegroundService(Intent(this, SkydiveForeground::class.java))
+            else startForegroundService(Intent(this, SkydiveForeground::class.java).apply { nextTalk?.let { putExtra(SkydiveForeground.TALK, it) } })
+            nextTalk = null
         }
         refresh()
     }

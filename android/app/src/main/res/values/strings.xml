@@ -161,10 +161,14 @@
     <string name="workflow_invalid">Enter a new name and the steps. A SKILL.md file needs a valid name and some text.</string>
     <string name="talks">Talks</string>
     <string name="keep_talks">Keep my talks</string>
-    <string name="talks_help">Halo keeps a session as text on this phone once it answered a question in it, or after a bit of small talk. Then all of it is kept, also what you asked it to do on the phone. Sessions with only phone requests are not kept, nor what you say while the microphone is muted.\n\nTalks stay until you delete them. Ask “what did we say about the trip?” and Halo looks here. %1$s then gets the parts that fit.</string>
+    <string name="talks_help">Halo keeps a session as text on this phone once it answered a question in it, or after a bit of small talk. Then all of it is kept, also what you asked it to do on the phone. Sessions with only phone requests are not kept, nor what you say while the microphone is muted.\n\nTalks stay until you delete them. Halo goes on with the last one when you start it again. Choose New talk to begin without it. Ask “what did we say about the trip?” and Halo looks here. %1$s then gets the parts that fit.</string>
     <string name="talks_on">New talks are kept here.</string>
     <string name="talks_off">New talks are not kept. The ones below stay until you delete them.</string>
     <string name="no_talks">No talks yet.</string>
+    <string name="no_talks_found">No talk has all of these words.</string>
+    <string name="search_talks">Search your talks</string>
+    <string name="new_talk">New talk</string>
+    <string name="continue_talk">Continue this talk</string>
     <string name="older_talks">Show older talks</string>
     <string name="more_of_talk">Show more of this talk</string>
     <string name="talk_unreadable">This talk can’t be read.</string>

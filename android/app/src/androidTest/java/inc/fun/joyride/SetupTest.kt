@@ -1052,7 +1052,7 @@ class SetupTest {
             assertEquals(count, shown())
             one.descendants().filterIsInstance<TextView>().singleOrNull { it.text.toString() == context.getString(R.string.more_of_talk) }?.let { (it.parent as View).performClick() }
         }
-        val delete = one.descendants().filterIsInstance<Button>().single()
+        val delete = one.descendants().filterIsInstance<Button>().single { it.contentDescription != null }
         assertTrue("${delete.contentDescription}", "2026" in delete.contentDescription && "Line number 1 " in delete.contentDescription)
         delete.performClick()
         assertEquals(may, asked.single().first)
