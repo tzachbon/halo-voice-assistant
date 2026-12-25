@@ -209,6 +209,13 @@ class SkydiveForeground : android.app.Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // The user can have turned the link off since the service was asked to start.
+        if (from?.allowed?.invoke() == false) {
+            from.refuse("")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         microphone = SessionMicrophone(
             record = { enabled, applied -> peer?.setRecording(enabled, applied) },
             status = {
