@@ -467,7 +467,6 @@ class SkydiveForeground : android.app.Service() {
 
     /** What stands beside a point of the picture. */
     internal fun row(texts: List<Texts>, x: Int, y: Int) = if (w == 0) "" else Texts.row(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
-    /** The window under a point of the picture. */
     /** The points of the screen that decide whether a touch may happen. */
     internal fun points(method: String, p: JSONObject): List<Pair<Int, Int>> {
         if (w == 0) return emptyList()
@@ -770,8 +769,9 @@ class SkydiveForeground : android.app.Service() {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
-                // The rest of a sentence can be a no, so then Halo asks again before it presses Send.
-                if (opened && yesAt == talked) {
+                // The rest of a sentence can be a no, so then Halo asks again before it presses Send. It also does with the phone's own speech
+                // recognition, which hears no "wait" while Halo works.
+                if (opened && yesAt == talked && peer?.talks == true) {
                     agreed = command.text.trim()
                     agreedTo = person.name
                     agreedAt = SystemClock.uptimeMillis()

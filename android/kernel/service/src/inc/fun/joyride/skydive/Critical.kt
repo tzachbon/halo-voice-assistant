@@ -110,14 +110,14 @@ internal object Critical {
     private val phrases = ("check out now|check out with|proceed to payment|continue to payment|go to payment|make call|place call|continue with paypal|continue with google pay|continue with apple pay|bid now|" +
         "start call|share now|apply now|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|empty trash|empty bin|factory reset|" +
         "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request car|cancel plan|format sd card|" +
-        "cancel account|get for|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|exit group|leave channel|leave server|place trade|cancel card|move money|add money|request money|wire money|renew now|ban user|invest|העברת כסף|העברת כספים|הזמנת|יציאה מהקבוצה|יציאה מקבוצה|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
+        "cancel account|get for|add protection|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|exit group|leave channel|leave server|place trade|cancel card|move money|add money|request money|wire money|renew now|ban user|invest|העברת כסף|העברת כספים|הזמנת|יציאה מהקבוצה|יציאה מקבוצה|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
 
     // "Rent is due tomorrow" is what someone wrote, "Block Blast!" is a game, and "הזמנת חברים" invites friends.
     private val titles = "rent is|rent was|rent prices|block blast|הזמנת חברים|הזמנת משתתפים".split('|')
     // With a price, a button that begins with one of these costs money: "Unlock for $4.99", "Upgrade" with "$4.99/month" below it, or "Tip $5".
-    private val offering = words("get unlock join continue upgrade start try go renew extend activate deposit tip charge request שדרג שדרגי שדרגו לשדרג שדרוג המשך המשיכי המשיכו הצטרף הצטרפי הצטרפו להצטרף")
-    // In a shop, "Get it Monday" and "Join to save 10%" stand beside the price of every row.
-    private val casual = words("get go try join start")
+    private val offering = words("get unlock join continue upgrade start try go renew extend activate deposit tip charge request download switch remove boost agree accept שדרג שדרגי שדרגו לשדרג שדרוג המשך המשיכי המשיכו הצטרף הצטרפי הצטרפו להצטרף")
+    // In a shop, "Get it Monday" and "Join to save 10%" stand beside the price of every row. "Get full access" buys something.
+    private val casual = setOf("get it", "join to")
     private val cancelling = words("cancel בטל ביטול לבטל")
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
@@ -157,7 +157,7 @@ internal object Critical {
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ").replace(Regex("[,\\n]"), " ")).any(::begins) ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".
             // "12.30" beside a chat is a time.
-            texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any { of(it) || Names.words(it).let { all -> all.firstOrNull() in offering && (all.size <= 2 || all[0] !in casual) } } || named.any(::pays)
+            texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any { of(it) || Names.words(it).let { all -> all.firstOrNull() in offering && (all.size <= 2 || "${all[0]} ${all[1]}" !in casual) } } || named.any(::pays)
     }
 
     // What can stand in front of what a button does: "Continue to order", "Agree and subscribe" or "Tap here to pay".
@@ -234,7 +234,7 @@ internal object Critical {
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
         return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
-            amount && (words[0] in offering || anywhere && short && all[0] !in asking && "for" in words) && money(label) ||
+            amount && words[0] in offering && money(label) ||
             // It sends later, without another question.
             words[0] == "schedule" && words.any { it == "message" || it == "messages" } ||
             // "Drag to reorder" sorts a list.
@@ -265,7 +265,7 @@ internal object Critical {
     // Android knows every code.
     private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + "NIS" }
     // Words and names too, so these only count in capitals and beside a number: "TRY 50", and not "try 5 times" or "See you at 5, Ron".
-    private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM STD SEK")
+    private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM STD")
     // Other ways to write one. They only count beside a number, and the short ones only in these letters.
     private val local = words("Kč TL Ft Rp RM kr Kr KR Rs руб Ksh KSh lei 元 円 원")
     private val spoken = words("yen lira peso zł kč")

@@ -1503,7 +1503,7 @@ class ConversationTest {
     }
 
     /** Says yes to a WhatsApp message to Dana. The chat that opens belongs to [name]. */
-    private fun whatsapp(name: String, button: String = "Send", yes: () -> Unit = { user("yes") }, before: () -> Unit = {}) {
+    private fun whatsapp(name: String, button: String = "Send", yes: () -> Unit = { user("yes") }, live: Boolean = true, before: () -> Unit = {}) {
         page()
         lateinit var title: android.widget.TextView
         driver.runOnMainSync {
@@ -1518,8 +1518,10 @@ class ConversationTest {
         }
         SystemClock.sleep(500)
         next("whatsapp" to """{"who":"Dana","message":"I'm late"}""")
-        user("send Dana a WhatsApp that I'm late")
-        model("d1", "Send Dana a WhatsApp that the user is late")
+        if (live) {
+            user("send Dana a WhatsApp that I'm late")
+            model("d1", "Send Dana a WhatsApp that the user is late")
+        } else say("send Dana a WhatsApp that I'm late")
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         answers.add {
             before()
@@ -1552,6 +1554,14 @@ class ConversationTest {
         waitFor("the handover") { handed("Send") }
         settled()
         assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The phone's own speech recognition hears no "wait" while Halo opens the chat, so Halo asks once more there. */
+    @Test fun aWhatsappYesIsAskedAgainWithoutTheLiveVoice() {
+        whatsapp("Dana Levi", yes = { say("yes") }, live = false)
+        waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
+        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
@@ -1881,7 +1891,6 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
-    /** A big app has no window for seconds after it was opened, and that is not a hidden screen. */
     /** The finger leaves the small button, but not the wide one that lies over it. */
     @Test fun aSwipeOverTwoButtonsIsRefused() {
         page()

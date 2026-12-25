@@ -8,7 +8,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Changed: Halo presses Send after your yes only in messaging and assistant apps, such as Telegram and ChatGPT. Add others under **Settings → Send after your yes**. In 0.13.2 it could do that in any app, also in one that sends money.
 - Safer: Halo recognizes many more amounts of money, also inside a sentence such as “You send $50.00”, and then leaves Send to you. It does the same when only a number was typed, except for a WhatsApp message that you already said yes to.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
-- Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back. For a WhatsApp message it asks again. The phone's own speech recognition also listens again after your yes, until Halo has pressed.
+- Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back. For a WhatsApp message it asks again. The phone's own speech recognition also listens again after your yes, until Halo has pressed. It can't do that while Halo opens a WhatsApp chat, so without ChatGPT's voice Halo asks once more there.
 - Safer: Halo doesn't press Send when the text moved to another field after your yes, such as from the subject to the message.
 - Safer: Halo asks before it presses “Reply” when something is written.
 - Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip”, “השלם את ההזמנה” and prices, such as “US$4.99”, “Unlock for $4.99” and a “$” beside a “4.99”.
