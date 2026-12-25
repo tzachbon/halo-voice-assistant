@@ -33,6 +33,8 @@ import Foundation
     var onTrouble: ((String) -> Void)?
     var talking: (() -> Bool)?
     var onPicture: ((CGImage) -> Void)?
+    var noisy: (() -> Bool)?
+    var issuedAt = 0.0
     private(set) var flagged = false
     /// Why Halo's check stopped the last step.
     private var stopped: String?
@@ -176,7 +178,12 @@ import Foundation
         }
         if heard.final, let asked, asked.yes == nil, let yes = YesNo.answer(words) {
             // A yes while Halo still reads the question out can be its own voice. The question stays open.
-            if !yes || heard.began > askedAt && echo.silent(since: heard.began) { counters["answered", default: 0] += 1; answer(asked.id, yes) }
+            let after = SpeechChoice.aloud ? echo.read(since: askedAt, at: heard.began) && echo.silent(since: heard.began) : heard.began > askedAt + 1
+            if yes, after, noisy?() == true {
+                let words = "Something else is playing, so please tap Allow."
+                expect(words)
+                onAnswer?(words)
+            } else if !yes || after { counters["answered", default: 0] += 1; answer(asked.id, yes) }
             return
         }
         if heard.final {
@@ -406,6 +413,13 @@ import Foundation
         flagged = PhoneMove.critical(step.arguments)
         stopped = nil
         defer { flagged = false }
+        /// `moved` is when the phone got the last gesture. Nothing moved when Halo's check stopped it.
+        func send(_ gestures: [Gesture]) async -> Bool {
+            issuedAt = 0
+            let ok = await deliver(gestures)
+            if issuedAt > 0 { moved = issuedAt }
+            return ok
+        }
         func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(ok: ok, note: ok ? note : stopped.map { "Halo did not do it: \($0)." } ?? note) }
         switch PhoneMove.read(step.name, step.arguments.isEmpty ? "{}" : step.arguments, size: server.pixels ? shown?.size ?? (1000, 1000) : (1000, 1000)) {
         case .refused(let why): return outcome(false, why)
@@ -424,39 +438,35 @@ import Foundation
         case .look(let seconds): patience = seconds; return outcome(true)
         case .tap(let x, let y):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
-            moved = now
-            return await deliver([.tap(x, y)]) ? outcome(true) : outcome(false, "The tap didn't arrive.")
+            let ok = await send([.tap(x, y)])
+            return ok ? outcome(true) : outcome(false, "The tap didn't arrive.")
         case .hold(let x, let y, let seconds):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
-            moved = now
-            return await deliver([.hold(x, y, seconds)]) ? outcome(true) : outcome(false, "It didn't arrive.")
+            let ok = await send([.hold(x, y, seconds)])
+            return ok ? outcome(true) : outcome(false, "It didn't arrive.")
         case .taps(let points):
             for (index, point) in points.enumerated() {
                 if let why = outdated(point.x, point.y, first: first && index == 0) {
                     counters["moved", default: 0] += 1
                     return outcome(false, index == 0 ? why : "Only the first \(index) taps were done. " + why)
                 }
-                moved = now
-                guard await deliver([.tap(point.x, point.y)]) else { return Outcome(ok: false, note: "Only the first \(index) taps arrived." + (stopped.map { " Halo did not do the next one: \($0)." } ?? "")) }
+                guard await send([.tap(point.x, point.y)]) else { return Outcome(ok: false, note: "Only the first \(index) taps arrived." + (stopped.map { " Halo did not do the next one: \($0)." } ?? "")) }
             }
             return outcome(true)
         case .gestures(let gestures):
-            var at = now
             if gestures.contains(where: \.navigation) { jumped = true }
-            let ok = await deliver(gestures) { at = $0 }
-            moved = at
+            let ok = await send(gestures)
             return ok ? outcome(true) : outcome(false, step.name == "open_app" ? "No app opened under that name. Try search." : "It didn't arrive.")
         }
     }
 
-    private func deliver(_ gestures: [Gesture], each: (Double) -> Void = { _ in }) async -> Bool {
+    private func deliver(_ gestures: [Gesture]) async -> Bool {
         for gesture in gestures {
             // Nothing was sent yet, so waiting for a repair is safe.
             if !gesture.navigation {
                 let limit = now + 6
                 while alive, clear?() == false, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(60)) }
             }
-            each(now)
             guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }
             do { if try await perform(gesture) { continue } } catch let stop as TouchStop { stopped = stop.why; counters["stopped", default: 0] += 1; return false } catch {}
             counters["undelivered", default: 0] += 1

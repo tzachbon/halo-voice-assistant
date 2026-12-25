@@ -43,6 +43,10 @@ extension SoloAudio: VoiceInput {}
     var flagged: Bool { get }
     /// Asks the owner. No step runs meanwhile, and no answer is a no.
     func consent(_ request: OwnerAsk) async -> Bool
+    /// When the last step really left for the phone. Halo's check before it takes a while.
+    var issuedAt: Double { get set }
+    /// Another app is playing sound, and a "yes" in it isn't the owner's.
+    var noisy: (() -> Bool)? { get set }
     /// Halo's voice is reading something out.
     var talking: (() -> Bool)? { get set }
 
@@ -66,6 +70,8 @@ extension PhoneCall {
     func resume(after previous: any PhoneCall) {}
     var onPicture: ((CGImage) -> Void)? { get { nil } set {} }
     var flagged: Bool { false }
+    var issuedAt: Double { get { 0 } set {} }
+    var noisy: (() -> Bool)? { get { nil } set {} }
     func consent(_ request: OwnerAsk) async -> Bool { false }
 }
 extension PhoneSession: PhoneCall {

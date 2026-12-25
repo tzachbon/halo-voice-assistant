@@ -77,6 +77,7 @@ mistaken 'steps that are forgotten after an interruption' 's/defer \{ write\(\) 
 mistaken 'its own voice as an answer' 's/loud: microphone\.lastLoud/loud: .infinity/'
 mistaken 'thoughts that are read out' 's/if answer\.steps\.isEmpty, answer\.cut, !plain/if false/'
 mistaken 'a refusal without its reason' 's/stopped = stop\.why; //'
+mistaken 'a yes from before the question' 's/ : heard\.began > askedAt \+ 1/ : true/'
 mistaken 'its own voice as a yes' 's/ && echo\.silent\(since: heard\.began\)//'
 mistaken 'the wrong reason at the start' 's/catch \{ gone = true; throw error \}/catch { throw error }/'
 broken 'a guard that always presses' TapGuard 's/^(    static func judge\(.*-> Outcome\? \{)$/\1 if screen.width > 0 { return nil }/'
@@ -98,6 +99,7 @@ careless() {
 }
 careless 'a picture that is never compared' 's/case \.other: return .*/case .other: break/; s/case \.unknown\(let why\): return .*/case .unknown: break/'
 careless 'a screen that changed at the last moment' 's/ScreenSame\.check\(\$0, last,/ScreenSame.check($0, $0,/'
+careless 'a picture from before the reading' 's/\[start, gray\]/[gray]/; s/seen\?\.gray \?\? first/seen?.gray/'
 careless 'an app that changed behind a slow reading' 's/guard let front = await eyes\.front\(\), front == now\.pid else \{.*/let front = now.pid/'
 careless 'an answer to another page' 's/agreed == nil \? await seen/true ? await seen/; s/agreed == nil \? seen/true ? seen/'
 careless 'a stop that is forgotten' 's/if let stop \{ return stop \}/_ = stop/'

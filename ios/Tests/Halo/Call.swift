@@ -117,6 +117,7 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
                 flags.append(call.flagged)
                 if !stops.isEmpty, let why = stops.removeFirst() { throw TouchStop(why: why) }
                 sent.append(gesture)
+                call.issuedAt = LinkBox.clock
                 if slow > 0 { try? await Task.sleep(for: .seconds(slow)) }
                 try Task.checkCancellation()
                 return true
@@ -176,11 +177,29 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
         await test.stop()
 
         // A plain yes or no in words answers the question that is open.
+        // Too early for an answer: these words began before anyone could know the question.
+        test = await Session([step("confirm", #"{"question":"Share it?"}"#, id: "a"), text("OK")])
+        test.hear("Share it with Sam")
+        await until("a question") { test.asks.count == 1 }
+        test.hear("OK")
+        try? await Task.sleep(for: .milliseconds(200))
+        precondition(test.closed == 0, "Words from before the question were a yes")
+        // Nor is a yes while something else plays. A no always counts.
+        try? await Task.sleep(for: .milliseconds(1000))
+        test.call.noisy = { true }
+        test.hear("Yes")
+        await until("a word about it") { test.said.count == 1 }
+        precondition(test.closed == 0 && test.said[0].contains("Allow"))
+        test.hear("No")
+        await until("the next answer") { test.said.last == "OK" }
+        precondition(result("a", in: ServerLink.requests.last!).contains("says no"))
+        await test.stop()
+
         for (words, note) in [("Yes, send it", "allows it"), ("No, don't", "says no")] {
             test = await Session([step("confirm", #"{"question":"Share it?"}"#, id: "a"), text("OK")])
             test.hear("Share it with Sam")
             await until("a question") { test.asks.count == 1 }
-            try? await Task.sleep(for: .milliseconds(30))
+            try? await Task.sleep(for: .milliseconds(1100))
             test.hear(words)
             await until("the next answer") { test.said == ["OK"] }
             precondition(result("a", in: ServerLink.requests.last!).contains(note), words)

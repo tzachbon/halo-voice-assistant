@@ -483,6 +483,7 @@ final class TestDriver {
     var onAnswer:((String)->Void)?
     var rejected=0,taps=0,events=0,switches=0,latencies=[Int]()
     func check(_ id:UUID)throws {precondition(id==ticket)}
+    var issuedAt=0.0
     /// What Halo's check before a touch says. It has tests of its own.
     var stop:String?
     func allowed(_ command:Gesture,id:UUID,service:TestSession) async throws {if let stop {throw TouchStop(why:stop)}}

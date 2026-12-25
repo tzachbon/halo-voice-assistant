@@ -139,8 +139,11 @@ pub unsafe extern "C" fn flight_resolve_application(names:*mut FlightNames, devi
 fn whose(names:&FlightNames, device:&RRDevice, pid:i32)->Option<Place> {
     let path=program(device,u32::try_from(pid).ok()?)?;
     let mut kept=names.0.lock().unwrap_or_else(|e|e.into_inner());
-    if kept.is_none() {*kept=fetch(device,2200).map(|apps|(Instant::now(),apps));}
-    place(kept.as_ref().map_or(&[],|(_,apps)|apps.as_slice()),&path)
+    let known=place(kept.as_ref().map_or(&[],|(_,apps)|apps.as_slice()),&path);
+    // It may have been installed since.
+    if known.is_some() || kept.as_ref().is_some_and(|(read,_)|read.elapsed()<STALE) {return known}
+    *kept=Some((Instant::now(),fetch(device,2200)?));
+    place(&kept.as_ref()?.1,&path)
 }
 /// The identifier of the app that `pid` belongs to. Null when it can't tell.
 /// # Safety

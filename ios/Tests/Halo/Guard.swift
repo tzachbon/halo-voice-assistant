@@ -90,7 +90,7 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("opened by halo", judge(at(360, 520), chat(), agreed: Draft(app: "shop", heading: "Dad", text: "I'm late", button: nil)), pressed)
         check("opened by halo, other button", judge(at(360, 520), chat(button: "Send message"), agreed: Draft(app: "shop", heading: "Dad", text: "I'm late", button: nil)), left)
         check("other text", judge(at(360, 520), chat("I'm lost"), agreed: yes), left)
-        check("other person", judge(at(360, 520), chat(to: "Boss"), agreed: yes), left)
+        check("other person", judge(at(360, 520), chat(to: "Boss"), agreed: yes), asked)
         check("other app", judge(at(360, 520), chat(), agreed: yes, app: "mail"), left)
         check("yes is not for delete", judge(at(360, 520), chat(button: "Delete"), agreed: yes), left)
         check("nothing written", judge(at(360, 520), chat("")), left)
@@ -107,10 +107,23 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("swipe a mail", judge(pull(380, 330, 60, 330), page([row])), left)
         check("swipe pictures", judge(pull(380, 330, 60, 330), page([el("", 75, 20, 300, 200, 60)])), pressed)
         let mirrored = { (g: Gesture) in TapGuard.judge(TouchRequest(gesture: g, seen: page([row])), now: page([row]), front: Front(pid: 10, rightToLeft: true), screen: screen) }
-        check("back from the right edge in Hebrew", mirrored(pull(398, 330, 20, 330)), pressed)
+        check("back from the right edge in Hebrew", mirrored(pull(398, 330, 20, 330)), left)
         check("a mail from the left edge in Hebrew", mirrored(pull(2, 330, 380, 330)), left)
         check("back from the edge", judge(pull(2, 330, 380, 330), page([row])), pressed)
+        // iOS presses the key on which a finger is lifted.
+        let typed = [el("", 49, 20, 300, 300, 44) { $0.value = "Hi"; $0.focused = true }]
+        check("a drag on Send", judge(pull(340, 750, 350, 768), page(typed + keys(send: "Send"))), left)
+        check("a drag from space to Send", judge(pull(200, 760, 340, 760), page(typed + keys(send: "Send"))), left)
+        check("a drag into the keyboard", judge(pull(340, 500, 340, 760), page(typed + keys(send: "Send"))), pressed)
+        // Return says what it does.
+        let note = [el("Note", 52, 20, 300, 300, 44) { $0.value = "Hi"; $0.focused = true }]
+        check("Return called Send", judge(.enter, page(note + keys(send: "Send"))), asked)
+        check("Return called Post", judge(.enter, page(note + keys(send: "Post"))), left)
+        check("Return in a note", judge(.enter, page(note + keys())), pressed)
+        for name in ["Place order", "Pay now", "Delete account"] { check("Return beside \(name)", judge(.enter, page(typed + [el(name, 9, 20, 400, 360, 50)])), left) }
         // 9. Hold
+        for name in ["Voice message", "Record", "הודעה קולית"] { check("hold \(name)", judge(.hold(0.5, 0.9, 3), button(name)), left) }
+        check("hold a photo", judge(.hold(0.5, 0.9, 1), button("Holiday photo")), pressed)
         check("hold delete", judge(.hold(0.5, 0.9, 0.9), button("Delete")), left)
         // 10. Changed since the picture
         check("renamed", judge(at(200, 720), button("Open"), seen: button("Next")), failed)

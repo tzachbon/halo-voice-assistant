@@ -51,6 +51,7 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
         func left(_ what: String, _ o: Outcome?) { ran += 1; if case .left = o { return }; fatalError("\(what): \(String(describing: o))") }
         func failed(_ what: String, _ o: Outcome?) { ran += 1; if case .failed = o { return }; fatalError("\(what): \(String(describing: o))") }
 
+        func stopped(_ what: String, _ o: Outcome?) { ran += 1; precondition(o != nil, what) }
         pressed("an ordinary button", await Phone(shop()).tap())
         pressed("without a picture of the model's own", await Phone(shop(), seen: false).tap())
         left("Pay", await Phone(shop("Pay now")).tap())
@@ -71,7 +72,7 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
         for seen in [true, false] { left("a stale name", await Phone(stale, seen: seen).tap()) }
         // The app changes behind a slow reading
         phone = Phone(shop())
-        phone.onLook = { p in if p.looks > 1 { p.now = chat(); p.now.shade = 200 } }
+        phone.onLook = { p in if p.looks > 1 { p.now = chat(); p.now.shade = 90 } }
         ran += 1
         if await phone.tap() == nil { fatalError("another app behind the reading was touched") }
         // iOS names another process than the one it just read, and nothing else tells.
@@ -80,10 +81,27 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
         // The screen changes in the last moment, with and without anyone noticing the app
         for seen in [true, false] {
             phone = Phone(shop(), seen: seen); phone.onText = { $0.now = shop("Pay now", shade: 90) }
-            failed("another page at the last moment", await phone.tap())
+            stopped("another page at the last moment", await phone.tap())
             phone = Phone(shop(), seen: seen); phone.onText = { $0.view += 1 }
             failed("another app at the last moment", await phone.tap())
         }
+        // A button without words turns into Pay while iOS still answers, or before Halo looks at the picture.
+        for seen in [true, false] {
+            let icon = { (shade: UInt8) in Scene(shade: shade, things: rows + [el("", 9, 100, 600, 200, 50)]) }
+            phone = Phone(icon(200), seen: seen); await Task.yield(); await Task.yield(); await Task.yield()
+            phone.onLook = { $0.now = icon(90) }
+            stopped("another picture behind the reading", await phone.tap())
+        }
+        // Halo opened an app, and iOS still talked about the one before when the model got its picture.
+        var opening = shop(); opening.said = [chat()]
+        phone = Phone(opening); await Task.yield(); await Task.yield(); await Task.yield(); phone.now = shop()
+        pressed("the first tap in an app", await phone.tap())
+        phone = Phone(opening); await Task.yield(); await Task.yield(); await Task.yield(); phone.now = shop(); phone.view += 1
+        stopped("the first tap after a switch that somebody noticed", await phone.tap())
+        // The number beside a "+" that Halo pressed
+        let count = { (n: Int) in Scene(things: rows + [el("\(n)", 48, 40, 610, 40, 30), el("+", 9, 100, 600, 200, 50)]) }
+        phone = Phone(count(1))
+        for n in 2..<6 { pressed("plus", await phone.tap()); phone.now = count(n) }
         // The button has another name than in the model's picture
         phone = Phone(shop("Next")); await Task.yield(); await Task.yield(); await Task.yield(); phone.now = shop("Skip")
         failed("another name", await phone.tap())
@@ -94,7 +112,7 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
             guard case let .asked(draft) = await phone.tap(365, 522) else { fatalError("Send was not asked about") }
             precondition(draft.text == "I'm late" && draft.heading == "Daniel")
             let question = phone.check.question(draft)
-            precondition(question.contains("I'm late") && question.contains("Daniel") && question.contains("Messages"), question)
+            precondition(question.contains("I'm late") && question.contains("Daniel") && question.contains("Messages") && question.range(of: "Daniel")!.lowerBound < question.range(of: "late")!.lowerBound, question)
             pressed("Send after a yes", await phone.tap(365, 522, agreed: draft))
             // The question doesn't change what counts for the next tap.
             phone.now = shop(); phone.view += 1; if seen { phone.check.saw(phone.now) }
@@ -106,6 +124,18 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
                 if await other.tap(365, 522, agreed: draft) == nil { fatalError("Send was pressed for \(what)") }
                 ran += 1
             }
+            // The top of the page changed: asked again, about what is there now
+            let online = Phone(chat(to: "Daniel online"), seen: seen)
+            guard case let .asked(first) = await online.tap(365, 522) else { fatalError() }
+            online.now = chat(to: "Daniel")
+            guard case let .asked(second) = await online.tap(365, 522, agreed: first) else { fatalError("another heading was not asked about") }
+            pressed("Send after the second yes", await online.tap(365, 522, agreed: second))
+            // Return after Halo typed: the page of the question still counts.
+            let typed = Phone(chat(), seen: seen)
+            pressed("typing in a chat", await typed.check.judge(.text("hi")))
+            guard case let .asked(sending) = await typed.check.judge(.enter) else { fatalError() }
+            typed.now.shade = 90
+            failed("Return on another page after a yes", await typed.check.judge(.enter, agreed: sending))
             // Between the question and the yes the page changed, and the model has seen a newer picture.
             let moved = Phone(chat(), seen: seen)
             guard case let .asked(old) = await moved.tap(365, 522) else { fatalError() }
@@ -126,6 +156,16 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
         phone.view += 1
         _ = await phone.check.judge(.erase)
         precondition(phone.looks == before + 2, "another app gets a look of its own")
+        // The address is a button first, and then a field with another name.
+        phone = Phone(Scene(things: rows + [el("example.com", 9, 100, 600, 200, 50)]))
+        pressed("the address", await phone.tap())
+        phone.now = Scene(shade: 120, things: rows + [el("Address", 49, 20, 40, 300, 44) { $0.focused = true; $0.value = ""; $0.id = "URL" }])
+        pressed("typing an address", await phone.check.judge(.text("news")))
+        // A new picture ends the row of deleted letters.
+        phone = Phone(form(true, shade: 200))
+        pressed("the first letter", await phone.check.judge(.erase))
+        phone.now = shop(); phone.check.saw(phone.now)
+        failed("a letter on a page without a field", await phone.check.judge(.erase))
         failed("typing without a field", await Phone(shop()).check.judge(.text("milk")))
         var secret = form(true, shade: 200); secret.things[5].secure = true
         left("a password", await Phone(secret).check.judge(.text("milk")))

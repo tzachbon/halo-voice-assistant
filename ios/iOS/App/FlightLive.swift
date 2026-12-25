@@ -681,6 +681,7 @@ import AVFAudio
         service.valid={ [weak self] in self?.mediaReady(id)==true }
         service.clear={ [weak self] in self?.ready(id)==true }
         service.talking={ [weak self] in self?.voice.talking==true }
+        service.noisy={AVAudioSession.sharedInstance().isOtherAudioPlaying}
         service.onPicture={ [weak self] image in if self?.ticket==id {self?.touchCheck(id).saw(image)} }
         service.onAnswer={ [weak self] value in
             guard let self,self.ticket==id else {return}
@@ -703,14 +704,22 @@ import AVFAudio
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
-            self.speak("Is this OK? "+request.text)
-            if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
+            // ChatGPT's live model hears the owner, and Halo doesn't.
+            self.speak("Is this OK? "+request.text+(self.brain.routed ? "":" Tap Allow if it is."))
+            if self.app.applicationState != .active {
+                var shown=false
+                if !request.long {shown=await self.desk.show(request)}
+                if !shown {await self.comeForward()}
+            }
             return self.ticket==id
         }
         service.onAsked={ [weak self] request in
             guard let self,self.ask?.id==request.id || self.ask==nil else {return}
+            let open=self.ask != nil
             self.ask=nil
             self.desk.withdraw()
+            // Answered in words while Halo showed the question
+            if open {self.goBack()}
         }
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
@@ -868,6 +877,7 @@ import AVFAudio
         link?.mark("fold",note:"using \(next.id) turned \(next.turn)")
         let since=now
         capture?.follow(next)
+        touches=nil // It counts in points of the other screen.
         guard phase == .live else {return}
         revision &+= 1;changed=since
         session?.changeView(revision,after:since)
@@ -941,7 +951,7 @@ import AVFAudio
             text:{await ScreenText.read($0,screen:screen,words:.near($1))},
             view:{[weak self] in self?.revision ?? 0},
             sleep:{try? await Task.sleep(for:.seconds($0))}),
-            screen:screen,rightToLeft:app.userInterfaceLayoutDirection == .rightToLeft)
+            screen:screen,rightToLeft:PhoneMove.mirrored)
         touches=made
         return made
     }
@@ -951,19 +961,20 @@ import AVFAudio
         let touches=touchCheck(id),flagged=service.flagged
         var stop=await touches.judge(command,flagged:flagged)
         try check(id)
-        if case let .asked(draft)=stop {
+        // Asked again when only the top of the page changed, because that can be another person.
+        for _ in 0..<3 {
+            guard case let .asked(draft)=stop else {break}
             let yes=await service.consent(OwnerAsk(whole:touches.question(draft)))
             guard yes else {throw TouchStop(why:"the owner did not say yes, so leave it")}
             try check(id)
             // They may have answered in Halo, and the notification takes a moment to go.
-            let end=now+6
+            let end=now+8
             repeat {
                 try await Task.sleep(for:.milliseconds(250))
                 try check(id)
                 stop = ready(id) ? await touches.judge(command,flagged:flagged,agreed:draft):.failed("the app did not come back")
                 try check(id)
-                guard case .failed = stop else {break}
-            } while now<end
+            } while TouchCheck<CGImage>.passes(stop) && now<end
         }
         switch stop {
         case nil:return
@@ -1006,6 +1017,7 @@ import AVFAudio
         let deadline=command.navigation ? origin+4.5:now+1.55
         guard now<deadline,open(),revision==view,service.alive else {rejected+=1;return false}
         if command.navigation {arriving=deadline}
+        service.issuedAt=now
         let sent=await driver.issue(command,app:requested,before:deadline)
         try check(id)
         guard sent == .sent else {arriving=0;rejected+=1;return false}

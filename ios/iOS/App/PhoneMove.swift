@@ -81,7 +81,7 @@ enum PhoneMove: Equatable {
             let times = min(max((body["times"] as? NSNumber)?.intValue ?? 1, 1), 60)
             switch text("button") {
             case "home": return .gestures([.home])
-            case "back": return .gestures([.drag(0.004, 0.5, 0.72, 0.5, 0.2)])
+            case "back": return .gestures([back])
             case "search": return .gestures([.spotlight])
             case "app_switcher": return .gestures([.switcher])
             case "return": return .gestures([.enter])
@@ -101,6 +101,10 @@ enum PhoneMove: Equatable {
         default: return .refused("There is no such tool.")
         }
     }
+
+    /// The phone's language runs from right to left. Most apps are mirrored then, and so is the way back.
+    static let mirrored = Locale.preferredLanguages.first.map { Locale.Language(identifier: $0).characterDirection == .rightToLeft } ?? false
+    static var back: Gesture { mirrored ? .drag(0.996, 0.5, 0.28, 0.5, 0.2) : .drag(0.004, 0.5, 0.72, 0.5, 0.2) }
 
     /// Whether the model calls the button one that has an effect outside this phone.
     static func critical(_ arguments: String) -> Bool {
@@ -126,7 +130,7 @@ enum PhoneMove: Equatable {
         for extra in [" please", " now", " app", " for me"] where plain.hasSuffix(extra) { plain.removeLast(extra.count) }
         switch plain {
         case "go home", "go to the home screen", "go to home screen": return .home
-        case "go back", "back": return .drag(0.004, 0.5, 0.72, 0.5, 0.2)
+        case "go back", "back": return back
         case "scroll down": return .drag(0.5, 0.72, 0.5, 0.28, 0.16)
         case "scroll up": return .drag(0.5, 0.28, 0.5, 0.72, 0.16)
         default: break

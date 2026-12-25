@@ -476,6 +476,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         }
         var fragments=[String]()
         let entryView=scene.view
+        var held=0.0
         for (index,update) in actions.enumerated() {
             try Task.checkCancellation()
             guard let id=update["command_id"] as? String, !id.isEmpty, id.utf8.count<1024 else {throw GlideError("Please start a new session.")}
@@ -522,7 +523,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 else if packet.arrival < fenceAt {cause="fenced"}
                 else if packet.arrival < movedAt && body["type"] as? String != "computer.scroll" {cause="moved"}
                 else if sentAt==0 || now-sentAt>=2 {cause="frame"}
-                else if now-packet.arrival>=5 {cause="expired"}
+                else if now-packet.arrival-held>=5 {cause="expired"}
                 else {
                     do {
                         let command=try next.decode(body,now:now)
@@ -544,7 +545,10 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                                     try Task.checkCancellation()
                                     guard alive, !checking, entryView == scene.view, packet.arrival >= fenceAt,
                                           now - sentAt < 2 else { ok=false;break }
+                                    // Halo's own check doesn't make a step old. It looks at the screen as it is now.
+                                    let begun=now
                                     ok=try await perform(input)
+                                    held+=now-begun
                                     if !ok {break}
                                 }
                                 scrolling=false

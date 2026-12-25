@@ -114,7 +114,7 @@ enum ScreenMatch {
         }
         return .fits
     }
-    private static let unconfirmed = "nothing on this screen confirms what iOS names"
+    static let unconfirmed = "nothing on this screen confirms what iOS names"
 }
 extension ScreenMatch.Result {
     /// Why not, in fixed words. Nil when it fits.

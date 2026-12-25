@@ -9,9 +9,12 @@ struct OwnerAsk: Equatable, Identifiable, Sendable {
     let text: String
 
     /// Halo's own question, with nothing left out.
-    init(whole: String) { id = UUID(); text = whole }
+    init(whole: String) { id = UUID(); text = whole; long = whole.count > 140 }
+    /// More than a notification shows, so it is shown in Halo.
+    let long: Bool
     init(_ command: [String: Any], id: UUID = UUID()) {
         self.id = id
+        long = false
         func line(_ key: String) -> String {
             let words = (command[key] as? String ?? "").unicodeScalars
                 .map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) }
