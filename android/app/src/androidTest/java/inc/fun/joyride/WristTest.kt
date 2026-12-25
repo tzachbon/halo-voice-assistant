@@ -451,6 +451,27 @@ class WristTest {
         assertTrue("$acts", acts.isEmpty())
     }
 
+    /** The rest of a request from a locked phone goes on by itself after the yes. The user unlocked the phone, but did not ask again. */
+    private fun textAndThenMaps(yes: () -> Unit) {
+        open()
+        next("plan" to """{"parts":["text Dana","open Google Maps"]}""", "sms" to """{"who":"Dana","message":"I'm late"}""")
+        watch.user("text Dana I'm late, then open Google Maps")
+        watch.hands("d1", "Text Dana that the user is late, then open Google Maps")
+        waitFor("the question on the watch") { watch.card != null }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        next("open_app" to """{"name":"Google Maps"}""")
+        yes()
+        waitFor("the text") { acts.isNotEmpty() }
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertFalse("A picture for the old request", pictures.any { it })
+    }
+    @Test fun aSpokenYesDoesNotOpenTheScreenForTheRest() = textAndThenMaps { watch.user("yes") }
+    @Test fun aTappedYesDoesNotOpenTheScreenForTheRest() = textAndThenMaps { watch.tell("answer") { put("card", watch.card!!.getInt("id")).put("yes", true) } }
+
     /** The user said yes to a text, and a text needs no screen. */
     @Test fun aLockRightAfterTheYesKeepsTheText() {
         open(locked = false)

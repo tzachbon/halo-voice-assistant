@@ -350,4 +350,46 @@ class ErrandTest {
         assertTrue(errand.words.length < 6_200 && errand.words.startsWith("copy three recipes") && "number 200 " in errand.words)
         assertFalse(errand.plan(List(13) { "part $it" }))
     }
+
+    private fun fromALockedPhone() {
+        errand.begin("text Dana I'm late, then open my notes", more = false, locked = true)
+        assertTrue(errand.plan(listOf("text Dana", "open my notes")))
+        after("sms", "stopped", told = "A text to Dana Levi: I'm late. Should I send it?")
+    }
+
+    /** The phone was unlocked before the yes. The rest of the request is still the one from the locked phone. */
+    @Test fun aYesKeepsTheLockOfTheTask() {
+        fromALockedPhone()
+        errand.close(announced = true)
+        assertTrue("The notes are left", errand.sending()(true))
+        errand.begin(errand.words, more = true)
+        assertTrue(errand.locked)
+    }
+
+    /** The user corrects the text while it is announced, and the rest of the task goes on with that. */
+    @Test fun aCorrectionKeepsTheLockOfTheTask() {
+        errand.begin("text Dana I'm late and open my notes", more = false, locked = true)
+        after("sms", "stopped", announced = true)
+        assertFalse("Without a list, nobody knows what is left", errand.goes)
+        errand.reopen()
+        errand.begin(errand.words + "\nThen the user said: actually, to Robert", more = true)
+        assertTrue(errand.locked)
+    }
+
+    /** It was asked on an open phone, and the yes came from a locked one. */
+    @Test fun aYesOnALockedPhoneLocksTheRest() {
+        errand.begin("text Dana I'm late, then open my notes", more = false)
+        errand.lock()
+        errand.begin(errand.words, more = true)
+        assertTrue(errand.locked)
+    }
+
+    @Test fun onlyANewRequestOrTheEndOpensIt() {
+        fromALockedPhone()
+        errand.begin("open my notes", more = false)
+        assertFalse(errand.locked)
+        fromALockedPhone()
+        errand.close()
+        assertFalse(errand.locked)
+    }
 }

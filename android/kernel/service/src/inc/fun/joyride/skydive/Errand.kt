@@ -55,10 +55,16 @@ internal class Errand {
 
     // Whether nothing was done since then but a command such as "go home".
     private var aside = false
-    /** With [more], these words go on with the last errand. [command]: they are only something like "go home", which is done at once. */
-    fun begin(words: String, more: Boolean, command: Boolean = false) {
+    /** Whether some of it was asked for, or agreed to, on a locked phone. */
+    var locked = false
+        private set
+    fun lock() { locked = true }
+
+    /** With [more], these words go on with the last errand. [command]: they are only something like "go home", which is done at once. [locked]: they are from a locked phone. */
+    fun begin(words: String, more: Boolean, command: Boolean = false, locked: Boolean = false) {
         aside = more && command
         if (!more) clear()
+        this.locked = locked
         this.words = if (words.length <= GOAL + NEWEST) words else words.take(GOAL) + "\n(Some of what was said in between is left out here.)\n" + words.takeLast(NEWEST).substringAfter('\n')
         // What was interrupted was not seen to work.
         if (acted) lost()
