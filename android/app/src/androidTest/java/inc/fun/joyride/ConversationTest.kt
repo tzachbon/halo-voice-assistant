@@ -2822,6 +2822,212 @@ class ConversationTest {
         }
     }
 
+    private val maps get() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+        android.content.pm.PackageManager.ResolveInfoFlags.of(0)).singleOrNull { it.loadLabel(context.packageManager).toString() == "Maps" }?.activityInfo?.packageName
+    private fun knowsMaps() {
+        named()
+        assumeTrue("No Maps on this phone", maps != null)
+    }
+    private fun inMaps() = waitFor("Maps") { front == maps }
+    private fun leaveMaps() {
+        shell("input keyevent KEYCODE_HOME")
+        waitFor("the home screen") { front.let { it != null && it != maps } }
+        SystemClock.sleep(700)
+    }
+    private fun sorted(said: String) = sortSide.asked.any { "The user says: $said" in it }
+
+    /** No sorter and no model. The task ends without a word, and the tap that it had in mind never comes. */
+    @Test fun liveOpenMapsSwitchesDuringATask() {
+        knowsMaps()
+        page()
+        val open = tap("Open")
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer(open) }
+        user("open all of them")
+        waitFor("the request") { asked.size == 1 }
+        user("open Maps")
+        inMaps()
+        held.countDown()
+        settled()
+        assertFalse("${sortSide.asked}", sorted("open Maps"))
+        assertEquals("$asked", 1, asked.size)
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals("$said", listOf("Opening Maps"), said.toList())
+        assertNull(card())
+    }
+
+    /** The note is found before anything happens to the task, so its next tap still comes. */
+    @Test fun liveANoteAboutMapsKeepsTheTask() {
+        knowsMaps()
+        page()
+        val open = tap("Open")
+        val before = Memory(context).notes
+        try {
+            for (note in listOf("Maps means Waze", "Ask me before you open any app")) {
+                anew()
+                pressed.clear()
+                Memory(context).notes = listOf(note)
+                val held = CountDownLatch(1)
+                answers.add { held.await(20, TimeUnit.SECONDS); answer(open) }
+                next("reply" to """{"text":"All of them are open."}""")
+                user("open all of them")
+                waitFor("the request") { asked.size == 1 }
+                waits("open Maps")
+                assertTrue(note, sorted("open Maps"))
+                assertTrue(note, SkydiveForeground.active!!.working)
+                held.countDown()
+                waitFor("the tap, $note") { pressed.toList() == listOf("Open") }
+                next("reply" to """{"text":"Waze it is."}""")
+                hears("All of them are open.")
+                hears("Waze it is.")
+                assertTrue(asked.last(), "open Maps" in unquoted(asked.last()))
+                assertEquals(note, context.packageName, front)
+            }
+        } finally { Memory(context).notes = before }
+    }
+
+    /** What the user says can be the message, or an answer to what the voice asked while Halo works. */
+    @Test fun liveOpenMapsAnswersAQuestion() {
+        knowsMaps()
+        next("sms" to """{"who":"Dana","message":""}""")
+        user("text Dana")
+        hears(Phrases.whatMessage.english)
+        next("sms" to """{"who":"Dana","message":"Open Maps"}""")
+        user("open Maps")
+        hears("A text to Dana Levi: Open Maps. Should I send it?")
+        assertNotEquals(maps, front)
+        opens()
+        user("no")
+        hears("Cancelled.")
+        anew()
+        val held = CountDownLatch(1)
+        works(held)
+        driver.runOnMainSync { talk("turn.created"); talk("Which app do you like best?"); talk("turn.done") }
+        waits("open Maps")
+        assertTrue(sorted("open Maps"))
+        next("reply" to """{"text":"I like it too."}""")
+        held.countDown()
+        hears("All of them are in.")
+        hears("I like it too.")
+        assertNotEquals(maps, front)
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Also while the question is still being read. */
+    @Test fun liveOpenMapsClosesACard() {
+        knowsMaps()
+        for (read in listOf(true, false)) {
+            anew()
+            lasts = if (read) 200 else 5_000
+            next("sms" to """{"who":"Dana","message":"I'm late"}""")
+            user("text Dana I'm late")
+            hears(question)
+            shows()
+            if (read) opens() else assertFalse(SkydiveForeground.active!!.asking)
+            user("open Maps")
+            lasts = 200
+            inMaps()
+            hears("Cancelled.")
+            gone()
+            // A yes has nothing to be about any more.
+            sorts = { "TALK" }
+            user("yes")
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+            assertEquals("$asked", 1, asked.size)
+            leaveMaps()
+        }
+    }
+
+    /** Whatever the sorter would say. */
+    @Test fun liveThenOpenMapsWaits() {
+        knowsMaps()
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { "CHANGE" }
+        waits("then open Maps")
+        assertFalse("${sortSide.asked}", sorted("then open Maps"))
+        SystemClock.sleep(1_500)
+        assertNotEquals(maps, front)
+        assertTrue(SkydiveForeground.active!!.working)
+        next("open_app" to """{"name":"Maps"}""", "done" to "{}")
+        held.countDown()
+        hears("All of them are in.")
+        inMaps()
+        assertEquals("$asked", 2, asked.size)
+        // When nothing runs, it is a request like any other.
+        leaveMaps()
+        anew()
+        next("reply" to """{"text":"A new one."}""")
+        user("then open Maps")
+        hears("A new one.")
+        assertTrue(sorted("then open Maps"))
+    }
+
+    @Test fun liveOpenMapsLeavesTheOneThatWaits() {
+        knowsMaps()
+        val held = CountDownLatch(1)
+        works(held)
+        waits()
+        next("reply" to """{"text":"Two apps."}""")
+        user("open Maps")
+        inMaps()
+        // The stand-in for the server can't tell that Halo closed the connection.
+        held.countDown()
+        hears("Two apps.")
+        begun(2)
+        // It learns what happened meanwhile.
+        assertTrue(asked.last(), "- open Maps" in unquoted(asked.last()))
+        settled()
+        assertEquals("$asked", 2, asked.size)
+        assertFalse("$said", "All of them are in." in said || finished in said || Phrases.finished(true).english in said)
+    }
+
+    /** Never by itself. When the user asks for it, all of the old task is still there. */
+    @Test fun liveTheOldTaskCanGoOnAfterMaps() {
+        knowsMaps()
+        for (stop in listOf(false, true)) {
+            anew()
+            val held = CountDownLatch(1)
+            next("keep" to """{"text":"Plum cake: 35 minutes"}""")
+            answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"All of them are in."}""") }
+            user("copy the oven times into my notes")
+            waitFor("the second picture") { asked.size == 2 }
+            user("open Maps")
+            inMaps()
+            held.countDown()
+            settled()
+            assertEquals("$asked", 2, asked.size)
+            assertFalse("$said", "All of them are in." in said)
+            if (stop) {
+                user("stop")
+                hears("Cancelled.")
+                startsNew("what is on the screen")
+            } else {
+                sorts = { "CHANGE" }
+                next("reply" to """{"text":"Now they are."}""")
+                user("go on with the notes")
+                hears("Now they are.")
+                for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes", "go on with the notes", "- open Maps")) assertTrue("$part in ${asked.last()}", part in unquoted(asked.last()))
+            }
+            leaveMaps()
+        }
+    }
+
+    @org.junit.Ignore("Instant does not know \"return to\" yet. That comes with the shared recognition of the instant commands.")
+    @Test fun liveReturnToMapsSwitches() {
+        knowsMaps()
+        val held = CountDownLatch(1)
+        works(held)
+        user("return to Maps")
+        inMaps()
+        held.countDown()
+        settled()
+        assertFalse("${sortSide.asked}", sorted("return to Maps"))
+        assertEquals("$asked", 1, asked.size)
+        assertFalse("$said", "All of them are in." in said)
+    }
+
     @Test fun liveANoWhenNothingRunsDoesNothing() {
         sorts = { "TALK" }
         user("no")

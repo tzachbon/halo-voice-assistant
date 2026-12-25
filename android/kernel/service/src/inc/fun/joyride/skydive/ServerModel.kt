@@ -63,6 +63,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         private const val PRESS_MS = 30_000L
         // A big app can take seconds to open, and has no window that Halo can use until then.
         private const val OPENING_MS = 8_000L
+        // Until an app that Halo opened without a model is in front, in most cases. A request that waits begins after that.
+        private const val OPENED_MS = 1_500L
     }
 
     private class Picture(val epoch: Long, val moves: Int, val data: String, val size: String, val panels: Int, val image: Bitmap, val texts: List<Texts>, val at: Long)
@@ -357,8 +359,44 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = if (live) 2_500L else 0L
 
+    private val detours = Detours({ busy || waits }, { owner.carding }, { owner.pending }, { owner.questioned }, ::taught, ::openMaps) {
+        // All that is known about it stays, so "go on with the drawing" can go on with it. It never does so by itself.
+        job?.let { if (!it.begun) { it.begin(); follows(it) } }
+        last?.run { stop(); request.turn.over = true }
+        owner.replace()
+        // The next request needs a picture of Maps, and not of what was there before.
+        hold().let { free -> scope.launch { delay(OPENED_MS); free() } }
+    }
+    /** Reading the notes takes a moment, and what runs goes on meanwhile. */
+    private fun taught(said: String, done: (Boolean) -> Unit): () -> Unit = scope.launch {
+        done(try {
+            val wish = Instant.read(said)!!
+            val app = owner.named(wish)
+            // A button on the page is no reason to ask the model, because the user wants to leave that page.
+            app.isEmpty() || withContext(Dispatchers.Default) { owner.unclear(wish, app, page = false) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            mark("notes failed: " + e.javaClass.simpleName)
+            true
+        })
+    }.let { looking -> { looking.cancel() } }
+    private fun openMaps(request: Request): Boolean {
+        owner.stay()
+        Voices.spoken(language(), request.said)?.let(owner::follow)
+        mark("instant open")
+        val before = owner.told
+        val asked = owner.carding
+        var opened = false
+        owner.run(PhoneCommand("open", owner.named(Instant.read(request.said)!!), ""), request) { opened = it }
+        if (opened) {
+            if (before.isNotEmpty()) meanwhile += "\n- Halo told the user: ${Errand.line(before)}"
+            if (asked) meanwhile += "\n- Halo cancelled what it had just asked about"
+            meanwhile += "\n- ${request.said}"
+        }
+        return opened
+    }
+
     // With ChatGPT's voice, every sentence is sorted. A voice of the phone's own hands over nothing, so all it hears is for the phone side.
-    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, ::runs, ::mark) { owner.kept?.chatted() }
+    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, ::runs, ::mark, detours::look) { owner.kept?.chatted() }
     override fun handed(id: String) = sorter.handed(id)
     override fun silent(id: String) = sorter.silent(id)
     /** Whether a sentence is still being sorted, or waits for its turn. */
@@ -394,10 +432,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     override fun finished(request: Request) {
         // The voice model can have asked something while they were still saying this.
         val asked = asking
+        request.turn.asked = owner.questioned
         owner.answered()
         if (asked && !owner.awaits) request.turn.takes = true
-        // While Halo asks whether to keep going, any words are about that task.
-        val answer = goingOn && owner.carding
+        // While Halo asks whether to keep going, any words are about that task. Only "open Maps" is no answer to that.
+        val answer = goingOn && owner.carding && !(Detour.asks(request.said) && Instant.read(request.said) != null)
         if (old(request)) return heard(request)
         if (!answer) return sort(request, null)
         heard(request)
@@ -432,6 +471,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val turn = request.turn
         if (behind.older(turn)) return if (behind.waits) full(request) else behind.start(request) { place(request, known) }
         if (old(request)) return hear(request, known)
+        if (detours.take(request)) return turn.leave()
         // What the conversation side hands over takes the place of a card too, because nobody can tell whether the user still wants that.
         val takes = turn.takes || owner.carding && (turn.card != null || request.moved) || owner.pending && !lets(request.said, known?.line ?: owner.told)
         val way = Way.of(request.lane, turn.about, next.job, takes, busy, ::runs)
@@ -542,7 +582,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (fresh && said.isNotEmpty()) owner.answered()
         // That picture shows the card.
         if (owner.carding) forgetEarly()
-        val closed = owner.carding && !answers || asked && !owner.awaits
+        val carded = owner.carding && !answers
+        val closed = carded || asked && !owner.awaits
         val open = owner.question()
         if (replaces) owner.cutQuestion()
         // A stop is no answer to it, and neither is anything that began under another question or had to be sorted.
@@ -575,6 +616,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, waiting?.takeIf { it === request.turn.about }, request.turn.takeIf { halted }, leave = request.turn.leave).also { it.handed = request.turn.handed }, request.lane, said, request.moved) else request
         // Its work comes in the place of what it closed.
         next.turn.takes = request.turn.takes || halted || closed
+        next.turn.closed = request.turn.closed || carded
+        next.turn.asked = request.turn.asked || halted
         if (fresh) owner.rested()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
         val asks = !closing && !request.late && !ends && !onlyNo && !refused && agreed == null
@@ -624,6 +667,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     "Leave it only when they clearly want something else instead.)", first, more = more, command = Instant.read(said) != null)
             }
         }
+    }
+
+    /** [job] is the newest one now. The one before it can still be open. */
+    private fun follows(job: Job) {
+        if (last?.errand !== job.errand) paused = last?.takeIf { it.errand.open }
+        last = job
     }
 
     /** Ends the request that runs now. When Halo was [stopped], every question too. What the task was about stays, because the user can want it in another way. */
@@ -700,10 +749,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val obstacle = job.obstacle
         // Whether the last thing that Halo did was for something else.
         val another = !more || last?.errand !== errand
-        errand.begin(root, more, command)
-        if (last !== job) job.own.forEach(errand::said)
-        if (last?.errand !== errand) paused = last?.takeIf { it.errand.open }
-        last = job
+        job.begin(root, more, command)
+        follows(job)
         // The user could have cleared the way.
         obstacle.reset(another = !more)
         owner.forget(another)

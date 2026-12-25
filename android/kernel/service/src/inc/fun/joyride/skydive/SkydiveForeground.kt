@@ -862,6 +862,15 @@ class SkydiveForeground : android.app.Service() {
         if (stopped) peer?.forget()
     }
 
+    /** Another app takes the place of what runs, so that ends without a word. A card closes with "Cancelled", and nothing of it goes out. */
+    internal fun replace() {
+        agreed = ""
+        unmark.run()
+        if (card == null) return peer?.halt(stopped = false) ?: Unit
+        cutQuestion()
+        cancel(stopped = false)
+    }
+
     /** The user says goodbye, so what still waits to be said is dropped. */
     internal fun hush() { if (active === this) spoken.hush() }
 
@@ -932,6 +941,8 @@ class SkydiveForeground : android.app.Service() {
     internal val awaits get() = SystemClock.uptimeMillis() < asks
     /** The user begins a sentence. */
     internal fun begins() = questions.began()
+    /** Whether the user can be answering a question that has no card. */
+    internal val questioned get() = questions.waits && card == null
     /** The user said something. */
     internal fun answered() {
         questions.answered(live = peer?.talks == true)

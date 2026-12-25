@@ -205,4 +205,35 @@ class JobTest {
             assertEquals("$talked $spoke $done $replaced", talked && !spoke && done && !replaced, mine.unsaid(done))
         }
     }
+
+    /** Another app takes the place of the drawing, and "go on with the drawing" has all of it. Its first step can still have been on its way. */
+    @Test fun aTaskThatWasReplacedKeepsAllOfIt() {
+        for (begun in listOf(true, false)) {
+            val drawing = job("draw a house")
+            if (begun) {
+                drawing.begin()
+                drawing.errand.keep("Plum cake: 35 minutes")
+                drawing.errand.workflow = "Lunch"
+            }
+            // What the switch does.
+            if (!drawing.begun) drawing.begin()
+            drawing.stop()
+            drawing.request.turn.over = true
+            assertTrue(drawing.request.turn.old(0))
+            assertTrue(drawing.errand.open)
+            val on = Job(job("go on with the drawing").request, "${drawing.all}\nThen the user said: go on with the drawing", drawing)
+            on.begin()
+            assertFalse(on.request.turn.old(0))
+            assertEquals(listOf("draw a house", "go on with the drawing"), on.errand.own)
+            assertTrue(on.errand.words, on.errand.words.startsWith("draw a house\n"))
+            if (begun) assertEquals("Lunch" to listOf("Plum cake: 35 minutes"), on.errand.workflow to on.errand.kept)
+        }
+    }
+
+    /** It can begin more than once, such as after a card. Its words are in there once. */
+    @Test fun aJobThatGoesOnSaysNothingTwice() {
+        val mine = job("draw a house")
+        repeat(2) { mine.begin() }
+        assertEquals(listOf("draw a house"), mine.errand.own)
+    }
 }

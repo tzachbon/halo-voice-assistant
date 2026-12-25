@@ -1,6 +1,8 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.Names
 
 /** Where a sentence of the user belongs. */
 internal enum class Lane {
@@ -35,6 +37,12 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     var card: Any? = null
     /** They closed a card or an announced call, or answered what Halo asked. So their work comes in the place of that. */
     var takes = false
+    /** They only ask for Maps, and nothing that the user taught Halo is about that. */
+    var maps = false
+    /** They closed a card. */
+    var closed = false
+    /** Something without a card waited for an answer when the user said them, or they stopped a call or text. */
+    var asked = false
     /** What came of these words was replaced. Unlike a stop, that ends nothing else. */
     var over = false
 
@@ -70,6 +78,15 @@ internal class Job(val request: Request, val words: String = request.said,
     /** All of the task until now, also before its work began. */
     val all get() = errand.words.ifEmpty { words }
     val obstacle: Obstacle = from?.obstacle ?: Obstacle()
+    /** Whether its work began. */
+    var begun = false
+        private set
+    /** Its work begins, or goes on. From here on, its [errand] has all of it. */
+    fun begin(root: String = words, more: Boolean = errand.words.isNotEmpty(), command: Boolean = false) {
+        errand.begin(root, more, command)
+        if (!begun) own.forEach(errand::said)
+        begun = true
+    }
     /** The user said something else while it ran. */
     var talked = false
     /** Halo said something for it, so the user knows how it went. */
@@ -112,6 +129,82 @@ internal enum class Way {
             // The one that waits is about to begin, so this is the next one.
             else -> if (busy) FULL else WAIT
         }
+    }
+}
+
+/** What becomes of "open Maps" while Halo works. The user wants that at once, unless they taught Halo something about it or can be answering a question. */
+internal enum class Detour {
+    /** Like every other sentence. */
+    USUAL,
+    /** Maps opens now, and what runs ends. */
+    NOW,
+    /** Only the sorter and the model can tell. What runs goes on until then. */
+    SORT,
+    /** "Then open Maps" waits for its turn. */
+    WAIT,
+    /** It can be the answer to something, or takes the place of a call or text, as any words do. */
+    ANSWER;
+
+    companion object {
+        private const val LATER = "(?:and )?(?:then|after that|after this|afterwards|when (?:youre|you are) (?:done|finished))|ואז|ו?אחר כך|ו?אחרי זה|ו?כשתסיים|ו?כשתסיימי"
+        private val first = Regex("^(?:(?:ok|okay|hey|halo|please) )*(?:(?:$LATER) )+")
+        private val last = Regex(" (?:$LATER)(?: please| בבקשה)?$")
+        private fun words(said: String) = Names.words(said).joinToString(" ")
+        private fun now(said: String) = words(said).replace(first, "").replace(last, "")
+
+        /** Whether [wish] is for Maps. */
+        private fun maps(wish: Instant?) = wish?.verb == "open" && listOf("Maps", "Google Maps").any { Instant.same(wish.app, it) }
+        /** Whether [said] asks for Maps and nothing else, now or later. */
+        fun asks(said: String) = maps(Instant.read(now(said)))
+
+        /**
+         * [works]: Halo is busy with a request, or one waits. [card]: one is open, or these words closed it. It takes only a yes or a no.
+         * [called]: a call or text is announced. [asked]: Halo or its voice asked something without a card. [taught]: a note or a workflow can be about it.
+         */
+        fun of(said: String, works: Boolean, card: Boolean, called: Boolean, asked: Boolean, taught: Boolean) = when {
+            !works && !card || !asks(said) -> USUAL
+            called -> ANSWER
+            // Nobody answers a question with "then". Under a card, all words but a yes take its place.
+            now(said) != words(said) -> if (card) ANSWER else WAIT
+            asked && !card -> ANSWER
+            taught -> SORT
+            else -> NOW
+        }
+    }
+}
+
+/** Carries that out. First it looks, then it opens Maps, and only then what runs ends. */
+internal class Detours(
+    private val works: () -> Boolean, private val card: () -> Boolean, private val called: () -> Boolean, private val asked: () -> Boolean,
+    /** Finds out whether the user taught Halo something about such a sentence. The returned function ends that. */
+    private val taught: (String, (Boolean) -> Unit) -> () -> Unit,
+    /** Opens it. False when that went wrong. */
+    private val open: (Request) -> Boolean,
+    /** Ends what runs, and keeps what is known about it. */
+    private val end: () -> Unit) {
+    private fun way(request: Request, taught: Boolean) = Detour.of(request.said, works(), card() || request.turn.closed, called(), request.turn.asked || asked(), taught)
+
+    /** For the [Sorter]. What runs goes on meanwhile, and it can end or ask something, so this decides once more at the end. */
+    fun look(request: Request, done: (String?) -> Unit): (() -> Unit)? = when (way(request, taught = false)) {
+        Detour.NOW -> taught(request.said) { taught ->
+            request.turn.maps = way(request, taught) == Detour.NOW
+            done(if (request.turn.maps) Lane.PHONE.name else null)
+        }
+        Detour.WAIT -> {
+            // It answers nothing, so it takes no place either.
+            request.turn.takes = false
+            done(Lane.PHONE.name)
+            null
+        }
+        else -> null
+    }
+
+    /** Whether that was all there is to do for [request]. What runs goes on when Maps does not open. */
+    fun take(request: Request): Boolean {
+        // It can have waited for a text to go out.
+        if (!request.turn.maps || way(request, taught = false) != Detour.NOW) return false
+        if (open(request)) end()
+        return true
     }
 }
 

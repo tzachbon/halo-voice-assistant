@@ -16,6 +16,11 @@ internal class Sorter(
     private val runs: (Job) -> Boolean,
     /** For the log, so nothing that was said may be in it. */
     private val note: (String) -> Unit,
+    /**
+     * Comes before the model, and leaves the sentence to it with null. It is null itself when the sentence is nothing for it. The returned
+     * function ends it.
+     */
+    private val look: (Request, (String?) -> Unit) -> (() -> Unit)? = { _, _ -> null },
     /** Runs for a sentence that is only part of the talk. */
     private val chat: () -> Unit = {}) {
     companion object {
@@ -60,6 +65,16 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
     private fun next() {
         val mine = queue.firstOrNull()?.takeIf { !it.asked } ?: return
         mine.asked = true
+        // It can answer at once, and then there is nothing to end any more.
+        var known = false
+        val stop = look(mine.request) { word ->
+            known = true
+            if (mine in queue) if (word == null) ask(mine) else decide(mine, word)
+        }
+        if (!known) if (stop == null) ask(mine) else mine.stop = stop
+    }
+
+    private fun ask(mine: Waiting) {
         val job = mine.turn.about?.takeIf(runs)
         // In the order that was tested.
         mine.stop = ask("Phone job running now: ${job?.words?.replace('\n', ' ') ?: "none"}\nThe user says: ${mine.request.said}" +
