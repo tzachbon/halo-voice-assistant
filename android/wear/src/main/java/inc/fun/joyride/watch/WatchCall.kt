@@ -98,7 +98,7 @@ class WatchCall : Service() {
     private var speaks = false
     private fun sound() {
         hears = listens && !mute
-        peer?.sound(mic = hears, speaker = speaks || mute)
+        peer?.sound(mic = hears, speaker = speaks)
     }
     private var wifi: ConnectivityManager.NetworkCallback? = null
     @Volatile private var answered = false
