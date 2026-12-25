@@ -555,6 +555,7 @@ class SkydiveForeground : android.app.Service() {
      * False when that is not all it could do, so the button stays the user's.
      */
     private fun askToPress(p: JSONObject, window: SkydiveWindows.Target, button: Button, now: SkydiveWindows.Glance, row: String): Boolean {
+        if (button.window == null) return false.also { why = "that is a key of the keyboard, and Halo leaves its Send key to the user" }
         val chat = now.chat ?: return false.also { why = UNREAD }
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()

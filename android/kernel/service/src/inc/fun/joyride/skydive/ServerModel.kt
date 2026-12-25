@@ -248,13 +248,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
         val closing = Consent.closes(said)
         // "Thanks" while Halo is about to press takes nothing back.
-        if (owner.agreeing != null && !closing && (Consent.lets(said, line, call = false) || Consent.presses(said))) {
+        val lets = if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
+        if (owner.agreeing != null && !closing && lets) {
             first?.cancel()
             owner.rested()
             return
         }
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
-        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !Consent.lets(said, line, owner.calling)
+        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !lets
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && !halted && owner.dropped(said)

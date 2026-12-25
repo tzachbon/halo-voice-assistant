@@ -17,6 +17,8 @@ class CriticalTest {
             "הזמינו עכשיו", "בצעו הזמנה", "התקשרו עכשיו", "רכשו עכשיו", "פרסמו", "אישור ההזמנה", "לאישור ההזמנה", "סיום ההזמנה", "ביטול המנוי", "סגירת החשבון", "לקופה", "מעבר לקופה", "בטל הזמנה",
             "Make a reservation", "Make an appointment", "Finish booking", "Schedule appointment", "Continue with PayPal", "Renew subscription", "Reorder", "Bid now", "Clear chat", "Clear chat history", "Start a call", "Reply to everyone",
             "השלם את ההזמנה", "השלם את ההזמנה ₪89", "סיים את ההזמנה", "בצע את התשלום", "השלם את התשלום", "בטל את המנוי", "בטל את ההזמנה", "קבע את התור", "סגור את החשבון", "לביצוע התשלום", "להשלמת ההזמנה", "לביטול ההזמנה", "לסגירת החשבון",
+            "בצע העברה", "ביצוע העברה", "בצע את ההעברה", "לאישור ההעברה", "השלמת הרכישה", "השלם את הרכישה", "לסיום הרכישה", "סיום קנייה", "זימון תור", "ביטול תור", "בטל את התור", "השבה לכולם", "ביטול טיסה", "ביטול הנסיעה",
+            "Make a transfer", "Make a donation", "Top up now", "Add funds", "Sell now", "Rent movie", "Request ride", "Request a refund", "Cancel trip", "Cancel ticket", "Cancel 2 orders", "Cancel flight", "Format SD card", "Wipe data", "Clear storage", "Clear data",
             "Finish your purchase", "Finalize your order", "Make a call", "Place a call", "Make a purchase", "Move photo to trash", "Move conversation to trash", "Move 3 videos to trash", "Send all", "Reply all", "Authorize payment", "Authorise payment", "Move to trash", "Move 3 items to trash", "Move to Recycle Bin", "Start free trial", "Start 7-day free trial", "Start your 7-day free trial", "Proceed to secure payment", "Cancel membership", "Repost", "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
             "Send $500 to Dana Levi from my checking account", "Send money to Dana Levi right now", "Send 500 to Dana Levi from my checking account",
             "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
@@ -52,7 +54,7 @@ class CriticalTest {
     @Test fun aQuestionDoesNotHideAButton() {
         for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete"))
             assertTrue(label, Critical.of(listOf(label)))
-        for (label in listOf("Are you sure? Go back", "Need help? Open settings", "Clear", "Clear search", "Continue with Google", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?")) assertFalse(label, Critical.of(listOf(label)))
+        for (label in listOf("Are you sure? Go back", "Need help? Open settings", "פרטי הרכישה", "ההעברה שלי", "Start", "Start timer", "Make a list", "Cancel", "Finish setup", "Request desktop site", "Schedule", "Clear", "Clear search", "Continue with Google", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?")) assertFalse(label, Critical.of(listOf(label)))
     }
 
     /** What people write in a chat or a list says nothing about the row it stands in. */

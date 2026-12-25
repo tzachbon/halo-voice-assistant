@@ -21,11 +21,16 @@ internal object Consent {
      * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember".
      */
     fun remembers(speech: String, note: String): Boolean {
-        val said = Names.words(speech).joinToString(" ")
-        val words = Names.words(note).joinToString(" ")
-        // Letter for letter too, because -50 is not 50 and "O+" is not "O-".
-        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) &&
-            Regex("(?:^|\\s)" + Regex.escape(plain(note)) + "(?=[.,!?;:]*(?:\\s|$))").containsMatchIn(plain(speech))
+        val said = plain(speech)
+        val wanted = plain(note)
+        if (Names.words(wanted).isEmpty()) return false
+        // Letter for letter and all at one place, because -50 is not 50, "O+" is not "O-" and "50 \u20aa" is not "50".
+        return generateSequence(said.indexOf(wanted)) { said.indexOf(wanted, it + 1) }.takeWhile { it >= 0 }.any { at ->
+            val before = said.substring(0, at)
+            val after = said.substring(at + wanted.length)
+            before.endsWith(" ") && before.all { it.isLetter() || it in " ,.!?'" } && after.matches(Regex("[.,!?;:]*(?: \\p{L}.*)?")) &&
+                Regex(REMEMBER).matches(Names.words(before).joinToString(" ", postfix = " ")) && Regex(REST).matches(Names.words(after).joinToString("") { " $it" })
+        }
     }
 
     private fun plain(text: String) = text.lowercase().replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
@@ -121,6 +126,9 @@ internal object Consent {
         if (said.isEmpty()) return false
         return (if (call) callOn else sendOn).matches(said.joinToString(" ")) || said.all(glad::contains) || said.size > 1 && Names.words(line).take(said.size) == said
     }
+
+    /** The same for a button that Halo is about to press. [line] begins with the name of the app or the chat, and that can be "No wait". */
+    fun letsPress(speech: String, line: String) = presses(speech) || lets(speech, line, call = false) && !objects(speech)
 
     /** Whether there is a no in it at all. */
     fun objects(speech: String) = Names.words(speech).any(no::contains)

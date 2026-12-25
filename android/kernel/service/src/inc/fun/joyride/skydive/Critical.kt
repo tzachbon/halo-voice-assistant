@@ -81,7 +81,7 @@ internal object Critical {
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
         "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
         "הזמן" to "שלי שלך שנותר הנותר עבר שעבר", "הזמיני" to "", "הזמינו" to "", "התקשרו" to "", "חייגו" to "", "הסירו" to "", "אשרו" to "", "שריינו" to "", "לקופה" to "", "הסר" to "", "הסרה" to "", "הסרת" to "", "להסיר" to "", "איפוס" to "", "אשר" to "", "אשרי" to "", "שריין" to "",
-        "התקשר" to "", "התקשרי" to "", "להתקשר" to "", "לחייג" to "", "תשלום" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
+        "התקשר" to "", "התקשרי" to "", "להתקשר" to "", "לחייג" to "", "תשלום" to "", "הרכישה" to "שלי שלך", "קנייה" to "שלי שלך", "הקנייה" to "שלי שלך", "העברה" to "שלי שלך", "ההעברה" to "שלי שלך", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     // Such as "Total ₪89", "89 ש״ח" or "3 items".
     private val amounts = words("total subtotal grand nis ils usd eur gbp chf dollar dollars euro euros pound pounds month year incl vat shekel shekels item items ש ח שח שקל שקלים סהכ סה כ סך הכל פריט פריטים")
@@ -97,17 +97,17 @@ internal object Critical {
     // "Start your 7-day free trial" and "Proceed to secure payment".
     private val between = words("day days week month secure item items file files photo photos video videos message messages conversation conversations chat chats email emails selected את")
     // With "the": "אישור ההזמנה".
-    private val known = words("ההזמנה התשלום המנוי החשבון התור ההעברה")
+    private val known = words("ההזמנה ההזמנות התשלום המנוי החשבון התור ההעברה הרכישה הקנייה הכרטיס הכרטיסים הנסיעה הטיסה העסקה התרומה")
     // "Clear chat" deletes it, and "Clear search" doesn't.
     private val talks = words("chat chats conversation conversations message messages history")
     private val doubtful = words("הזמן אשר התקן")
-    // More can follow these, such as "Place order with Visa".
-    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|finish purchase|finish order|finalize order|finalise order|finalize purchase|finalise purchase|make purchase|make call|place call|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
-        "make reservation|make appointment|make booking|finish booking|schedule appointment|continue with paypal|continue with google pay|continue with apple pay|renew subscription|renew membership|bid now|start call|" +
-        "share now|apply now|authorize payment|authorise payment|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
-        "מעבר לקופה|בטל הזמנה|בטלי הזמנה|בטלו הזמנה|בטל מנוי|בטלי מנוי|בטלו מנוי|בצעי הזמנה|בצעו הזמנה|בצעי תשלום|בצעו תשלום|השלימי הזמנה|השלימו הזמנה|לאישור הזמנה|קבעי תור|קבעו תור|להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
-        "סיים הזמנה|סיימי הזמנה|סיימו הזמנה|השלם תשלום|השלימי תשלום|השלימו תשלום|סגור חשבון|סגרי חשבון|סגרו חשבון|לביצוע תשלום|להשלמת הזמנה|להשלמת תשלום|לביטול הזמנה|לביטול מנוי|לסגירת חשבון|לקביעת תור|" +
-        "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
+    // One of the first and then one of the second is a button, and so are the phrases. More can follow, such as "Place order with Visa".
+    private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start authorize authorise בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
+    private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
+    private val phrases = ("check out now|check out with|proceed to payment|continue to payment|go to payment|make call|place call|continue with paypal|continue with google pay|continue with apple pay|bid now|" +
+        "start call|share now|apply now|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|empty trash|empty bin|factory reset|" +
+        "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request a car|cancel plan|format sd card|" +
+        "format card|format drive|format usb|wipe|clear storage|clear data|clear all data|השבה לכולם").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
     private val touching = words("tap click press הקש הקישי לחץ לחצי")
@@ -223,6 +223,8 @@ internal object Critical {
             words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) ||
             // "Check out our menu" is something else.
             begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
+            // "Cancel trip" and "Make a transfer".
+            begin.split(' ').let { it[0] in acting && it.getOrNull(1) in things } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
             does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
             anywhere && all[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||

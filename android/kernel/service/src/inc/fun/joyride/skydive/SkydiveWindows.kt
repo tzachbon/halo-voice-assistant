@@ -263,7 +263,8 @@ class SkydiveWindows : AccessibilityService() {
         var left = 16
         while (open.isNotEmpty() && left-- > 0) {
             val next = open.removeFirst()
-            own(next).let { if (it.isNotEmpty()) words.add(it) }
+            // A box with a field in it isn't called what someone typed there.
+            if (!next.isEditable) own(next).let { if (it.isNotEmpty()) words.add(it) }
             for (i in 0 until next.childCount) {
                 next.getChild(i)?.let(open::add)
                 if (SystemClock.uptimeMillis() > end) return null
