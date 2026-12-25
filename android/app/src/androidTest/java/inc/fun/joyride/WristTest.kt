@@ -431,6 +431,7 @@ class WristTest {
         open()
         driver.runOnMainSync { WristService.turn(context, false) }
         over()
+    }
 
     private val pressed = CopyOnWriteArrayList<String>()
     private lateinit var message: EditText
