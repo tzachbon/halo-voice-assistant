@@ -295,7 +295,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before the card closes, because the answer can be about that.
         // Also while something is unfinished, as long as Halo doesn't work on it now. It stays open, and the model learns about this later.
         val instant = owner.instant(said)
-        owner.answered()
+        // ChatGPT's voice can hand an older request over after it asked something. Without words of the user's, it answers nothing.
+        if (said.isNotEmpty()) owner.answered(late = live)
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val question = owner.question()

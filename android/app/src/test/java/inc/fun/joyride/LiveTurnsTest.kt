@@ -254,6 +254,33 @@ class LiveTurnsTest {
         assertTrue(work.last().first, work.last().first.startsWith("Go back and tell the time") && "already began" in work.last().first)
     }
 
+    /** An old "yes" is no new work, and the request before it still is. */
+    @Test fun aLateYesStartsNothing() {
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what does the mail say")
+        asking = true
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "yes")
+        assertEquals(listOf("yes" to "yes"), work)
+        turn("turn.created", "t3")
+        handover("d1", "t2", "Send it, the user said yes")
+        assertEquals(1, work.size)
+        assertEquals(1, closed("d1"))
+        handover("d2", "t1", "Read the mail")
+        assertEquals("Read the mail" to "", work.last())
+        assertEquals(0, closed("d2"))
+    }
+
+    @Test fun aRepeatWithALineBreakIsARepeat() {
+        turns.simple = { Instant.read(it) != null }
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Go\nback")
+        fire(5_000)
+        handover("d2", "t1", "Go\nback")
+        assertEquals(listOf("Go\nback" to ""), work)
+        assertEquals(1, closed("d2"))
+    }
+
     /** The simple one still waits for its own sentence. */
     @Test fun aSimpleRequestSurvivesALateOne() {
         turns.simple = { Instant.read(it) != null }

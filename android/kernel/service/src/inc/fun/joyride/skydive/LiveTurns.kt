@@ -433,7 +433,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun both(own: String, model: String?) = if (model.isNullOrEmpty()) own else "$own\n(The voice model understood: $model)"
     /** A timer or a text of the first part must not run twice. */
     private fun missing(request: String, from: String) = released[from]?.let { parts ->
-        "$request\n(Halo already began with the first part of this sentence:" + parts.joinToString("") { "\n- $it" } + "\nDon't do that again, only what is still missing.)" } ?: request
+        "$request\n(Halo already began with the first part of this sentence:" + parts.filter { '\n' !in it }.joinToString("") { "\n- $it" } + "\nDon't do that again, only what is still missing.)" } ?: request
 
     /** Starts the request that waited for the end of its sentence. */
     private fun release(text: String? = null) {
@@ -441,7 +441,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val (id, request) = waiting ?: return
         waiting = null
         start(id, text ?: request)
-        released[turn] = request.lines()
+        // As a whole too, because one part can have a line break in it.
+        released[turn] = (request.lines() + request).distinct()
     }
 
     private fun start(id: String, text: String, from: String = turn) {

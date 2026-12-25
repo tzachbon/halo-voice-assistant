@@ -775,13 +775,18 @@ class SkydiveForeground : android.app.Service() {
     internal fun urgent(speech: String) = Consent.closes(speech) || busy && Consent.objects(speech)
 
     private var asksUntil = 0L
+    // What [talked] was at that question.
+    private var askedAt = 0
     /** Whether Halo's last words held a question, so what comes next can be the answer, also when it sounds like a request. */
     private val asks get() = SystemClock.uptimeMillis() < asksUntil
     /** Halo said [text]. Nobody answers a question much later. What it says after that, such as "Sent.", does not take the question back. */
     internal fun asked(text: String) {
-        if ('?' in text) asksUntil = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
+        if ('?' !in text) return
+        asksUntil = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
+        askedAt = talked
     }
-    internal fun answered() { asksUntil = 0L }
+    /** The user said something. With [late], it can be a request from before the question, and that is no answer. */
+    internal fun answered(late: Boolean) { if (!late || talked != askedAt) asksUntil = 0L }
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
@@ -809,9 +814,11 @@ class SkydiveForeground : android.app.Service() {
     /** The user asked for this key in their own words, so it needs no picture first. False when Halo may not, or when [seen] is not in front any more. */
     internal fun press(key: String, seen: Pair<Int, String>?): Boolean {
         if (active !== this) return false
+        // Halo's own panel lies over the app, so that is what the user wants to leave.
+        if (key == "back" && controls?.settings(false) == true) return true.also { moved() }
         val now = front ?: return false
-        // Another app would go back instead.
-        if (key == "back" && now != seen) return false
+        // Another app would go back instead, or only the keyboard would close.
+        if (key == "back" && (now != seen || target?.keyboard != null)) return false
         controls?.work()
         unmark.run()
         controls?.dismissGreeting()

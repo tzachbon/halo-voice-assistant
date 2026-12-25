@@ -9,18 +9,20 @@ internal data class Instant(val verb: String, val app: String = "") {
         private const val BEFORE = "(?:(?:hey|hi|ok|okay|halo|please|now|can you|could you|היי|הלו|היילו|אוקיי|אוקי|בבקשה|עכשיו|אתה יכול|את יכולה|תוכל|תוכלי) )*"
         private const val AFTER = "(?: (?:please|now|for me|thanks|thank you|בבקשה|עכשיו|תודה))*"
         private const val RETURN = "תחזור|תחזרי|חזור|חזרי|לחזור|תלך|תלכי|לך|לכי"
-        private fun only(words: String) = Regex("$BEFORE(?:$words)$AFTER")
+        private fun only(words: String, after: String = AFTER) = Regex("$BEFORE(?:$words)$after")
 
         // Not "take me home", which is a way to drive, and not "home page", which is a website's.
         private const val HOME = "go home|(?:(?:go|go back|back|return|take me|take me back) to )?(?:the |my )?home ?screen|(?:(?:$RETURN|קח אותי|קחי אותי) )?(?:ל|אל )?מסך ה?בית"
         private const val BACK = "go back|(?:$RETURN) אחורה"
         private val home = only(HOME)
         private val back = only(BACK)
-        private val open = only("(?:(?:open up|open|launch)|(?:תפתח|תפתחי|פתח|פתחי|לפתוח)(?: לי)?) (?:את )?(.+?)")
+        // Without "now", because that can belong to the name, such as "Weather Now".
+        private val open = only("(?:(?:open up|open|launch)|(?:תפתח|תפתחי|פתח|פתחי|לפתוח)(?: לי)?) (?:את )?(.+?)", "(?: (?:please|for me|thanks|thank you|בבקשה|תודה))*")
 
         // ponytail: the everyday apps in the two languages Halo speaks, as they sound. Add a row when another one is missed.
-        private val rows = listOf("clock שעון", "camera מצלמה", "calculator מחשבון", "calendar googlecalendar יומן לוחשנה", "photos googlephotos תמונות", "gallery גלריה",
-            "messages הודעות", "phone טלפון", "contacts אנשיקשר אנשיהקשר", "settings הגדרות", "maps googlemaps מפות גוגלמפות", "files קבצים",
+        // Not "Google Calendar" for "Calendar", because that can be another company's.
+        private val rows = listOf("clock שעון", "camera מצלמה", "calculator מחשבון", "calendar יומן לוחשנה", "photos תמונות", "gallery גלריה",
+            "messages הודעות", "phone טלפון", "contacts אנשיקשר אנשיהקשר", "settings הגדרות", "maps מפות", "files קבצים",
             "whatsapp וואטסאפ ווטסאפ וואצאפ ווצאפ", "youtube יוטיוב", "gmail גימייל", "chrome googlechrome כרום", "spotify ספוטיפיי ספוטיפי", "waze ווייז וויז",
             "instagram אינסטגרם", "facebook פייסבוק", "telegram טלגרם", "netflix נטפליקס").map { it.split(' ').toSet() }
 
@@ -49,8 +51,9 @@ internal data class Instant(val verb: String, val app: String = "") {
         private val opening = Regex("open(?:s|ed|ing)?|launch(?:es|ed|ing)?|ש?פות[חל]\\S*|ל?פתוח|[תי]?פתחי?|פתיחה")
         private val asking = Regex("ask|asks|asking|confirm|check|permission|ת?שאלי?|לשאול|אישור|רשות|לאשר")
         private val limits = Regex("before|never|dont|do|not|no|without|unless|always|first|לפני|אל|לא|בלי|תמיד|קודם")
-        // "The gym is open until nine" is no limit.
+        // "The gym is open until nine" is no limit, and "open only after my okay" is one.
         private val ends = Regex("until|only|עד|רק")
+        private val only = Regex("only|רק")
         private val homes = Regex("home|[הבל]?בית|הביתה")
         private val backs = Regex("back|אחורה|חזור|חזרה|תחזור|תחזרי")
         // Many people save these, and they change nothing about "go home".
@@ -73,7 +76,8 @@ internal data class Instant(val verb: String, val app: String = "") {
             fun limited(note: String) = Names.words(note).let { words ->
                 val asks = words.any(asking::matches)
                 val general = words.any(anything::matches)
-                (asks || words.any(limits::matches) || general && words.any(ends::matches)) && (general || verb == "open" && words.any(opening::matches)) ||
+                val beside = words.zipWithNext().any { (a, b) -> only.matches(a) && opening.matches(b) || opening.matches(a) && only.matches(b) }
+                (asks || beside || words.any(limits::matches) || general && words.any(ends::matches)) && (general || verb == "open" && words.any(opening::matches)) ||
                     asks && words.any { it == "first" || it == "קודם" }
             }
             return notes.any { about(it) || limited(it) } || workflows.any(::about)
