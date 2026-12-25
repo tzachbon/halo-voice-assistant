@@ -549,6 +549,13 @@ class ErrandTest {
         assertNotNull(errand.mark(3, "done"))
         assertNull(errand.mark(1, "done"))
         assertNull(errand.mark(2, "done"))
+        // Only one of the two parts says that it is a timer.
+        errand.begin("two timers", more = false)
+        errand.plan(listOf("a timer for the bread", "ten minutes for the eggs"))
+        after("set_timer", "done")
+        after("set_timer", "done")
+        assertNull(errand.mark(2, "done"))
+        assertNull(errand.mark(1, "done"))
     }
 
     /** The user went on with something else, or ended it, before Android said what came of the text. */

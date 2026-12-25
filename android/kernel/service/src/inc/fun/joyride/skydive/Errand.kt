@@ -18,6 +18,9 @@ internal class Errand {
         private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen")
         // These say themselves whether they worked, so no picture has to show it.
         private val SURE = QuickActions.NAMES + "calendar_read"
+        // What a part calls the thing that such a tool does. Without one of these words, the model decides which part it was.
+        private val CALLED = mapOf("set_timer" to listOf("timer", "timers", "טיימר"), "set_alarm" to listOf("alarm", "wake", "מעורר"),
+            "flashlight" to listOf("flashlight", "torch", "פנס"), "volume" to listOf("volume", "ווליום"))
         // What can stand beside a name in a part that is only a text to that person.
         private val TEXTING = Obstacle.messaging + setOf("a", "the", "to")
         /** Whether the task can go on without a picture after [tools], because what they did needs no screen. */
@@ -156,7 +159,8 @@ internal class Errand {
     private val ran = mutableListOf<String>()
     private var contact = ""
     private var whom = ""
-    // Who got a text that no part was marked for yet, and whose text Android did not send. Only for people that a part names.
+    // What a tool did for a part that names it, such as "timer", until that part is marked.
+    // Also who got a text that no part was marked for yet, and whose text Android did not send. Only for people that a part names.
     private val sent = mutableListOf<String>()
     private val unsent = mutableSetOf<String>()
     /** Whether [part] is about [who]. "לדנה" is "to דנה". */
@@ -307,7 +311,10 @@ internal class Errand {
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
             counted -> acted = true
-            call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) { if (call.name == "calendar_read") found++ else sure++ }
+            call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) {
+                val thing = CALLED[call.name]?.firstOrNull { word -> left.count { names(it, word) } > sent.count(word::equals) }
+                if (thing != null) sent.add(thing) else if (call.name == "calendar_read") found++ else sure++
+            }
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true
             call.name == "read_screen" -> read = true
