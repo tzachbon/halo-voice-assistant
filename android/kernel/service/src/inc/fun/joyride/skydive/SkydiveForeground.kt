@@ -377,7 +377,7 @@ class SkydiveForeground : android.app.Service() {
             read(line, told = told)
         },
         { peer?.reading == true || speech?.speaking == true },
-        Phrases.notAnnounced, unreported::left,
+        Phrases.notAnnounced, unreported::left, unreported::lost,
         { due, wanted, done -> wrist?.barrier?.pass(due, wanted, done) ?: done(true) })
 
     /** Shows what Halo says, on the phone and on the watch. */

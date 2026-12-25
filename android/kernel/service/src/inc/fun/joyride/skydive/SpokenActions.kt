@@ -25,6 +25,8 @@ internal class Unreported(/** Whether words of the user are still on their way. 
      * such as Halo's own voice, to have a beginning. Later ones need a beginning, because music would hold everything up.
      */
     fun left(due: Long) = maxOf(if (overdue()) PAUSE_MS else 0L, minOf(maxOf(began, minOf(sounded, due + PAUSE_MS)) + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    /** Whether nobody will know in time what was heard, so what was [due] then must not happen any more. */
+    fun lost(due: Long) = false
     /** The microphone hears something. */
     fun sounds() {
         if (now() - sounded > PAUSE_MS) began = now()
@@ -54,6 +56,8 @@ internal class SpokenActions(
     private val refusal: Line,
     /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
     private val unknown: (Long) -> Long = { 0L },
+    /** Whether something that was due at that time must not run any more, because nobody will know what was heard. */
+    private val lost: (Long) -> Boolean = { false },
     /** The last check before an action runs, for a user whose words can still be on their way. It learns when that was due and whether the action is still wanted. */
     private val pass: ((due: Long, wanted: () -> Boolean, done: (Boolean) -> Unit) -> Unit)? = null
 ) {
