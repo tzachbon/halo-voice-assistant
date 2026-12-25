@@ -30,6 +30,51 @@ class ServerChatTest {
         assertFalse(body.contains("secret-key"))
     }
 
+    /** What was kept goes out with each picture, so the conversation holds it once and not once for each round. */
+    @Test fun onlyTheNewestRequestIsWhole() {
+        val chat = chat()
+        chat.ask("The request was: copy the oven times. Kept: one", "A", "The screen then.")
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "keep", """{"text":"two"}""")}]}""")).forEach { chat.result(it, "done") }
+        val body = chat.ask("The request was: copy the oven times. Kept: one, two", "B").toString()
+        assertFalse("Kept: one\"" in body)
+        assertTrue("The screen then." in body && "Kept: one, two" in body)
+    }
+
+    /** The text of a page is long and private, so it goes out once, like a picture. What was kept goes out until another task begins. */
+    @Test fun oldPagesAndWhatWasKeptLeaveTheConversation() {
+        val chat = chat()
+        val page = "Plum cake ".repeat(300)
+        chat.ask("Copy the oven times", null)
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "read_screen", "{}")}]}""")).forEach { chat.result(it, page) }
+        assertTrue(page in chat.ask("The screen now.", null).toString())
+        chat.read(answer("""{"content":null,"reasoning_content":"It says 35 minutes","tool_calls":[${call("b", "keep", """{"text":"Plum cake: 35 minutes"}""")},${call("c", "read_screen", "{}")}]}""")).forEach { chat.result(it, if (it.name == "keep") "done" else "Soup $page") }
+        val next = chat.ask("The screen now.", null).toString()
+        assertFalse("\"$page\"" in next)
+        assertTrue("Soup" in next && "Plum cake: 35 minutes" in next)
+        chat.another()
+        val other = chat.ask("What time is it", null).toString()
+        for (part in listOf("Plum cake", "Soup", "35 minutes")) assertFalse(part, part in other)
+        // Every call still has its result, or a server refuses the request.
+        assertTrue(listOf("a", "b", "c").all { "\"tool_call_id\":\"$it\"" in other })
+    }
+
+    /** Below that, Android does not say which page is protected. */
+    @Test fun pagesAreReadOnlyWhereAndroidTellsWhichAreProtected() {
+        assertNotNull(unreadable(33))
+        assertNull(unreadable(34))
+    }
+
+    @Test fun aQuestionIsKnownInEveryLanguage() {
+        for (text in listOf("Which one?", "\u05d0\u05d9\u05d6\u05d4?", "\u0623\u064a \u0648\u0627\u062d\u062f\u061f", "\u3069\u308c\u3067\u3059\u304b\uff1f"))
+            assertTrue(text, ToolCall("", "reply", JSONObject().put("text", text)).waits)
+        assertFalse(ToolCall("", "reply", JSONObject("{\"text\":\"Anything else?\",\"next\":\"done\"}")).waits)
+        assertFalse(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).waits)
+        assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"Tap Pay first.\",\"next\":\"wait\"}")).waits)
+    }
+
+    /** Some models leave out what comes after a reply. The user still hears it. */
+    @Test fun aReplyWithoutWhatComesNextIsAnAnswer() = assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).complete)
+
     @Test fun aPlainAnswerIsAReplyButNotesNextToActionsAreNot() {
         assertEquals("It is ten.", chat().read(answer("""{"content":"It is ten."}""")).single().let { assertEquals("reply", it.name); it.arguments.getString("text") })
         assertEquals(listOf("go_back"), chat().read(answer("""{"content":"Going back","tool_calls":[${call("a", "go_back", "")}]}""")).map { it.name })
@@ -118,5 +163,13 @@ class ServerChatTest {
         assertEquals("https://example.com/v1", ServerSettings.clean("https://example.com/v1/chat/completions"))
         for (bad in listOf("http://example.com/v1", "example.com/v1", "https://", "https://user:pass@example.com", "https://example.com?key=1", ""))
             assertNull(bad, ServerSettings.clean(bad))
+    }
+
+    /** On a locked phone, a new tool is refused until someone adds it here on purpose. */
+    @Test fun whatSeesOrTouchesTheScreenIsRefusedWithoutOne() {
+        val all = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp"), all - ServerChat.BLIND_TOOLS)
+        assertEquals("These are no tools any more", emptySet<String>(), ServerChat.BLIND_TOOLS - all)
+        assertEquals(setOf("reply", "done", "close"), ServerChat.HARMLESS)
     }
 }

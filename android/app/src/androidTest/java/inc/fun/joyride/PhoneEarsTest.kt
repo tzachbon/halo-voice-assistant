@@ -1,5 +1,7 @@
 package inc.`fun`.joyride
 
+import android.app.DownloadManager
+import android.content.ContextWrapper
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
@@ -59,6 +61,24 @@ class PhoneEarsTest {
             assertNull(engine.sentence({ true }, { true }, { fail("Nobody spoke") }) {})
             assertNull(engine.sentence({ true }, { false }, {}) {})
         }
+    }
+
+    /** Android has no storage any more when the third file is asked for. */
+    @Test fun aRefusedDownloadFailsAndLeavesNothingBehind() {
+        assumeTrue(!PhoneVoice(context).ready && clips.isEmpty())
+        fun rows() = context.getSystemService(DownloadManager::class.java)!!.query(DownloadManager.Query()).use { it.count }
+        val before = rows()
+        var asked = 0
+        val files = PhoneVoice(object : ContextWrapper(context) {
+            // The first one is for removing old files.
+            override fun getExternalFilesDir(type: String?) = if (++asked > 3) null else super.getExternalFilesDir(type)
+        })
+        files.download()
+        assertEquals(4, asked)
+        assertEquals(PhoneVoice.State.FAILED, files.state().first)
+        assertEquals(before, rows())
+        files.remove()
+        assertEquals(PhoneVoice.State.MISSING, files.state().first)
     }
 
     @Test fun aWrongFileIsNeverUsed() {

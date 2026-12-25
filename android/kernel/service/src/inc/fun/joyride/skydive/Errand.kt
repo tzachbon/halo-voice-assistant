@@ -1,0 +1,262 @@
+package inc.`fun`.joyride.skydive
+
+/** What the user wants done, until all of it is done. It says which words belong together. It never decides about a call, a text or a note. */
+internal class Errand {
+    companion object {
+        // Everything that is kept goes out with each picture.
+        private const val KEPT = 6_000
+        // How much of the request stays: its beginning, which is what the user wanted first, and the newest corrections.
+        private const val GOAL = 2_000
+        private const val NEWEST = 4_000
+        private const val PARTS = 12
+        private const val PART = 160
+        private val LIST = setOf("plan", "mark")
+        // What can show that a part of the task is done.
+        private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen")
+        // What such a command takes, and how it ends.
+        private val COMMAND = setOf("go_home", "go_back", "open_app", "reply", "done")
+        private val CONTACT = setOf("call", "sms", "whatsapp")
+        // What a user can want in the middle of something else.
+        private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting")
+
+        /** On one line, without letters that nobody sees, so a text from a page can never look like the next line of a request, such as "Then the user said: ...". */
+        fun line(text: String) = text.replace(ToolCall.tags, "").replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").replace('"', '\'').trim()
+    }
+
+    /** The user's own request with everything they added to it. */
+    var words = ""
+        private set
+    /** Whether something of it is left. Then what the user says next belongs to it. */
+    var open = false
+        private set
+    /** Whether the model asked something that only the user can answer, so Halo does not go on by itself. */
+    var waiting = false
+        private set
+    /** Only what the user said themselves for this, without anything from a page or a model. */
+    val own: List<String> get() = spoken
+    private val spoken = mutableListOf<String>()
+    fun said(text: String) {
+        if (text.isBlank()) return
+        spoken.add(text)
+        if (parts.isNotEmpty()) revised = true
+        if (joined) corrected = true
+    }
+    // Whether the newest words came to something that was not finished.
+    private var joined = false
+    /** What the model took from one app for another. It is from the screen, so it is never logged. */
+    val kept: List<String> get() = notes
+    private val notes = mutableListOf<String>()
+
+    // Whether nothing was done since then but a command such as "go home".
+    private var aside = false
+    /** With [more], these words go on with the last errand. [command]: they are only something like "go home", which is done at once. */
+    fun begin(words: String, more: Boolean, command: Boolean = false) {
+        aside = more && command
+        if (!more) clear()
+        this.words = if (words.length <= GOAL + NEWEST) words else words.take(GOAL) + "\n(Some of what was said in between is left out here.)\n" + words.takeLast(NEWEST).substringAfter('\n')
+        // What was interrupted was not seen to work.
+        if (acted) lost()
+        acted = false; read = false; missed = false; used = false; warned = false
+        halted = false
+        joined = more
+        open = true
+        underway = false
+        waiting = false
+    }
+
+    private fun clear() {
+        task++
+        words = ""
+        contact = ""
+        proven = false
+        revised = false
+        corrected = false
+        for (each in listOf(notes, spoken, parts, ran)) each.clear()
+    }
+
+    /** The user said no to it, and then nothing of it stays. Or it is under way. */
+    fun close(announced: Boolean = false) {
+        if (!announced && (open || underway)) halted = true
+        open = false
+        waiting = false
+        underway = announced
+        if (!announced) clear()
+    }
+    /** Whether the user stopped the last one before it was finished. */
+    var halted = false
+        private set
+    /** Changes with every new task, so what comes late about an older one changes nothing here. */
+    var task = 0
+        private set
+    /** What was under way got cancelled, because the user wants it in another way or nobody knows what they said. */
+    fun reopen() { if (underway) { open = true; underway = false } }
+    /** Whether it is closed only because its call or text was about to go out. Nobody knows yet whether it did. */
+    var underway = false
+        private set
+
+    /** Whether what the user says next belongs to this. A text can be on its way while other parts are left. */
+    val goes get() = open || underway && left.size > 1
+
+    private enum class State { LEFT, DONE, FAILED, DROPPED }
+    private class Part(val text: String, var state: State = State.LEFT)
+    // The model's own words, so they go to no one else, and never into the log.
+    private val parts = mutableListOf<Part>()
+    private val left get() = parts.filter { it.state == State.LEFT || it.state == State.FAILED }
+    /** How many parts of the task are done, of how many. */
+    val done get() = parts.count { it.state == State.DONE } to parts.count { it.state != State.DROPPED }
+    // What came of the actions since the last picture.
+    private var acted = false
+    private var read = false
+    private var missed = false
+    private var used = false
+    // Whether the newest picture confirms the last actions, so a part can be done now.
+    private var proven = false
+    // Whether the user said something since the list was made, so a part can be off it now.
+    private var revised = false
+    // Whether the user added to this or corrected it.
+    private var corrected = false
+    // Whether the model already heard that it ends too early.
+    private var warned = false
+    // Calls, texts and presses that can't be taken back.
+    private val ran = mutableListOf<String>()
+    private var contact = ""
+
+    /** Adds parts to the list. It takes nothing off, so a correction can't lose the others. False when there is no more room. */
+    fun plan(all: List<String>): Boolean {
+        val new = all.map { line(it).take(PART) }.filter { text -> text.isNotEmpty() && parts.none { it.text.equals(text, true) && it.state != State.DROPPED } }.distinctBy { it.lowercase() }
+        if (parts.size + new.size > PARTS) return false
+        new.forEach { parts.add(Part(it)) }
+        return true
+    }
+
+    /** Changes the part with this [number], as in [known]. Why it didn't, or null when it did. The reasons are logged, so none has words of a part. */
+    fun mark(number: Int, state: String): String? {
+        val part = parts.getOrNull(number - 1)?.takeIf { it.state != State.DROPPED } ?: return "there is no such part on the list"
+        if (part.state == State.DONE) return if (state == "done") null else "that part is done already"
+        when (state) {
+            "done" -> {
+                if (!proven) return "the newest picture does not confirm the last action. If it is done already, don't do it again: look closely or use read_screen, and mark it after that"
+                used = true
+                part.state = State.DONE
+            }
+            "failed" -> part.state = State.FAILED
+            "dropped" -> if (revised) part.state = State.DROPPED else return "the user did not take that back"
+            else -> return "state is done, failed or dropped"
+        }
+        return null
+    }
+
+    /**
+     * Why the model may not end this yet, or null when it may. It hears that only once after the user's words, so the second time always counts.
+     * A simple request has no list and no correction, so it ends at once. After an action that changed nothing, the model already heard so.
+     */
+    fun early(): String? = when {
+        warned || aside -> null
+        parts.any { it.state == State.LEFT } -> "parts of the list are still open. Do them, or mark each one, and then end"
+        acted && (parts.isNotEmpty() || corrected) -> "you did not see yet what your last action did. Compare the next picture with the whole request and every correction. " +
+            "Do only what is still missing, never again what is done, and then end"
+        else -> null
+    }.also { if (it != null) warned = true }
+
+    /** A new picture arrived. [changed]: it shows that the last actions did something. */
+    fun looked(changed: Boolean) {
+        proven = if (missed) false else if (read) true else if (acted) changed else proven && !used
+        acted = false; read = false; missed = false; used = false
+    }
+
+    /** An action was interrupted, so nobody knows whether it worked. */
+    fun lost() { proven = false }
+
+    /** Halo did [what] after the user's yes, so it must never happen again by itself. */
+    fun did(what: String) { ran.add(line(what)); proven = true }
+
+    /**
+     * The text that was announced goes to Android now. The function that this returns learns whether it went out, and tells whether Halo has to go on
+     * with other parts. A text of an older task changes nothing here.
+     */
+    fun sending(): (Boolean) -> Boolean {
+        val mine = task
+        val what = contact.ifEmpty { "a message was handed to Android" }
+        ran.add(what)
+        return result@{ ok ->
+            if (mine != task) return@result false
+            if (ok) proven = true else ran.remove(what)
+            // The user went on meanwhile, and the model learns it with the next picture.
+            if (!underway) return@result false
+            underway = false
+            // The last part can only be that text.
+            if (ok) left.singleOrNull()?.state = State.DONE
+            open = !ok || left.isNotEmpty()
+            ok && open
+        }
+    }
+
+    /** The list for the model that does the work. It goes out with each picture, so it outlasts the conversation that is kept. */
+    val known get() = (if (parts.isEmpty()) "" else {
+        val next = parts.indexOfFirst { it.state == State.LEFT }
+        "\nThe parts of this task:" + parts.withIndex().joinToString("") { (i, part) ->
+            "\n${i + 1}. ${part.text} (${if (i == next) "now" else part.state.name.lowercase()})" }
+    }) + if (ran.isEmpty()) "" else "\nThis already happened, so never do it again:" + ran.joinToString("") { "\n- $it" }
+
+    /**
+     * How far this is, for the voice and for the side that answers questions, which can be other providers. It has only what the user said
+     * themselves, and numbers: nothing from the screen, a model or a workflow. Empty when nothing of it is left.
+     */
+    fun progress(): String {
+        if (!open && !underway) return ""
+        val asked = if (spoken.isEmpty()) "The user asked for something" else
+            (spoken.take(1) + spoken.drop(1).takeLast(4)).joinToString(", then ", "The user asked: ") { "\"${line(it).take(300)}\"" }
+        val (done, all) = done
+        val failed = parts.count { it.state == State.FAILED }
+        return asked + (if (all == 0) "" else ". $done of $all parts are done") + (if (failed == 0) "" else ". $failed could not be done") + when {
+            !open -> ". Its call or message was announced, and it is not known yet whether it went out."
+            waiting -> ". It waits for the user's answer."
+            else -> ". It is not finished."
+        }
+    }
+
+    /** For later rounds: the newest words can also be about something else, and only the model can tell. */
+    val hint get() = if (joined) "\n(If the user's last words here want something else instead, leave the rest.)" else ""
+
+    /** What Halo said to the user, so the answer can be understood later too. */
+    private fun asked(question: String) { if (question.isNotBlank()) words += "\n(Then Halo said: \"${line(question)}\")" }
+
+    /**
+     * [call] ended with [outcome]. [first]: it was in the first answer to the user's words. [over]: something before it ended the turn already.
+     * [announced]: a call or text is about to run. [told]: what Halo said about it.
+     */
+    fun after(call: ToolCall, outcome: String, first: Boolean, over: Boolean, announced: Boolean, told: String) {
+        if (call.name in LIST) return
+        if (call.name !in COMMAND) aside = false
+        when {
+            call.name !in PROOF -> {}
+            outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true
+            call.name == "read_screen" -> read = true
+            else -> acted = true
+        }
+        if (call.name in CONTACT) contact = "${call.name} to ${line(call.text("who"))} was handed to Android"
+        when {
+            outcome == "finished" -> {
+                waiting = call.name == "reply" && call.waits
+                // "Go home" in the middle of copying is done, and the copying is not.
+                open = waiting || aside && call.name != "close"
+                if (waiting) asked(call.text("text"))
+            }
+            // It was all that the user wanted, or it came in between. Then the rest is still left.
+            call.name in ASIDE -> if (first && !joined && !over && (outcome == "said" || outcome == "stopped")) open = false
+            // An unclear name, a missing message and a question that the user has not answered are not the end.
+            call.name in CONTACT && outcome == "stopped" -> { open = !announced; underway = announced; if (open) asked(told) }
+            outcome == "stopped" -> open = true
+            !over -> open = true
+        }
+    }
+
+    /** False when there is no more room. */
+    fun keep(text: String): Boolean {
+        if (text !in notes && notes.sumOf(String::length) + text.length > KEPT) return false
+        if (text !in notes) notes.add(text)
+        return true
+    }
+    /** Removes what was used. "all" is everything. */
+    fun drop(text: String) = if (text.lowercase() == "all") notes.isNotEmpty().also { notes.clear() } else notes.remove(text)
+}
