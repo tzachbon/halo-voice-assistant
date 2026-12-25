@@ -384,6 +384,88 @@ class ErrandTest {
         assertNotNull(errand.mark(2, "done"))
     }
 
+    /** An agreed press counts for one part, whether the model marks it in the same answer or after the next picture. That it happened stays known. */
+    @Test fun aPressCountsOnce() {
+        val pressed = "the button that sends the message was pressed"
+        // Halo tells that it pressed before the action of the model ends.
+        fun press() { errand.did(pressed); after("tap_critical", "done") }
+        long()
+        press()
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        errand.looked(changed = true)
+        assertNotNull("the picture of the same press", errand.mark(2, "done"))
+        for (changed in listOf(true, false)) {
+            long()
+            press()
+            errand.looked(changed)
+            assertNull("$changed", errand.mark(1, "done"))
+            assertNotNull("$changed", errand.mark(2, "done"))
+            errand.looked(changed = true)
+            assertNotNull("$changed", errand.mark(2, "done"))
+            assertTrue(errand.known, "never do it again:\n- $pressed" in errand.known)
+            // The next action counts for itself again.
+            works()
+            assertNull("$changed", errand.mark(2, "done"))
+            assertNotNull("$changed", errand.mark(3, "done"))
+        }
+        // After a yes on the card, a new turn begins, also when a tap came just before.
+        long()
+        after("tap", "done")
+        after("tap_critical", "stopped")
+        errand.did(pressed)
+        errand.begin(errand.words, more = true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        works()
+        assertNull(errand.mark(2, "done"))
+        assertNotNull(errand.mark(3, "done"))
+    }
+
+    /** Two texts of one task are on their way, and Android tells about them in any order. Each result is only about its own part. */
+    @Test fun aResultChangesOnlyItsOwnText() {
+        for (first in listOf("Dana", "Robert")) for (dana in listOf(true, false)) for (robert in listOf(true, false)) {
+            val case = "$first first, $dana $robert"
+            errand.begin("text Dana and Robert, and set a timer", more = false)
+            errand.plan(listOf("text Dana", "text Robert", "set a timer"))
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            val one = errand.sending()
+            errand.begin(errand.words + "\nThen the user said: hurry", more = true)
+            after("sms", "stopped", """{"who":"Robert"}""", announced = true)
+            val two = errand.sending()
+            if (first == "Dana") { one(dana); two(robert) } else { two(robert); one(dana) }
+            assertEquals(case, listOf(dana, robert), listOf("Dana", "Robert").map { "sms to $it" in errand.known })
+            assertNotNull("$case: nobody set the timer", errand.mark(3, "done"))
+            // What the timer shows doesn't stand for a text that failed.
+            after("set_timer", "done")
+            assertEquals(case, dana, errand.mark(1, "done") == null)
+            assertEquals(case, robert, errand.mark(2, "done") == null)
+            assertNull(case, errand.mark(3, "done"))
+            if (dana) continue
+            // It is sent once more, and this time it works.
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            errand.sending()(true)
+            assertNull(case, errand.mark(1, "done"))
+        }
+        fun text(who: String, ok: Boolean) { after("sms", "stopped", """{"who":"$who"}""", announced = true); errand.sending()(ok) }
+        // One part names both, and one of them got nothing.
+        errand.begin("text Dana and Robert, and set a timer", more = false)
+        errand.plan(listOf("text Dana and Robert", "set a timer"))
+        text("Dana", true)
+        text("Robert", false)
+        assertNotNull(errand.mark(1, "done"))
+        text("Robert", true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull("both were for the first part", errand.mark(2, "done"))
+        // The model uses the whole name the second time.
+        errand.begin("text Dana, and set a timer", more = false)
+        errand.plan(listOf("text Dana", "set a timer"))
+        text("Dana", false)
+        text("Dana Levi", true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+    }
+
     /** The user went on with something else, or ended it, before Android said what came of the text. */
     @Test fun aLateResultChangesNoOtherTask() {
         for (next in listOf({ errand.begin("open the clock", more = false) }, { errand.close() })) {

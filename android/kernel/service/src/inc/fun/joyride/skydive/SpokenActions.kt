@@ -27,7 +27,16 @@ internal class Unreported(/** Whether words of the user are still on their way. 
      * How long something still has to wait that was [due] then. A sound around that time can be a "no" that came too soon after another one,
      * such as Halo's own voice, to have a beginning. Later ones need a beginning, because music would hold everything up.
      */
-    fun left(due: Long) = maxOf(if (overdue()) PAUSE_MS else 0L, minOf(maxOf(began, minOf(sounded, due + PAUSE_MS)) + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    fun left(due: Long): Long {
+        val voice = maxOf(began, minOf(sounded, due + PAUSE_MS)) + REPORT_MS
+        return maxOf(if (overdue()) PAUSE_MS else 0L, (if (lost(due)) voice else minOf(voice, end(due))) - now())
+    }
+    private fun end(due: Long) = maxOf(due, heard) + LONGEST_MS
+    /**
+     * The longest wait is over, and another voice began so late that nobody had time to report it. It can be a "no", so what was [due] then
+     * must not happen any more. One long sound has no new beginning.
+     */
+    fun lost(due: Long) = now() >= end(due) && began + REPORT_MS > now()
     /** The microphone hears something. */
     fun sounds() {
         if (now() - sounded > PAUSE_MS) began = now()
@@ -64,6 +73,8 @@ internal class SpokenActions(
     private val asks: () -> Boolean = { false },
     /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
     private val unknown: (Long) -> Long = { 0L },
+    /** Whether something that was due at that time must not run any more, because nobody will know what was heard. */
+    private val lost: (Long) -> Boolean = { false },
     /** The last check before an action runs, for a user whose words can still be on their way. It learns when that was due and whether the action is still wanted. */
     private val pass: ((due: Long, wanted: () -> Boolean, done: (Boolean) -> Unit) -> Unit)? = null
 ) {
@@ -359,13 +370,14 @@ internal class SpokenActions(
         val since = next.due ?: now().also { next.due = it }
         // Two waits that know nothing of each other. A sentence is let go once it was sorted, and a voice only takes time, so neither can wait for the other.
         if (unsettled) { due = next; return }
+        if (lost(since)) return refuse(Phrases.tooNoisy)
         val wait = unknown(since)
         if (wait > 0) return soon(next, wait)
         if (pass != null && !passed) {
             // It stays the first in the queue, so a no still finds it there. When more words follow, this answer came too early.
             val mine = ++next.turn
             val wanted = { queue.firstOrNull() === next && next.turn == mine }
-            return pass(since, wanted) { ok -> if (wanted()) if (ok) run(next, passed = true) else refuse(Phrases.watchSilent) }
+            return pass(since, wanted) { ok -> if (wanted()) if (ok) run(next, passed = true) else refuse(if (lost(since)) Phrases.tooNoisy else Phrases.watchSilent) }
         }
         queue.removeFirst()
         if (next.goes()) {

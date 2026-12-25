@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Names
 import inc.`fun`.joyride.QuickActions
 
 /** What the user wants done, until all of it is done. It says which words belong together. It never decides about a call, a text or a note. */
@@ -70,7 +71,7 @@ internal class Errand {
         if (acted) lost()
         held = 0
         revised = false
-        acted = false; read = false; missed = false; warned = false
+        acted = false; shows = false; pressed = false; read = false; missed = false; warned = false
         halted = false
         joined = more
         open = true
@@ -83,12 +84,13 @@ internal class Errand {
         locked = false
         words = ""
         contact = ""
+        whom = ""
         proven = false
         sure = 0
         held = 0
         revised = false
         corrected = false
-        for (each in listOf(notes, spoken, parts, ran)) each.clear()
+        for (each in listOf(notes, spoken, parts, ran, sent, unsent)) each.clear()
     }
 
     /** The user said no to it, and then nothing of it stays. Or it is under way. */
@@ -125,6 +127,9 @@ internal class Errand {
     val done get() = parts.count { it.state == State.DONE } to parts.count { it.state != State.DROPPED }
     // What came of the actions since the last picture.
     private var acted = false
+    // Whether the next picture can show that one of them worked. A press that the user agreed to has counted already.
+    private var shows = false
+    private var pressed = false
     private var read = false
     private var missed = false
     // Whether the newest picture confirms the last actions, so one part can be done now.
@@ -142,6 +147,12 @@ internal class Errand {
     // Calls, texts and presses that can't be taken back.
     private val ran = mutableListOf<String>()
     private var contact = ""
+    private var whom = ""
+    // Who got a text that no part was marked for yet, and whose text Android did not send. Only for people that a part names.
+    private val sent = mutableListOf<String>()
+    private val unsent = mutableSetOf<String>()
+    /** Whether [part] is about [who]. "לדנה" is "to דנה". */
+    private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
 
     /** Adds parts to the list. It takes nothing off, so a correction can't lose the others. False when there is no more room. */
     fun plan(all: List<String>): Boolean {
@@ -158,7 +169,9 @@ internal class Errand {
         if (part.state == State.DONE) return if (state == "done") null else "that part is done already"
         when (state) {
             "done" -> {
-                if (sure > 0) sure-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
+                val mine = sent.filter { names(part, it) }.distinct()
+                if (unsent.any { it !in mine && names(part, it) }) return "that call or message did not go out, and what else worked does not count for it"
+                if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
                 part.state = State.DONE
             }
             "failed" -> part.state = State.FAILED
@@ -182,11 +195,11 @@ internal class Errand {
 
     /** A new picture arrived. [changed]: it shows that the last actions did something. */
     fun looked(changed: Boolean) {
-        proven = if (missed) false else if (read) true else if (acted) changed else proven
+        proven = if (missed) false else if (read) true else if (shows) changed else proven
         if (proven) sure += held
         held = 0
         revised = false
-        acted = false; read = false; missed = false
+        acted = false; shows = false; pressed = false; read = false; missed = false
     }
 
     /** Something that needs no picture worked, such as a saved note. It shows that one part is done. */
@@ -195,8 +208,8 @@ internal class Errand {
     /** An action was interrupted, so nobody knows whether it worked. */
     fun lost() { proven = false }
 
-    /** Halo did [what] after the user's yes, so it must never happen again by itself. */
-    fun did(what: String) { ran.add(line(what)); proven = true }
+    /** Halo pressed a button after the user's yes: [what] must never happen again by itself. It shows that one part is done, and the picture after it shows nothing more. */
+    fun did(what: String) { ran.add(line(what)); sure++; pressed = true }
 
     /**
      * The text that was announced goes to Android now. The function that this returns learns whether it went out, and tells whether Halo has to go on
@@ -205,18 +218,20 @@ internal class Errand {
     fun sending(): (Boolean) -> Boolean {
         val mine = task
         val number = ++latest
+        val who = whom
         val what = contact.ifEmpty { "a message was handed to Android" }
         ran.add(what)
         return result@{ ok ->
             if (mine != task) return@result false
-            // An older proof must not stand for this one.
-            if (!ok) { ran.remove(what); sure = 0 }
+            if (!ok) { ran.remove(what); unsent.add(who) }
+            // It counts only for the part that names this person. Without such a part, the model has to know which one it was.
+            fun count() { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
             // The user went on meanwhile, maybe with another text. The model learns it with the next picture, and marks the part.
-            if (!underway || number != latest) { if (ok) sure++; return@result false }
+            if (!underway || number != latest) { if (ok) count(); return@result false }
             underway = false
             // The last part can only be that text.
             val last = left.singleOrNull()
-            if (ok && last != null) last.state = State.DONE else if (ok) sure++
+            if (ok && last != null) last.state = State.DONE else if (ok) count()
             open = !ok || left.isNotEmpty()
             ok && open
         }
@@ -272,15 +287,25 @@ internal class Errand {
     fun after(call: ToolCall, outcome: String, first: Boolean, over: Boolean, announced: Boolean, told: String) {
         if (call.name in LIST) return
         if (call.name !in COMMAND) aside = false
-        if (call.name in PROOF) { held += sure; sure = 0 }
+        val counted = pressed && call.name in PROOF && outcome == "done"
+        if (counted) pressed = false
+        // There can be another way to send it.
+        if (call.name in PROOF) unsent.clear()
+        if (call.name in PROOF && !counted) { held += sure; sure = 0 }
         when {
+            counted -> acted = true
             call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) sure++
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true
             call.name == "read_screen" -> read = true
-            else -> acted = true
+            else -> { acted = true; shows = true }
         }
-        if (call.name in CONTACT) contact = "${call.name} to ${line(call.text("who"))} was handed to Android"
+        if (call.name in CONTACT) {
+            whom = line(call.text("who"))
+            // Also when the model says "Dana Levi" for "Dana" this time.
+            unsent.removeAll { old -> Names.words(old).any(Names.words(whom)::contains) }
+            contact = "${call.name} to $whom was handed to Android"
+        }
         when {
             // A question in the middle of it went to the side that answers those. The rest is still left.
             call.name == "discuss" && outcome == "finished" -> open = joined

@@ -314,16 +314,17 @@ class WristTest {
         assertEquals(1, acts.size)
     }
 
-    @Test fun noiseAfterNoiseOnTheWatchDoesNotLoseAText() {
+    /** Any of those noises could be a "no" that nobody reported yet. */
+    @Test fun noiseAfterNoiseOnTheWatchCancelsAText() {
         open()
         textDana()
         once({ watch.voice(true) }) {
-            while (acts.isEmpty() && watch.ended == null) { SystemClock.sleep(700); watch.voice(false); SystemClock.sleep(100); watch.voice(true) }
+            while (Phrases.tooNoisy.english !in watch.lines && acts.isEmpty() && watch.ended == null) { SystemClock.sleep(700); watch.voice(false); SystemClock.sleep(100); watch.voice(true) }
         }
         watch.user("yes")
-        waitFor("the text", 25_000) { acts.isNotEmpty() }
+        waitFor("the end of the wait", 25_000) { Phrases.tooNoisy.english in watch.lines || acts.isNotEmpty() }
         settled()
-        assertEquals(1, acts.size)
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** Halo dropped such texts before. */

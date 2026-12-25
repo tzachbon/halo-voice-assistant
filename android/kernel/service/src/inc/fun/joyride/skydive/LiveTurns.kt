@@ -545,10 +545,10 @@ internal class LiveTurns(
         }
         if (pending()) {
             work(Request(mine.turn, null, "", late = true))
-            // That let go of what the user is saying now, which can be a "no" too.
-            if (speaks) talks(true)
         }
         mine.turn.leave()
+        // What the user is saying now keeps its own hold.
+        if (!speaks) talks(false)
     }
 
     /** These words come after the user already began to say something else. They can stop something, but never start or agree to it. [mine] is null when nobody waited for them. */

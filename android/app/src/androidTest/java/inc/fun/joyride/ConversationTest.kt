@@ -2250,6 +2250,24 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** Any of those noises could be a "no" that nobody reported yet, so after ten seconds the press is off. */
+    @Test fun liveNoiseAfterNoiseCancelsAPress() {
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        user("yes")
+        val end = SystemClock.uptimeMillis() + 20_000
+        while (Phrases.tooNoisy.english !in said && SystemClock.uptimeMillis() < end) {
+            driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { 1.0 }) }
+            SystemClock.sleep(800)
+        }
+        hears(Phrases.tooNoisy.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** The same for the Send button of WhatsApp. A noise costs time and no second question. */
     @Test fun liveANoiseOnlyDelaysAWhatsappYes() {
         whatsapp("Dana Levi") { driver.runOnMainSync(::voice) }
@@ -2340,6 +2358,46 @@ class ConversationTest {
     }
     private fun model(id: String, from: String, text: String) = driver.runOnMainSync {
         turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", from).put("content", LiveTurns.content(text))))
+    }
+
+    /** The first request begins while the user already says "no, wait". Only the end of that sentence lets the call go out. */
+    @Test fun liveAnOlderRequestDoesNotEndTheHold() {
+        waitFor("Halo to listen") { hearing != null }
+        for ((i, words) in listOf("no, wait", "thanks").withIndex()) {
+            next("call" to """{"who":"Dana"}""")
+            turn("turn.created", "a$i", "")
+            turn("turn.done", "a$i", "call Dana")
+            turn("turn.created", "b$i", "")
+            model("d$i", "a$i", "Call Dana")
+            waitFor("the announcement") { said.count { it == "Calling Dana Levi" } == i + 1 }
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+            // The model hears about the thanks.
+            if (i == 1) next("done" to "{}")
+            turn("turn.done", "b$i", words)
+            if (i == 0) hears("Cancelled.") else waitFor("the call") { acts.isNotEmpty() }
+            if (i == 0) settled()
+            assertEquals(words, if (i == 0) emptyList<String>() else listOf("call 0501111111"), acts.toList())
+        }
+    }
+
+    /** The user agrees with a tap while they are still talking. The rest of that sentence can be a no, and no work that began earlier ends the wait for it. */
+    @Test fun liveAnEarlyRequestDoesNotEndTheHold() {
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "a", "")
+        turn("turn.done", "a", "text Dana I'm late")
+        turn("turn.created", "b", "")
+        model("d1", "a", "Text Dana that the user is late")
+        shows()
+        touch("Send")
+        gone()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        turn("turn.done", "b", "no, wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
     }
 
     /** The user already says "search for it" when the app turns out to be missing. */

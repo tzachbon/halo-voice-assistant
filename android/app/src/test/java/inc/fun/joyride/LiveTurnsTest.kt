@@ -2004,10 +2004,9 @@ class LiveTurnsTest {
         val waits get() = actions.pending
         val unsettled get() = actions.unsettled
         private var talks: (() -> Unit)? = null
-        private fun rests() { talks.also { talks = null }?.invoke() }
         val live: LiveTurns = LiveTurns({ Turn(it, 0, false, null, null, null, actions.talking()) }, { null }, { actions.pending }, Consent::closes,
-            { if (it.said != "thanks" && !(Status.asks(it.said) && !it.late)) actions.cancel(); if (it.said.isEmpty()) rests(); it.turn.leave() }, { it.turn.leave() }, {}, { false }, Said(), {}, {},
-            { ms, run -> clock = clock + (now + ms to run) }, { on -> if (on) { if (talks == null) talks = actions.talking() } else rests() }, { null }, {}) {}.also { it.observes = Status::asks }
+            { if (it.said != "thanks" && !(Status.asks(it.said) && !it.late)) actions.cancel(); it.turn.leave() }, { it.turn.leave() }, {}, { false }, Said(), {}, {},
+            { ms, run -> clock = clock + (now + ms to run) }, { on -> if (on) { if (talks == null) talks = actions.talking() } else talks.also { talks = null }?.invoke() }, { null }, {}) {}.also { it.observes = Status::asks }
         init { actions.add("sms", Phrases.notAnnounced, agreed = agreed) { sent++ } }
         fun turn(what: String, id: String, text: String = "") = live.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
         fun pass(ms: Long) {
@@ -2102,6 +2101,48 @@ class LiveTurnsTest {
             // Without its end nobody knows what the user said, so nothing starts.
             assertEquals(if (ends) listOf("set a timer for ten minutes and copy the oven times") else emptyList<String>(), did)
         }
+    }
+
+    /** The next sentence begins before the last one was handed over. Each starts with its own words, whatever the voice writes into the handover. */
+    @Test fun everyHandoverGetsTheWordsOfItsSentence() {
+        for (sorts in listOf("PHONE", null)) {
+            requests.clear()
+            word = sorts
+            fun id(name: String) = "$name$sorts"
+            turn("turn.created", id("a"))
+            turn("turn.done", id("a"), "call Dana")
+            if (sorts == null) handover(id("d1"), id("a"), "Call Robert")
+            turn("turn.created", id("b"))
+            handover(id("d2"), id("a"), "Call Robert")
+            assertEquals(listOf("call Dana"), did)
+            turn("turn.done", id("b"), "what time is it")
+            handover(id("d3"), id("b"), "Call Dana again")
+            assertEquals(listOf("call Dana", "what time is it"), did)
+            // The next two end out of order. The older one only stops something, and its handover brings no words of the other one.
+            turn("turn.created", id("c"))
+            turn("turn.created", id("e"))
+            handover(id("d4"), id("e"), "Read the mail")
+            turn("turn.done", id("c"), "copy the oven times")
+            handover(id("d5"), id("c"), "Copy the oven times")
+            assertEquals(2, did.size)
+            turn("turn.done", id("e"), "read the mail")
+            assertEquals(listOf("call Dana", "what time is it", "read the mail"), did)
+        }
+    }
+
+    /** What the user said before a card or a question is about something else, also when its handover comes later. */
+    @Test fun wordsFromBeforeAQuestionAnswerNothing() {
+        user("yes")
+        val old = newest
+        user("hm")
+        asking = true
+        val question = card
+        model("d1", "The user said yes", old)
+        assertTrue(requests.isEmpty() && asking)
+        // The newest one can still start work, but it knows no question, so it is no answer to this one.
+        model("d2", "The user said yes")
+        assertEquals("hm", requests.single().said)
+        assertFalse(requests.single().turn.answers(question))
     }
 
     /** The handover can come even before the service says that the user talks. The sorter has no word for it, so only the handover starts the sentence. */

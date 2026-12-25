@@ -203,23 +203,25 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun interrupted() {
         if (!spoke) return
         if (owner.pending) { owner.cancelPending(); errand.reopen() }
-        rested()
+        understood()
     }
     override fun ended() {
         mark("speech ended")
         forgetEarly()
         early = scope.async { picture() }
     }
+    /** The words of a sentence were dealt with. ChatGPT's voice says itself when the user stops talking, because these can be older than what they say now. */
+    private fun understood() { if (!live) rested() }
     private fun missed() {
         // Silence is not an answer, but words that nobody understood could have been one.
         val answered = ears.steady || spoke || early != null
-        spoke = false
+        if (!live) spoke = false
         forgetEarly()
         // Whatever it was, it was something new.
         // It can have been a no to that text only, so the task stays open. Nothing goes out without a new yes.
         // Neither does it end what they are already saying next.
         if (answered && owner.pending) { owner.cancelPending(stopped = false); errand.reopen() } else owner.missed(answered)
-        owner.rested()
+        understood()
     }
     override fun nothing() {
         mark("nothing heard")
@@ -467,7 +469,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (!Status.asks(request.said) || request.late || request.turn.locked || owner.dictating) return false
         if (!going) return false
         mark("asked how far it is")
-        spoke = false
+        if (!live) spoke = false
         forgetEarly()
         Voices.spoken(language(), request.said)?.let(owner::follow)
         owner.stay()
@@ -477,8 +479,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Moved, so it can't be handed to the phone side.
         else talk.ask(Request(request.turn, Lane.ASK, request.said, moved = true))
         request.turn.leave()
-        // ChatGPT's voice says by itself when the user is done.
-        if (!live) owner.rested()
+        understood()
         return true
     }
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
@@ -589,12 +590,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (listens) ears.listen(language(), switching)
             return
         }
-        if (fresh) spoke = false
+        if (fresh && !live) spoke = false
         // With its own voice, this was asked before the sentence came here.
         if (fresh && !live && !closing && !stop && owner.goOn(said)) {
             forgetEarly()
             request.turn.leave()
-            return owner.rested()
+            return understood()
         }
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = known?.line ?: owner.told
@@ -634,7 +635,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (owner.agreeing != null && !closing && lets) {
             first?.cancel()
             request.turn.leave()
-            owner.rested()
+            understood()
             if (listens && !ears.steady) ears.listen(language(), switching)
             return
         }
@@ -653,7 +654,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (agreed != null) agree(agreed, request.turn.away)
         // What is left of the sentence after that is a new request.
         val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed; it.phone(request.turn.away, request.turn.away); it.number = request.turn.number }, request.lane, said, request.moved) else request
-        if (fresh) owner.rested()
+        if (fresh) understood()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
         val asks = !closing && !request.late && !ends && !onlyNo && !refused && agreed == null
         val cancelled = stop || halted || replaces || known?.cancelled == true
@@ -891,7 +892,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 tapped()
                 turn(job) { work(job, "The user wants you to keep going with this task: $root", null, root, more = true) }
             } else if (how == Card.Answer.NO) {
-                rested()
+                understood()
                 owner.tell(Phrases.stopped)
             }
         })
