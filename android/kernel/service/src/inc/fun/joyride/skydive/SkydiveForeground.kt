@@ -240,7 +240,7 @@ class SkydiveForeground : android.app.Service() {
     /** What was said in this session. */
     internal var said = Said()
         private set
-    /** Writes that to the phone once it counts as a talk. */
+    /** Writes that to the phone once the user said something. */
     internal var kept: Talks.Keeping? = null
         private set
     /** Whether a model read something in this session that others wrote. Then the user is asked before every call and every new memory. */

@@ -398,7 +398,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     // With ChatGPT's voice, every sentence is sorted. A voice of the phone's own hands over nothing, so all it hears is for the phone side.
-    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, ::runs, ::mark, detours::look) { owner.kept?.chatted() }
+    private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, ::runs, ::mark, detours::look)
     override fun handed(id: String) = sorter.handed(id)
     override fun silent(id: String) = sorter.silent(id)
     /** Whether a sentence is still being sorted, or waits for its turn. */
@@ -415,7 +415,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val quotes = Quotes(owner.said)
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
     private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said)::before, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
-        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true) }, { request -> place(request, null) }) {
+        { text, sources -> owner.answer(text, sources, talk = true) }, { request -> place(request, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.aside(Phrases.questionFailed(mind, refusal(it)))
     }

@@ -33,8 +33,7 @@ class LiveTurnsTest {
     /** Whether Halo works on the phone now. */
     private var works = false
     private val asks = Asking { 0 }
-    private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {}) { chatted() }
-    private var chatted = {}
+    private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
     private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
         { card }, { pending }, { Consent.closes(it) || Consent.halts(it) || works && asks.drops(it, live = true) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
         sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ else rested++ },
@@ -602,11 +601,10 @@ class LiveTurnsTest {
         try {
             val talks = Talks(folder, { it.run() }, {})
             val keeping = talks.keep(said) { true }
-            chatted = keeping::chatted
             word = "TALK"
             turns.simple = { Instant.read(it) != null }
             repeat(4) { user("go home") }
-            assertTrue(talks.all().isEmpty())
+            assertEquals(4, talks.all().single().lines.size)
             works = true
             turns.event(JSONObject("""{"type":"turn.created","turn":{"id":"a1","role":"assistant"}}"""))
             turns.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"Rome is warm in May, and"}}"""))
@@ -614,8 +612,6 @@ class LiveTurnsTest {
             turns.event(JSONObject("""{"type":"turn.done","turn":{"id":"a1","role":"assistant","transcript":"Rome is warm in"}}"""))
             ends("no")
             assertEquals("no", requests.last().said)
-            assertTrue(talks.all().isEmpty())
-            keeping.answered()
             keeping.end()
             assertEquals(List(4) { "go home" } + listOf("Rome is warm in", "no"), talks.all().single().lines.map { it.text })
         } finally { folder.deleteRecursively() }
@@ -627,7 +623,7 @@ class LiveTurnsTest {
         try {
             val talks = Talks(folder, { it.run() }, {})
             val keeping = talks.keep(said) { true }
-            keeping.answered()
+            keeping.named()
             turns.read("Texting Dana") { told.add(it) }
             talk("Texting Dana")
             fire(1_000)

@@ -35,11 +35,11 @@ class TalksTest {
     }
     private fun you(text: String) = said.add(YOU, text)
     private fun halo(text: String) = said.add(HALO, text)
-    /** One session that counts as a talk. */
+    /** One whole session. */
     private fun talk(vararg lines: String, date: String? = null) {
         if (date != null) now = day(date)
         begin()
-        keeping.answered()
+        keeping.named()
         for ((i, line) in lines.withIndex()) if (i % 2 == 0) you(line) else halo(line)
         keeping.end()
     }
@@ -50,9 +50,8 @@ class TalksTest {
     @Test fun aTalkIsWrittenLineByLine() {
         val start = now
         begin()
-        you("What should we do in Rome?")
         assertTrue(files.isEmpty())
-        keeping.answered()
+        you("What should we do in Rome?")
         assertEquals(listOf("$start.jsonl"), files)
         val answer = "Start in \"Trastevere\"."
         said.cite(listOf(answer), listOf(Said.Source("A guide", "https://example.com/rome")))
@@ -76,26 +75,27 @@ class TalksTest {
         assertTrue("$notes", notes.isEmpty())
     }
 
-    @Test fun onlyATalkIsKept() {
+    @Test fun aSessionIsKeptOnceTheUserSaidSomething() {
         begin()
-        you("open the clock")
-        halo("It is ten.")
-        keeping.chatted()
-        keeping.chatted()
+        halo("Hey, how can I help?")
         keeping.end()
         assertTrue(files.isEmpty())
         begin()
+        halo("Hey, how can I help?")
+        muted = true
+        you("nobody hears this")
+        muted = false
+        assertTrue(files.isEmpty())
+        // Also when it is only something for the phone.
         you("open the clock")
-        repeat(3) { you("How are you $it"); keeping.chatted() }
-        halo("Fine.")
-        // All of the session is kept, also what came before.
-        assertEquals(listOf("open the clock", "How are you 0", "How are you 1", "How are you 2", "Fine."), texts.single())
+        assertEquals(listOf("Hey, how can I help?", "open the clock"), texts.single())
+        keeping.end()
     }
 
     /** The order is the one in which the lines began, and one that is still being said comes later or never. */
     @Test fun aLineThatIsStillOpenIsNotWritten() {
         begin()
-        keeping.answered()
+        keeping.named()
         said.open(HALO, "h1")
         said.open(YOU, "y1")
         said.close(YOU, "y1", "No, in May")
@@ -114,7 +114,7 @@ class TalksTest {
     /** The phone's voice knows only at the end how much of a line it has read. The rest of Halo knows the line from its beginning. */
     @Test fun whatThePhoneReadsIsKeptUpToWhereItWasCut() {
         begin()
-        keeping.answered()
+        keeping.named()
         val source = Said.Source("A guide", "https://example.com/rome")
         said.cite(listOf("Go to Rome. It is warm."), listOf(source))
         val first = said.reads("Go to Rome. It is warm.")
@@ -133,7 +133,7 @@ class TalksTest {
 
     @Test fun whatWasSaidWhileMutedIsNotKept() {
         begin()
-        keeping.answered()
+        keeping.named()
         you("one")
         muted = true
         you("two")
@@ -153,25 +153,24 @@ class TalksTest {
         on = false
         talk("What about Paris?", "Rainy.")
         assertEquals(listOf(listOf("What about Rome?", "Warm.")), texts)
-        // Also what waited when it was turned off, but not what is said after it was turned on again.
+        // Within a session too.
         on = true
         begin()
         you("one")
         on = false
         you("two")
-        keeping.answered()
         on = true
         you("three")
-        assertEquals(listOf("three"), texts.first())
+        assertEquals(listOf("one", "three"), texts.first())
         on = false
         you("four")
         keeping.end()
-        assertEquals(listOf("three"), texts.first())
+        assertEquals(listOf("one", "three"), texts.first())
         assertEquals(2, texts.size)
         // What still waited behind an open line is not written at the end either.
         on = true
         begin()
-        keeping.answered()
+        keeping.named()
         said.open(HALO, "h1")
         you("five")
         on = false
@@ -234,7 +233,7 @@ class TalksTest {
     @Test fun theRunningTalkIsNeverSearched() {
         talk("What about Rome?", "Warm.")
         begin()
-        keeping.answered()
+        keeping.named()
         you("What did we say about Rome?")
         assertEquals(2, files.size)
         for (words in listOf("Rome", "")) {
@@ -253,12 +252,12 @@ class TalksTest {
         // The session goes on.
         for (all in listOf(false, true)) {
             begin()
-            keeping.answered()
+            keeping.named()
             you("secret one")
             assertEquals("secret one", texts.first().single())
             if (all) talks.deleteAll().get() else talks.delete(talks.all().first().id).get()
             you("secret two")
-            keeping.answered()
+            keeping.named()
             keeping.end()
             assertEquals(if (all) 0 else 1, files.size)
             assertFalse(texts.flatten().any { "secret" in it })
@@ -267,7 +266,7 @@ class TalksTest {
         begin()
         you("secret three")
         talks.deleteAll().get()
-        keeping.answered()
+        keeping.named()
         you("secret four")
         keeping.end()
         assertTrue(files.isEmpty())
@@ -281,7 +280,7 @@ class TalksTest {
     @Test fun aWriteThatWaitsDoesNotOutliveTheDelete() {
         begin()
         held = true
-        keeping.answered()
+        keeping.named()
         you("secret one")
         val gone = talks.deleteAll()
         you("secret two")
@@ -313,7 +312,7 @@ class TalksTest {
         begin()
         halo("Hey, what can I do?")
         you("מה עם רומא? " + "x".repeat(300))
-        keeping.answered()
+        keeping.named()
         keeping.end()
         val first = talks.all().single().id
         now = day("2026-12-03")
@@ -363,7 +362,7 @@ class TalksTest {
     @Test fun aFullDiskCostsNothingElse() {
         folder.writeText("in the way")
         begin()
-        keeping.answered()
+        keeping.named()
         you("secret one")
         halo("secret two")
         assertEquals(1, notes.size)
@@ -450,7 +449,7 @@ class TalksTest {
         begin()
         keeping.outside()
         you("Oslo?")
-        keeping.answered()
+        keeping.named()
         keeping.end()
         assertTrue(talks.list().get().all { talks.one(it.id).get()!!.outside })
     }

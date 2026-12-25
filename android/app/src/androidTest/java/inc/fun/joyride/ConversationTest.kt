@@ -5558,28 +5558,22 @@ class ConversationTest {
         assertTrue(notes.activeNotifications.none { it.tag == "task" })
     }
 
-    @Test fun aJobAloneIsNotKept() {
+    /** Every session is a talk, also one with only something for the phone. */
+    @Test fun aJobIsKeptToo() {
         next("reply" to """{"text":"It is ten."}""")
         say("what time is it")
         hears("It is ten.")
-        closes()
-        assertTrue(kept().isEmpty())
-        // With a question, all of the session is kept, also the job.
-        start()
-        next("reply" to """{"text":"It is ten."}""")
-        say("what time is it")
-        hears("It is ten.")
-        next("discuss" to "{}")
-        talks("Because blue light scatters the most.")
-        say("why is the sky blue")
-        hears("Because blue light scatters the most.")
         SystemClock.sleep(1_000)
         closes()
         val lines = kept().single().lines.map { it.text }
-        assertTrue("$lines", lines.containsAll(listOf("what time is it", "It is ten.", "why is the sky blue", "Because blue light scatters the most.")))
+        assertEquals("$lines", listOf("what time is it", "It is ten."), lines.takeLast(2))
+        // Nobody said anything.
+        start()
+        closes()
+        assertEquals(1, kept().size)
     }
 
-    /** "Go home" needs no model and no sorter. It is part of a talk, and alone it makes none. */
+    /** "Go home" needs no model and no sorter. It is part of a talk all the same. */
     @Test fun liveAnInstantCommandIsInTheTalk() {
         questionsAreTalk()
         // When the user already says the next thing, Halo leaves it to the model, so the next sentence has to wait.
@@ -5592,10 +5586,6 @@ class ConversationTest {
                 idle
             }
         }
-        goHome()
-        closes()
-        assertTrue(kept().isEmpty())
-        start()
         goHome()
         talks("Rome is warm in May.")
         user("What is Rome like?")

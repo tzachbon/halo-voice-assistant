@@ -896,7 +896,6 @@ class SetupTest {
         val keeping = Talks.of(context).keep(said) { true }
         said.cite(lines, sources)
         for ((i, line) in lines.withIndex()) said.add(if (i % 2 == 0) Said.Who.YOU else Said.Who.HALO, line)
-        keeping.answered()
         keeping.end()
         return at
     }

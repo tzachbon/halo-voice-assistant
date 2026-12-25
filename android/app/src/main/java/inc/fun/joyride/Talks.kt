@@ -41,8 +41,6 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private const val LINE = 1_000
         // How much of a talk the next session starts with. The rest is found with past_talks.
         private const val RECENT = 3_900
-        // So many sentences that were only talk make a session worth keeping.
-        private const val CHATS = 3
 
         private val name = Regex("(\\d{1,18})\\.jsonl")
         private val clock = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US)
@@ -207,7 +205,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         return line.copy(text = (if (from > 0) "…" else "") + text.substring(from, from + LINE) + if (from + LINE < text.length) "…" else "").toString()
     }
 
-    /** Keeps the session that [said] belongs to, once it counts as a talk. What is said while [keeps] is false is never kept. */
+    /** Keeps the session that [said] belongs to, once the user said something. What is said while [keeps] is false is never kept. */
     fun keep(said: Said, keeps: () -> Boolean) = Keeping(said, null, keeps)
 
     /** Goes on with [talk]: the new session knows its newest lines, and what is said now is written behind them. */
@@ -220,26 +218,22 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     inner class Keeping internal constructor(private val said: Said, private val from: Long?, private val keeps: () -> Boolean) {
         // Up to here, everything was written or left out.
         private var mark = said.size
-        private var chats = 0
-        // What goes on is a talk already.
+        // A greeting that nobody answered is no talk. What goes on is one already.
         private var counts = from != null
-
-        /** The conversation side answered a question, so this is a talk. */
-        fun answered() { counts = true; next() }
-        /** The user said something that was only talk. */
-        fun chatted() { if (++chats >= CHATS) answered() }
+        private fun counts(lines: List<Said.Line>) = counts || lines.any { it.who == Said.Who.YOU && !it.muted && !it.heard.isNullOrEmpty() }.also { counts = it }
 
         private fun next() {
             // Until it counts, everything waits in [said].
             if (!keeps()) mark = said.size
-            else if (counts) said.settled(mark).let {
+            else said.settled(mark).let {
+                if (!counts(it)) return
                 mark += it.size
                 write(it)
             }
         }
 
         /** Keeps this talk from now on, and gives its ID, or null when nothing of it could be written. */
-        fun named(): Future<Long?> { answered(); return FutureTask { id }.also(worker::execute) }
+        fun named(): Future<Long?> { counts = true; next(); return FutureTask { id }.also(worker::execute) }
 
         /** A model read something that others wrote. */
         fun outside() = worker.execute {
@@ -250,7 +244,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         /** The session is over. A line that is still being said has no end any more, so it is left out. */
         fun end() {
             said.finished = {}
-            if (counts && keeps()) write(said.settled(mark, over = true))
+            if (keeps()) said.settled(mark, over = true).let { if (counts(it)) write(it) }
             worker.execute { running.remove(this) }
         }
 
