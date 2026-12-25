@@ -744,10 +744,12 @@ class SkydiveForeground : android.app.Service() {
     private var busy = false
     internal fun working(on: Boolean) { busy = on; controls?.working(on) }
     internal var missingApp: String? = null
+    private var missedAt = -1
     /** Use the actual transcript even when the voice model would answer on its own or search online. */
     internal fun urgent(speech: String): Boolean {
         if (switches(speech)) return true
-        missingApp = null
+        // An early handoff may already have failed during this very sentence.
+        if (missedAt != talked) missingApp = null
         return Consent.closes(speech) || busy && Consent.objects(speech) || PhoneActions.draws(speech)
     }
 
@@ -835,6 +837,7 @@ class SkydiveForeground : android.app.Service() {
                 val app = actions.open(target)
                 Diary.note(if (app == null) "app unavailable" else "app opened")
                 missingApp = target.takeIf { app == null }
+                if (app == null) missedAt = talked
                 if (app == null) return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
