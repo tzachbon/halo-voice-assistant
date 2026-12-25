@@ -689,7 +689,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
-        while (method == "click" && owner.unsure) delay(100)
+        val due = SystemClock.uptimeMillis()
+        while (method == "click" && owner.unsure(due)) delay(100)
+        params.put("due", due)
         // Walking through a long page takes a while, so it is not done on the main thread.
         val points = if (method in setOf("click", "drag", "draw", "pinch")) owner.points(method, params) else null
         // Before the last look, so that one stays right before the touch.
