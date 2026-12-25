@@ -4,12 +4,20 @@ import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Rect
 import android.media.AudioManager
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import inc.`fun`.joyride.skydive.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,6 +47,7 @@ class WristTest {
     private val answers = LinkedBlockingQueue<() -> JSONObject>()
     private var enabled = ""
     private var voiceBefore: String? = null
+    private var sendBefore: Set<String>? = null
     private lateinit var watch: Watch
     private var begun = false
 
@@ -108,7 +117,7 @@ class WristTest {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true))
         override fun phones(from: Uri) = from.lastPathSegment.orEmpty().let { query -> if ("/filter/" !in from.toString()) people else people.filter { it.name.startsWith(query, true) } }
         override fun call(number: String, locked: Boolean) = acts.add("call $number")
-        override fun whatsapp(number: String, text: String) = acts.add("whatsapp $number $text")
+        override fun whatsapp(number: String, text: String) = acts.add("whatsapp $number $text").also { chat() }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) { acts.add("sms $number $text"); sent(true) }
     }
 
@@ -139,7 +148,10 @@ class WristTest {
         ServerSettings(context).run { save("https://example.invalid/v1", "test", null); enabled = true }
         Look(context).voice = Provider.CHATGPT
         Memory(context).run { name = "Zelda"; remember("allergic to walnuts") }
-        Outside.now = Outside(plan = { _, briefing -> fake(briefing) }, chat = { _, _, _, briefing -> fake(briefing) }, phone = { TestPhone(it) }, trade = { "v=0 service" })
+        Outside.now = Outside(plan = { _, briefing -> fake(briefing) }, chat = { _, _, _, briefing -> fake(briefing) }, phone = { TestPhone(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
+        sendBefore = look.getStringSet("send_apps", null)?.toSet()
+        // The page of these tests plays a messaging app.
+        Look(context).sendApps = setOf(context.packageName)
         shell("svc power stayon false")
     }
 
@@ -149,7 +161,8 @@ class WristTest {
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
         Memory(context).run { name = ""; notes.toList().forEach(::forget) }
-        context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putString("voice", voiceBefore).commit()
+        context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putString("voice", voiceBefore)
+            .apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services" else "settings put secure enabled_accessibility_services $enabled")
         // Last, because it can fail, and the next test needs all of the above.
@@ -398,5 +411,119 @@ class WristTest {
         textDana()
         val all = watch.got.joinToString()
         for (secret in listOf("0502222222", "walnuts", "example.invalid", "Bearer")) assertFalse("The watch got $secret", secret in all)
+    }
+
+    private val pressed = CopyOnWriteArrayList<String>()
+    private lateinit var message: EditText
+    private lateinit var send: Button
+    /** What WhatsApp shows once Halo opened a chat there. The page plays that part. */
+    @Volatile private var chat: () -> Unit = {}
+
+    /** A chat with [name] on the phone's screen, with [text] written in it. */
+    private fun page(name: String, text: String) {
+        shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+        var activity: MainActivity? = null
+        waitFor("the page's app") {
+            driver.runOnMainSync { activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().firstOrNull() }
+            activity != null
+        }
+        lateinit var title: TextView
+        lateinit var page: LinearLayout
+        driver.runOnMainSync {
+            title = TextView(activity).apply { this.text = name }
+            message = EditText(activity).apply { setText(text) }
+            send = Button(activity).apply { this.text = "Send"; setOnClickListener { pressed.add(message.text.toString()) } }
+            page = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 160, 200, 0); addView(title); addView(message); addView(send) }
+            activity!!.setContentView(page)
+        }
+        chat = { title.text = "Dana Levi"; message.setText("I'm late") }
+        waitFor("the page") { page.isLaidOut && SkydiveWindows.instance?.target()?.app == context.packageName }
+        waitFor("a page that can be read") { SkydiveWindows.instance!!.texts().none { it.cut } }
+        SystemClock.sleep(1_000)
+    }
+    /** The model taps Send, in the pixels of its picture. */
+    private fun tapSend(): JSONObject {
+        val spot = Rect()
+        driver.runOnMainSync { send.getGlobalVisibleRect(spot) }
+        val screen = context.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        return answer("tap" to """{"x":${spot.centerX() * width / screen.width()},"y":${spot.centerY() * height / screen.height()}}""")
+    }
+    /** Halo asks on the watch whether to press Send for "Ten minutes late". */
+    private fun askToSend() {
+        open(locked = false)
+        page("Dana Levi", "Ten minutes late")
+        answers.add { tapSend() }
+        watch.user("send it")
+        watch.hands("d1", "Send it")
+        waitFor("the question on the watch") { watch.card != null }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+    /** The user said yes to a WhatsApp message, and Halo is about to press Send in that chat. */
+    private fun whatsappToDana() {
+        open(locked = false)
+        page("Chats", "")
+        next("whatsapp" to """{"who":"Dana","message":"I'm late"}""")
+        answers.add { SystemClock.sleep(500); tapSend() }
+        watch.user("send Dana a WhatsApp that I'm late")
+        watch.hands("d1", "Send Dana a WhatsApp that the user is late")
+        waitFor("the question on the watch") { watch.card != null }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+    }
+
+    @Test fun sendOnThePhoneIsPressedOnceAfterAYesOnTheWatch() {
+        askToSend()
+        next("done" to "{}")
+        watch.user("yes, send it")
+        waitFor("the press") { pressed.isNotEmpty() }
+        settled()
+        assertEquals(listOf("Ten minutes late"), pressed.toList())
+    }
+
+    @Test fun aLateNoStopsThePressToo() {
+        askToSend()
+        watch.beforePong = { watch.user("no, wait") }
+        watch.user("yes, send it")
+        says("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The yes was for another text. The look at the screen has to come after the watch's answer. */
+    @Test fun aPageThatChangesWhileTheWatchIsAskedIsNotPressed() {
+        askToSend()
+        watch.beforePong = { driver.runOnMainSync { message.setText("Something else") }; SystemClock.sleep(500) }
+        watch.user("yes, send it")
+        says(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun aWatchThatDoesNotAnswerPressesNothing() {
+        askToSend()
+        watch.beforePong = null
+        watch.user("yes, send it")
+        says(Phrases.notPressed.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun aWhatsappMessageGoesOutAfterOneYesOnTheWatch() {
+        whatsappToDana()
+        next("done" to "{}")
+        watch.user("yes")
+        waitFor("the message") { pressed.isNotEmpty() }
+        settled()
+        assertEquals(listOf("I'm late"), pressed.toList())
+    }
+
+    @Test fun aLateNoStopsAWhatsappMessageToo() {
+        whatsappToDana()
+        watch.beforePong = { watch.user("no, wait") }
+        watch.user("yes")
+        waitFor("the chat") { acts.isNotEmpty() }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
     }
 }
