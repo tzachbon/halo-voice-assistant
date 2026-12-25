@@ -301,6 +301,44 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
             expect("a tall card \(i), on its title", goesOn(titles, shop, x, 339 + y), true)
             expect("a tall card \(i), on its picture", goesOn(titles, shop, x, 180 + y), true)
         }
+        // Found by the fourth review: right screens that were refused
+        func more(_ t: ScreenText, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ words: String?) -> ScreenText { ScreenText(places: t.places + [(CGRect(x: x, y: y, width: w, height: h), words)]) }
+        let months = ["Today", "December", "Calendars", "Inbox", "Lunch with Dana", "Dentist appointment"]
+        var days = [ScreenElement](), dayText = ScreenText(places: [])
+        for (i, m) in months.enumerated() { let x = 10 + Double(i % 2) * 190, y = 60 + Double(i / 2) * 40; days.append(el(m, 9, x, y, 180, 36)); dayText = more(dayText, x + 5, y + 8, 120, 18, m) }
+        for i in 0..<7 { days.append(el(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][i], 48, Double(i) * 56, 190, 50, 20)); dayText = more(dayText, 20 + Double(i) * 56, 192, 10, 14, ["S", "M", "T", "W", "T", "F", "S"][i]) }
+        for i in 0..<28 { let x = Double(i % 7) * 56, y = 220 + Double(i / 7) * 60; days.append(el("December \(i + 1)", 9, x, y, 50, 50)); dayText = more(dayText, x + 15, y + 15, 18, 16, "\(i + 1)") }
+        share("a month in a calendar", page(days), dayText)
+        var rows = [ScreenElement](), rowText = ScreenText(places: [])
+        for (i, n) in ["Wi-Fi", "Bluetooth", "Language", "Region", "Storage", "Version"].enumerated() {
+            let y = 100 + Double(i) * 60
+            rows.append(el(n, 9, 0, y, 400, 60)); rowText = more(rowText, 20, y + 20, 80, 18, n); rowText = more(rowText, 300, y + 20, 80, 18, ["Home network", "Connected", "English", "Israel", "Almost full", "Latest"][i])
+        }
+        let values = page(rows)
+        share("rows with a value beside the name", values, rowText)
+        expect("on the value itself", goesOn(rowText, values, 340, 189), true)
+        expect("another value where the row shows no name", goesOn(ScreenText(places: rowText.places.filter { $0.words != "Bluetooth" }), values, 340, 189), false)
+        var sale = titles
+        for i in 0..<3 { sale = more(sale, 40 + Double(i % 2) * 195, 150 + Double(i / 2) * 300, 110, 24, "WINTER SALE") }
+        share("words in the pictures of a shop", shop, sale)
+        // A list that goes on under the keyboard, and what Apple reads on the keys
+        let typing = page(Array(mail.elements.dropFirst()) + keys(send: "search"))
+        var keyText = mailText
+        for (i, k) in ["qwerty", "uiop", "asdf", "ghjk", "zxcv", "bnm", "space", "search"].enumerated() { keyText = more(keyText, 20 + Double(i % 4) * 95, 570 + Double(i / 4) * 175, 60, 16, k) }
+        expect("a list with the keyboard open", ScreenMatch.check(keyText, typing, touch: [], screen: screen) == .fits && goesOn(keyText, typing, 100, 210), true)
+        expect("a key with its name on it", goesOn(ScreenText(places: mailText.places + [(CGRect(x: 320, y: 752, width: 55, height: 18), "search")]), typing, 345, 760), true)
+        // And safer ones
+        let boxed = ScreenText(places: [(CGRect(x: 10, y: 80, width: 380, height: 60), nil), (CGRect(x: 180, y: 100, width: 60, height: 20), "Pay")] + mixedText.places)
+        expect("pay below a box without words", goesOn(boxed, mixed, 205, 110), false)
+        func drags(_ t: ScreenText, _ r: ScreenReading, _ a: CGPoint, _ b: CGPoint) -> Bool { ScreenMatch.check(t, r, touch: [a, b], drag: true, screen: screen) == .fits }
+        expect("across a row that nothing confirms", drags(ScreenText(places: chats), camera, CGPoint(x: 380, y: 330), CGPoint(x: 40, y: 330)), false)
+        expect("a scroll there", drags(ScreenText(places: chats), camera, CGPoint(x: 200, y: 600), CGPoint(x: 200, y: 200)), true)
+        expect("a slide with its words in the middle", drags(more(mailText, 150, 715, 120, 20, "Slide to pay"), mail, CGPoint(x: 30, y: 725), CGPoint(x: 380, y: 725)), false)
+        // The careful look at the point, and the quick one at the rest
+        expect("a quick look that finds another app", ScreenMatch.check(mailText, mail, touch: [CGPoint(x: 355, y: 735)], overall: ScreenText(places: mail.elements.filter { $0.type == 48 }.map { ($0.frame!, "Another article entirely") }), screen: screen) == .fits, false)
+        let proof = ScreenMatch.evidence(rowText, values, screen: screen), hebrew = ScreenMatch.evidence(mixedText, mixed, screen: screen)
+        expect("counts", proof == .init(texts: 12, read: 12, compared: 6, agreed: 6) && hebrew.foreign == 6 && hebrew.backed == 6 && hebrew.agreed == 2, true)
+
         // A video in one part of the screen
         var moving = gray(list, pale: false); let before = moving
         moving = .init(width: 100, height: 200, pixels: moving.pixels.enumerated().map { (1_000..<3_000).contains($0.offset) ? 128 : $0.element })

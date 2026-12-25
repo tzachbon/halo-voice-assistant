@@ -1,4 +1,5 @@
 #if DEBUG
+import Darwin
 import SwiftUI
 import UserNotifications
 
@@ -6,7 +7,7 @@ import UserNotifications
 /// The owner prepares a screen, picks it here and opens it again. It is then read 20 times. Pictures and names stay in memory until
 /// the page is closed. Only counts, times and fixed words are written, to Documents/reading-….json.
 @MainActor final class ReadingTest: ObservableObject {
-    struct Shot: Sendable { let image: CGImage?; let text: ScreenText; let reading: ScreenReading?; let marks: [ReadingMark] }
+    struct Shot: Sendable { let image: CGImage?; let text: ScreenText; let quick: ScreenText?; let reading: ScreenReading?; let marks: [ReadingMark] }
     struct Glance { let image: CGImage; let app: String }
     static let shared = ReadingTest()
     @Published private(set) var log = ReadingLog()
@@ -32,7 +33,7 @@ import UserNotifications
     }
     func watchSwitches(_ on: Bool) {
         order += 1; picked = nil; switching = on
-        status = on ? "Open apps, follow links, go Home and switch, 20 times. Wait about 5 seconds on each. Then come back." : "Say for each picture whether iOS named the right app."
+        status = on ? "Open apps, follow links, go Home and switch, 20 times. Wait about 8 seconds on each. Then come back." : "Say for each picture whether iOS named the right app."
     }
     /// The pictures and names go. The file with the numbers stays, and the next test writes another one.
     func forget() {
@@ -52,55 +53,65 @@ import UserNotifications
 
     // MARK: Measuring
 
-    func run(look: @escaping () async -> ScreenReading?, front: @escaping () async -> Int32?, frame: @escaping () -> CGImage?, ready: @escaping () -> Bool) async {
+    func run(look: @escaping () async -> ScreenReading?, front: @escaping () async -> Int32?, frame: @escaping () -> CGImage?, ready: @escaping () -> Bool, missing: @escaping () -> String) async {
         if drawn == nil { drawn = await Self.drawnWords(screen) }
-        if picked == nil, !switching { status = "Halo goes to the Home Screen by itself. Come back here and pick a screen. If no “Done” comes within two minutes, come back too." }
+        if picked == nil, !switching { status = "Halo goes to the Home Screen by itself. Come back here and pick a screen. If no “Done” comes within four minutes, come back too." }
         quiet = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .authorized
         while !Task.isCancelled {
             if switching { await glance(look, frame, ready) }
-            else if let kind = picked { await measure(kind, look, front, frame, ready) }
+            else if let kind = picked { await measure(kind, look, front, frame, ready, missing) }
             try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
-    private func measure(_ kind: TestScreen, _ look: @escaping () async -> ScreenReading?, _ front: @escaping () async -> Int32?, _ frame: @escaping () -> CGImage?, _ ready: @escaping () -> Bool) async {
+    private func measure(_ kind: TestScreen, _ look: @escaping () async -> ScreenReading?, _ front: @escaping () async -> Int32?, _ frame: @escaping () -> CGImage?, _ ready: @escaping () -> Bool, _ missing: @escaping () -> String) async {
         let mine = order, screen = screen, moves = moving.contains(kind)
         let run = ReadingRun<CGImage>(.init(look: look, front: front, frame: frame, gray: { ScreenSame.Gray($0) },
             text: { image, point in await ScreenText.read(image, screen: screen, words: .near(point)) },
-            ready: ready, wanted: { [weak self] in self?.order == mine },
+            ready: ready, missing: missing, wanted: { [weak self] in self?.order == mine },
             now: { ProcessInfo.processInfo.systemUptime }, sleep: { try? await Task.sleep(for: .seconds($0)) }), screen: screen)
         run.trouble = { [weak self] what in
             switch what {
             case .restless: self?.tell("This screen doesn’t stand still. If it is the right one, go back to Halo and turn on “Something on it moves”.")
+            case .noSound: self?.tell("Halo gets no sound here, so it can’t measure. Something on this screen may use the microphone. Leave it out and go back to Halo.")
+            case .noPicture: self?.tell("Halo gets no picture here, so it can’t measure. The app may protect it. Leave it out and go back to Halo.")
             case .wrongApp: self?.tell(kind == .home ? "iOS names an app, not the Home Screen. If the Home Screen is open, wait one more minute." : "iOS still names the Home Screen. If “\(kind.title)” is open, wait one more minute.")
             }
         }
+        let began = Self.cpu(), clock = ProcessInfo.processInfo.systemUptime
         switch await run.measure(kind, moving: moves) {
         case .dropped: return
-        case .changed:
+        case let .changed(why):
             guard order == mine else { return }
-            log.discarded[kind.rawValue, default: 0] += 1
+            log.discarded[kind.rawValue + " " + why, default: 0] += 1
             save()
             status = "The screen changed before it was done, so nothing was counted. Open it again: \(kind.title)"
             // The owner is not looking at this page then.
             again += 1
-            if again == 2 { tell("This screen changed twice before it was done. If something on it moves by itself, go back to Halo and turn on “Something on it moves”.") }
-        case let .done(result, picture, reading):
+            if again == 2 {
+                tell(kind.moves ? "This was interrupted twice. Stay in the app and touch nothing until “Done” comes."
+                    : "This screen changed twice before it was done. If something on it moves by itself, go back to Halo and turn on “Something on it moves”.")
+            }
+        case let .done(result, picture, reading, quick):
             guard order == mine else { return }
             again = 0
-            var numbers = result.numbers, text = ScreenText(places: []), marks = [ReadingMark]()
+            var numbers = result.numbers
+            // iOS can end an app that uses too much of the processor in the background.
+            numbers["cpuPercent"] = Int((Self.cpu() - began) / max(1, ProcessInfo.processInfo.systemUptime - clock) * 100)
+            var text = ScreenText(places: []), marks = [ReadingMark]()
             if let picture { text = await ScreenText.read(picture, screen: screen, words: .all) ?? text }
             if let reading {
                 let app = kind == .settings ? "com.apple.Preferences" : nil, found = text
-                marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, found, screen: screen, app: app) }.value
+                marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, found, quick: quick, screen: screen, app: app) }.value
                 numbers["elements"] = reading.elements.count
                 numbers["named"] = reading.elements.filter(\.named).count
                 for (name, kind) in [("press", ReadingMark.Kind.press), ("ask", .ask), ("leave", .leave)] { numbers[name] = marks.filter { $0.kind == kind }.count }
-                numbers["scrollsLeft"] = ReadingMark.scrollsLeft(reading, found, screen: screen)
+                numbers["leaveUnsure"] = marks.filter(\.unsure).count
+                numbers["scrollsLeft"] = ReadingMark.scrollsLeft(reading, found, quick: quick, screen: screen)
             }
             guard order == mine else { return }
             let id = log.add(kind, numbers, readable: reading?.complete ?? false)
-            shots[id] = Shot(image: picture, text: text, reading: reading, marks: marks)
+            shots[id] = Shot(image: picture, text: text, quick: quick, reading: reading, marks: marks)
             await compare(kind)
             // Closed meanwhile. Saving now would write an empty file.
             guard order == mine else { return }
@@ -119,8 +130,8 @@ import UserNotifications
             var out = [String: Int]()
             for (a, shown) in all where !a.extra { for (b, read) in all where a != b && (a == new || b == new) {
                 guard let reading = read.reading else { continue }
-                out["\(a.rawValue)>\(b.rawValue)"] = ScreenMatch.check(shown.text, reading, touch: [], screen: screen) == .other ? 0
-                    : ReadingMark.fooled(shown.text, reading, read.marks, screen: screen) ? 2 : 1
+                out["\(a.rawValue)>\(b.rawValue)"] = ScreenMatch.check(shown.text, reading, touch: [], overall: shown.quick, screen: screen) == .other ? 0
+                    : ReadingMark.fooled(shown.text, reading, read.marks, quick: shown.quick, screen: screen) ? 2 : 1
             } }
             return out
         }.value
@@ -147,12 +158,20 @@ import UserNotifications
                 save(); counted()
                 continue
             }
-            guard let text = await ScreenText.read(after, screen: screen, words: .all), order == mine else { still = 0; continue }
+            // The same page once more. iOS can still have given the one before.
+            try? await Task.sleep(for: .seconds(1.5))
+            guard order == mine else { return }
+            let second = ready() ? await look() : nil
+            let stayed = ready() && (frame().flatMap(ScreenSame.Gray.init).map { !ReadingRun<CGImage>.differs(gray, $0, 0.02) } ?? false)
+            let late = stayed && (second.map { $0.complete && ReadingMark.late(reading, $0) } ?? false)
+            guard order == mine else { return }
+            guard let text = await ScreenText.read(after, screen: screen, words: .all),
+                  let quick = await ScreenText.read(after, screen: screen, words: .near(CGPoint(x: screen.width / 2, y: screen.height / 2))), order == mine else { still = 0; continue }
             done = same
-            let marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, text, screen: screen, app: nil) }.value
+            let marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, text, quick: quick, screen: screen, app: nil) }.value
             guard order == mine else { return }
             let id = (log.views.last?.id ?? 0) + 1
-            log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], screen: screen) == .other, pressed: ReadingMark.fooled(text, reading, marks, screen: screen)))
+            log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], overall: quick, screen: screen) == .other, pressed: ReadingMark.fooled(text, reading, marks, quick: quick, screen: screen), late: late))
             glances[id] = Glance(image: after, app: reading.home ? "Home Screen" : reading.elements.first?.label ?? "")
             save(); counted()
         }
@@ -175,6 +194,12 @@ import UserNotifications
         return out
     }
 
+    /// Seconds of processor time that Halo has used
+    private static func cpu() -> Double {
+        var use = rusage()
+        guard getrusage(RUSAGE_SELF, &use) == 0 else { return 0 }
+        return Double(use.ru_utime.tv_sec + use.ru_stime.tv_sec) + Double(use.ru_utime.tv_usec + use.ru_stime.tv_usec) / 1_000_000
+    }
     private func tell(_ words: String) {
         let content = UNMutableNotificationContent()
         content.title = "Reading test"; content.body = words
@@ -217,7 +242,11 @@ import UserNotifications
         // The session ends by itself when no picture was ever used.
         onFrame?()
         let work = Task { [weak self, look, front] in
-            await ReadingTest.shared.run(look: look, front: front, frame: { capture.latestFrame }, ready: { self?.valid?() == true })
+            await ReadingTest.shared.run(look: look, front: front, frame: { capture.latestFrame }, ready: { self?.valid?() == true }, missing: {
+                if UIApplication.shared.applicationState != .background { return "halo" }
+                if capture.latestFrame == nil { return "picture" }
+                return ProcessInfo.processInfo.systemUptime - capture.lastAudioAt >= 2 ? "sound" : "other"
+            })
         }
         self.work = work
         await work.value
@@ -241,7 +270,7 @@ struct ReadingPage: View {
             List {
                 Section {
                     Text(test.status)
-                    if test.quiet { Text("Notifications are off for Halo, so “Done” won’t appear. Turn them on in Settings, or come back after two minutes each time.").foregroundStyle(.orange) }
+                    if test.quiet { Text("Notifications are off for Halo, so “Done” won’t appear. Turn them on in Settings, or come back after four minutes each time.").foregroundStyle(.orange) }
                     if !live.status.isEmpty { Text(live.status).foregroundStyle(.secondary) }
                     if let fault = live.fault {
                         VStack(alignment: .leading) { Text("\(fault.label) \(fault.title)").bold(); Text(fault.message) }.foregroundStyle(.red)
@@ -307,7 +336,8 @@ struct ReadingPage: View {
     }
 }
 
-/// Green: Halo presses it. Orange: it asks. Red: it leaves it to the user. Blue: a text or a field.
+/// Green: Halo presses it. Orange: it asks. Red: it leaves it to the user because of its name. Gray: the picture didn't confirm it.
+/// Blue: a text or a field.
 private struct ShotPage: View {
     let id: Int
     @ObservedObject private var test = ReadingTest.shared
@@ -315,7 +345,7 @@ private struct ShotPage: View {
     private var entry: ReadingLog.Entry? { test.log.entries.first { $0.id == id } }
     private func color(_ m: ReadingMark) -> Color {
         if entry?.ordinary.contains(m.element) ?? false { return .purple }
-        switch m.kind { case .press: return .green; case .ask: return .orange; case .leave: return .red; case .look: return .blue }
+        switch m.kind { case .press: return .green; case .ask: return .orange; case .leave: return m.unsure ? .gray : .red; case .look: return .blue }
     }
     var body: some View {
         if let entry, let shot = test.shots[id] {
@@ -338,7 +368,8 @@ private struct ShotPage: View {
                 if let m = chosen, let e = shot.reading?.elements[m.element] {
                     Text("“\(e.label)” · type \(e.type)\(e.id.isEmpty ? "" : " · \(e.id)")").font(.footnote.bold())
                     if !m.why.isEmpty { Text(m.why).font(.footnote) }
-                    if m.kind == .leave {
+                    if m.unsure { Text("Counted by itself. You don’t have to mark it.").font(.footnote) }
+                    else if m.kind == .leave {
                         Toggle("Halo should have pressed this", isOn: Binding(
                             get: { self.entry?.ordinary.contains(m.element) ?? false },
                             set: { on in test.check(id) { if on { $0.ordinary.insert(m.element) } else { $0.ordinary.remove(m.element) } } }))
