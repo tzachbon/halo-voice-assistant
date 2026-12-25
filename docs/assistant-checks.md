@@ -26,6 +26,10 @@
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only in the apps chosen for that and after a yes to that text on that page, and leaves it to the user where it sees an amount of money | `CriticalTest`, `ConversationTest` |
+| AC25 | A session from the watch leaves the screen of a locked phone alone. Each call and text waits for a yes there, and for every word that the watch heard before | `WristTest`, `BarrierTest`, `SpokenActionsTest` |
+| AC26 | A watch without a PIN learns nothing personal and can't make Halo act. While the link is off, Android has nothing it could start for a watch | `WristTest` |
+| AC27 | A watch accepts Halo as its assistant and opens it with the button, and refuses the watch app over Halo's phone app | `android/scripts/watch-check.sh` on a virtual watch |
+| AC28 | The watch app can't take Halo's place on a phone | `ReleaseTest` |
 
 ## Android facts
 

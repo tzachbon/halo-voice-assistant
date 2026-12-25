@@ -22,6 +22,7 @@ Read this before you install. What goes where depends on your two [providers](#p
 |---|---|
 | **Vision and intelligence** | What you ask for as text (ChatGPT's voice can put it in its own words, or answer small talk itself), a picture of your screen for each step, with messages and anything else on it, Halo's memory, your workflows, the facts about your day, and what Halo says itself, such as matching contact names |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, and everything Halo says, including names, messages and answers about your screen |
+| **Halo on your watch**, off until you turn it on | The watch sends your microphone to ChatGPT, also while Halo speaks, unless you mute it. Google Play services carries text between the watch and the phone, encrypted, sometimes through Google's servers: what you say, what Halo says, and each question with the text it is about |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
@@ -76,7 +77,7 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 | Tall and fast | Doing something on the screen |
 | Grey | Microphone muted |
 
-- **Close.** Say “close” or “goodbye”, or hold the power button again. On Android 16 QPR1 and later, a **Halo** chip sits in the status bar while it runs: tap it to stop or mute Halo. Where there is no chip, tap the small × at the right edge. You can turn the × on or off in **Settings**. The tile and the notification work too. A session also ends when the screen locks, and after 10 minutes.
+- **Close.** Say “close” or “goodbye”, or hold the power button again. On Android 16 QPR1 and later, a **Halo** chip sits in the status bar while it runs: tap it to stop or mute Halo. Where there is no chip, tap the small × at the right edge. You can turn the × on or off in **Settings**. The tile and the notification work too. A session also ends when the screen locks, and after 10 minutes. One from [your watch](#on-your-watch) has other limits.
 - **Calls and texts.** Say “call Dana” or “text Dana I'm late”. A text waits for your yes, aloud or on a card that shows all of it. Halo then says who it calls or texts, and waits 2.5 seconds. Hold the power button to cancel. A call that it can't announce doesn't run. A text you said yes to still goes out.
 - **Send.** In messaging and assistant apps, Halo asks before it presses a button that sends what was written, such as “Send” in Telegram or an arrow without a name. Choose the apps under **Settings → Send after your yes**. The common ones are on from the start, and you can add others, such as a mail app or a browser. In a mail app, check on the screen who gets it. In every other app, Send is yours. It shows the app, the chat and the whole text on a card, circles the button and reads it to you. It doesn't see attachments, so a photo or a file that is already added goes out too. Say “yes, send it”, or tap. It presses only if the text, the title, the button and what stands beside it are still the same. If Halo sees an amount of money on the page, such as “₪50”, or you typed only a number, or it couldn't read all of the page, it leaves the button to you. It doesn't know every way to write an amount, so don't add apps that send money. With ChatGPT's voice, Halo waits for the end of your sentence when you go on talking after your yes. The name of the chat is the highest text on the page, so check that it is the right one.
 - **The last tap is yours.** Halo never presses buttons that post, pay, delete, order or book, nor similar ones such as Submit, Confirm, Call, Remove, Transfer, Approve or Install, nor Allow in Android's settings. It gets everything ready, circles the button, says that the last tap is yours, and stops. The same goes for a button with a name that only the model warned about, such as one in another language. Say “go on” if there is more to do after your tap. For a WhatsApp message that you already said yes to, Halo presses Send without asking again, also when it is only a number or the chat mentions money. Without ChatGPT's voice, or if you tapped the card while you were still talking, it asks again, and then leaves Send to you when it sees an amount or only a number. It also does that if you turned WhatsApp off there. Halo never moves a slider such as “Slide to pay”. It asks you to do it.
@@ -90,6 +91,22 @@ Hold the power button and talk. The Quick Settings tile and the widget start the
 - **Start over.** **Settings → Reset Halo** runs setup again or erases everything.
 - **Voice and language.** Halo answers in the language you speak, if the phone has a voice for it. With a self-hosted voice, choose the phone's voices and speaking speed under **Settings**. ChatGPT's voice has neither setting.
 - **Screen capture.** Halo needs Halo Controls to take screenshots. If it can't, turn Halo Controls off and on.
+
+## On your watch
+
+You can also talk to Halo on a Wear OS watch. **This is new and has only been tried on a virtual watch, with nobody talking to it.** On a real one it may not hear you well, or hear itself. It is off until you turn it on.
+
+You need ChatGPT's voice, Google Play services on the phone, and a watch with Wear OS 4 or later. For anything personal, the watch also needs a PIN or pattern and has to lock when you take it off. Without that, Halo only answers general questions there.
+
+1. On the phone, open Halo and turn on **Settings → Halo on your watch**.
+2. Download `halo-watch-<version>.wear.zip` from the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and unpack it. Never install the app in it on your phone, because it would try to take Halo's place there.
+3. Turn on wireless debugging on the watch, connect with `adb`, and run `adb -s <watch> install halo-watch.apk`. Then turn wireless debugging off again.
+4. Open Halo on the watch, allow the microphone, and choose Halo as the digital assistant app. Then holding the button opens it.
+
+- **The phone does the work**, also while it is locked in your pocket: answers, memory, calls and texts. Anything on its screen needs the phone unlocked. Otherwise Halo says “Unlock your phone and ask me again”, and nothing starts later by itself.
+- **Each call and text needs your yes** on the watch, aloud or by a tap, also after a plain “call Dana”. If the watch doesn't answer, is locked or loses the phone, nothing goes out.
+- **It ends** when you tap Stop, after 2 minutes in which nobody says anything, when the watch locks, when the connection breaks, or when the phone rings. The longest talk is 2 hours. Your arm can be down meanwhile.
+- **Obtainium** doesn't update the watch app. Update both when you update one.
 
 ## Providers
 
