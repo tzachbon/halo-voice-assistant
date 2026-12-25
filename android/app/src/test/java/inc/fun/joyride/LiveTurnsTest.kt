@@ -398,7 +398,7 @@ class LiveTurnsTest {
         var now = 0L
         var sent = 0
         private var clock = listOf<Pair<Long, () -> Unit>>()
-        private val unreported = Unreported({ now }, { live.overdue })
+        private val unreported = Unreported({ live.overdue }) { now }
         private val actions = SpokenActions({ now }, { at, run -> clock = clock + (at to run) }, {}, { _, told -> told(true) }, { false }, Phrases.notAnnounced,
             { due -> unreported.left(due) })
         val waits get() = actions.pending

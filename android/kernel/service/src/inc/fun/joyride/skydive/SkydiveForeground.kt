@@ -359,7 +359,7 @@ class SkydiveForeground : android.app.Service() {
     // Halo is about to close, so no call or message can begin.
     private var leaving = false
     private val waiting = Any()
-    private val unreported = Unreported(SystemClock::uptimeMillis) { peer?.overdue == true }
+    private val unreported = Unreported({ peer?.overdue == true }, SystemClock::uptimeMillis)
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
