@@ -63,6 +63,13 @@
             tools:ignore="ExportedService">
             <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
         </service>
+        <!-- Off until the user turns it on in Settings. -->
+        <service android:name=".WristService" android:enabled="false" android:exported="true" tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT"/>
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/halo/"/>
+            </intent-filter>
+        </service>
         <service android:name=".SignInService" android:exported="false"
             android:foregroundServiceType="shortService"/>
         <service android:name=".skydive.SkydiveForeground" android:exported="false"

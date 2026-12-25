@@ -31,6 +31,7 @@ internal object AboutHalo {
                 "calendar ${allowed(Manifest.permission.READ_CALENDAR)}",
             "Default assistant: ${if (context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true) "yes" else "no"}",
             "Apps where Halo may press Send after a yes: ${look.sendApps.count(look::sends)}",
+            "Halo on the watch: ${if (WristService.on(context)) "on" else "off"}",
             "Pointer ${look.pointer.label}, glow ${look.glow.label}, speaking speed ${look.speed.label}, close button ${look.closeButton.label}")
     }
 }

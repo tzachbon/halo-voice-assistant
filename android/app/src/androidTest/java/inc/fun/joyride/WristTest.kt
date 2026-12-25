@@ -387,4 +387,24 @@ class WristTest {
         val all = watch.got.joinToString()
         for (secret in listOf("0502222222", "walnuts", "example.invalid", "Bearer")) assertFalse("The watch got $secret", secret in all)
     }
+
+    /** While it is off, Android has nothing that it could start for a watch. */
+    private fun listens() = context.packageManager.queryIntentServices(android.content.Intent("com.google.android.gms.wearable.CHANNEL_EVENT", Uri.parse("wear://phone/halo/talk"))
+        .setPackage(context.packageName), android.content.pm.PackageManager.ResolveInfoFlags.of(0)).isNotEmpty()
+
+    @Test fun theLinkIsOffUntilTheUserTurnsItOn() {
+        assertFalse(WristService.on(context))
+        assertFalse(listens())
+        try {
+            WristService.turn(context, true)
+            waitFor("the link to be on") { WristService.on(context) && listens() }
+        } finally { WristService.turn(context, false) }
+        waitFor("the link to be off") { !WristService.on(context) && !listens() }
+    }
+
+    @Test fun turningTheLinkOffEndsATalk() {
+        open()
+        driver.runOnMainSync { WristService.turn(context, false) }
+        over()
+    }
 }
