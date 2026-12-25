@@ -10,10 +10,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
 - Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back. For a WhatsApp message it asks again.
 - Safer: Halo asks before it presses “Reply” when something is written.
-- Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip”, “השלם את ההזמנה” and a price alone, such as “$4.99”.
+- Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip”, “השלם את ההזמנה” and prices, such as “US$4.99” and “Unlock for $4.99”.
 - Safer: when two buttons lie in the same place and one of them is critical, such as Delete over Send, both are yours.
 - Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”, or leave out the “and a half” after “42”. So Halo asks before it saves only “I'm vegan” from “remember that I'm vegan and find me a restaurant”.
-- Safer: Halo leaves most invisible characters out of what it writes for you, such as Unicode tags. A web page could have hidden a text in them. The ones that emoji and some languages need stay.
+- Safer: Halo leaves most invisible characters out of what it writes for you, such as Unicode tags. A web page could have hidden a text in them. The ones that most emoji and some languages need stay. The flags of England, Scotland and Wales turn into a black flag.
 - Fixed: “press it” is a yes when Halo asks whether to press a button.
 - Fixed: a card could leave out a field, such as a website that you typed in.
 - Fixed: with the × at the screen edge turned on, Halo refused to zoom in on anything right beside it.
