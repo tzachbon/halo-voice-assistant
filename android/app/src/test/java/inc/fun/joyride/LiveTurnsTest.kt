@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.PhoneActions
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -104,6 +105,20 @@ class LiveTurnsTest {
         assertTrue(work.isEmpty())
         user("bye")
         assertEquals(listOf("bye" to "bye"), work)
+    }
+
+    @Test fun anEarlyDrawingRunsOnceUnlessTheUserChangesIt() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        for (words in listOf("Draw a horse.", "", "Draw a cat")) {
+            work.clear()
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            live.event(JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"draw a horse"}]}}"""))
+            assertEquals(listOf("draw a horse" to ""), work)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            if (words == "Draw a cat") assertEquals(listOf("draw a horse" to "", words to words), work)
+            else assertEquals(listOf("draw a horse" to ""), work)
+        }
     }
 
     @Test fun answersGoToTheRequestTheyBelongTo() {

@@ -108,6 +108,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var failures = 0
     // What Halo was doing when it asked whether to keep going. It counts for the next thing the user says.
     private var paused = ""
+    // Results such as "Sent." still belong in the next model request after a local command.
+    private var meanwhile = ""
 
     private fun mark(what: String) = Diary.note(what)
 
@@ -301,6 +303,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.leave(keep = Consent.parts(said))
             } else if (app != null) {
                 first?.cancel()
+                paused = unfinished
+                if (halted) meanwhile += "\n- Halo already cancelled what it was about to do."
+                else if (line.isNotEmpty()) meanwhile += "\n- Halo told the user: $line"
                 moves++
                 run(PhoneCommand("open", app, ""))
             } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
@@ -350,7 +355,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            val done = if (meanwhile.isEmpty()) "" else "(This happened since your last turn, without you:$meanwhile)\n\n"
+            meanwhile = ""
+            val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)

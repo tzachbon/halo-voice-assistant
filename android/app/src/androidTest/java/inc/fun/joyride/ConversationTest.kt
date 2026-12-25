@@ -401,11 +401,14 @@ class ConversationTest {
         hears(Phrases.tooManySteps.english)
         assertEquals(40, asked.size)
         assertTrue(asked.last(), "play the game" in asked.last())
+        say("Return to Google Maps")
+        hears("Opening Maps")
+        assertEquals(40, asked.size)
         next("reply" to """{"text":"Checkmate."}""")
         // No fixed words are needed, and the task is still known.
-        say("yeah, sure")
+        say("yeah, sure, keep playing")
         hears("Checkmate.")
-        assertTrue(asked.last(), "yeah, sure" in asked.last() && "play the game" in asked.last())
+        assertTrue(asked.last(), "yeah, sure, keep playing" in asked.last() && "play the game" in asked.last())
         // It counts for one answer only.
         next("reply" to """{"text":"It is ten."}""")
         say("what time is it")
@@ -612,6 +615,26 @@ class ConversationTest {
         hears("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun liveReturningToMapsKeepsThePreviousResultOnce() {
+        liveTextDana()
+        user("yes")
+        hears("Sent.")
+        user("Return to Google Maps")
+        hears("Opening Maps")
+        assertEquals(1, asked.size)
+        next("reply" to """{"text":"A horse."}""")
+        user("Draw a horse")
+        hears("A horse.")
+        val request = asked.last()
+        assertEquals(request, 2, request.split("Halo told the user: Sent.").size)
+        assertTrue(request, "Opening Maps" in request && "Draw a horse" in request)
+        next("reply" to """{"text":"A cat."}""")
+        user("Draw a cat")
+        hears("A cat.")
+        assertFalse(asked.last(), "Sent." in asked.last())
+        assertEquals(listOf("sms 0501111111 I'm late", "open Google Maps"), acts.toList())
     }
 
     @Test fun liveMapsDrawingReturnAndLocalSearch() {

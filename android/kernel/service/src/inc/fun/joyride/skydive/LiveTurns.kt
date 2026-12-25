@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Names
+import inc.`fun`.joyride.PhoneActions
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -165,6 +166,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private var waiting: Pair<String, String>? = null
     // The user's turn was already dealt with, so the voice model's own request for it is a repeat.
     private var handled = false
+    private var earlyDrawing: String? = null
     // Whether the user began to talk after the question.
     private var begun = false
     private var talking = false
@@ -286,6 +288,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         when (event.optString("type")) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 handled = false
+                earlyDrawing = null
                 talking = true
                 talks(true)
                 // Work that waited for words from an earlier turn has nothing to do with this one.
@@ -339,6 +342,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (answer || closes(text)) {
             handled = true
             said = ""
+            // An early handoff can already be drawing this. A correction still replaces it.
+            if (!answer && held == null && earlyDrawing?.let { Names.words(it) == Names.words(text) } == true) return
             current?.let(::drop)
             current = held?.first
             // The rest of the question that they just answered.
@@ -368,6 +373,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun start(id: String, text: String) {
         current?.let(::drop)
         current = id
+        if (talking) earlyDrawing = text.takeIf { PhoneActions.draws(it) }
         work(text.ifEmpty { said }, said)
         said = ""
     }
