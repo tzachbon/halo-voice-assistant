@@ -1,8 +1,11 @@
 package inc.`fun`.joyride.skydive
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -83,8 +86,8 @@ internal open class ServerChat(private val address: String, private val key: Str
         if (picture != null) parts.put(JSONObject().put("type", "image_url")
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         outgoing.put(user(parts))
-        // Some servers stream unless they are told not to, and Halo reads one whole answer.
-        return JSONObject().put("model", model).put("stream", false).put("messages", outgoing).put("tools", TOOLS).put("tool_choice", "auto").apply {
+        // In pieces, so a harmless first action can start before the rest is written.
+        return JSONObject().put("model", model).put("stream", !plain).put("messages", outgoing).put("tools", TOOLS).put("tool_choice", "auto").apply {
             if (!plain) for ((name, value) in EXTRAS) put(name, value)
         }
     }
@@ -128,9 +131,21 @@ internal open class ServerChat(private val address: String, private val key: Str
         if (call.name == "read_screen") fresh.add(message)
     }
 
-    class Request(private val wanted: () -> Boolean) {
+    /** [early] gets the first action of the answer when it may start before the rest is there. It is called from another thread, and at most once. */
+    class Request(private val early: (ToolCall) -> Unit = {}, private val wanted: () -> Boolean) {
         @Volatile var connection: HttpsURLConnection? = null
+        @Volatile var begun = false
+            private set
         operator fun invoke() = wanted()
+
+        /** The first action of the answer is complete. Anything but these waits for the whole answer. */
+        fun offer(call: JSONObject) {
+            val function = call.getJSONObject("function")
+            val action = ToolCall(call.optString("id"), function.optString("name"), runCatching { JSONObject(function.optString("arguments")) }.getOrNull() ?: JSONObject())
+            if (begun || action.name !in EARLY || !action.complete || !wanted()) return
+            begun = true
+            early(action)
+        }
     }
 
     // Some models refuse a request that has these.
@@ -140,16 +155,19 @@ internal open class ServerChat(private val address: String, private val key: Str
     open fun send(body: JSONObject, wanted: Request): JSONObject {
         try {
             val answer = post(body, wanted)
-            // A thinking model can use up the limit before it answers.
-            if (plain || answer.optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason") != "length") return answer
+            val choice = answer.optJSONArray("choices")?.optJSONObject(0)
+            val empty = choice?.optJSONObject("message")?.let { it.isNull("tool_calls") && it.isNull("content") && it.isNull("refusal") } == true
+            // A thinking model can use up the limit before it answers, and some servers can't stream actions. What began must not run twice.
+            if (plain || wanted.begun || choice?.optString("finish_reason") != "length" && !empty) return answer
         } catch (e: Refused) { if (e.status !in listOf(400, 422) || plain) throw e }
         if (!wanted()) throw IOException()
         plain = true
         EXTRAS.keys.forEach(body::remove)
+        body.put("stream", false)
         return post(body, wanted)
     }
 
-    private fun post(body: JSONObject, wanted: Request): JSONObject {
+    internal open fun post(body: JSONObject, wanted: Request): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL("$address/chat/completions").openConnection() as HttpsURLConnection
         wanted.connection = request
@@ -174,13 +192,80 @@ internal open class ServerChat(private val address: String, private val key: Str
             request.errorStream?.use { it.readNBytes(LIMIT) }
             throw Refused(status)
         }
-        return JSONObject(String(request.inputStream.use { it.readNBytes(LIMIT) }))
+        return Capped(request.inputStream).bufferedReader().use { whole(it.lineSequence(), wanted::offer) }
+    }
+
+    /** Ends an answer that is far too long. Every piece of a stream repeats its frame, so this is more than one needs. */
+    private class Capped(input: InputStream) : FilterInputStream(input) {
+        private var left = 4 * LIMIT
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) throw IOException("Oversized answer")
+            return super.read(b, off, minOf(len, left)).also { left -= it }
+        }
     }
 
     companion object {
         private const val LIMIT = 262_144
         private const val MOST = 60
         private val EXTRAS = mapOf("max_tokens" to 1000, "reasoning_effort" to "low")
+        // They change nothing that the user can't undo at once, and Halo never asks before them.
+        private val EARLY = setOf("go_home", "open_app", "highlight")
+
+        private fun JSONObject.piece(field: String) = if (isNull(field)) "" else optString(field)
+
+        /** The finished answer from a stream of pieces, or from a server that sends it as one. [first] gets the first action as soon as the next one begins. */
+        fun whole(lines: Sequence<String>, first: (JSONObject) -> Unit = {}): JSONObject {
+            val rest = lines.iterator()
+            var line = ""
+            while (line.isBlank() && rest.hasNext()) line = rest.next()
+            if (line.trimStart().startsWith("{")) return JSONObject(line + rest.asSequence().joinToString("\n"))
+            val message = JSONObject().put("role", "assistant")
+            val calls = mutableListOf<JSONObject>()
+            val places = mutableListOf<Int>()
+            var finish = ""
+            for (next in sequenceOf(line) + rest.asSequence()) {
+                if (!next.startsWith("data:")) continue
+                val data = next.removePrefix("data:").trim()
+                if (data.isEmpty()) continue
+                if (data == "[DONE]") { finish = finish.ifEmpty { "stop" }; break }
+                // A piece that can't be read could be an action, so the rest must not run without it.
+                val chunk = try { JSONObject(data) } catch (_: JSONException) { throw IOException("Unreadable answer") }
+                if (!chunk.isNull("error")) throw IOException("No full answer")
+                val choice = chunk.optJSONArray("choices")?.optJSONObject(0) ?: continue
+                finish = choice.piece("finish_reason").ifEmpty { finish }
+                val delta = choice.optJSONObject("delta") ?: continue
+                for (field in listOf("content", "refusal", "reasoning_content"))
+                    delta.piece(field).let { if (it.isNotEmpty()) message.put(field, message.optString(field) + it) }
+                val pieces = delta.optJSONArray("tool_calls") ?: continue
+                for (i in 0 until pieces.length()) {
+                    val piece = pieces.getJSONObject(i)
+                    val function = piece.optJSONObject("function") ?: JSONObject()
+                    val id = piece.piece("id")
+                    val place = piece.optInt("index", places.lastOrNull() ?: 0)
+                    // Some servers number every action 0, and only the ID tells them apart.
+                    val at = places.lastIndexOf(place).takeIf { it >= 0 && (id.isEmpty() || calls[it].piece("id").let { had -> had.isEmpty() || had == id }) }
+                    if (at == null) {
+                        if (calls.size == 1) first(calls[0])
+                        // Everything else in it stays, because some servers want their own fields back.
+                        piece.remove("index")
+                        if (piece.isNull("type")) piece.put("type", "function")
+                        calls.add(piece.put("function", function.put("name", function.piece("name")).put("arguments", function.piece("arguments"))))
+                        places.add(place)
+                        continue
+                    }
+                    // The first one can already be running.
+                    if (at == 0 && calls.size > 1 && function.piece("arguments").isNotEmpty()) throw IOException("Unreadable answer")
+                    val had = calls[at].getJSONObject("function")
+                    had.put("arguments", had.getString("arguments") + function.piece("arguments"))
+                    if (had.getString("name").isEmpty()) had.put("name", function.piece("name"))
+                    for (key in piece.keys()) if (key !in setOf("index", "type", "function") && !piece.isNull(key)) calls[at].put(key, piece.get(key))
+                }
+            }
+            // Half an answer must not run.
+            if (finish.isEmpty()) throw IOException("The answer ended early")
+            if (calls.isNotEmpty()) message.put("tool_calls", JSONArray(calls))
+            return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", message).put("finish_reason", finish)))
+        }
 
         const val PROMPT = """You are Halo, a voice assistant that controls the user's Android phone. The user is not looking at the screen, and hears only what you say with reply. Each turn has their request and a picture of the screen. Points are pixels in that picture.
 
