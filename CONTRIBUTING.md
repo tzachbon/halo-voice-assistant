@@ -30,9 +30,9 @@ If you changed a session, a screen, the overlay or the glow, also run the device
 
 ```sh
 # Set ANDROID_SERIAL first
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
 # All of them
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
 ```
 
 The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServerTest` needs a real voice server. `FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
@@ -45,6 +45,8 @@ The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServe
 |---|---|
 | `android/app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
 | `android/kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `android/app/` |
+| `android/kernel/link/` | What the phone and the watch app share: their messages, and the call with ChatGPT's voice |
+| `android/wear/` | The watch app. It has the same app ID as Halo on the phone, so never install it on a phone |
 | `docs/` | The website (`index.html`) and developer notes |
 
 In `android/kernel/service/src/inc/fun/joyride/skydive/`:

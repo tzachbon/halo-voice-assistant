@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name" translatable="false">Halo</string>
+    <string name="connecting">Connecting</string>
+    <string name="listening">Listening</string>
+    <string name="speaking">Speaking</string>
+    <string name="working">Working</string>
+    <string name="muted">Microphone off</string>
+    <string name="talk">Talk</string>
+    <string name="stop">Stop</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="over">Hold the button or tap Talk.</string>
+    <string name="needs_microphone">Halo needs the microphone to hear you.</string>
+    <string name="no_phone">Can\'t reach your phone. Is Halo there, with \"Halo on your watch\" turned on under Settings?</string>
+    <string name="lost">The connection to your phone broke.</string>
+    <string name="no_voice">The voice didn\'t connect. Try again, or turn on Wi-Fi on the watch.</string>
+    <string name="use_button">Use the button</string>
+    <string name="use_button_help">Choose Halo as the digital assistant app. Then holding the button opens it.</string>
+    <string name="no_pin">Set a PIN or pattern on the watch, so Halo can also call, text and use what it knows about you.</string>
+    <string name="active">Halo is listening</string>
+</resources>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="connecting">מתחבר</string>
+    <string name="listening">מקשיב</string>
+    <string name="speaking">מדבר</string>
+    <string name="working">עובד על זה</string>
+    <string name="muted">המיקרופון כבוי</string>
+    <string name="talk">לדבר</string>
+    <string name="stop">לעצור</string>
+    <string name="mute">השתקה</string>
+    <string name="unmute">ביטול השתקה</string>
+    <string name="over">לחיצה ארוכה על הכפתור, או על ״לדבר״.</string>
+    <string name="needs_microphone">כדי לשמוע אותך צריך גישה למיקרופון.</string>
+    <string name="no_phone">אין חיבור לטלפון. האם Halo מותקן שם, ו־\"Halo on your watch\" מופעל בהגדרות?</string>
+    <string name="lost">החיבור לטלפון נותק.</string>
+    <string name="no_voice">הקול לא התחבר. אפשר לנסות שוב, או להפעיל Wi-Fi בשעון.</string>
+    <string name="use_button">שימוש בכפתור</string>
+    <string name="use_button_help">צריך לבחור ב־Halo כאפליקציית העוזר הדיגיטלי. אז לחיצה ארוכה על הכפתור פותחת אותו.</string>
+    <string name="no_pin">כדאי להגדיר קוד או קו ביטול נעילה בשעון, כדי שאפשר יהיה גם להתקשר, לשלוח הודעות ולהשתמש במה שנשמר עליך.</string>
+    <string name="active">Halo מקשיב</string>
+</resources>
