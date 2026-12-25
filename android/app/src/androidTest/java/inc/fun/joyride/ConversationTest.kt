@@ -732,6 +732,28 @@ class ConversationTest {
         assertEquals(listOf("Send"), pressed.toList())
     }
 
+    /** A back button that is drawn as a letter or a sign stands above the name. */
+    @Test fun anArrowIsNotTheNameOfTheChat() {
+        page()
+        driver.runOnMainSync {
+            page.setPadding(40, 100, 200, 0)
+            for ((i, text) in listOf("\u2039", "\u2190", "Dana").withIndex()) page.addView(android.widget.TextView(page.context).apply { this.text = text; textSize = 10f }, i)
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("a question about Dana") { said.any { "Dana: Ten minutes late. Should I send it?" in it } }
+        assertTrue("$said", said.none { "\u2039" in it || "\u2190" in it })
+        say("no")
+        hears("Cancelled.")
+    }
+
+    /** Android also knows currencies that nobody uses any more. The Java on a computer doesn't, so this needs a device. */
+    @Test fun oldCurrenciesAreWords() {
+        for (text in listOf("brb", "plz", "Bad", "MVP")) assertFalse(text, Critical.money(text))
+        for (text in listOf("usd", "Php 500", "50 ils", "EUR", "5 chf")) assertTrue(text, Critical.money(text))
+    }
+
     @Test fun aNoOrAnotherTextSendsNothing() {
         page()
         next(tap("Send"))
