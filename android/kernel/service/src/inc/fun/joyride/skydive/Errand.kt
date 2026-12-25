@@ -55,7 +55,7 @@ internal class Errand {
 
     // Whether nothing was done since then but a command such as "go home".
     private var aside = false
-    /** Whether some of it was asked for, or agreed to, on a locked phone. */
+    /** Whether some of it was asked for, or agreed to, on a locked phone. Then all of it stays without the screen, until the user asks for something new. */
     var locked = false
         private set
     fun lock() { locked = true }
@@ -64,7 +64,7 @@ internal class Errand {
     fun begin(words: String, more: Boolean, command: Boolean = false, locked: Boolean = false) {
         aside = more && command
         if (!more) clear()
-        this.locked = locked
+        if (locked) lock()
         this.words = if (words.length <= GOAL + NEWEST) words else words.take(GOAL) + "\n(Some of what was said in between is left out here.)\n" + words.takeLast(NEWEST).substringAfter('\n')
         // What was interrupted was not seen to work.
         if (acted) lost()
@@ -78,6 +78,7 @@ internal class Errand {
 
     private fun clear() {
         task++
+        locked = false
         words = ""
         contact = ""
         proven = false

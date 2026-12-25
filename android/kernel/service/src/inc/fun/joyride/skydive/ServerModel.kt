@@ -148,8 +148,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private fun mark(what: String) = Diary.note(what)
 
-    // Whether the phone had no screen when the user began to say what Halo works on. That request never touches it, also when they unlock the phone
-    // and say something else meanwhile.
+    // Whether what Halo works on is from a locked phone. That never touches the screen, also when the user unlocks it and says something else meanwhile.
     private var born = false
     private val screenless get() = owner.away || born
 
@@ -252,13 +251,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("approved by touch")
         // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
         if (!question.presses || !spoke) tapped()
-        arm(question)
-        born = owner.away || born && errand.goes
+        arm(question, owner.away)
         turn { go(question) }
     }
 
     /** From the yes on, "no, wait" can take it back. The turn starts a moment later, and those words can come before it. */
-    private fun arm(question: Question) { owner.agreeing = question }
+    private fun arm(question: Question, locked: Boolean) {
+        owner.agreeing = question
+        if (locked) errand.lock()
+    }
 
     private suspend fun go(question: Question) {
         // Taken back before it began.
@@ -420,8 +421,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         val closing = Consent.closes(said)
-        // Something unfinished from a locked phone stays without the screen, whatever the user adds to it.
-        born = owner.bornAway || born && errand.goes
+        val locked = owner.bornAway
         val parts = Consent.parts(said) && sure(said)
         // "Thanks" while Halo is about to press takes nothing back.
         val lets = sure(said) && if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
@@ -441,7 +441,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val cancelled = halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))
         val refused = question?.refused(said) == true
         val agreed = question?.takeIf { !refused && sure(said) && it.agreed(said) }
-        if (agreed != null) arm(agreed)
+        if (agreed != null) arm(agreed, locked)
         owner.rested()
         // Such as a no to what Halo asked, or a goodbye. "No, use the second address" only wants it in another way.
         if (dropped || closing || refused && !question.own || cancelled && !aside) errand.close()
@@ -484,8 +484,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The voice model can leave something out, or hand the request over before the end of the sentence.
                 val whole = if (said.isEmpty() || said in text) text else "$text\n(In the user's own words: $said)"
                 if (errand.goes) work("$whole\n\n(This task is not finished: ${errand.words}\nWhat the user says now adds to it, corrects it or answers you, so go on from where you are. " +
-                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(said) != null, own = said)
-                else work(whole, first, own = said)
+                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(said) != null, own = said, locked = locked)
+                else work(whole, first, own = said, locked = locked)
             }
         }
     }
@@ -540,9 +540,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** [words] is what the user asked for, when [request] says more. With [more], it goes on with the last task, and [command] is something like "go home" in the middle of it. [own] is what the user said. */
-    private suspend fun work(request: String, first: Deferred<Picture?>?, words: String = request, more: Boolean = false, command: Boolean = false, own: String = "") {
-        errand.begin(words, more, command)
+    /** [words] is what the user asked for, when [request] says more. With [more], it goes on with the last task, and [command] is something like "go home" in the middle of it. [own] is what the user said. [locked]: they said it to a locked phone. */
+    private suspend fun work(request: String, first: Deferred<Picture?>?, words: String = request, more: Boolean = false, command: Boolean = false, own: String = "", locked: Boolean = false) {
+        errand.begin(words, more, command, locked)
+        born = errand.locked
         errand.said(own)
         val mine = errand.task
         val root = errand.words
@@ -642,7 +643,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (how != Card.Answer.LATE) paused = false
             if (how == Card.Answer.YES) {
                 tapped()
-                turn { work("The user wants you to keep going with this task: $root", null, root, more = true) }
+                turn { work("The user wants you to keep going with this task: $root", null, root, more = true, locked = born) }
             } else if (how == Card.Answer.NO) {
                 errand.close()
                 rested()
