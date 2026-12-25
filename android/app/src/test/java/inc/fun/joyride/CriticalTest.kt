@@ -92,12 +92,13 @@ class CriticalTest {
             "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Rent is due tomorrow", "Rent prices rise again in the city", "Block Blast!", "לסגור", "לסיים", "Accept", "End", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy, and a page can repeat any word.
-        for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ")) {
+        for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ", "week ")) {
             val long = "book " + text.repeat(5_000)
             val began = System.nanoTime()
             Critical.of(long)
             Critical.of(listOf("Dana", long.drop(5)))
             Critical.of(listOf(long.drop(5)))
+            Critical.of(listOf("Dana", text.repeat(20_000) + "5"))
             Critical.slides(long.drop(5))
             val took = (System.nanoTime() - began) / 1_000_000
             assertTrue("$text took $took ms", took < 2_000)

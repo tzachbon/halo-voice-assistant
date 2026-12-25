@@ -145,8 +145,11 @@ internal object Critical {
         // "Are you sure? Delete" and "Haircut with Dana, Tap to book, 14:30" say it in one of their parts.
         if (parts.size > 1 && of(parts)) return true
         // A price or a number beside the name doesn't make it a row.
-        fun amount(text: String) = pieces.findAll(text.replace(country, "")).map { it.value }.filter { it[0].isLetter() }.toList()
-            .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || text.any(Char::isDigit) && it.lowercase() in period || currency(it) && (text.any(Char::isDigit) || it in codes) }
+        fun amount(text: String): Boolean {
+            val number = text.any(Char::isDigit)
+            return pieces.findAll(text.replace(country, "")).map { it.value }.filter { it[0].isLetter() }.toList()
+                .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || number && it.lowercase() in period || currency(it) && (number || it in codes) }
+        }
         val named = texts.filterNot(::amount)
         // "$4.99" alone buys it in many stores.
         if (texts.size == 1 && price(texts[0])) return true
