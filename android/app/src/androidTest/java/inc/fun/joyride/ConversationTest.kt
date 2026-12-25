@@ -1489,6 +1489,22 @@ class ConversationTest {
         hears("Cancelled.")
     }
 
+    /** "online" stands below a name that is only an emoji. A voice can't say that name, so a spoken yes doesn't count. */
+    @Test fun aNameThatIsAnEmojiNeedsATap() {
+        page()
+        driver.runOnMainSync {
+            page.setPadding(40, 100, 200, 0)
+            for ((i, text) in listOf("\u2190", "\u2764\ufe0f", "online").withIndex()) page.addView(android.widget.TextView(page.context).apply { this.text = text; textSize = 10f }, i)
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        hears(Phrases.needsTap.english)
+        assertTrue("$said", said.any { "\u2764\ufe0f online: Ten minutes late. Should I send it?" in it })
+        assertFalse(SkydiveForeground.active!!.asking)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** Android also knows currencies that nobody uses any more. The Java on a computer doesn't, so this needs a device. */
     @Test fun oldCurrenciesAreWords() {
         for (text in listOf("brb", "plz", "Bad", "MVP")) assertFalse(text, Critical.money(text))

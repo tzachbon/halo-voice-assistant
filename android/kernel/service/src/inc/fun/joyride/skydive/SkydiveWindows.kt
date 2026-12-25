@@ -166,7 +166,7 @@ class SkydiveWindows : AccessibilityService() {
     private fun chat(id: Int, height: Int, end: Long): Chat? {
         val fields = mutableListOf<Pair<String?, String>>()
         var heading: Pair<Int, String>? = null
-        // An emoji can be a name, and so could an arrow such as "←". It counts only when nothing in words stands there.
+        // An emoji can be the whole name, and what stands below it then only says "online".
         var sign: Pair<Int, String>? = null
         val all = walk(windows.firstOrNull { it.id == id }?.root, end, strict = true) { node ->
             node.isVisibleToUser.also { seen ->
@@ -174,7 +174,7 @@ class SkydiveWindows : AccessibilityService() {
                 // The address of a browser says where this goes, and nobody wrote it.
                 val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
                 if (seen && node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
-                // An arrow drawn as a letter, such as "‹", is no title.
+                // A back button drawn as a letter or a sign, such as "‹" or "←", is no title.
                 else if (seen && LiveTurns.titles(text)) {
                     // A pinned message or someone in a group stands below the title.
                     val top = Rect().also(node::getBoundsInScreen).top
@@ -183,7 +183,9 @@ class SkydiveWindows : AccessibilityService() {
                 }
             }
         }
-        return if (all) Chat(id, fields.map { it.second.trim() }.filter(String::isNotEmpty).joinToString("\n"), (heading ?: sign)?.second, fields) else null
+        // With the emoji in it, the question needs a tap, because nobody hears which of the two is the name.
+        val name = listOfNotNull(sign?.takeIf { it.first <= (heading?.first ?: Int.MAX_VALUE) }, heading).joinToString(" ") { it.second }.ifEmpty { null }
+        return if (all) Chat(id, fields.map { it.second.trim() }.filter(String::isNotEmpty).joinToString("\n"), name, fields) else null
     }
 
     /** What stands on the screen just before a touch. [buttons] are what is under its points, and [chat] is there when one of them sends, or the model says so. */

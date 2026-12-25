@@ -27,7 +27,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Fixed: Halo dropped a text that you had said yes to when ChatGPT's voice added words to “Texting Dana”. It now goes out, and you still have 2.5 seconds to cancel after its last word.
 - Changed: a spoken yes to a message counts from “Should I send it?” on, once Halo has read who gets what. You don't have to wait for the end of that question. Before, Halo took an early yes for something new and asked again. A yes that you begin during the last words of the message can count too. If a yes comes earlier than that, or once more after Halo asked for a tap, the card stays and a tap on it counts.
 - Safer: with ChatGPT's voice, a “no, wait” now counts from the moment you begin to say it. ChatGPT reports up to about 2.4 seconds late that you talk, so a text, call or press could go out before that. Halo now waits up to 3 seconds when its microphone hears a voice. So Halo presses Send about 3 seconds after a spoken yes. After a tap it presses right away, unless the microphone just heard something. A noise can delay it for up to 10 seconds. Over music, or right after another sound during that wait, a “no” counts only once ChatGPT reports it.
-- Safer: a “no, wait” in the very moment after you tap Send or Call on the card stops that too.
+- Safer: with ChatGPT's voice, a “no, wait” in the very moment after you tap Send or Call on the card stops that too.
 - Safer: when Halo asks to press Send and finds no name on the page, it says so. Before, it left that out.
 - Safer: a message without words, such as “?”, needs a tap, because a voice can leave it out.
 - Safer: Halo checks the exact places where the fingers of a zoom land, and looks at the window once more right before it presses Send.
