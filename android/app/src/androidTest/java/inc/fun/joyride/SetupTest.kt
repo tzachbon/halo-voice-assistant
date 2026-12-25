@@ -308,6 +308,36 @@ class SetupTest {
         }
     } }
 
+    /** The page of the voice on the phone, without its files. Nothing is downloaded. */
+    @Test fun theVoiceOnThePhoneNeedsItsFiles() = withSetup(true, true, true) { withoutProviders {
+        assumeTrue(PhoneVoice(context).state().first == PhoneVoice.State.MISSING)
+        Look(context).voice = Provider.PHONE
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun row(text: String) = scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+            }
+            scenario.awaitText("Settings")
+            row("Settings")
+            scenario.awaitText(context.getString(R.string.providers))
+            row(context.getString(R.string.providers))
+            scenario.awaitText(context.getString(R.string.providers_who))
+            // Nothing here may say that a speech provider or ChatGPT gets the sound.
+            scenario.awaitText(context.getString(R.string.sharing_brain_only) + "\n\n" + context.getString(R.string.own_voice_note))
+            picture("providers-own-voice")
+            scenario.onActivity { a ->
+                a.controls().filterIsInstance<TextView>().first { it.text.toString() == context.getString(R.string.own_voice_title) }.let { ((it.parent as View).parent as View).performClick() }
+            }
+            scenario.awaitText(context.getString(R.string.own_voice_notice))
+            picture("own-voice")
+            scenario.onActivity { a ->
+                assertTrue(a.button(context.getString(R.string.own_voice_download)).isShown)
+                assertTrue(a.controls().filterIsInstance<Button>().none { it.text == context.getString(R.string.own_voice_remove) })
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+            }
+            scenario.awaitText(context.getString(R.string.providers_who))
+        }
+    } }
+
     /** They picked their own server, signed in for the voice and closed Halo before the server was set up. */
     @Test fun aSetupThatWasLeftHalfwayAsksAgain() = withSetup(true, true) { withoutProviders {
         setup.edit().remove("providers").commit()
