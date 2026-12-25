@@ -8,9 +8,11 @@ import inc.`fun`.joyride.Consent
  * [act] runs after a yes, and always reports whether the screen shows what comes next. A server's model then learns [after].
  */
 internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val yes: (String) -> Boolean = { false },
+    /** Whether it presses a button in an app. That waits until the user has finished talking. */
+    val presses: Boolean = false,
     val act: (done: (Boolean) -> Unit) -> Unit) {
-    fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names)
-    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall)
+    fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
+    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }
 
 /** Holds one question. It counts only for the very next thing the user says, and only when all of it was read aloud. */

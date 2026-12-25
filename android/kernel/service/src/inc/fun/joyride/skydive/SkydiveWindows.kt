@@ -136,6 +136,9 @@ class SkydiveWindows : AccessibilityService() {
         return SystemClock.uptimeMillis() <= end
     }
 
+    // In Chrome and most others, Samsung Internet and Firefox.
+    private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
+
     /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
     internal data class Chat(val window: Int, val typed: String, val heading: String?, /** How many fields that is. */ val fields: Int = 1)
 
@@ -147,7 +150,7 @@ class SkydiveWindows : AccessibilityService() {
             node.isVisibleToUser.also { seen ->
                 val text = node.text?.toString()?.trim().orEmpty()
                 // The address of a browser says where this goes, and nobody wrote it.
-                val address = node.viewIdResourceName?.substringAfterLast('/').orEmpty().let { "url" in it || "location_bar" in it }
+                val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
                 if (seen && node.isEditable && !address) { if (!node.isPassword && !node.isShowingHintText && text.isNotEmpty()) typed.add(text) }
                 else if (seen && text.isNotEmpty()) {
                     // A pinned message or someone in a group stands below the title.
@@ -169,7 +172,7 @@ class SkydiveWindows : AccessibilityService() {
         if (later && texts.any { it.cut }) return Glance(texts, listOf(unread), null)
         // The buttons come last, because they decide, and reading a long page takes seconds.
         val buttons = points.map { (x, y) -> button(x, y) }
-        val window = buttons.firstOrNull { it != null && it.known && (flagged || Critical.writes(it.label)) }?.window ?: return Glance(texts, buttons, null)
+        val window = buttons.firstOrNull { it != null && it.known && (flagged || Critical.writes(it.label) || !it.shown && Critical.of(it.label)) }?.window ?: return Glance(texts, buttons, null)
         val chat = chat(window, height, SystemClock.uptimeMillis() + READ_MS)
         return Glance(texts, points.map { (x, y) -> button(x, y) }, chat)
     }
@@ -195,6 +198,10 @@ class SkydiveWindows : AccessibilityService() {
             Texts(window.id, Rect().also(window::getBoundsInScreen), found, cut = !all)
         }
     }
+
+    /** The window that a touch at this point goes to now, whatever is in it. */
+    internal fun window(x: Int, y: Int) = Rect().let { at -> windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
+        .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) }?.id }
 
     /** The button that a touch at this point would press. */
     internal fun button(x: Int, y: Int, end: Long = SystemClock.uptimeMillis() + READ_MS): Button? {
@@ -231,40 +238,47 @@ class SkydiveWindows : AccessibilityService() {
             }
         }
         if (SystemClock.uptimeMillis() > end) return unknown
-        // A bar with Pay can lie over a list. Android doesn't say which of the two gets the touch, so the critical one counts.
+        // A bar with Pay can lie over a list. Android doesn't say which of the two gets the touch, so the critical one counts, and never Send before Delete.
         val around = generateSequence(found) { it.inside }.toSet()
-        for (other in pressable) if (other !in around) {
-            val texts = label(other.node, end) ?: return unknown
-            if (!Critical.users(texts, app)) continue
-            other.node.getBoundsInScreen(at)
-            return Button(texts.joinToString(" "), at, window.id, texts = texts, app = app)
+        val critical = mutableListOf<Button>()
+        var beside = false
+        for (other in listOfNotNull(found) + pressable.filter { it !in around }) {
+            // What someone typed is no name: "Call me when you're home".
+            if (other.node.isEditable) continue
+            val (texts, shown) = label(other.node, end) ?: return unknown
+            // "Reply" sends too when something is written.
+            if (!Critical.users(texts, app) && !Critical.writes(texts.joinToString(" "))) continue
+            critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))
+            if (other !== found) beside = true
         }
+        if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical[0]).copy(sole = false)
         val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
-        val texts = label(button, end) ?: return unknown
-        return Button(texts.joinToString(" "), at, window.id, texts = texts, app = app)
+        val (texts, shown) = label(button, end) ?: return unknown
+        return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app)
     }
 
-    /** Null when the app did not say it in time. */
-    private fun label(node: AccessibilityNodeInfo, end: Long): List<String>? {
+    /** The texts of a button, and whether the user can see or hear them. Null when the app did not say it in time. */
+    private fun label(node: AccessibilityNodeInfo, end: Long): Pair<List<String>, Boolean>? {
         fun own(it: AccessibilityNodeInfo) = it.contentDescription?.toString()?.trim().orEmpty().ifEmpty { it.text?.toString()?.trim().orEmpty() }
-        own(node).let { if (it.isNotEmpty()) return listOf(it) }
+        own(node).let { if (it.isNotEmpty()) return listOf(it) to true }
         val words = mutableListOf<String>()
         val open = ArrayDeque(listOf(node))
         var left = 16
         while (open.isNotEmpty() && left-- > 0) {
             val next = open.removeFirst()
-            own(next).let { if (it.isNotEmpty()) words.add(it) }
+            // A box with a field in it isn't called what someone typed there.
+            if (!next.isEditable) own(next).let { if (it.isNotEmpty()) words.add(it) }
             for (i in 0 until next.childCount) {
                 next.getChild(i)?.let(open::add)
                 if (SystemClock.uptimeMillis() > end) return null
             }
         }
         // A picture without words often still has a name in the app, such as "send" or "btnSend".
-        return words.ifEmpty { listOf(node.viewIdResourceName?.substringAfterLast('/').orEmpty()
+        return if (words.isNotEmpty()) words to true else listOf(node.viewIdResourceName?.substringAfterLast('/').orEmpty()
             .replace(Regex("([a-z])([A-Z])"), "$1 $2").split('_', ' ').filterNot { it.lowercase() in setOf("btn", "button", "ib", "iv", "icon", "image", "fab", "action") }
-            .joinToString(" ")) }
+            .joinToString(" ")) to false
     }
 
     fun target(): Target? {

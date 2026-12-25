@@ -10,9 +10,9 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.MainActivity
+import inc.`fun`.joyride.Page
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,7 +22,7 @@ import kotlin.math.abs
 
 class OverlayTest {
     @Test fun connectionBubblePrecedesTheFirstTargetAndChangesInPlace() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             val driver = InstrumentationRegistry.getInstrumentation()
             val shown = CountDownLatch(1)
             lateinit var pointer: SkydivePointer
@@ -38,7 +38,7 @@ class OverlayTest {
                 activity.addContentView(pointer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
             assertTrue(shown.await(3, TimeUnit.SECONDS))
-            // The dots never stop, so ActivityScenario's wait for a quiet screen would never end.
+            // The dots never stop, so nothing here waits for a quiet screen.
             val frames = mutableListOf<Bitmap>()
             val positions = mutableSetOf<List<Float>>()
             repeat(8) {
@@ -120,7 +120,7 @@ class OverlayTest {
     }
 
     @Test fun voiceGreetingWaitsForJoyAndFadesOnTheFirstMove() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             val driver = InstrumentationRegistry.getInstrumentation()
             val parked = CountDownLatch(1)
             val hidden = CountDownLatch(1)
@@ -139,7 +139,7 @@ class OverlayTest {
                 pointer.targetChanged(true)
             }
             assertTrue(parked.await(3, TimeUnit.SECONDS))
-            // Joy keeps animating, so don't wait for ActivityScenario's idle check.
+            // Joy keeps animating, so nothing here waits for a quiet screen.
             driver.runOnMainSync {
                 val cursor = pointer.getChildAt(0)
                 val text = greeting.getChildAt(0) as TextView
@@ -186,7 +186,7 @@ class OverlayTest {
     }
 
     private fun cursorFlips() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             scenario.onActivity { activity ->
                 val size = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
                 for (x in listOf(10f, 790f)) for (y in listOf(10f, 790f)) {
@@ -210,7 +210,7 @@ class OverlayTest {
     }
 
     @Test fun cursorGlidesThroughAnImmediateTapAndOnlyShowsOnEligibleWindows() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             val driver = InstrumentationRegistry.getInstrumentation()
             val laidOut = CountDownLatch(1)
             val arrived = CountDownLatch(1)
@@ -251,12 +251,14 @@ class OverlayTest {
                 assertEquals(1f, cursor.alpha, 0f)
                 assertEquals(x, cursor.x + cursor.pivotX, .001f)
                 assertEquals(y, cursor.y + cursor.pivotY, .001f)
+                // Closing the page waits for a quiet screen, and the dots never stop.
+                (pointer.parent as android.view.ViewGroup).removeView(pointer)
             }
         }
     }
 
     @Test fun inkUsesTheEntireCapturedFrameIncludingSystemBars() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             scenario.onActivity { activity ->
                 val bounds = activity.windowManager.maximumWindowMetrics.bounds
                 val w = bounds.width()
@@ -281,7 +283,7 @@ class OverlayTest {
     }
 
     @Test fun announcementWrapsUpdatesAndClears() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             val laidOut = CountDownLatch(1)
             lateinit var banner: SkydiveAnnouncement
             scenario.onActivity { activity ->
