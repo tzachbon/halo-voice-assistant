@@ -15,7 +15,9 @@ import java.util.concurrent.RejectedExecutionException
  * The watch that a session came from. It holds the call with GPT-Live itself, and shows what Halo says and asks. Only text goes over this
  * connection. Everything but reading and writing runs on the main thread.
  */
-internal class Wrist(private val from: InputStream, private val to: OutputStream) : CallLine {
+internal class Wrist(private val from: InputStream, private val to: OutputStream,
+    /** Whether the user still wants a watch to start Halo. */
+    val allowed: () -> Boolean = { true }) : CallLine {
     /** What the session does with what comes from the watch. */
     interface Host {
         /** A tap on Halo's question. */

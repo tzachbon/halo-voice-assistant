@@ -44,9 +44,9 @@ class WristService : WearableListenerService() {
         try {
             val from = Tasks.await(client.getInputStream(channel), OPEN_S, TimeUnit.SECONDS)
             val to = Tasks.await(client.getOutputStream(channel), OPEN_S, TimeUnit.SECONDS)
-            val wrist = Wrist(from, to)
-            if (!wrist.greet()) return
             val app = applicationContext
+            val wrist = Wrist(from, to) { on(app) }
+            if (!wrist.greet()) return
             Handler(Looper.getMainLooper()).post {
                 // The user can have turned it off meanwhile.
                 if (on(app)) SkydiveForeground.start(app, wrist) else wrist.refuse("")
