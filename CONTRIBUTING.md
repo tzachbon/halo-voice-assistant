@@ -75,8 +75,8 @@ Contributions are under the [MIT License](LICENSE).
 
 ## Release (maintainer)
 
-1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
+1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. Give the watch app in `android/wear/build.gradle.kts` the same `versionName`, and its own `versionCode` plus one. `ReleaseTest` says which notes are missing.
 2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./android/scripts/release.sh`. It tests, signs and verifies.
-3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `android/app/build/outputs/apk/release/`.
+3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk`, `halo-watch-<version>.wear.zip` and their `.sha256` files from `android/app/build/outputs/apk/release/`. Never attach the watch app as an APK, because Obtainium could then install it on a phone in place of Halo.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.
