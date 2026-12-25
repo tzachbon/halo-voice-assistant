@@ -222,7 +222,8 @@ class SkydiveWindows : AccessibilityService() {
     }
 
     /**
-     * The exact text of the focused window with the addresses of its links, from top to bottom. [shot] is that window alone. It leaves out
+     * The exact text of the focused window with the addresses of its links, in Android's own reading order: what belongs together in a grid
+     * stays together, and a Hebrew row begins on the right. [shot] is that window alone. It leaves out
      * text on one plain colour, because nobody sees that, and says which text only describes something. ponytail: text that is hidden over a
      * picture still comes along. Compare it with the text in the picture when that matters.
      * It can take [READ_MS], so it does not belong on the main thread. Never logged.
@@ -245,14 +246,14 @@ class SkydiveWindows : AccessibilityService() {
         val parts = mutableListOf<Part>()
         val open = ArrayDeque(listOfNotNull(window.root?.let { Part(it, null) }))
         while (open.isNotEmpty() && parts.size < NODES && SystemClock.uptimeMillis() < end) {
-            val part = open.removeFirst()
+            val part = open.removeLast()
             if (!part.node.isVisibleToUser) continue
             parts.add(part)
             if (part.secret) part.around.forEach { it.secret = true }
-            else for (i in 0 until part.node.childCount) part.node.getChild(i)?.let { open.add(Part(it, part)) }
+            else for (i in part.node.childCount - 1 downTo 0) part.node.getChild(i)?.let { open.add(Part(it, part)) }
         }
         val used = mutableSetOf<Part>()
-        class Shown(val part: Part, val spot: Rect, val words: String, val drawn: Boolean, val link: String)
+        class Shown(val part: Part, val words: String, val drawn: Boolean, val link: String)
         val lines = parts.filterNot { it.secret || it.node.isShowingHintText }.mapNotNull { part ->
             val spot = Rect().also(part.node::getBoundsInScreen)
             val own = part.node.text?.takeIf(CharSequence::isNotBlank)?.let(::linked)?.trim()
@@ -260,11 +261,11 @@ class SkydiveWindows : AccessibilityService() {
             if (text.isEmpty() || !shows(spot)) return@mapNotNull null
             // A link can have its words in another node.
             val link = part.around.firstOrNull { it.address != null }?.takeIf(used::add)?.address?.takeIf { it !in text }
-            Shown(part, spot, text, own != null, if (link == null) "" else " <$link>")
+            Shown(part, text, own != null, if (link == null) "" else " <$link>")
         }
         // A row often repeats the words inside it as its name. The same words beside it belong to something else.
         fun Shown.repeats(other: Shown) = this !== other && words == other.words && other.part in part.around
-        val all = lines.filter { one -> one.link.isNotEmpty() || lines.none(one::repeats) }.sortedWith(compareBy({ it.spot.top }, { it.spot.left }))
+        val all = lines.filter { one -> one.link.isNotEmpty() || lines.none(one::repeats) }
             // A page could also hide a text for the model in letters that nobody sees, in its words or in an address.
             .joinToString("\n") { one -> (if (one.drawn || lines.any { it.drawn && it.repeats(one) }) one.words else "(described as: ${one.words})") + one.link }.replace(ToolCall.tags, "")
         return if (all.length <= LONGEST && open.isEmpty()) all else all.take(LONGEST) + "\n(There is more on this page than Halo could read.)"

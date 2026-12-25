@@ -772,6 +772,41 @@ class ConversationTest {
         assertFalse(File(context.getExternalFilesDir(null), "halo-log.txt").readText().contains("example.com"))
     }
 
+    private fun reads(ready: () -> Boolean = { true }) {
+        SystemClock.sleep(800)
+        waitFor("the page to be ready", ready)
+        next("read_screen" to "{}")
+        next("done" to "{}")
+        say("what is on this page")
+        waitFor("the last picture") { asked.size == 2 }
+    }
+
+    /** Each address of a grid belongs to the name above it, and a Hebrew row begins on the right. */
+    @Test fun whatBelongsTogetherIsReadTogether() {
+        page()
+        fun text(words: String) = android.widget.TextView(page.context).apply { text = words; setPadding(20, 0, 20, 0) }
+        driver.runOnMainSync {
+            page.addView(LinearLayout(page.context).apply {
+                for (name in listOf("Soup", "Cake")) addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(text(name)); addView(text("$name for four")) })
+            }, 0)
+            page.addView(LinearLayout(page.context).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL; addView(text("\u05de\u05e8\u05e7")); addView(text("\u05e2\u05d5\u05d2\u05d4")) }, 1)
+        }
+        reads()
+        assertTrue(results, "Soup\nSoup for four\nCake\nCake for four\n\u05de\u05e8\u05e7\n\u05e2\u05d5\u05d2\u05d4\n" in results)
+    }
+
+    /** A web page says where a link goes in its own way. */
+    @Test fun theLinksOfAWebPageAreRead() {
+        page()
+        driver.runOnMainSync {
+            page.addView(android.webkit.WebView(page.context).apply {
+                loadDataWithBaseURL("https://example.com/", "<p>Bake it at noon</p><a href='/recipes?id=Il1O0'>Plum cake</a>", "text/html", "utf-8", null)
+            }, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 400))
+        }
+        reads { SkydiveWindows.instance!!.texts().any { it.any { text -> "Plum cake" in text } } }
+        assertTrue(results, "Bake it at noon" in results && "Plum cake <https://example.com/recipes?id=Il1O0>" in results)
+    }
+
     /** Android hides such a page from pictures, so its text is not read either. */
     @Test fun aProtectedPageIsNotRead() {
         page()
