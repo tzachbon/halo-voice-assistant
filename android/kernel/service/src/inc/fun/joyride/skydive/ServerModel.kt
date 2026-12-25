@@ -514,7 +514,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun partly(seen: Picture, now: List<Texts>) = (seen.texts + now).any { it.cut }
 
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
-    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)) } }
+    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("cut", seen.texts.any { it.cut }) } }
 
     // The row where only a number had changed when the last tap was skipped.
     private var counting: String? = null

@@ -74,7 +74,7 @@ internal object Critical {
     private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
-        "order" to "history details status number summary id tracking of by total updates",
+        "order" to "history details status number summary id tracking of by total updates update shipped delivered confirmed confirmation received placed",
         "book" to "club clubs store shop review reviews of title series cover list lists",
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
         "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
@@ -93,12 +93,14 @@ internal object Critical {
     // These are also "the time", "which" and "the device", so they only count at the start.
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
-    private val phrases = ("check out now|check out with|go to checkout|proceed to checkout|tap to pay|continue to pay|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
+    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
         "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
+    private val touching = words("tap click press הקש הקישי לחץ לחצי")
+    private val fillers = words("here to כאן כדי")
     private val ways = words("to the right left up down כדי ימינה שמאלה למעלה למטה")
     /** A slider that does something critical. Halo never moves one, because the slide itself is the user's yes. */
     fun slides(label: String) = Names.words(label).let { it.firstOrNull() in sliding && (of(label) || it.any { word -> word in setOf("accept", "approve", "לאישור", "לאשר") }) }
@@ -113,30 +115,45 @@ internal object Critical {
     /** A button with several texts can be a row of a list, where a word such as "pay" is part of what someone wrote. So each text has to begin with it. */
     fun of(texts: List<String>): Boolean {
         // A chat can be one text: "Mom, Did you pay?, 09:14".
-        texts.singleOrNull()?.takeIf { '?' in it && ", " in it }?.let { return of(it.split('?').flatMap { part -> part.split(", ") }.filter(String::isNotBlank)) }
+        val parts = texts.singleOrNull()?.split("?", ", ", "\n")?.filter(String::isNotBlank).orEmpty()
+        // "Are you sure? Delete" and "Haircut with Dana, Tap to book, 14:30" say it in one of their parts.
+        if (parts.size > 1 && of(parts)) return true
+        if (parts.size > 1 && '?' in texts[0] && ", " in texts[0]) return false
         // A price or a number beside the name doesn't make it a row.
         fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
         val named = texts.filterNot(::amount)
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
-        return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any { of(it, anywhere = false) } ||
+        return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any(::begins) ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".
             // "12.30" beside a chat is a time.
             texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any(::of) || named.any(::pays)
     }
 
-    private val opening = words("agree confirm accept continue review proceed finish אישור אשר המשך סיים סיום")
+    // What can stand in front of what a button does: "Continue to order", "Agree and subscribe" or "Tap here to pay".
+    private val opening = words("agree confirm accept continue review proceed finish save verify sign tap click press go אישור אשר המשך סיים סיום שמור")
+
+    /** Whether [text] begins with something critical, also after a question or such an opening. */
+    private fun begins(text: String): Boolean {
+        val parts = text.split('?').filter(String::isNotBlank)
+        if (parts.size > 1 && parts.any(::begins) || of(text, anywhere = false)) return true
+        val all = Names.words(text.replace("&", " and ")).let { if (it.firstOrNull() == "i" && it.getOrNull(1) in opening) it.drop(1) else it }
+        // "Yes, order now", and not "Yes, call me".
+        if (all.firstOrNull() == "yes" || all.firstOrNull() == "כן") return all.getOrNull(2) != "me" && begins(all.drop(1).joinToString(" "))
+        if (all.firstOrNull() !in opening) return false
+        // "Go and buy milk" is what someone wrote.
+        return (1 until minOf(all.size, 2 * LONGEST)).any { i ->
+            val rest = all.drop(i)
+            (all[i - 1] == "to" || all[i - 1] == "and" && all[0] != "go") && (rest[0] in joined || of(rest.joinToString(" "), anywhere = false)) ||
+                and(rest[0]).let { it != rest[0] && of((listOf(it) + rest.drop(1)).joinToString(" "), anywhere = false) }
+        }
+    }
+
     private val paid = words("pay שלם שלמי שלמו לשלם")
-    /** "Save and pay" is a button wherever it stands. "Go and pay rent" is what someone wrote, and "Continue and buy" is not. */
-    private fun pays(text: String): Boolean {
-        val all = Names.words(text.replace("&", " and "))
-        if (all.firstOrNull() in asking) return false
-        val coins = pieces.findAll(text).map { it.value }.filter(::currency).flatMap(Names::words).toSet()
-        // A price, "now" or a way to pay can follow: "Save and pay ₪1,234.50" or "Agree and pay with Google Pay".
-        fun ends(i: Int) = all.getOrNull(i + 1) == "with" || all.drop(i + 1).all { word -> word.all(Char::isDigit) || word == "now" || word == "עכשיו" || word in amounts || word in coins }
+    /** "Check and pay by card" is a button wherever it stands. "Go and pay rent" can be either, so that is the user's. */
+    private fun pays(text: String) = Names.words(text.replace("&", " and ")).let { all ->
         // "בריא ושלם" is "safe and sound".
-        fun counts(i: Int, word: String) = all[0] in opening && (word in joined || word in plain) || word in paid && ends(i) && all[i - 1] !in setOf("בריא", "בריאה")
-        return (1 until minOf(all.size, LONGEST)).any { i -> all[i - 1] == "and" && counts(i, all[i]) || and(all[i]).let { it != all[i] && counts(i, it) } }
+        all.firstOrNull() !in asking && (1 until all.size).any { i -> all[i - 1] == "and" && all[i] in paid || and(all[i]).let { it != all[i] && it in paid && all[i - 1] !in setOf("בריא", "בריאה") } }
     }
 
     // "Allow" is an ordinary word elsewhere, such as for cookies. In Android's settings it gives an app access.
@@ -161,7 +178,8 @@ internal object Critical {
         val slider = all.firstOrNull() in sliding
         // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.
         val bare = all.dropWhile { it == "yes" || it == "כן" }
-        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (all.take(2) == listOf("tap", "to")) all.drop(2) else if (anywhere || bare.firstOrNull() in plain) bare else all
+        val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (all.size > 1 && all[0] in touching) all.drop(1).dropWhile(fillers::contains)
+            else if (anywhere || bare.firstOrNull() in plain || bare.size == 1 && bare[0] in loose) bare else all
         if (words.isEmpty()) return false
         val short = words.size <= LONGEST
         // "Place my order" is "place order".
@@ -169,7 +187,7 @@ internal object Critical {
         fun does(i: Int) = loose[words[i]]?.contains(words.getOrNull(i + 1)) == false
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
-        return words[0] in verbs && (words[0] !in chatty || short || slider) ||
+        return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
             // "Check out our menu" is something else.
             begin == "check out" || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".

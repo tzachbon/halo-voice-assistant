@@ -632,6 +632,30 @@ class ConversationTest {
         waitFor("the reason") { "Send after your yes" in results }
     }
 
+    /** The picture came with only a part of the page's text. That is no change, so Halo still asks. */
+    @Test fun aPageThatWasReadInPartGetsTheQuestion() {
+        page()
+        var slow = 0
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().single().apply {
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        if (asked.isEmpty()) { slow++; SystemClock.sleep(3_200) }
+                    }
+                }
+                setText("Nine minutes late")
+            }
+        }
+        next(tap("Send"))
+        say("send it")
+        waitFor("the first request") { asked.isNotEmpty() }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue(slow > 0)
+        assertTrue("$said", said.any { "Nine minutes late" in it && "Should I send it?" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** A slow answer can hide that the page changed, so Halo doesn't press what it could not read again. */
     @Test fun aSlowAppGetsNoPress() {
         page()

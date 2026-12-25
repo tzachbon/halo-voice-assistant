@@ -534,8 +534,8 @@ class SkydiveForeground : android.app.Service() {
         controls?.point(x.toFloat(), y.toFloat(), false)
         Diary.note("critical ${if (kind || sends) "named" else "flagged"}")
         // The list changed while the model was thinking, so this is not what it saw. The next picture lets it try again. A number can count down there.
-        // Where Halo could not read all of the page, it only circles what stands there now.
-        if (texts.none { it.cut } && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
+        // Where Halo could not read all of the page, then or now, that says nothing. The circle and the card are about what stands there now.
+        if (texts.none { it.cut } && !p.optBoolean("cut") && was.filterNot(Char::isDigit) != row.filterNot(Char::isDigit)) return true.also { why = "what stands beside that button changed after the picture" }
         // Paying, deleting and everything else that Halo knows by name stays the user's, also after a yes.
         // So does a named one that only the model knows, such as "Kaufen". Without a name it can be the arrow that sends.
         if (button != null && button.known && (Critical.writes(label) || (label.isEmpty() || !button.shown) && Critical.hidden(label)) && askToPress(p, window, button, now, row)) return true
