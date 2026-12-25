@@ -5826,6 +5826,8 @@ class ConversationTest {
         locked()
         held.countDown()
         lookup = null
+        // Something ended, and nobody hears what it was.
+        hears(Phrases.lockStopped.english)
         settled()
         unlocked()
         // A card is open, and a yes comes right after the lock.
@@ -5943,6 +5945,17 @@ class ConversationTest {
         assertFalse(note.extras.toString(), "Rome" in note.extras.toString() || "Warm" in note.extras.toString())
         assertEquals(0, borders())
         picture("lock-screen")
+        // Anyone can turn the microphone off there, and nobody can turn it on.
+        fun buttons() = context.getSystemService(android.app.NotificationManager::class.java)!!.activeNotifications.single { it.id == 1 }.notification.actions.map { it.title.toString() }
+        val mute = note.actions.single { it.title.toString() == context.getString(R.string.mute) }.actionIntent
+        mute.send()
+        waitFor("the mute") { SkydiveForeground.active?.muted == true }
+        waitFor("only Stop") { buttons() == listOf(context.getString(R.string.stop_session)) }
+        mute.send()
+        SystemClock.sleep(1_000)
+        assertEquals(true, SkydiveForeground.active?.muted)
+        unlocked()
+        waitFor("Unmute") { context.getString(R.string.unmute) in buttons() }
     }
 
     @Test fun liveSilenceEndsALockedTalk() {

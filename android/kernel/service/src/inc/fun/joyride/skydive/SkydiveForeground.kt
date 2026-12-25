@@ -191,6 +191,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** The talk goes on without a screen. Nothing from before crosses this line: no call, text, press, card, answer or request. */
     private fun lock() {
+        if (peer?.going == true || carrying) lockEnded = true
         away = true
         round++
         Diary.note("locked")
@@ -206,6 +207,7 @@ class SkydiveForeground : android.app.Service() {
         talking = null
         talked++
         told = ""
+        begun = null
         asks = 0L
         closeCard()
         confirmation.drop()
@@ -215,8 +217,14 @@ class SkydiveForeground : android.app.Service() {
         hideScreen()
         quiet.stir(SystemClock.uptimeMillis())
         peer!!.lock()
+        // Once, also when another lock comes before the new voice is there.
+        if (lockEnded) news(Phrases.lockStopped) { !lockEnded.also { lockEnded = false } }
         getSystemService(NotificationManager::class.java)!!.notify(1, notification())
     }
+
+    // A lock ended something, and the user doesn't know it yet.
+    private var lockEnded = false
+    private var unlockedAt = 0L
 
     /** No phone job can begin while it is locked, so there is nothing to stop here. */
     private fun unlock() {
@@ -279,7 +287,11 @@ class SkydiveForeground : android.app.Service() {
             // Halo can open the notifications too, and only the user may turn the microphone on.
             if (active !== this) stopSelf()
             else if (touching) Toast.makeText(this, R.string.halo_tapping, Toast.LENGTH_LONG).show()
-            else muted?.let { setMicrophoneMuted(!it) }
+            else {
+                // A notification from before the lock can still be there.
+                look()
+                muted?.let { if (Lock.mutes(it, away, wrist != null)) setMicrophoneMuted(!it) }
+            }
             return START_NOT_STICKY
         }
         val from = if (intent?.action == "watch") arriving.also { arriving = null } else null
@@ -289,6 +301,9 @@ class SkydiveForeground : android.app.Service() {
         // Android can start the next session in this same service.
         away = false
         bornAway = false
+        lockEnded = false
+        unlockedAt = 0L
+        begun = null
         controls = null
         gesture = null
         if (access?.canCapture != true) { stopSelf(); return START_NOT_STICKY }
@@ -385,7 +400,7 @@ class SkydiveForeground : android.app.Service() {
             .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
-        note.addAction(button(if (quiet) R.string.unmute else R.string.mute, "mute"))
+        if (Lock.mutes(quiet, away, wrist != null)) note.addAction(button(if (quiet) R.string.unmute else R.string.mute, "mute"))
         if (Build.VERSION.SDK_INT >= 36) note.setShortCriticalText(getString(if (quiet) R.string.muted else R.string.app_name))
         return note.build()
     }
@@ -486,7 +501,13 @@ class SkydiveForeground : android.app.Service() {
     /** Whether [speech] only lets Halo go on with an answer. */
     internal fun goOn(speech: String) = active === this && spoken.goOn(speech)
     /** What the model's voice says. */
-    internal fun voiceSaid(text: String) = spoken.heard(text)
+    internal fun voiceSaid(text: String) {
+        // At a lock, a line without a word so far is never heard.
+        if (text.isNotBlank()) begun.also { begun = null }?.invoke()
+        spoken.heard(text)
+    }
+    // Runs at the first words of an answer that was just sent.
+    private var begun: (() -> Unit)? = null
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
@@ -1131,8 +1152,8 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting. */
-    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false) {
+    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting. [read] runs once the user hears the first of it. */
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false, read: () -> Unit = {}) {
         if (active !== this || text.isBlank()) return
         val parts = SpokenActions.parts(text)
         val part = parts.first()
@@ -1145,6 +1166,7 @@ class SkydiveForeground : android.app.Service() {
                 said.cite(pieces, sources)
                 // Not earlier, because it can wait behind a card.
                 caption(part)
+                begun = read
             }
             first = false
             if (peer?.read(piece, null) != true) {

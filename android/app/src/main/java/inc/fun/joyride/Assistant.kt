@@ -17,6 +17,10 @@ import inc.`fun`.joyride.skydive.SkydiveForeground
 internal fun startsSession(showFlags: Int, locked: Boolean) =
     !locked && showFlags and VoiceInteractionSession.SHOW_SOURCE_ASSIST_GESTURE != 0
 
+/** Whether the user's gesture ends the talk that is [running] behind a locked screen. There it never starts one. */
+internal fun stopsSession(showFlags: Int, locked: Boolean, running: Boolean) =
+    running && locked && showFlags and VoiceInteractionSession.SHOW_SOURCE_ASSIST_GESTURE != 0
+
 /** Lets Android offer Halo as the default digital assistant. */
 class AssistantService : VoiceInteractionService()
 
@@ -26,7 +30,9 @@ class AssistantSessionService : VoiceInteractionSessionService() {
         override fun onShow(args: Bundle?, showFlags: Int) {
             super.onShow(args, showFlags)
             val locked = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked
-            if (startsSession(showFlags, locked)) SkydiveForeground.active?.gestureAgain()
+            // One from a watch goes on, because the phone is only its helper.
+            if (stopsSession(showFlags, locked, SkydiveForeground.active?.let { it.wrist == null } == true)) SkydiveForeground.active?.end()
+            else if (startsSession(showFlags, locked)) SkydiveForeground.active?.gestureAgain()
                 ?: startAssistantActivity(StartWidget.start(this@AssistantSessionService))
             hide()
         }

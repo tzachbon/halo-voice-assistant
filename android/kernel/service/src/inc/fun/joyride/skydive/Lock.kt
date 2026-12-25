@@ -25,6 +25,16 @@ internal object Lock {
      */
     fun bars(turn: Turn?, round: Int, away: Boolean, watch: Boolean) = turn != null && (turn.old(round) || turn.locked) || away && !watch
 
+    /** Whether the microphone can be turned off or on from the notification. On a locked phone only off, because anyone can tap there. */
+    fun mutes(muted: Boolean, away: Boolean, watch: Boolean) = !muted || !away || watch
+
+    /**
+     * Whether a sentence that is reported [now] can have begun before the unlock. The service reports it late, and the microphone knows when a
+     * voice [began] and when it last [sounded]. Only for a moment, because music would go on for hours.
+     */
+    fun began(began: Long, sounded: Long, unlocked: Long, now: Long) =
+        unlocked > 0 && began in 1..unlocked && now - unlocked <= Unreported.REPORT_MS && now - sounded <= Unreported.REPORT_MS
+
     private val TOOLS = setOf("reply", "done", "close")
     /** Whether a model may use [tool] for the words of [turn]. */
     fun allows(tool: String, turn: Turn) = !turn.locked || tool in TOOLS

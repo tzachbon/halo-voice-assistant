@@ -191,6 +191,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
     /** Whether a request waits for its turn. */
     val waits get() = next.job != null
+    /** Whether anything of the phone side is going on or waits, so that a lock ends it. */
+    val going get() = busy || waits
     /** Whether something of the last request still goes on after its work, such as an open card. */
     val held get() = last?.held == true
     /** Something of the request that runs now is still going on, until the returned function is called. */
@@ -392,7 +394,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
     private val talk = Talk(scope, ::chatFor, { send(it, asked, Role.TALK.limit) }, { owner.round }, { (if (shut(it)) lockedQuotes else talkQuotes).before(it) }, owner::outside,
         Outside.now.talks ?: Talks.of(owner)::find,
-        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true) }, { request -> place(request, null) }) {
+        { text, sources, read -> owner.kept?.answered(); owner.answer(text, sources, talk = true, read = read) }, { request -> place(request, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.aside(Phrases.questionFailed(mind, refusal(it)))
     }
