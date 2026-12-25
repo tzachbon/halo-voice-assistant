@@ -89,6 +89,7 @@ internal class Errand {
         whom = ""
         proven = false
         sure = 0
+        saved = 0
         found = 0
         held = 0
         revised = false
@@ -139,6 +140,8 @@ internal class Errand {
     private var proven = false
     // How many actions said themselves that they worked. Each shows that one part is done.
     private var sure = 0
+    // The same for a note, a setting and an event. Such a part can name someone whose text failed.
+    private var saved = 0
     // The same for what was only read, such as the calendar.
     private var found = 0
     // That from before the last action on the screen. It counts again once a picture shows that this one worked.
@@ -158,6 +161,8 @@ internal class Errand {
     private val unsent = mutableSetOf<String>()
     /** Whether [part] is about [who]. "לדנה" is "to דנה". */
     private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
+    /** Whether [part] can be a text or a call. */
+    private fun reaches(part: Part) = Names.words(part.text).any { it in Obstacle.messaging || Critical.of(it) }
     /** The only part that is left, when it is surely a text to [who] and to nobody else. */
     private fun last(who: String) = left.singleOrNull()?.takeIf { part -> names(part, who) &&
         Names.words(part.text).all { it in TEXTING || it in Names.words(who) || it.removePrefix("ל") in Names.words(who) } }
@@ -178,8 +183,9 @@ internal class Errand {
         when (state) {
             "done" -> {
                 val mine = sent.filter { names(part, it) }.distinct()
-                if (unsent.any { it !in mine && names(part, it) }) return "that call or message did not go out, and what else worked does not count for it"
-                if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (found > 0) found-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
+                val lacks = unsent.any { it !in mine && names(part, it) }
+                if (lacks && (saved == 0 || reaches(part))) return "that call or message did not go out, and what else worked does not count for it"
+                if (lacks) saved-- else if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (saved > 0) saved-- else if (found > 0) found-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
                 part.state = State.DONE
             }
             "failed" -> part.state = State.FAILED
@@ -211,7 +217,7 @@ internal class Errand {
     }
 
     /** Something that needs no picture worked, such as a saved note. It shows that one part is done. */
-    fun proved() { sure++ }
+    fun proved() { saved++ }
 
     /** An action was interrupted, so nobody knows whether it worked. */
     fun lost() { proven = false }
@@ -253,7 +259,7 @@ internal class Errand {
         ran.add(what)
         return { ok ->
             // The model marks the part, because only it knows which one this was.
-            if (mine == task) { if (ok) sure++ else ran.remove(what) }
+            if (mine == task) { if (ok) saved++ else ran.remove(what) }
         }
     }
 
