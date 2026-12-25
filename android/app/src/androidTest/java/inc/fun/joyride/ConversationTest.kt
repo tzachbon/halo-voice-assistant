@@ -97,6 +97,8 @@ class ConversationTest {
             return if (!from.toString().contains("/filter/")) people
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
         }
+        /** This one never comes to the front. */
+        override fun open(words: String) = if (words == "Elsewhere") words else super.open(words)
         override fun call(number: String) = acts.add("call $number")
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
@@ -1950,6 +1952,75 @@ class ConversationTest {
         assertEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
     }
 
+    @Test fun stepsForAnAppThatDoesNotOpenDoNothing() {
+        fill { button("Open") }
+        val request = go({ listOf("open_app" to """{"name":"Elsewhere"}""", steps(find("Open"))) })
+        assertEquals("skipped", result(request, 1))
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The user went there, or a call came in. */
+    @Test fun aPlanEndsWhenAnotherAppComesToTheFront() {
+        fill {
+            field("Note").addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(text: android.text.Editable) { page.context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
+            })
+        }
+        assertEquals("skipped at step 2 of 2: another app came to the front", plan { listOf(find("Note", ""","text":"zebra"""", "type"), find("Marzipan")) })
+    }
+
+    /** Such as in the settings of Android, where a second line says more. */
+    private fun LinearLayout.preference(): android.widget.Switch {
+        val switch = android.widget.Switch(context).apply { isClickable = false; isFocusable = false }
+        addView(LinearLayout(context).apply {
+            words("Bluetooth")
+            words("Dana's headphones")
+            addView(switch)
+            setOnClickListener { switch.toggle(); pressed.add("Bluetooth") }
+        })
+        return switch
+    }
+    @Test fun aRowIsFoundByItsFirstLine() {
+        lateinit var switch: android.widget.Switch
+        fill { switch = preference() }
+        assertEquals("done", plan { listOf(find("Bluetooth")) })
+        assertEquals(listOf("Bluetooth"), pressed.toList())
+        assertTrue(list(bodies[bodies.size - 2]), "\"Bluetooth Dana's headphones\" off" in list(bodies[bodies.size - 2]))
+        driver.runOnMainSync { assertTrue(switch.isChecked) }
+    }
+    @Test fun aRowWhoseSwitchWasTurnedMeanwhileStays() {
+        for (make in listOf({ find("Bluetooth") }, { item("button \"Bluetooth Dana's headphones\"") })) {
+            lateinit var switch: android.widget.Switch
+            fill { switch = preference() }
+            assertSkipped(1, 1, plan { listOf(make()).also { onMain { switch.isChecked = true } } })
+            rest()
+            driver.runOnMainSync { assertTrue(switch.isChecked) }
+        }
+    }
+
+    /** As the address bar of a browser does. */
+    @Test fun aFieldThatHidesTheButtonsBesideItGetsTheText() {
+        fill {
+            addView(LinearLayout(context).apply {
+                val note = field("Address")
+                val menu = button("Menu")
+                note.setOnFocusChangeListener { _, focused -> menu.visibility = if (focused) View.INVISIBLE else View.VISIBLE }
+            })
+        }
+        assertEquals("done", plan { listOf(find("Address", ""","text":"zebra"""", "type")) })
+        assertEquals(listOf("zebra"), typed())
+    }
+
+    /** One of the two could be gone by now. */
+    @Test fun aNameThatWasThereTwiceInThePictureIsNotClear() {
+        lateinit var first: View
+        fill { first = row("Dana") { button("Archive") }.parent as View; row("Robert") { button("Archive") } }
+        assertEquals("skipped at step 1 of 1: several things are called Archive", plan { listOf(find("Archive")).also { onMain { first.visibility = View.GONE } } })
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     @Test fun backClosesWhatAStepOpened() {
         lateinit var box: android.app.Dialog
         fill {
@@ -2031,6 +2102,14 @@ class ConversationTest {
     @Test fun liveTalkingStopsBack() = interrupted("""{"do":"back"}""") {
         assertEquals(context.packageName, SkydiveWindows.instance?.target()?.app)
         driver.runOnMainSync { assertTrue(page.isShown) }
+    }
+    /** ChatGPT's voice never says that this sound ended. */
+    @Test fun liveASoundWithoutAnEndStopsOnlyOnePlan() {
+        fill { button("Open") { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }; button("Next") }
+        val request = go({ listOf(steps(find("Open"), find("Next"))) }, { listOf(steps(find("Next"))) })
+        assertEquals("skipped at step 2 of 2: $talking", result(request))
+        assertEquals("done", result(request + 1))
+        assertEquals(listOf("Open", "Next"), pressed.toList())
     }
     @Test fun liveTalkingDuringAnyReadingEndsThePlan() {
         fill { button("Open") { arm() }; button("Next") }

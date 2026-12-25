@@ -35,6 +35,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
     /** What came of it, and why. */
     private val input: suspend (method: String, seen: ServerModel.Picture, aimed: Boolean, last: Last, fill: JSONObject.() -> Unit) -> Pair<String, String>) {
 
+    /** The app that the last look showed. */
+    private var app: String? = null
+
     /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw. */
     suspend fun run(plan: JSONArray?, seen: ServerModel.Picture?): Pair<String, String> {
         val steps = try { read(plan, seen?.list) } catch (e: IllegalArgumentException) { return "failed, ${e.message}" to "" }
@@ -43,10 +46,15 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         // As long as nothing has acted, everything has to be as the model saw it.
         val list = seen?.list?.takeIf { fresh }
         val aim = list?.let { steps.first().run { item ?: named(it).singleOrNull() } }
+        val first = steps.first()
+        if (first.item == null && first.find != null && list != null && first.named(list).size > 1) {
+            Diary.note("steps 1 of ${steps.size} $SKIPPED")
+            return "$SKIPPED at step 1 of ${steps.size}: several things are called ${first.find}" to ""
+        }
         val saw = if (list == null) emptyList() else steps.mapNotNull { it.item } + listOfNotNull(aim)
         for ((i, step) in steps.withIndex()) {
             if (i > 0) delay(pause)
-            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList()) { spoke() || owner.talked != before }.run()
+            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), steps.getOrNull(i - 1)?.act) { spoke() || owner.talked != before }.run()
             if (outcome == DONE) continue
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
             return if (outcome == STOPPED || outcome == CARD) STOPPED to reason else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
@@ -54,9 +62,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         return DONE to ""
     }
 
-    /** [aim] is the thing in the model's list that the first step is about, and [saw] is what the plan knows from that list. */
+    /** [aim] is the thing in the model's list that the first step is about, and [saw] is what the plan knows from that list. [last] is the step before. */
     private inner class One(private val step: Step, private val seen: ServerModel.Picture?, private val aim: Item?, private val saw: List<Item>,
-        private val talking: () -> Boolean) {
+        private val last: String?, private val talking: () -> Boolean) {
         /** What the first look found, and in which list. A later look must not take something else for it. */
         private var first: Pair<Item, ScreenList>? = null
         private var why = ""
@@ -69,12 +77,21 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             // Counts from the first look, so a step always gets one.
             var end = Long.MAX_VALUE
             var tapped = false
+            var crossed = false
             while (true) {
                 if (end != Long.MAX_VALUE && !over) delay(pause)
                 if (talking()) return SKIPPED to "the user is talking"
                 if (owner.carding) return CARD to "Halo is still waiting for the user's answer to its question"
                 if (over || SystemClock.uptimeMillis() > end) return SKIPPED to why
                 val picture = look() ?: return SKIPPED to "Halo could not see the screen"
+                val there = ax.target()?.app
+                // A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in.
+                // ponytail: nobody can tell the two apart directly after a tap, so there one change of the app is accepted.
+                if (app != null && there != null && there != app) {
+                    if (crossed || last != TAP && last != BACK) return SKIPPED to "another app came to the front"
+                    crossed = true
+                }
+                if (there != null) app = there
                 if (end == Long.MAX_VALUE) end = SystemClock.uptimeMillis() + LOOK_MS
                 var focusing = false
                 val (outcome, reason) = if (step.act == BACK) act(picture, "press_key", JSONObject().put("key", "back")) else {
@@ -170,7 +187,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             // An app can use a field again for another row, and then only its row says so. That was compared above.
             if (method == "type_text") return now.only(ScreenList.FIELD, FOCUSED) === thing && thing.key == first!!.first.key || no(ELSEWHERE)
             if (glance!!.texts.any { it.cut } || glance.buttons.any { it?.known == false }) return no(UNREAD)
-            val way = way(picture, method, p)
+            val way = way(method, p)
             if (way.any { (x, y) -> owner.covers(x, y) }) return no("one of Halo's own controls is in that place")
             if (method == "drag") {
                 if (!way.all { (x, y) -> now.scrollAt(x, y) === thing }) return no("something covers a part of the list")
@@ -191,13 +208,14 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         }
 
         /** The pixels that will be touched. For a swipe also the end, as the gesture works it out, and 8 points on the way. */
-        private fun way(picture: ServerModel.Picture, method: String, p: JSONObject): List<Pair<Int, Int>> {
+        private fun way(method: String, p: JSONObject): List<Pair<Int, Int>> {
             val start = owner.points(method, p)
             if (method != "drag") return start
             val (x, y) = start.first()
             val screen = screen()
-            val toX = onScreen(p.getInt("to_x"), picture.image.width, screen.width()).coerceIn(0, screen.width() - 1)
-            val toY = onScreen(p.getInt("to_y"), picture.image.height, screen.height()).coerceIn(0, screen.height() - 1)
+            val (width, height) = captureSize(screen.width(), screen.height())
+            val toX = onScreen(p.getInt("to_x"), width, screen.width()).coerceIn(0, screen.width() - 1)
+            val toY = onScreen(p.getInt("to_y"), height, screen.height()).coerceIn(0, screen.height() - 1)
             return (0..9).map { x + (toX - x) * it / 9 to y + (toY - y) * it / 9 }
         }
         private fun screen() = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
@@ -276,7 +294,7 @@ With the picture you often get a list of the things on the screen, each with a n
                 JSONObject().put("type", "array").put("items", JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put("properties", JSONObject()
                 .put("do", field("string", "tap, type, scroll_down, scroll_up or back").put("enum", JSONArray(FIELDS.keys)))
                 .put("item", field("integer", "A number from the newest list"))
-                .put("find", field("string", "Instead of item: the exact name of a thing that is there by then"))
+                .put("find", field("string", "Instead of item: the exact name of a thing that is there by then, or its first line"))
                 .put("text", field("string", "What to type. With item or find, Halo taps that field first. Without, it types into the focused one"))
                 .put("critical", field("boolean", "For tap: whether the button sends, submits, posts, pays, orders, books, calls or deletes"))))))))
 

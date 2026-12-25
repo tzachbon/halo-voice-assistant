@@ -60,9 +60,12 @@ internal object ScreenReader {
             inside
         }) return null
         val shown = parts.filter { it.seen && !it.secret }
+        // In the settings of Android, the row is pressed and the switch in it only shows the state.
+        val shows = shown.filter { it.node.isCheckable && !it.node.isClickable }.groupBy { part -> part.around.drop(1).firstOrNull { it.node.isClickable } }
         val items = shown.filter { !it.holds && it.spot.right > it.spot.left && it.spot.bottom > it.spot.top }.mapNotNull { part ->
             val role = role(part.node) ?: return@mapNotNull null
-            Item(role, name(ax, part.node, role, shown, end) ?: return null, state(part.node, role, part.spot), part.node.isEnabled, part.spot, part.node, part.around.drop(1).map { it.node }.toList())
+            val names = names(ax, part.node, role, shown, end) ?: return null
+            Item(role, names.joinToString(" "), state(part.node, shows[part]?.singleOrNull()?.node ?: part.node, role, part.spot), part.node.isEnabled, part.spot, part.node, part.around.drop(1).map { it.node }.toList(), names.first())
         }
         val words = shown.filter { it.plain }.flatMap { part ->
             listOfNotNull(part.node.text, part.node.contentDescription).filter(CharSequence::isNotBlank).map { Word(part.spot, it.toString(), part.sent) }
@@ -91,27 +94,28 @@ internal object ScreenReader {
     }
 
     /** Null when the app did not say it in time. */
-    private fun name(ax: SkydiveWindows, node: AccessibilityNodeInfo, role: String, shown: List<Part>, end: Long): String? {
+    private fun names(ax: SkydiveWindows, node: AccessibilityNodeInfo, role: String, shown: List<Part>, end: Long): List<String>? {
         val own = node.contentDescription?.toString().orEmpty()
         return when (role) {
             // What stands in a field or a list changes all the time.
-            ScreenList.LIST -> own
-            ScreenList.FIELD -> own.ifBlank { node.hintText?.toString().orEmpty() }.ifBlank {
+            ScreenList.LIST -> listOf(own)
+            ScreenList.FIELD -> listOf(own.ifBlank { node.hintText?.toString().orEmpty() }.ifBlank {
                 node.labeledBy?.let { label -> shown.firstOrNull { it.node == label && it.sent } }?.node?.text?.toString().orEmpty()
-            }
+            })
             // The words that decide whether the button is the user's.
-            else -> ax.label(node, end)?.joinToString(" ")
+            else -> ax.label(node, end)
         }
     }
 
-    private fun state(node: AccessibilityNodeInfo, role: String, spot: Spot): String {
+    /** [shows] is the part that has the tick. */
+    private fun state(node: AccessibilityNodeInfo, shows: AccessibilityNodeInfo, role: String, spot: Spot): String {
         val can = node.actionList
         val sideways = AccessibilityAction.ACTION_SCROLL_LEFT in can || AccessibilityAction.ACTION_SCROLL_RIGHT in can ||
             spot.right - spot.left > spot.bottom - spot.top
         fun scrolls(way: AccessibilityAction, other: AccessibilityAction) = role == ScreenList.LIST && (way in can || !sideways && other in can)
         @Suppress("DEPRECATION")
         return listOfNotNull(
-            if (!node.isCheckable) null else if (node.isChecked) "on" else "off",
+            if (!shows.isCheckable) null else if (shows.isChecked) "on" else "off",
             "selected".takeIf { node.isSelected },
             "focused".takeIf { role == ScreenList.FIELD && node.isFocused },
             "scrolls down".takeIf { scrolls(AccessibilityAction.ACTION_SCROLL_DOWN, AccessibilityAction.ACTION_SCROLL_FORWARD) },

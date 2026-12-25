@@ -147,7 +147,7 @@ internal open class PhoneActions(private val context: Context) {
         private set
 
     /** The name of the opened app. */
-    fun open(words: String): String? {
+    open fun open(words: String): String? {
         // Apps are listed in the phone's language, but the model asks for this one in English.
         if (words.equals("settings", ignoreCase = true)) {
             val settings = Intent(Settings.ACTION_SETTINGS)

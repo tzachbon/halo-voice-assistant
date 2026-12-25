@@ -14,9 +14,10 @@ internal class Word(val spot: Spot, val text: String, val sent: Boolean)
 
 /**
  * A thing that can be pressed, typed into or scrolled. [key] says whether the app shows it with the same view, which can be about something else
- * by now. [around] has the keys of everything that it is in.
+ * by now. [around] has the keys of everything that it is in, and [title] is the first of the texts that [label] was put together from.
  */
-internal class Item(val role: String, val label: String, val state: String, val enabled: Boolean, val spot: Spot, val key: Any, val around: Collection<Any> = emptyList()) {
+internal class Item(val role: String, val label: String, val state: String, val enabled: Boolean, val spot: Spot, val key: Any, val around: Collection<Any> = emptyList(),
+    val title: String = label) {
     /** What another tap would undo. */
     val chosen get() = state.split(", ").filter { it == "on" || it == "off" || it == "selected" }
 }
@@ -49,6 +50,7 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     // The reader finds an inner thing after the one around it. In the same place the inner one gets the touch, and a list still scrolls.
     // ponytail: this also drops a thing that lies exactly under another one. Then the names differ and the gate's button stops the step.
     private val all = items.asReversed().distinctBy { it.spot to (it.role == LIST) }.asReversed().sortedWith(compareBy({ it.spot.top }, { it.spot.left }))
+    private val made = System.nanoTime() / 1_000_000
     private val sent: List<Item>
     /** What the model gets, or nothing when there is nothing to use. */
     val text: String
@@ -79,6 +81,10 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
 
     private fun covered(x: Int, y: Int) = above.any { it.contains(x, y) }
     private fun row(item: Item) = words.filter { item.spot.y in it.spot.top until it.spot.bottom }
+    /** What the row says. The buttons beside a field can go away when it gets the focus, as in a browser. */
+    private fun about(item: Item) = row(item).filterNot { word ->
+        item.role == FIELD && items.any { it.role != LIST && it.role != FIELD && it.key !in item.around && it.spot.contains(word.spot) }
+    }.joinToString("\n") { it.text }
     /** The nearest text at the same height, and the name of a whole box or page only when there is no other. */
     private fun beside(item: Item) = row(item)
         .filter { it.sent && !item.spot.contains(it.spot) && plain(it.text).let { text -> text.isNotEmpty() && text != plain(item.label) } }
@@ -87,10 +93,11 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     /** The thing with this number, if the model got it. */
     fun number(n: Int): Item? = sent.getOrNull(n - 1)
 
-    /** Everything with this name, whatever its case and spaces. A field only counts for typing, or when nothing else is called that. */
+    /** Everything with this name, whatever its case and spaces, or else with this first line, such as a row with two. A field only counts for typing, or when nothing else is called that. */
     fun find(name: String, typing: Boolean): List<Item> {
         val wanted = plain(name)
-        val (fields, others) = all.filter { wanted.isNotEmpty() && plain(it.label) == wanted }.partition { it.role == FIELD }
+        fun named(name: (Item) -> String) = all.filter { wanted.isNotEmpty() && plain(name(it)) == wanted }
+        val (fields, others) = named(Item::label).ifEmpty { named(Item::title) }.partition { it.role == FIELD }
         return if (typing) fields else others.ifEmpty { fields }
     }
 
@@ -102,7 +109,7 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
         if (window != from.window) return null
         fun ScreenList.like() = all.filter { it.role == old.role && clean(it.label) == clean(old.label) &&
             // Scrolling changes what stands beside a list.
-            (old.role == LIST || row(it).map(Word::text) == from.row(old).map(Word::text)) }
+            (old.role == LIST || Texts.alike(from.about(old), about(it), made - from.made)) }
         val now = like()
         if (clean(old.label).isEmpty() || now.size > 1 || from.like().size > 1) return now.singleOrNull { it.key == old.key && it.spot == old.spot }
         return now.singleOrNull()?.takeIf { old.role != LIST || it.key == old.key }

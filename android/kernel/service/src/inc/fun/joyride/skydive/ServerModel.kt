@@ -8,6 +8,7 @@ import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Log
 import android.view.Display
+import android.view.WindowManager
 import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
@@ -472,7 +473,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         seen.list?.run { at(x, y)?.let { pressed.add(it to this) } }
     }
 
-    /** Waits until the app that Halo opened is in front. Another one can be there first, or stay, and it can have a button with the same name. */
+    /**
+     * Waits until the app that Halo opened is in front. Another one can be there first, or stay, and it can have a button with the same name.
+     * ponytail: a web app from the home screen runs in the browser's window, so the model has to look first. Compare the task if that happens a lot.
+     */
     private suspend fun opened(): Boolean {
         val end = SystemClock.uptimeMillis() + OPENING_MS
         var other = Long.MAX_VALUE
@@ -635,18 +639,25 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 ax.texts(until) to if (send && Build.VERSION.SDK_INT < 34) null else ScreenReader.read(ax, until, note = send)
             }
             // Both pictures at once, because the second one only tells whether the list may be sent.
-            val (shot, sendable) = if (epoch < 0) null to false else coroutineScope {
-                val allowed = async { send && list != null && ScreenReader.sendable(ax, list.window) }
+            val (shot, sendable) = if (epoch < 0 || !send) null to false else coroutineScope {
+                val allowed = async { list != null && ScreenReader.sendable(ax, list.window) }
                 shoot() to allowed.await()
+            }
+            if (!send && epoch >= 0) {
+                // Halo's own steps go by the list, and only the size of the picture counts for them.
+                val screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
+                val (width, height) = captureSize(screen.width(), screen.height())
+                if (owner.frame(epoch, width, height))
+                    return Picture(epoch, before, "", "${width}x$height", panels, Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8), texts, at, list)
             }
             if (shot != null) {
                 val (width, height) = captureSize(shot.width, shot.height)
                 val (small, data) = withContext(Dispatchers.Default) {
                     val small = Bitmap.createScaledBitmap(shot.copy(Bitmap.Config.ARGB_8888, false), width, height, true)
-                    small to if (!send) "" else ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
+                    small to ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }.toByteArray()
                         .let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 }
-                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at, list.takeIf { sendable || !send })
+                if (epoch >= 0 && owner.frame(epoch, width, height)) return Picture(epoch, before, data, "${width}x$height", panels, small, texts, at, list.takeIf { sendable })
             }
             if (epoch < 0 && acted && ax.opening && SystemClock.uptimeMillis() < end) opening = true else left--
             delay(350)

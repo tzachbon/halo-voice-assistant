@@ -110,6 +110,36 @@ class ScreenListTest {
         for (name in listOf("Add", "cart", "", " ", "\u200f")) assertEquals(name, 0, page.find(name, false).size)
     }
 
+    /** Such as a row in the settings of Android, with what it is about below. */
+    @Test fun aSearchAlsoTakesTheFirstLine() {
+        fun row(title: String, more: String, y: Int) = Item("button", "$title $more", "", true, spot(0, y), y, title = title)
+        val page = page(row("Network & internet", "Mobile, Wi-Fi", 0), row("Display", "Dark theme", 100), item("button", "Display", 200), row("Dana", "Hi", 300), row("Dana", "Bye", 400))
+        assertEquals(listOf("Network & internet Mobile, Wi-Fi"), page.find("network & internet", false).map { it.label })
+        // The whole name counts more.
+        assertEquals(listOf("Display"), page.find("Display", false).map { it.label })
+        assertEquals(2, page.find("Dana", false).size)
+        for (name in listOf("Mobile, Wi-Fi", "Network")) assertEquals(name, 0, page.find(name, false).size)
+    }
+
+    @Test fun aClockBesideAThingMayRunOn() {
+        val pause = item("button", "Pause", 0)
+        fun at(time: String) = page(pause, words = listOf(word(time, 0)))
+        assertSame(pause, at("04:33").again(pause, at("04:32")))
+        assertNull(at("09:59").again(pause, at("04:32")))
+    }
+
+    /** A browser hides the buttons beside its address when that gets the focus. */
+    @Test fun aFieldIsTheSameWithoutTheButtonsBesideIt() {
+        val field = item("field", "Address", 0, x = 0)
+        val menu = item("button", "Menu", 0)
+        val before = page(field, menu, words = listOf(word("Menu", 0, x = 200), word("Milk", 0, x = 400)))
+        assertSame(field, page(field, words = listOf(word("Milk", 0, x = 400))).again(field, before))
+        assertNull(page(field, words = listOf(word("Beer", 0, x = 400))).again(field, before))
+        // For a button, everything beside it counts.
+        assertNull(page(item("button", "Done", 0, x = 0, key = 1), words = emptyList()).again(item("button", "Done", 0, x = 0, key = 1),
+            page(item("button", "Done", 0, x = 0, key = 1), menu, words = listOf(word("Menu", 0, x = 200)))))
+    }
+
     @Test fun aSearchForTypingFindsOnlyFields() {
         val page = page(item("field", "Search", 0), item("button", "Search", 100), item("field", "Note", 200), item("button", "Done", 300), item("button", "Done", 400))
         assertEquals(listOf("field"), page.find("Search", true).map { it.role })
