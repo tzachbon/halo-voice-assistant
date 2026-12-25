@@ -127,11 +127,13 @@ internal object Phrases {
         "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור ב-Settings את Calls, texts and calendar.")
     fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
+    /** The end of each question about a message. By then the user has heard who gets what. */
+    val sendIt = Line("Should I send it?", "לשלוח?")
     /** Everything a yes would allow, so the user hears who and what. */
     fun confirm(verb: String, name: String, message: String) = when (verb) {
         "call" -> Line("Should I call $name?", "להתקשר אל $name?")
-        "sms" -> Line("A text to $name: $message. Should I send it?", "הודעה אל $name: $message. לשלוח?")
-        else -> Line("A WhatsApp message to $name: $message. Should I send it?", "הודעת וואטסאפ אל $name: $message. לשלוח?")
+        "sms" -> Line("A text to $name: $message. ${sendIt.english}", "הודעה אל $name: $message. ${sendIt.hebrew}")
+        else -> Line("A WhatsApp message to $name: $message. ${sendIt.english}", "הודעת וואטסאפ אל $name: $message. ${sendIt.hebrew}")
     }
 
     /** [first] also explains what a workflow is, because the user has none yet. */
@@ -163,13 +165,16 @@ internal object Phrases {
     val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
     val send = Line("Send", "לשלוח")
     val delete = Line("Delete", "למחוק")
+    /** Halo found nothing on the page that says who gets the text. */
+    val noName = Line("no name found", "לא נמצא שם")
     /** [to] is what the page is called, [label] what the app calls the button. Neither comes from a model. */
     fun press(app: String, to: String, text: String, label: String): Line {
-        val place = listOf(app, to).filter(String::isNotEmpty).joinToString(", ")
+        val english = "$app, ${to.ifEmpty { noName.english }}: $text."
+        val hebrew = "$app, ${to.ifEmpty { noName.hebrew }}: $text."
         return when {
-            Critical.writes(label) -> Line("$place: $text. Should I send it?", "$place: $text. לשלוח?")
-            label.isEmpty() -> Line("$place: $text. Should I press the circled button?", "$place: $text. ללחוץ על הכפתור המסומן?")
-            else -> Line("$place: $text. Should I press $label?", "$place: $text. ללחוץ על $label?")
+            Critical.writes(label) -> Line("$english ${sendIt.english}", "$hebrew ${sendIt.hebrew}")
+            label.isEmpty() -> Line("$english Should I press the circled button?", "$hebrew ללחוץ על הכפתור המסומן?")
+            else -> Line("$english Should I press $label?", "$hebrew ללחוץ על $label?")
         }
     }
     fun pressTitle(label: String) = if (Critical.writes(label)) Line("Send this?", "לשלוח את זה?") else Line("Press this button?", "ללחוץ על הכפתור?")

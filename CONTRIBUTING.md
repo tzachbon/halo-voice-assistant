@@ -57,6 +57,7 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 |---|---|
 | `SkydiveForeground.kt` | The session itself: starting, stopping, taps, questions and handing the last tap over |
 | `ServerModel.kt`, `ServerChat.kt`, `PlanChat.kt` | Vision and intelligence: one request with a picture, then its actions |
+| `PhoneEars.kt`, and `PhoneVoice.kt` in `android/app/` | The voice on the phone: the microphone, the models and their download |
 | `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |

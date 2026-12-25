@@ -35,7 +35,7 @@ internal class Memory(context: Context) {
         const val MAX_CHARS = 3_000
 
         /** Nobody can see these on a card, so they are never saved. */
-        val unseen = Regex("[\\p{Cf}\\x{E0100}-\\x{E01EF}]")
+        val unseen = Regex("[\\p{Cf}\\x{E0100}-\\x{E01EF}\\x{FE00}-\\x{FE0F}\\x{3164}\\x{2800}]")
         fun clean(text: String) = text.replace(unseen, "").replace(Regex("\\s+"), " ").trim()
 
         fun remember(notes: List<String>, raw: String): List<String>? {

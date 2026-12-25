@@ -11,8 +11,9 @@ Only the [latest release](https://github.com/tzachbon/halo-voice-assistant/relea
 Examples of what to report:
 
 - Another app, a web page or something on the screen starts a session, or makes Halo call, text or share data.
-- A call or text runs without your yes or your own words, or without Halo saying who it contacts.
-- Halo sends a message without your yes, or presses a button that is named Send, Post, Pay, Delete, Order or Book. Send in WhatsApp is fine after your yes to that message.
+- A call or text runs without your yes or your own words, or a call runs without Halo saying who it calls.
+- Halo sends a message without your yes, or another text than you said yes to. It can't see attachments, and the README says so.
+- Halo presses a button that is named Post, Pay, Delete, Order or Book, or presses Send in an app that isn't chosen under **Settings → Send after your yes**.
 - Halo keeps recording or sharing after a session ends.
 - The ChatGPT sign-in or a server's API key leaks out of the app, or Halo's memory goes anywhere the README doesn't name.
 - Someone reads, changes or deletes the cloud copy of another Halo user. [`firestore.rules`](firestore.rules) must prevent that.

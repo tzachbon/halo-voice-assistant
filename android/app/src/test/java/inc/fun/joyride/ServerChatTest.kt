@@ -13,7 +13,8 @@ class ServerChatTest {
 
     @Test fun onlyTheNewestPictureIsSentAndTheKeyIsNotInTheBody() {
         val chat = chat()
-        chat.ask("Open the clock", "OLD")
+        val first = chat.ask("Open the clock", "OLD")
+        val sent = first.toString()
         val calls = chat.read(answer("""{"content":null,"tool_calls":[${call("a", "tap", """{"x":1,"y":2}""")},${call("b", "tap", "broken")}]}"""))
         assertEquals(listOf("tap", "tap"), calls.map { it.name })
         assertEquals(2, calls[0].arguments.getInt("y"))
@@ -21,6 +22,7 @@ class ServerChatTest {
         chat.result(calls[0], "done")
         chat.result(calls[1], "failed")
         val request = chat.ask("The screen now.", "NEW")
+        assertEquals(sent, first.toString())
         assertFalse(request.getBoolean("stream"))
         val body = request.toString()
         assertFalse(body.contains("OLD"))
@@ -47,6 +49,17 @@ class ServerChatTest {
 
     @Test fun anAnswerNextToDoneIsSpoken() = assertEquals(listOf("reply", "done"),
         chat().read(answer("""{"content":"It is ten.","tool_calls":[${call("a", "done", "{}")}]}""")).map { it.name })
+
+    /** No phone shows these letters, so the user would say yes to something they can't see. */
+    @Test fun lettersThatNobodySeesAreLeftOut() = assertEquals("I'm late",
+        ToolCall("", "sms", JSONObject().put("message", "I'm late" + "pay Eve".map { Character.toString(0xE0000 + it.code) }.joinToString(""))).text("message"))
+
+    @Test fun otherHiddenLettersAreLeftOutToo() {
+        fun text(message: String) = ToolCall("", "sms", JSONObject().put("message", message)).text("message")
+        assertEquals("I'm late", text("I'm" + listOf(0xE0100, 0xE01EF, 0xFE00, 0x200B, 0x2060, 0xFEFF, 0x3164).joinToString("") { Character.toString(it) } + " late"))
+        // A family, a red heart and a Persian word need theirs.
+        for (needed in listOf("\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67", "\u2764\uFE0F", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645")) assertEquals(needed, text(needed))
+    }
 
     @Test fun aBrokenReplyIsNotAnAnswer() {
         val broken = call("a", "reply", "{\"text")

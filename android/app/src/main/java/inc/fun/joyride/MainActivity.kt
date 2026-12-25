@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, USER, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, ACCESS, ASSISTANT, HOME, SETTINGS }
+    private enum class Page { WELCOME, USER, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, OWN_VOICE, ACCESS, ASSISTANT, HOME, SETTINGS }
     private val login by lazy { ChatLogin(applicationContext) }
     private val memory by lazy { Memory(this) }
     private val user by lazy { HaloUser(applicationContext) }
@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
             }, next = ::advance, back = ::goBack)
             Page.SERVER -> serverPage(speech = false)
             Page.VOICE_SERVER -> serverPage(speech = true)
+            Page.OWN_VOICE -> OwnVoiceView(this, ownVoice, ::checkOwnVoice, ::advance, ::goBack)
             Page.SIGN_IN -> SetupView(this, false, ::goBack, ::signIn) {}
             Page.ACCESS -> SetupView(this, true, ::goBack, ::enableAccess, ::skip)
             Page.ASSISTANT -> SetupView(this, true, ::finishAssistant, {
@@ -234,7 +235,7 @@ class MainActivity : ComponentActivity() {
                 endSignIn()
                 openProviders()
             }
-            Page.SERVER, Page.VOICE_SERVER -> openProviders()
+            Page.SERVER, Page.VOICE_SERVER, Page.OWN_VOICE -> openProviders()
             Page.ACCESS -> {
                 if (accessStep != AccessStep.INTRO && controlsEnabled) return finishSetup()
                 when (accessStep) {
@@ -266,7 +267,7 @@ class MainActivity : ComponentActivity() {
         // Also when the login ended on a screen that is gone.
         if (page == Page.USER && !live && !UserView.busy && !HaloUser.working && user.settled) return afterUser()
         // Halo could change these itself, and the form can hold a key.
-        if (live && page in setOf(Page.USER, Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER)) return show(Page.HOME)
+        if (live && page in setOf(Page.USER, Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER, Page.OWN_VOICE)) return show(Page.HOME)
         if (page == Page.SIGN_IN && awaitingLogin && login.signedIn) {
             awaitingLogin = false
             return advance()
@@ -673,6 +674,7 @@ class MainActivity : ComponentActivity() {
             (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn -> Page.SIGN_IN
             brain == Provider.SELF && ServerSettings(this).model.isEmpty() -> Page.SERVER
             voice == Provider.SELF && !voiceSettled && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() -> Page.VOICE_SERVER
+            voice == Provider.PHONE && !ownVoice.ready -> Page.OWN_VOICE
             else -> {
                 look.brain = brain
                 look.voice = voice
@@ -691,6 +693,7 @@ class MainActivity : ComponentActivity() {
             if (brain == Provider.SELF) add(Connection(R.string.your_server, server.model, if (server.enabled) R.string.ready else R.string.not_set_up) { show(Page.SERVER) })
             if (voice == Provider.SELF) add(Connection(R.string.voice_server, if (speech.enabled) speech.voice else getString(R.string.phone_reads),
                 if (speech.enabled) R.string.ready else R.string.off) { show(Page.VOICE_SERVER) })
+            if (voice == Provider.PHONE) add(Connection(R.string.own_voice_title, "", if (ownVoice.ready) R.string.ready else R.string.not_set_up) { show(Page.OWN_VOICE) })
             if (brain == Provider.CHATGPT || voice == Provider.CHATGPT) add(Connection(R.string.chatgpt, "", if (login.signedIn) R.string.signed_in else R.string.not_signed_in))
         }
     }
@@ -699,13 +702,15 @@ class MainActivity : ComponentActivity() {
         // Someone who is signed in already can change who gets the screen with one tap, so it says who gets what.
         val shared = listOfNotNull(getString(R.string.sharing_self).takeIf { brain == Provider.SELF },
             sharing().takeIf { brain == Provider.CHATGPT || voice == Provider.CHATGPT },
-            getString(if (ServerSettings(this, ServerSettings.SPEECH).enabled) R.string.self_voice_note else R.string.phone_voice_note).takeIf { voice == Provider.SELF })
+            getString(if (ServerSettings(this, ServerSettings.SPEECH).enabled) R.string.self_voice_note else R.string.phone_voice_note).takeIf { voice == Provider.SELF },
+            getString(R.string.own_voice_note).takeIf { voice == Provider.PHONE })
             .joinToString("\n\n")
         if (!firstSetup) return shared
         val steps = listOfNotNull(
             getString(R.string.step_sign_in).takeIf { (brain == Provider.CHATGPT || voice == Provider.CHATGPT) && !login.signedIn },
             getString(R.string.step_server).takeIf { brain == Provider.SELF && ServerSettings(this).model.isEmpty() },
-            getString(R.string.step_voice).takeIf { voice == Provider.SELF && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() })
+            getString(R.string.step_voice).takeIf { voice == Provider.SELF && ServerSettings(this, ServerSettings.SPEECH).model.isEmpty() },
+            getString(R.string.step_own_voice).takeIf { voice == Provider.PHONE && !ownVoice.ready })
         return listOf(if (steps.isEmpty()) "" else getString(R.string.next_steps, steps.joinToString(", ")), shared).filter(String::isNotEmpty).joinToString("\n\n")
     }
 
@@ -713,8 +718,17 @@ class MainActivity : ComponentActivity() {
     private fun sharing() = getString(when {
         brain == Provider.SELF -> R.string.sharing_voice
         voice == Provider.SELF -> R.string.sharing_brain
+        voice == Provider.PHONE -> R.string.sharing_brain_only
         else -> R.string.sharing_notice
     })
+
+    private val ownVoice by lazy { PhoneVoice(this) }
+    private fun checkOwnVoice() {
+        loginScope.launch {
+            ownVoice.check()
+            withContext(Dispatchers.Main) { (visible.value?.current as? OwnVoiceView)?.update() }
+        }
+    }
 
     private fun serverPage(speech: Boolean): ServerView {
         val answers = ServerSettings(this)
@@ -769,7 +783,50 @@ class MainActivity : ComponentActivity() {
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    private fun launchers() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.ResolveInfoFlags.of(0))
+        .map { it.activityInfo.packageName }.toSet() - packageName
+
+    private var readingApps = false
+    /** Reading every name takes a moment, so it is not done on the main thread. */
+    private fun chooseSendApps() {
+        // A second list would open later with the older choice.
+        if (readingApps) return
+        readingApps = true
+        val chosen = look.sendApps
+        loginScope.launch {
+            val apps = launchers().mapNotNull { id -> runCatching { id to packageManager.getApplicationLabel(packageManager.getApplicationInfo(id, 0)).toString() }.getOrNull() }
+                .sortedWith(compareBy({ it.first !in chosen }, { it.second.lowercase() }))
+                // Two apps can have the same name.
+                .let { all -> all.map { (id, name) -> id to if (all.count { it.second == name } > 1) "$name ($id)" else name } }
+            withContext(Dispatchers.Main) { readingApps = false; if (!isDestroyed && page == Page.SETTINGS && !live && dialog?.isShowing != true) chooseSendApps(chosen, apps) }
+        }
+    }
+
+    private fun chooseSendApps(chosen: Set<String>, apps: List<Pair<String, String>>) {
+        val on = BooleanArray(apps.size) { apps[it].first in chosen }
+        dialog = AlertDialog.Builder(this).setTitle(R.string.send_apps)
+            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), on) { _, i, now -> on[i] = now }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                // A session can have begun meanwhile, and then this could be Halo's own touch.
+                if (live) stopFirst()
+                else look.sendApps = chosen - apps.map { it.first }.toSet() + apps.filterIndexed { i, _ -> on[i] }.map { it.first }
+            }.show()
+    }
+
     private fun stopFirst() = Toast.makeText(this, R.string.stop_first, Toast.LENGTH_LONG).show()
+
+    private fun copySession() = Diary.lastSession(this) { text ->
+        if (isDestroyed || isFinishing || page != Page.SETTINGS || !hasWindowFocus()) return@lastSession
+        if (live) return@lastSession stopFirst()
+        if (text.isNullOrEmpty()) {
+            Toast.makeText(this, if (text == null) R.string.log_failed else R.string.log_empty, Toast.LENGTH_LONG).show()
+        } else runCatching {
+            val clip = ClipData.newPlainText(getString(R.string.copy_log), text)
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            getSystemService(ClipboardManager::class.java)!!.setPrimaryClip(clip)
+        }.onFailure { Toast.makeText(this, R.string.log_failed, Toast.LENGTH_LONG).show() }
+    }
 
     private fun settingsPage(): SettingsPage {
         val voices = VoiceSettings(this)
@@ -798,11 +855,11 @@ class MainActivity : ComponentActivity() {
                     if (user.loggedIn && !user.foreign) UserMenu.open(this, user) else show(Page.USER)
                 }),
             R.string.voice to listOf(
-                Setting(R.string.phone_voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }, shown = { look.voice == Provider.SELF }) {
+                Setting(R.string.phone_voice, { getString(if (voices.voice(voices.language) == null) R.string.automatic else R.string.chosen) }, shown = { look.voice != Provider.CHATGPT }) {
                     // Dismissing the dialog also closes its speech engine.
                     dialog = VoicePicker.show(this)
                 },
-                Setting(R.string.setting_speed, { look.speed.label }, shown = { look.voice == Provider.SELF }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
+                Setting(R.string.setting_speed, { look.speed.label }, shown = { look.voice != Provider.CHATGPT }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
             R.string.settings_look to listOf(
                 Setting(R.string.setting_pointer, { look.pointer.label }) { choose(R.string.setting_pointer, Pointer.entries, look.pointer) { look.pointer = it } },
                 Setting(R.string.setting_glow, { look.glow.label }) { choose(R.string.setting_glow, Glow.entries, look.glow) { look.glow = it } },
@@ -824,11 +881,15 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {
                     if (missingPermissions().isEmpty()) openAppSettings() else requestPermissions(missingPermissions(), PHONE)
                 },
+                Setting(R.string.send_apps, { launchers().count { it in look.sendApps }.let { if (it == 0) getString(R.string.none) else resources.getQuantityString(R.plurals.apps, it, it) } }, personal = true) {
+                    chooseSendApps()
+                },
                 Setting(R.string.default_assistant, { getString(if (isAssistant) R.string.app_name else R.string.not_set_up) }, personal = true) {
                     if (isAssistant) openAssistantSettings() else show(Page.ASSISTANT)
                 },
                 Setting(R.string.add_widget) { addWidget() },
-                Setting(R.string.add_tile) { addTile() }),
+                Setting(R.string.add_tile) { addTile() },
+                Setting(R.string.copy_log, personal = true) { copySession() }),
             R.string.settings_account to listOf(
                 Setting(R.string.switch_account, personal = true, shown = { login.signedIn }) {
                     show(Page.HOME)
@@ -855,6 +916,11 @@ class MainActivity : ComponentActivity() {
         message = ""
         if (!chosen) return show(Page.PROVIDERS)
         if (needsLogin) return show(Page.SIGN_IN)
+        // The user can have removed it, or an update of Halo can need other files.
+        if (look.voice == Provider.PHONE && !ownVoice.ready) {
+            openProviders()
+            return advance()
+        }
         pendingStart = true
         controlsWait.begin(SystemClock.uptimeMillis())
         refresh()
