@@ -23,13 +23,14 @@ class LiveTurnsTest {
     /** The sentences that hold back a call now. */
     private val holding = mutableListOf<String>()
     private var talks = false
-    private val lines = mutableListOf<String>()
+    private val said = Said()
+    private val lines get() = said.since(0, 1_000).map { it.toString() }
     /** What the sorter says. Without a word it always fails, so that only a handover starts something. */
     private var word: String? = null
     private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
     private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
         { card }, { pending }, { Consent.closes(it) || Consent.halts(it) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
-        sorter::handed, sorter::silent, lines::add, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ }) { idle++ }
+        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ }) { idle++ }
     private fun act(request: Request) { requests.add(request); asking = false; pending = false }
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
 
@@ -98,7 +99,7 @@ class LiveTurnsTest {
         pending = true
         model("d4", "yes")
         assertEquals(listOf("d1", "d2", "d3", "d4"), closed())
-        turns.speak("It is ten.")
+        turns.read("It is ten.")
         turns.read("Calling Dana")
         assertEquals(4, closed().size)
     }
@@ -467,10 +468,10 @@ class LiveTurnsTest {
         model("d1", "Tell the time")
         assertEquals("d1", sent.single().getString("delegation_item_id"))
         assertEquals("commentary", sent.single().getString("channel"))
-        turns.speak("It is ten.")
+        turns.read("It is ten.")
         assertFalse(sent.last().has("delegation_item_id"))
         assertEquals("speakable", sent.last().getString("channel"))
-        turns.speak("Sent.")
+        turns.read("Sent.")
         assertEquals("session.context.append", sent.last().getString("type"))
     }
 
@@ -557,7 +558,7 @@ class LiveTurnsTest {
         talk("A text to Dana Levi:")
         turns.cut()
         assertTrue(turns.quiet)
-        turns.speak("It is ten.")
+        turns.read("It is ten.")
         assertEquals(1, sent.size)
         talk(" I'm late. Should I send it?")
         assertTrue(turns.quiet)

@@ -53,6 +53,7 @@ class SkydiveForeground : android.app.Service() {
         private const val LONGEST_MS = 600_000L
         private const val BANNER_MS = 6_500L
         private const val UNHEARD_MS = 10_000L
+        private const val CARRY_MS = 10_000L
     }
     private val main = Handler(Looper.getMainLooper())
     private val deadline = Runnable { end("Connection timed out") }
@@ -118,8 +119,9 @@ class SkydiveForeground : android.app.Service() {
         )
         speech = microphone?.let { labelSpeech(this, main, it, voiceSettings) {
             // Not say(), because a question that is being read stays open.
-            if (active === this) spoken.result { speech?.say(Phrases.voiceServerRefused) }
+            if (active === this) spoken.result { utter(Phrases.voiceServerRefused) }
         } }?.also { it.idle = { spoken.idle() } }
+        said = Said()
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -211,6 +213,9 @@ class SkydiveForeground : android.app.Service() {
     // Halo is about to close, so no call or message can begin.
     private var leaving = false
     private val waiting = Any()
+    /** What was said in this session. */
+    internal var said = Said()
+        private set
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
@@ -220,14 +225,21 @@ class SkydiveForeground : android.app.Service() {
             read(line, told)
         },
         { peer?.reading == true || speech?.speaking == true },
-        Phrases.notAnnounced)
+        Phrases.notAnnounced, { peer?.talks != true }, { card != null || carrying })
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
     private fun read(line: Line, told: (Boolean) -> Unit) {
-        if (peer?.read(shown(line), told) != true) speech?.say(line, told) ?: told(false)
+        if (peer?.read(shown(line), told) == true) return
+        said.add(Said.Who.HALO, shown(line))
+        speech?.say(line, told) ?: told(false)
     }
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
+
+    /** Whether [speech] only lets Halo go on with an answer. */
+    internal fun goOn(speech: String) = active === this && spoken.goOn(speech)
+    /** What the model's voice says. */
+    internal fun voiceSaid(text: String) = spoken.heard(text)
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
@@ -279,6 +291,7 @@ class SkydiveForeground : android.app.Service() {
         agreed = ""
         spoken.stay()
         closeCard()
+        carrying = false
         return confirmation.take()
     }
 
@@ -295,7 +308,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun missed(spoke: Boolean) {
         if ((card == null || spoke) && confirmation.drop() && active === this) {
             controls?.hint(shown(Phrases.tapToAnswer))
-            say(if (card == null) Phrases.noAnswer else Phrases.needsTap)
+            if (card == null) say(Phrases.noAnswer) else say(Phrases.needsTap, own = true)
         }
     }
 
@@ -304,6 +317,15 @@ class SkydiveForeground : android.app.Service() {
         lateAt = at
         main.removeCallbacks(late)
         main.postAtTime(late, at)
+    }
+
+    // The user said yes, and Halo is doing it. Until then nothing else is said, so an answer that waited can't come before the text.
+    private var carrying = false
+    private val carried = Runnable { carry(false) }
+    internal fun carry(on: Boolean) {
+        main.removeCallbacks(carried)
+        carrying = on
+        if (on) main.postDelayed(carried, CARRY_MS) else if (active === this) spoken.idle()
     }
 
     private var card: Card? = null
@@ -344,6 +366,8 @@ class SkydiveForeground : android.app.Service() {
         main.removeCallbacks(late)
         controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
         moved()
+        // What waited for it goes on, but not before whatever is said about it now.
+        main.post { if (active === this) spoken.idle() }
         return old
     }
 
@@ -382,9 +406,11 @@ class SkydiveForeground : android.app.Service() {
         val asked = confirmation.ask(question)
         told = shown(line)
         var timed = false
-        spoken.result {
+        spoken.result(own = true) {
             // The user went on while this waited for its turn.
             if (asked.current) reading = line
+            // It may have waited long for its turn, and the user has not heard it yet.
+            if (asked.current && card === mine) expire(maxOf(lateAt, SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + shown(line).length * 100L))
             if (asked.current) read(line) { read ->
                 if (reading === line) reading = null
                 // Also when only a tap counts, such as after a mute.
@@ -393,7 +419,7 @@ class SkydiveForeground : android.app.Service() {
                     if (read && !seen) asked.read() else {
                         asked.unread()
                         controls?.hint(shown(Phrases.tapToAnswer))
-                        say(Phrases.needsTap)
+                        say(Phrases.needsTap, own = true)
                     }
                 }
             }
@@ -647,15 +673,23 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
-    private fun utter(line: Line) { if (peer?.read(shown(line), null) != true) speech?.say(line) }
+    private fun utter(line: Line) {
+        if (peer?.read(shown(line), null) == true) return
+        said.add(Said.Who.HALO, shown(line))
+        speech?.say(line)
+    }
 
-    private fun say(line: Line, keep: Boolean = false) {
+    /** With [own], the line is about the open card, and only said while that is there. */
+    private fun say(line: Line, keep: Boolean = false, own: Boolean = false) {
         told = shown(line)
-        spoken.result(keep) {
+        val about = card
+        spoken.result(keep, own) {
+            if (own && card !== about) return@result
             confirmation.close()
             utter(line)
         }
-        controls?.announce(shown(line))
+        // The card already shows its own question.
+        if (about?.title !== line) controls?.announce(shown(line))
     }
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
@@ -668,6 +702,7 @@ class SkydiveForeground : android.app.Service() {
         peer?.halt()
         agreed = ""
         closeCard()
+        carrying = false
         spoken.cancel()
         confirmation.drop()
         round++
@@ -678,6 +713,9 @@ class SkydiveForeground : android.app.Service() {
         // Last, because this lets go of what waited for those sentences.
         peer?.forget()
     }
+
+    /** The user says goodbye, so what still waits to be said is dropped. */
+    internal fun hush() { if (active === this) spoken.hush() }
 
     /** The user said stop. Ends all that Halo is doing or about to do, and says so once. */
     internal fun stopAll() {
@@ -695,15 +733,24 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** An answer in the model's own words. */
-    internal fun answer(text: String) {
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList()) {
         if (active !== this || text.isBlank()) return
-        spoken.reply(text) { if (peer?.speak(text) != true) speech?.reply(text) }
+        val pieces = if (peer?.talks == true) SpokenActions.pieces(text) else listOf(text)
+        var first = true
+        spoken.reply(text, pieces) { piece ->
+            if (first) said.cite(pieces, sources)
+            first = false
+            if (peer?.read(piece, null) != true) {
+                said.add(Said.Who.HALO, piece)
+                speech?.reply(piece)
+            }
+        }
         controls?.announce(text)
     }
 
     /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
     internal fun again() { if (active === this && card == null) say(Phrases.sayAgain) }
-    internal fun tell(line: Line) { if (active === this) say(line) }
+    internal fun tell(line: Line, own: Boolean = false) { if (active === this) say(line, own = own) }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     internal fun working(on: Boolean) { controls?.working(on) }

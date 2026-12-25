@@ -9,7 +9,7 @@
 | AC3 | Without screenshots, Halo says what to do instead of starting | Turn off screenshots for Halo Controls and tap Start |
 | AC11 | A locked phone cannot start a session from the assistant, and neither can another app through Android's public calls. Android's hidden `launchAssist` probably can, and the session is then visible | `AssistantTest` |
 | AC4 | With a self-hosted voice, replies are read aloud and the microphone pauses meanwhile | `LabelSpeechTest`, `SessionMicrophoneTest` |
-| AC22 | With ChatGPT's voice, the user can interrupt Halo while it talks | `LiveTurnsTest`, `ConversationTest` |
+| AC22 | With ChatGPT's voice, the user can interrupt Halo while it talks. A long answer then goes on only after words such as "go on" | `LiveTurnsTest`, `SpokenActionsTest`, `ConversationTest` |
 | AC5 | "Open the Clock app and tell me the time" works | Clock is in front within 30 seconds and the time is spoken, three times out of three |
 | AC7 | Reboot | `adb reboot`, unlock, start from the assistant. AC2 still prints 0 |
 | AC8 | Updates install in place | `adb install -r` of a second build with the same key succeeds and sign-in is kept |

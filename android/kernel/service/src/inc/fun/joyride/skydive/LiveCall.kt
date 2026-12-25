@@ -97,7 +97,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     private val turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { request ->
         if (request.said.isEmpty()) events.nothing() else events.heard(request)
         update()
-    }, events::finished, events::handed, events::silent, events::line, owner::again, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }) {
+    }, events::finished, events::handed, events::silent, owner.said, owner::again, ::send, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { if (it) events.began() else events.rested() }, owner::goOn, owner::voiceSaid) {
         update()
         owner.silent()
     }
@@ -232,10 +232,6 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         turns.rest()
         update()
     }
-    override fun speak(text: String): Boolean {
-        turns.speak(text)
-        return true
-    }
     override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
         turns.read(line, told?.let { { ok ->
             Diary.note(if (ok) "read aloud" else "not read as written")
@@ -243,7 +239,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         } })
         return true
     }
-    override val reading get() = turns.busy
+    override val reading get() = turns.talking
     override fun cut() {
         turns.cut()
         update()

@@ -123,6 +123,13 @@ internal object Consent {
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
     fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) }
 
+    // Nothing but these, because such a sentence is not sorted.
+    private val on = Regex("(?:go on|go ahead|keep going|carry on|continue|yes|yeah|yep|ok|okay|sure|please|m+ ?hm+|mhm|hm+|mm+|uh huh|" +
+        "כן|תמשיך|תמשיכי|המשך|המשיכי|להמשיך|אפשר להמשיך|הלאה|אוקיי|אוקי|בסדר|סבבה|טוב|בבקשה|אהה|ממ+|אהם)(?: |$)")
+
+    /** Whether [speech] only asks Halo to go on with the answer that it interrupted. It is never a yes to a card. */
+    fun goOn(speech: String) = Names.words(speech).joinToString(" ").let { it.isNotEmpty() && on.replace(it, "").isEmpty() }
+
     private val callOn = agreement(CALL)
     private val sendOn = agreement(SEND)
     private val glad = "yes yeah yep ok okay sure thanks thank you great good perfect nice cool please go ahead mm hmm mhm uh huh כן תודה רבה אוקיי אוקי מעולה יופי סבבה טוב בסדר".split(' ').toSet()

@@ -114,4 +114,14 @@ class ConsentTest {
         assertTrue(Consent.onlyHalts("stop $row"))
         assertFalse(Consent.onlyHalts("stop $row Robert") || Consent.halts("$row Robert"))
     }
+
+    /** Such a sentence is not sorted, so nothing else may be in it. */
+    @Test fun onlyTheseWordsLetAnAnswerGoOn() {
+        for (on in listOf("go on", "Okay, go on.", "Mm-hm. Go on.", "mmhm", "uh-huh", "yes", "yes, please", "sure, keep going", "please continue", "תמשיכי", "כן, תמשיך בבקשה", "אוקיי", "ממ"))
+            assertTrue(on, Consent.goOn(on))
+        for (other in listOf("", "no", "stop", "go on, call Dana", "yes, send it", "go home", "okay, enough", "continue the game", "what do you mean", "go", "on", "yes but why", "לא", "תמשיכי מחר", "כן, תתקשרי לדנה"))
+            assertFalse(other, Consent.goOn(other))
+        // Also quickly.
+        assertFalse(Consent.goOn("yes okay ".repeat(500) + "Robert"))
+    }
 }

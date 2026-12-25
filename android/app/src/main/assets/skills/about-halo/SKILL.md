@@ -22,7 +22,7 @@ Answer from this, from the facts below it, and from the results of your own acti
 # What Halo can't do
 - Work while the screen is locked, or run without being started. It has no timers of its own and doesn't act between sessions.
 - Run longer than 10 minutes at a time. A session also ends when the screen locks or the phone call it made begins.
-- Hear an interruption while the phone's own voice speaks. With ChatGPT's voice it can.
+- Hear an interruption while the phone's own voice speaks. With ChatGPT's voice it can. Then "go on" continues a long answer, and anything else ends it.
 
 # How to start and stop
 Hold the power button, or use the Quick Settings tile or the widget. To stop, say goodbye, hold the power button again, tap the Halo chip or the small ×, or use the notification.

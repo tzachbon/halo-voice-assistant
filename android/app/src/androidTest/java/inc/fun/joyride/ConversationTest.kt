@@ -185,7 +185,7 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, events::line, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent) }
+                init { turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::goOn, owner::voiceSaid, owner::silent) }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<String>()
                 private fun utter(text: String) {
@@ -209,19 +209,13 @@ class ConversationTest {
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null; turns!!.rest() }
-                override fun speak(text: String): Boolean {
-                    said.add(text)
-                    turns!!.speak(text)
-                    utter(text)
-                    return true
-                }
                 override fun read(line: String, told: ((Boolean) -> Unit)?): Boolean {
                     said.add(line)
                     turns!!.read(line, told)
                     utter(if (misread && told != null) "Something about that?" else line)
                     return true
                 }
-                override val reading get() = turns!!.busy
+                override val reading get() = turns!!.talking
                 override fun cut() = turns!!.cut()
                 override fun note(text: String) = turns!!.note(text)
                 override fun close() { hearing = null; lines.clear() }

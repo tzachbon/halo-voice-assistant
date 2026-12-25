@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -213,14 +214,18 @@ class SpokenActionsTest {
     @Test fun answersAndResultsWaitForTheAnnouncementAndForEachOther() {
         actions.add("a", line("one")) { log.add("did one") }
         read()
-        actions.reply("text") { log.add("old answer") }
+        actions.reply("text") { log.add("old answer"); speaking = true }
         actions.reply("text") { log.add("answer"); speaking = true }
         actions.result { log.add("result") }
         // A pen stroke or a clear is not an answer.
         actions.reply(" ") { log.add("blank") }
         assertEquals(listOf("say one"), log)
         advance(SpokenActions.CANCEL_MS)
-        assertEquals(listOf("say one", "did one", "answer"), log)
+        assertEquals(listOf("say one", "did one", "old answer"), log)
+        speaking = false
+        actions.idle()
+        // Neither answer is lost.
+        assertEquals("answer", log.last())
         speaking = false
         actions.idle()
         assertEquals("result", log.last())
@@ -237,6 +242,9 @@ class SpokenActionsTest {
         assertEquals("answer", log.last())
         speaking = true
         actions.reply("text") { log.add("newer") }
+        assertEquals("answer", log.last())
+        speaking = false
+        actions.idle()
         assertEquals("newer", log.last())
     }
 
@@ -262,6 +270,8 @@ class SpokenActionsTest {
         actions.idle()
         speaking = true
         actions.reply("text") { log.add("answer") }
+        speaking = false
+        actions.idle()
         assertEquals(listOf("opening", "answer"), log)
     }
 
@@ -285,5 +295,394 @@ class SpokenActionsTest {
         advance(30_000)
         actions.add("a", line("a")) { log.add("did a") }
         assertEquals("say a", log.last())
+    }
+
+    /** ChatGPT's voice with its events, in the order in which a recording has them. */
+    private inner class Live {
+        val said = Said()
+        val sent = mutableListOf<String>()
+        val sorted = mutableListOf<String>()
+        val worked = mutableListOf<String>()
+        var card: Any? = null
+        private var count = 0
+        lateinit var turns: LiveTurns
+        lateinit var actions: SpokenActions
+        private fun at(ms: Long, run: () -> Unit) { queue = queue + (now + ms to run) }
+        private val timers = mutableListOf<() -> Unit>()
+        private var talks: (() -> Unit)? = null
+
+        init {
+            actions = SpokenActions({ now }, { time, run -> val mine = Any().also { due.add(it) }; queue = queue + (time to { if (due.remove(mine)) run() }) }, { due.clear() },
+                { line, told -> turns.read(line.english, told) }, { turns.talking }, Line("refused", "refused"), { false }, { card != null })
+            turns = LiveTurns({ id -> Turn(id, 0, false, card, null, null, actions.talking()) }, { card }, { actions.pending }, { it == "stop" },
+                { worked.add(it.said); if (it.said == "stop") stop() else if (it.said.isEmpty()) actions.cancel(); it.turn.leave() }, { sorted.add(it.said); it.turn.leave() }, {}, { false }, said, {},
+                { event -> if (event.getString("type") == "session.context.append") sent.add(event.getJSONArray("content").getJSONObject(0).getString("text")) }, ::at,
+                { on -> if (on) { if (talks == null) talks = actions.talking() } else talks.also { talks = null }?.invoke() }, { actions.goOn(it) }, { actions.heard(it) }) { actions.idle() }
+        }
+        private val due = mutableSetOf<Any>()
+
+        fun stop() { actions.hush(); actions.cancel(); actions.urgent { turns.read("Cancelled.") } }
+        fun answer(text: String, vararg sources: Said.Source) {
+            val pieces = SpokenActions.pieces(text)
+            var first = true
+            actions.reply(text, pieces) { if (first) said.cite(pieces, sources.toList()); first = false; turns.read(it) }
+        }
+        fun line(text: String, own: Boolean = false) = actions.result(own = own) { turns.read(text) }
+
+        /** The lines that went out, without the order around them. */
+        val lines get() = sent.map { it.substringAfter("add nothing: \"").removeSuffix("\"") }
+        val spoken get() = said.since(0, 100_000).map { it.toString() }
+
+        private fun event(type: String, id: String, role: String, text: String) =
+            turns.event(JSONObject().put("type", type).put("turn", JSONObject().put("id", id).put("role", role).put("transcript", text)))
+        private fun words(who: String, text: String) = turns.event(JSONObject().put("type", who + "_transcript.added").put("item", JSONObject().put("text", text)))
+
+        /** The voice begins to say [text]. Its first words come before its turn. */
+        fun says(text: String): String { val id = "h${++count}"; words("output", " $text"); event("turn.created", id, "assistant", " $text"); return id }
+        fun more(text: String) = words("output", " $text")
+        fun done(id: String, text: String) = event("turn.done", id, "assistant", text)
+        fun reads(text: String) = done(says(text), text)
+
+        fun word(text: String) = words("input", " $text")
+        fun begins(text: String): String { val id = "y${++count}"; event("turn.created", id, "user", " $text"); return id }
+        fun ends(id: String, text: String) = event("turn.done", id, "user", text)
+        fun user(text: String) { val first = text.substringBefore(' '); word(first); ends(begins(first), text) }
+
+        /** The user begins to talk while the voice is reading, as it was recorded: first word, the voice's end, the user's turn. */
+        fun interrupts(reading: String, soFar: String, text: String) {
+            word(text.substringBefore(' '))
+            done(reading, "$soFar\u2014")
+            ends(begins(text.substringBefore(' ')), text)
+        }
+    }
+
+    private val one = "The first lamp was small and green."
+    private val two = "The second lamp stood by the river. " + "It was lit on every evening of the long winter by the same old man. ".repeat(5).trim()
+    private val three = "The third lamp is still there. Do you want to hear more about it?"
+
+    @Test fun aLongAnswerIsSplitIntoWholeSentences() {
+        val text = "$one $two $three"
+        val pieces = SpokenActions.pieces(text)
+        assertTrue("$pieces", pieces.size > 1 && pieces.all { it.toByteArray().size <= 400 && it.last() in ".?" })
+        assertEquals(text, pieces.joinToString(" "))
+        // It stays whole, and nothing is added to it.
+        val long = "This one goes " + "on and ".repeat(80) + "ends."
+        assertEquals(listOf(one, long, three), SpokenActions.pieces("$one $long $three"))
+        val hebrew = List(20) { "זה המשפט הבא של התשובה הארוכה." }.joinToString(" ")
+        val parts = SpokenActions.pieces(hebrew)
+        assertTrue("$parts", parts.size > 1 && parts.all { it.toByteArray().size <= 400 && it.endsWith(".") })
+        assertEquals(hebrew, parts.joinToString(" "))
+        assertEquals(1, SpokenActions.pieces("Be there at 3 p.m. on Friday.").size)
+        assertEquals(listOf("Short."), SpokenActions.pieces(" Short. "))
+    }
+
+    @Test fun theNextPieceGoesOutWhenTheLastOneIsOver() {
+        val live = Live()
+        val pieces = SpokenActions.pieces("$one $two $three")
+        live.answer("$one $two $three")
+        for (i in pieces.indices) {
+            assertEquals(pieces.take(i + 1), live.lines)
+            val id = live.says(pieces[i].take(20))
+            advance(4_000)
+            live.more(pieces[i].drop(20))
+            assertEquals(i + 1, live.lines.size)
+            live.done(id, pieces[i])
+        }
+        assertEquals(pieces, live.lines)
+        // Each one is an order, also inside of an answer.
+        assertTrue(live.sent.all { it.startsWith("Read this to the user now, word for word") })
+        assertFalse(live.turns.talking)
+    }
+
+    /** The voice's end arrives before the user's turn begins, so waiting for that would be too late. */
+    @Test fun noPieceGoesOutAfterTheUsersFirstWord() {
+        val live = Live()
+        live.answer("$one $two $three")
+        val id = live.says("The first lamp was")
+        live.word("Okay")
+        live.done(id, "The first lamp was\u2014")
+        assertEquals(1, live.lines.size)
+        val mine = live.begins("Okay")
+        advance(3_000)
+        assertEquals(1, live.lines.size)
+        live.ends(mine, "Okay, enough. Tell me a joke.")
+        assertEquals(listOf("Okay, enough. Tell me a joke."), live.sorted)
+        advance(60_000)
+        assertEquals(1, live.lines.size)
+    }
+
+    private val rest = SpokenActions.pieces("$one $two $three").drop(1)
+    private val first = SpokenActions.pieces("$one $two $three").first()
+
+    /** The voice reads the rest of the cut piece by itself. */
+    @Test fun goOnWaitsForTheVoiceAndRepeatsNothing() {
+        val live = Live()
+        live.answer("$one $two $three")
+        live.interrupts(live.says("The first lamp was"), "The first lamp was", "Mm-hm. Go on.")
+        assertTrue(live.sorted.isEmpty())
+        advance(2_000)
+        assertEquals(1, live.lines.size)
+        val id = live.says(first.removePrefix("The first lamp was "))
+        advance(4_000)
+        assertEquals(1, live.lines.size)
+        live.done(id, first.removePrefix("The first lamp was "))
+        assertEquals(listOf(first, rest.first()), live.lines)
+    }
+
+    /** It says nothing by itself, so Halo sends what is missing, from the sentence that was cut. */
+    @Test fun goOnSendsWhatTheVoiceDidNotRead() {
+        val live = Live()
+        live.answer("$one $two $three")
+        val before = "$one The second lamp"
+        live.interrupts(live.says(before), before, "go on")
+        advance(2_999)
+        assertEquals(1, live.lines.size)
+        advance(1)
+        assertEquals(first.removePrefix("$one "), live.lines.last())
+        live.reads(live.lines.last())
+        assertEquals(rest.first(), live.lines.last())
+        assertTrue(live.sorted.isEmpty())
+    }
+
+    @Test fun aTurnWithoutWordsLetsTheAnswerGoOn() {
+        val live = Live()
+        live.answer("$one $two $three")
+        live.interrupts(live.says("The first"), "The first", "")
+        advance(3_000)
+        assertEquals(listOf(first, first), live.lines)
+        // A first word that no sentence follows is the same.
+        live.word("Hm")
+        live.reads(first)
+        assertEquals(2, live.lines.size)
+        advance(13_000)
+        assertEquals(rest.first(), live.lines.last())
+    }
+
+    /** Nothing is left to go on with, so this answers the voice's own question. */
+    @Test fun aYesToTheLastSentenceIsSorted() {
+        for (during in listOf(true, false)) {
+            val live = Live()
+            live.answer(three)
+            val id = live.says(if (during) "The third lamp is still there. Do you want to" else three)
+            if (during) live.interrupts(id, "The third lamp is still there. Do you want to", "yes, please") else {
+                live.done(id, three)
+                live.user("yes, please")
+            }
+            assertEquals("during $during", listOf("yes, please"), live.sorted)
+            advance(60_000)
+            assertEquals(1, live.lines.size)
+        }
+    }
+
+    @Test fun sourcesGoWithTheFirstPiece() {
+        val live = Live()
+        live.answer("$one $two $three", Said.Source("Lamps", "https://example.com/lamps"))
+        for (piece in listOf(first) + rest) live.reads(piece)
+        assertEquals(listOf(1) + rest.map { 0 }, live.said.since(0, 100_000).map { it.sources.size })
+    }
+
+    @Test fun twoLinesAreSaidOneAfterTheOther() {
+        val live = Live()
+        live.line("Opening Clock")
+        live.line("Got it.")
+        live.answer(one)
+        assertEquals(listOf("Opening Clock"), live.lines)
+        val id = live.says("Opening Clock")
+        advance(2_000)
+        assertEquals(1, live.lines.size)
+        live.done(id, "Opening Clock")
+        assertEquals(listOf("Opening Clock", "Got it."), live.lines)
+        // This one never begins.
+        advance(2_999)
+        assertEquals(2, live.lines.size)
+        advance(1)
+        assertEquals(listOf("Opening Clock", "Got it.", one), live.lines)
+    }
+
+    /** The voice talks by itself, and nothing cuts it off as long as words come. */
+    @Test fun aLongStoryIsNotCutOff() {
+        val live = Live()
+        val id = live.says("Once")
+        live.line("Sent.")
+        repeat(10) { advance(4_000); live.more("and then") }
+        assertTrue(live.lines.isEmpty())
+        live.done(id, "Once and so on.")
+        assertEquals(listOf("Sent."), live.lines)
+    }
+
+    /** The end of a line got lost. It arrives while the next one is read, and must not end that. */
+    @Test fun aLostEndBlocksNothing() {
+        val live = Live()
+        live.line("Opening Clock")
+        live.line("Got it.")
+        live.answer(one)
+        val lost = live.says("Opening Clock")
+        advance(4_999)
+        assertEquals(1, live.lines.size)
+        advance(1)
+        assertEquals(listOf("Opening Clock", "Got it."), live.lines)
+        val next = live.says("Got")
+        live.done(lost, "Opening Clock now")
+        assertEquals(2, live.lines.size)
+        live.done(next, "Got it.")
+        assertEquals(one, live.lines.last())
+        live.reads(one)
+        assertEquals(listOf("Halo: Opening Clock", "Halo: Got it.", "Halo: $one"), live.spoken)
+    }
+
+    /** It can also arrive after the next line was sent and before the voice begins with that. */
+    @Test fun aLateEndDoesNotEndALineThatHasNotBegun() {
+        val live = Live()
+        live.line("Opening Clock")
+        live.line("Got it.")
+        live.answer(one)
+        val lost = live.says("Opening Clock")
+        advance(5_000)
+        assertEquals(listOf("Opening Clock", "Got it."), live.lines)
+        live.done(lost, "Opening Clock")
+        assertEquals(2, live.lines.size)
+        live.reads("Got it.")
+        assertEquals(one, live.lines.last())
+    }
+
+    /** Whoever asks, it keeps nothing going while a call is announced or a card is open. */
+    @Test fun goOnNeverCountsWhileSomethingNeedsItsOwnAnswer() {
+        for (what in listOf("nothing", "call", "card")) {
+            val live = Live()
+            live.answer("$one $two $three")
+            live.says("The first")
+            if (what == "call") live.actions.add("a", line("Calling Dana")) { log.add("called") }
+            live.word("go")
+            if (what == "card") live.card = Any()
+            assertEquals(what, what == "nothing", live.actions.goOn("go on"))
+        }
+    }
+
+    /** Then nobody understood it. A call that waits for it must not go out, and nothing waits for ever. */
+    @Test fun aSentenceWithoutAnEndIsGivenUp() {
+        val live = Live()
+        live.actions.add("a", line("Calling Dana")) { log.add("called") }
+        live.reads("Calling Dana")
+        live.word("No")
+        val id = live.begins("No")
+        advance(9_999)
+        live.word(" wait")
+        advance(9_999)
+        assertTrue(live.worked.isEmpty())
+        assertTrue(live.actions.unsettled)
+        advance(1)
+        assertEquals(listOf(""), live.worked)
+        assertFalse(live.actions.unsettled)
+        // Its end comes after all, and so does a handover for it.
+        live.ends(id, "No wait, call Robert")
+        live.turns.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d1").put("user_bidi_turn_id", id)))
+        assertEquals(listOf(""), live.worked)
+        assertTrue("You: No wait" in live.spoken)
+        advance(60_000)
+        assertTrue("$log", log.isEmpty())
+        assertTrue(live.sorted.isEmpty())
+    }
+
+    @Test fun onlyTheCardsOwnLinesAreSaidWhileItIsOpen() {
+        val live = Live()
+        live.answer("$one $two $three")
+        val id = live.says(one)
+        live.card = Any()
+        live.line("Should I call Dana?", own = true)
+        live.answer("It is ten.")
+        live.line("Sent.")
+        live.done(id, first)
+        assertEquals(listOf(first, "Should I call Dana?"), live.lines)
+        live.reads("Should I call Dana?")
+        advance(20_000)
+        assertEquals(2, live.lines.size)
+        // It closes. The rest of the older answer is gone.
+        live.card = null
+        live.actions.idle()
+        assertEquals("It is ten.", live.lines.last())
+        live.reads("It is ten.")
+        assertEquals("Sent.", live.lines.last())
+        live.reads("Sent.")
+        advance(20_000)
+        assertEquals(4, live.lines.size)
+    }
+
+    /** "Go on" is no yes, and it is not used up there either. */
+    @Test fun goOnIsNoAnswerToACardAndKeepsNoCall() {
+        val live = Live()
+        live.answer("$one $two $three")
+        val id = live.says("The first")
+        live.actions.add("a", line("Calling Dana")) { log.add("called") }
+        live.interrupts(id, "The first", "go on")
+        assertEquals(listOf("go on"), live.worked)
+        assertTrue(live.sorted.isEmpty())
+        val other = Live()
+        other.answer("$one $two $three")
+        val reading = other.says("The first")
+        other.word("go")
+        other.card = Any()
+        other.done(reading, "The first\u2014")
+        assertFalse(other.actions.goOn("go on"))
+        other.card = null
+        advance(60_000)
+        assertEquals(1, other.lines.size)
+    }
+
+    /** It waits for the piece that is being read, not for the whole answer, and then nothing is said over it. */
+    @Test fun anAnnouncementComesAfterOnePieceAndBeforeTheRest() {
+        val live = Live()
+        live.answer("$one $two $three")
+        val id = live.says(first)
+        live.actions.add("a", line("Calling Dana")) { log.add("called") }
+        live.line("Got it.")
+        assertEquals(1, live.lines.size)
+        live.done(id, first)
+        assertEquals(listOf(first, "Calling Dana"), live.lines)
+        live.reads("Calling Dana")
+        advance(SpokenActions.CANCEL_MS - 1)
+        assertEquals(2, live.lines.size)
+        assertTrue(log.isEmpty())
+        advance(1_001)
+        assertEquals(listOf("called"), log)
+        assertEquals("Got it.", live.lines[2])
+        live.reads("Got it.")
+        assertEquals(rest.first(), live.lines.last())
+    }
+
+    @Test fun aStopEndsTheWholeAnswer() {
+        val live = Live()
+        live.answer("$one $two $three")
+        live.answer("It is ten.")
+        live.interrupts(live.says("The first"), "The first", "stop")
+        assertEquals(listOf(first, "Cancelled."), live.lines)
+        live.reads("Cancelled.")
+        advance(60_000)
+        assertEquals(2, live.lines.size)
+        // By touch, in the middle of a piece.
+        val other = Live()
+        other.answer("$one $two $three")
+        val id = other.says("The first")
+        other.stop()
+        assertEquals(1, other.lines.size)
+        other.done(id, first)
+        assertEquals(listOf(first, "Cancelled."), other.lines)
+        other.reads("Cancelled.")
+        advance(60_000)
+        assertEquals(2, other.lines.size)
+    }
+
+    @Test fun theNextAnswerEndsAnInterruptedOne() {
+        val live = Live()
+        live.answer("$one $two $three")
+        val id = live.says("The first")
+        live.word("Hm")
+        live.answer("It is ten.")
+        live.done(id, "The first\u2014")
+        assertEquals(1, live.lines.size)
+        live.ends(live.begins("Hm"), "and what time is it")
+        assertEquals(listOf(first, "It is ten."), live.lines)
+        live.reads("It is ten.")
+        advance(60_000)
+        assertEquals(2, live.lines.size)
     }
 }

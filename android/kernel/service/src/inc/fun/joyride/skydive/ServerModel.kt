@@ -188,10 +188,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** Says it in the model's own voice. False when the phone has to read it. */
-    fun speak(text: String): Boolean {
-        return live && ears.speak(text)
-    }
     /** Whether it has a voice of its own, so the phone's voice says nothing. */
     val talks get() = live
     /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. */
@@ -210,14 +206,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     fun approved(question: Question) {
         mark("approved by touch")
         tapped()
+        owner.carry(true)
         turn { go(question) }
     }
 
     private suspend fun go(question: Question) {
         val job = question.job
-        if (job != null && old(job.request)) return
-        this.job = job
-        val shows = withTimeoutOrNull(ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+        val shows = try {
+            if (job != null && old(job.request)) return
+            this.job = job
+            withTimeoutOrNull(ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+        } finally { owner.carry(false) }
         if (shows != true || job == null) return
         delay(SETTLE_MS)
         work(job, "${question.after} Do what is left of the request, if anything: ${job.words}", null)
@@ -231,12 +230,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     // With ChatGPT's voice, every sentence is sorted. A voice of the phone's own hands over nothing, so all it hears is for the phone side.
     private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, { it === job }, ::mark)
-    // The last two things that were said, for the sorter.
-    private val lines = ArrayDeque<String>()
-    override fun line(text: String) {
-        lines.add(text)
-        if (lines.size > 2) lines.removeFirst()
-    }
     override fun handed(id: String) = sorter.handed(id)
     override fun silent(id: String) = sorter.silent(id)
     /** Halo was stopped, so what is still being sorted starts nothing. */
@@ -267,7 +260,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** What came before a sentence: the [line] that Halo had said, and whether the sentence [cancelled] something. */
     private class Known(val line: String, val cancelled: Boolean)
 
-    private fun sort(request: Request, known: Known?) = sorter.sort(request, lines.toList()) { begin(it, known) }
+    private fun sort(request: Request, known: Known?) = sorter.sort(request, owner.said.before(request.turn.id, 2).map { it.toString() }) { begin(it, known) }
 
     /** What Halo does for a sentence once it knows where it belongs. [known] is there when the sentence was already checked against a question or a call. */
     private fun begin(request: Request, known: Known?) {
@@ -282,7 +275,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The voice model did not hand this over, so it has to learn that Halo does it. Otherwise it could promise more. */
     private fun kept(request: Request) { if (!request.turn.handed) note(LiveTurns.HAS) }
 
-    override fun heard(request: Request) = hear(request, null)
+    override fun heard(request: Request) {
+        // ChatGPT's voice reports by itself what was said.
+        if (!live) owner.said.add(Said.Who.YOU, request.said)
+        hear(request, null)
+    }
 
     /** Checks for a stop, a goodbye and an answer first. A sentence without a lane is then sorted, and comes back here with what was [known]. */
     private fun hear(request: Request, known: Known?) {
@@ -317,7 +314,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val first = early
         early = null
         // Before anything else, so nothing that began earlier can still run.
-        if (stop) owner.stopAll()
+        if (stop) owner.stopAll() else if (closing) owner.hush()
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
         val halted = question == null && owner.pending && if (closing) !Consent.parts(said) else !Consent.lets(said, line, owner.calling)
         // At once, because the call or text would not wait until the last request has ended.
@@ -334,6 +331,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (question != null) owner.tell(Phrases.cancelled)
             return sort(next, Known(line, cancelled))
         }
+        // Before anything that waited can be said.
+        if (question != null && question.agreed(request)) owner.carry(true)
         // What was said before a goodbye starts nothing after it.
         if (closing) sorter.clear()
         request.turn.leave()
@@ -456,7 +455,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
         mark("step limit")
         paused = root
-        owner.tell(Phrases.tooManySteps)
         // Any spoken answer works as well, and goes to the server in the user's own words.
         owner.show(Card(Phrases.tooManySteps, "", "", Phrases.keepGoing, Phrases.stopHere) { how ->
             // Also when time ran out. A later "okay" is about something else.
@@ -469,6 +467,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.tell(Phrases.stopped)
             }
         })
+        owner.tell(Phrases.tooManySteps, own = true)
     }
 
     /** Stopping the session or waiting too long also ends the transfer. */

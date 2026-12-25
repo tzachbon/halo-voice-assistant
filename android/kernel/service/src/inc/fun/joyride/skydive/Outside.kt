@@ -15,8 +15,8 @@ internal interface Ears : AutoCloseable {
     /** Runs before the session starts. */
     suspend fun open() {}
     /** Only for one that also talks. See [ServerModel]. */
-    fun speak(text: String) = false
     fun read(line: String, told: ((Boolean) -> Unit)?) = false
+    /** Whether its voice talks now, or is about to. */
     val reading get() = false
     fun cut() {}
     /** Something it should know but not say. */
