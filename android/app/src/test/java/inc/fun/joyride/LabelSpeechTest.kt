@@ -187,7 +187,11 @@ class LabelSpeechTest {
         fun reply() = speech.reply("One. Two.") { heard.add(it) }
         reply()
         speech.finished(ids.last())
+        // Late reports about the same line say nothing new.
+        speech.failed(ids.last())
+        speech.finished(ids.last())
         fire(250L)
+        speech.hush()
         assertEquals(listOf<String?>(null), heard)
         reached = "One. "
         for (end in listOf({ speech.hush() }, { speech.reply("Hello") }, { speech.say(Phrases.sent) }, { speech.shutdown() })) {

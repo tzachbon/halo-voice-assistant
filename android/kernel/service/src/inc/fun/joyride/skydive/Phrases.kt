@@ -156,13 +156,16 @@ internal object Phrases {
     val needsTap = Line("I need your okay on the screen.", "צריך אישור שלך על המסך.")
     val send = Line("Send", "לשלוח")
     val delete = Line("Delete", "למחוק")
+    /** Halo found nothing on the page that says who gets the text. */
+    val noName = Line("no name found", "לא נמצא שם")
     /** [to] is what the page is called, [label] what the app calls the button. Neither comes from a model. */
     fun press(app: String, to: String, text: String, label: String): Line {
-        val place = listOf(app, to).filter(String::isNotEmpty).joinToString(", ")
+        val english = "$app, ${to.ifEmpty { noName.english }}: $text."
+        val hebrew = "$app, ${to.ifEmpty { noName.hebrew }}: $text."
         return when {
-            Critical.writes(label) -> Line("$place: $text. ${sendIt.english}", "$place: $text. ${sendIt.hebrew}")
-            label.isEmpty() -> Line("$place: $text. Should I press the circled button?", "$place: $text. ללחוץ על הכפתור המסומן?")
-            else -> Line("$place: $text. Should I press $label?", "$place: $text. ללחוץ על $label?")
+            Critical.writes(label) -> Line("$english ${sendIt.english}", "$hebrew ${sendIt.hebrew}")
+            label.isEmpty() -> Line("$english Should I press the circled button?", "$hebrew ללחוץ על הכפתור המסומן?")
+            else -> Line("$english Should I press $label?", "$hebrew ללחוץ על $label?")
         }
     }
     fun pressTitle(label: String) = if (Critical.writes(label)) Line("Send this?", "לשלוח את זה?") else Line("Press this button?", "ללחוץ על הכפתור?")

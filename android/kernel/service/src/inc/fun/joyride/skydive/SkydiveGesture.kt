@@ -13,20 +13,34 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Touches the screen for the user. Main thread only. */
 internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen: Rect,
     private val overlay: SkydiveOverlays) {
-    private companion object {
+    companion object {
         // About 50 pixels a second. Android throws a page from 50 dp a second.
-        const val CREEP_PX = 8f
-        const val CREEP_MS = 150L
+        private const val CREEP_PX = 8f
+        private const val CREEP_MS = 150L
         // Some drawing apps read one point per frame, so a fast finger would cut the corners.
-        const val DRAW_PX_PER_MS = 1.5f
-        const val DRAW_POINT_MS = 34L
-        const val DRAW_LONGEST_MS = 10_000L
+        private const val DRAW_PX_PER_MS = 1.5f
+        private const val DRAW_POINT_MS = 34L
+        private const val DRAW_LONGEST_MS = 10_000L
         // Android can't take back a stroke, so a long one is drawn in pieces of about this length.
-        const val DRAW_PIECE_MS = 700L
+        private const val DRAW_PIECE_MS = 700L
+
+        /**
+         * Where the two fingers of a zoom land and lift around [x]. Both stay on the screen, clear of its edges, where Android has gestures of its own.
+         * Whole pixels, because Android rounds a touch.
+         */
+        internal fun fingers(x: Float, width: Int, closer: Boolean): List<Pair<Float, Float>> {
+            val edge = width * .08f
+            val most = width * .3f
+            val middle = x.coerceIn(edge + most, width - edge - most)
+            val near = width * .06f
+            val (from, to) = if (closer) near to most else most to near
+            return listOf(-1, 1).map { side -> (middle + side * from).roundToInt().toFloat() to (middle + side * to).roundToInt().toFloat() }
+        }
     }
     private val main = Handler(Looper.getMainLooper())
     private var flying = 0
@@ -79,16 +93,9 @@ internal class SkydiveGesture(private val ax: SkydiveWindows, private val screen
         when (method) {
             "click" -> dispatch(StrokeDescription(at(x, y), 0, 45), done)
             "pinch" -> {
-                // Both fingers stay on the screen, clear of its edges, where Android has gestures of its own.
-                val edge = screen.width() * .08f
-                val most = screen.width() * .3f
-                val middle = x.coerceIn(edge + most, screen.width() - edge - most)
-                val near = screen.width() * .06f
-                val (from, to) = if (p.getBoolean("in")) near to most else most to near
-                if (overlay.covers(middle - from, y) || overlay.covers(middle + from, y)) return done(false)
-                dispatch(done, *listOf(-1, 1).map { side ->
-                    StrokeDescription(at(middle + side * from, y).apply { lineTo(middle + side * to, y) }, 0, 400)
-                }.toTypedArray())
+                val fingers = fingers(x, screen.width(), p.getBoolean("in"))
+                if (fingers.any { (from) -> overlay.covers(from, y) }) return done(false)
+                dispatch(done, *fingers.map { (from, to) -> StrokeDescription(at(from, y).apply { lineTo(to, y) }, 0, 400) }.toTypedArray())
             }
             "draw" -> {
                 val points = p.getJSONArray("points")
