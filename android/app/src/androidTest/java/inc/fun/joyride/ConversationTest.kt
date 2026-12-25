@@ -2332,7 +2332,8 @@ class ConversationTest {
     }.also { list ->
         list.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            for (row in 1..40) button("Row $row")
+            // Enough for two swipes. This page and Halo's own drawing share a thread, so a slow phone needs seconds to read a longer one.
+            for (row in 1..30) button("Row $row")
         })
         addView(list, 700, 1_200)
     }
