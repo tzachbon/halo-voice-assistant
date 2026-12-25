@@ -11,6 +11,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     /** Whether it presses a button in an app. That waits until the user has finished talking. */
     val presses: Boolean = false,
     val act: (done: (Boolean) -> Unit) -> Unit) {
+    /** Whether it is about something of Halo's own, such as a note or a workflow. */
+    val own get() = names == null && !presses
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }
