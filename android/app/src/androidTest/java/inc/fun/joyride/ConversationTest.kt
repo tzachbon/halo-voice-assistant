@@ -1526,6 +1526,11 @@ class ConversationTest {
             turn("turn.created", "b$i", "")
             turn("turn.done", "a$i", "call Dana")
             model("d$i", "a$i", "Call Dana")
+            // An older sentence calls nobody by itself, and the user can tap while they still talk.
+            hears("Should I call Dana Levi?")
+            shows()
+            touch("Call")
+            gone()
             waitFor("the announcement") { said.count { it == "Calling Dana Levi" } == i + 1 }
             settled()
             assertTrue("$acts", acts.isEmpty())
@@ -1536,6 +1541,45 @@ class ConversationTest {
             if (i == 0) settled()
             assertEquals(words, if (i == 0) emptyList<String>() else listOf("call 0501111111"), acts.toList())
         }
+    }
+
+    /** "No, wait" came before the older request arrived, so Halo asks first. */
+    @Test fun liveAnOlderRequestIsAskedAbout() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        try {
+            waitFor("Halo to listen") { hearing != null }
+            for ((words, call) in listOf("call Dana" to ("call" to """{"who":"Dana"}"""),
+                "remember that I am allergic to peanuts" to ("remember" to """{"note":"allergic to peanuts"}"""))) {
+                next(call)
+                turn("turn.created", "a$words", "")
+                turn("turn.done", "a$words", words)
+                turn("turn.created", "b$words", "")
+                turn("turn.done", "b$words", "no, wait")
+                model("d$words", "a$words", words)
+                shows()
+                settled()
+                assertTrue("$acts", acts.isEmpty())
+                assertEquals(listOf("vegan"), memory.notes)
+                // After a no to a note, the model can go on with the rest.
+                if ("remember" in words) next("done" to "{}")
+                touch("Cancel")
+                gone()
+            }
+            settled()
+        } finally { memory.notes = before }
+    }
+
+    /** The end of a sentence can get lost after a mute, and a later tap still counts. */
+    @Test fun liveATapAfterAMuteStillSends() {
+        liveTextDana()
+        shows()
+        turn("turn.created")
+        driver.runOnMainSync { SkydiveForeground.active!!.setMicrophoneMuted(true) }
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
     }
 
     /** Work begins after five seconds, and the user still talks when they tap Send. The rest of that sentence can be a no. */
