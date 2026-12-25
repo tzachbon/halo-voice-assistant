@@ -315,7 +315,7 @@ class ErrandTest {
         works()
         assertNotNull("not said about this", errand.mark(3, "dropped"))
         // It still ends somewhere.
-        assertTrue((1..200).any { i -> works(); errand.mark(i, "done"); !errand.plan(listOf("again $i")) })
+        assertTrue((4..200).any { i -> works(); errand.mark(i, "done"); !errand.plan(listOf("again $i")) })
     }
 
     /** The user went on, and a second text of the same task is on its way when Android tells about the first one. */
@@ -354,6 +354,9 @@ class ErrandTest {
         assertFalse(first(true))
         assertEquals(1 to 2, errand.done)
         assertTrue(errand.underway)
+        // The second one failed, and what the first one showed doesn't stand for it.
+        assertFalse(errand.sending()(false))
+        assertNotNull(errand.mark(2, "done"))
     }
 
     /** The user went on with something else, or ended it, before Android said what came of the text. */

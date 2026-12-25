@@ -4182,7 +4182,7 @@ class ConversationTest {
         next("draw" to """{"strokes":[[[$x,$y],[${x + 2},$y]]]}""")
         next("draw" to """{"strokes":[[[$x,$y],[$x,${y + 300}],[${x + 2},$y]]]}""")
         next("zoom" to """{"x":$x,"y":$y,"in":true}""")
-        // Up and away from the button, as a scroll goes.
+        // It leaves the button, as a scroll does.
         next("swipe" to """{"x1":$x,"y1":$y,"x2":$x,"y2":${y + 300}}""")
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
         say("text Dana I'm late")

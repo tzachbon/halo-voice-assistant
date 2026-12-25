@@ -288,6 +288,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** What was announced got cancelled, and nobody knows what the user said. */
     fun unheard() { errand.reopen(); sync() }
 
+    /** Something of Halo's own was saved after the user's yes. */
+    fun proved() = errand.proved()
+
     /** Halo pressed a button that sends, which the user said yes to. */
     fun pressed() = errand.did("the button that sends the message was pressed")
 
@@ -740,7 +743,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "read_screen" -> read()
             "keep" -> if (!errand.keep(Errand.line(call.text("text")))) "failed".since("that is more than Halo can keep. Drop what you have used") else "done".also { pages.clear() }
             "plan" -> (a.optJSONArray("parts") ?: JSONArray()).let { all -> if (errand.plan(List(all.length()) { all.optString(it) })) "done" else "not added".since("the list is full") }
-            "mark" -> errand.mark(a.optInt("part"), call.text("state").lowercase())?.let { "not marked".since(it) } ?: "done"
+            "mark" -> errand.mark(a.optInt("part"), call.text("state").lowercase(), blind = seen == null)?.let { "not marked".since(it) } ?: "done"
             "drop" -> Errand.line(call.text("text")).let { text ->
                 if (!errand.drop(text)) "failed".since("nothing like that is kept") else "done".also { chat.another(text.takeIf { it.lowercase() != "all" }) }
             }
@@ -757,7 +760,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            "remember" -> Consent.remembers(heard, call.text("note"))?.takeIf { sure(heard) }?.let { "said".also { _ -> run(PhoneCommand("remember", it, "")) } } ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
+            "remember" -> Consent.remembers(heard, call.text("note"))?.takeIf { sure(heard) }?.let { "said".also { _ -> if (run(PhoneCommand("remember", it, ""))) errand.proved() } } ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.
             "offer_to_remember" -> if (owner.offerMemory(call.text("note"))) "stopped" else NOT_OFFERED
@@ -779,7 +782,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 else CalendarActions.event(call)?.let(::add)
                     ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, and the end is not before the start")
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
-            "change_setting" -> "said".also { run(command("set", "setting", "value")) }
+            "change_setting" -> "said".also { if (run(command("set", "setting", "value"))) errand.proved() }
             // Halo has already said why when nothing opened.
             "open_app" -> {
                 moves++
@@ -830,7 +833,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front. */
+    /** Waits until Halo knows what to say, so the server learns that too. True when an app came to the front, or when a note or a setting was saved. */
     private suspend fun run(command: PhoneCommand, request: String? = null): Boolean = suspendCancellableCoroutine { done ->
         owner.run(command, request, { done.isActive }) { if (done.isActive) done.resume(it) }
     }

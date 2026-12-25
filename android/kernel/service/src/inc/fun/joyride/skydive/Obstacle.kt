@@ -62,6 +62,22 @@ internal class Obstacle {
                 listOf(all[i], all[i].removePrefix("ו")).any { Critical.of(it) || costs(it) || it in wishes || it in sums } }
         }
 
+        private val plain = harmless + polite + written + joining
+        /**
+         * Whether Halo knows what every part of [request] is: a message, or something harmless of which it knows each word. Nobody can list every way to say
+         * "delete", "post" or "book", so any other word can be one. In a message any words can stand, up to "and" or the end of a sentence.
+         */
+        private fun understood(request: String) = request.split(stop).all { part ->
+            var message = false
+            val all = Names.words(part)
+            all.withIndex().all { (i, word) ->
+                val bare = word.removePrefix("ו")
+                if (word in joining || word != bare) message = false
+                if (!message && bare in messaging && all.getOrNull(i + 1) !in setOf(null, "me", "לי")) message = true
+                message || word in plain || bare in plain
+            }
+        }
+
         /** Whether [label] is a button that costs money. No other way may be tried around it. */
         fun costs(label: String) = Critical.money(label) || Names.words(label).any { it in money || it.removePrefix("ו") in money }
 
@@ -72,11 +88,12 @@ internal class Obstacle {
         fun point(requests: List<String>, label: String, named: Boolean): Boolean {
             if (costs(label) || requests.isEmpty() || sends(requests.last())) return true
             val messages = requests.any(::writes)
+            val clear = requests.all(::understood)
             // There is a safer way to send a message.
-            if (messages && (label.isEmpty() || Critical.writes(label) || addresses(label)) && requests.none(::asks)) return false
+            if (messages && (label.isEmpty() && clear || Critical.writes(label) || addresses(label)) && requests.none(::asks)) return false
             // "Allow" for "allow the microphone". "Text Dana to call me" says nothing about a Call button.
             val button = Names.words(label).toSet() - messaging - setOf("call", "me", "to", "the", "a", "it")
-            return requests.any { request -> Names.words(request).any(button::contains) || asks(request) } ||
+            return requests.any { request -> Names.words(request).any(button::contains) || asks(request) } || !clear ||
                 !messages && (!named || requests.none { request -> Names.words(request).any(harmless::contains) })
         }
     }
