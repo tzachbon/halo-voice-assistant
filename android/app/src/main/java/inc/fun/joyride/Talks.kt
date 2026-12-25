@@ -128,12 +128,22 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     /** One talk, or null when it is gone. */
     fun one(id: Long): Future<Kept?> = FutureTask { if (file(id).exists()) load(id) else null }.also(worker::execute)
 
-    /** Adds what Halo found out on its own to a talk that no session goes on with. False when the talk is gone. */
-    fun add(talk: Long, text: String, sources: List<Said.Source>): Future<Boolean> = FutureTask {
+    /** Begins a talk with what the user typed, and gives its ID, or null when it can't be written. */
+    fun begin(text: String): Future<Long?> = FutureTask {
+        runCatching {
+            folder.mkdirs()
+            val at = generateSequence(System.currentTimeMillis()) { it + 1 }.first { !file(it).exists() }
+            file(at).writeText(Line(at, true, text).json() + "\n")
+            at
+        }.getOrNull()
+    }.also(worker::execute)
+
+    /** Adds what Halo found out on its own, or what the user typed when it is from [you], to a talk that no session goes on with. False when the talk is gone. */
+    fun add(talk: Long, text: String, sources: List<Said.Source> = emptyList(), you: Boolean = false): Future<Boolean> = FutureTask {
         val file = file(talk)
         file.exists() && runCatching {
             // The last line can have no end, when Halo was ended in the middle of it.
-            file.appendText("\n$OUTSIDE\n" + Line(System.currentTimeMillis(), false, text, sources).json() + "\n")
+            file.appendText("\n" + (if (you) "" else "$OUTSIDE\n") + Line(System.currentTimeMillis(), you, text, sources).json() + "\n")
             // A session can have gone on with it just now.
             running.filter { it.id == talk }.forEach { it.grown() }
         }.isSuccess

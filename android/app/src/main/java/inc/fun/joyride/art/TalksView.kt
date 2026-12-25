@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.text.BidiFormatter
 import android.text.Editable
+import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.format.DateUtils
@@ -30,7 +31,9 @@ internal class TalksView(context: Context, private val one: Long?, private val l
     /** Talks with Halo in this talk, or in a new one. */
     private val goOn: (Long) -> Unit = {},
     /** The user looks for other words. */
-    private val find: () -> Unit = {}, back: () -> Unit) : LinearLayout(context) {
+    private val find: () -> Unit = {},
+    /** The user typed something, in this talk or in a new one. */
+    private val write: (String) -> Unit = {}, back: () -> Unit) : LinearLayout(context) {
     private companion object {
         // Someone can have hundreds, and every row is a few views.
         const val STEP = 50
@@ -53,6 +56,30 @@ internal class TalksView(context: Context, private val one: Long?, private val l
             override fun afterTextChanged(text: Editable) = find()
         })
     }
+    private val draft = EditText(context).apply {
+        id = View.generateViewId()
+        hint = context.getString(R.string.write_to_halo)
+        maxLines = 6
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        setTextColor(Color.WHITE)
+        setHintTextColor(GREY)
+        minimumHeight = context.dp(48)
+    }
+    // Without keeping talks, the answer would have no place.
+    private val writing = LinearLayout(context).apply {
+        orientation = VERTICAL
+        addView(draft, MATCH_PARENT, WRAP_CONTENT)
+        addView(context.pill(context.getString(R.string.send), false) { draft.text.toString().trim().takeIf(String::isNotEmpty)?.let(write) }, MATCH_PARENT, WRAP_CONTENT)
+        visibility = if (look.keepTalks) VISIBLE else GONE
+    }
+    /** It is sent, so the field is free for the next one. */
+    fun written() = draft.text.clear()
+    private val answering = context.text(context.getString(R.string.halo_answers), 15f, GREY).apply {
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+        visibility = GONE
+    }
+
     /** What the user looks for in the list. */
     val query get() = search.text.toString().trim()
 
@@ -76,16 +103,22 @@ internal class TalksView(context: Context, private val one: Long?, private val l
             addView(card().apply {
                 addView(row(context.text(context.getString(R.string.keep_talks), 17f), value, { look.keepTalks }) {
                     look.keepTalks = !look.keepTalks
+                    writing.visibility = if (look.keepTalks) VISIBLE else GONE
                     update()
                 }, MATCH_PARENT, WRAP_CONTENT)
             }, MATCH_PARENT, WRAP_CONTENT)
             addView(kept)
             update()
             addView(context.pill(context.getString(R.string.new_talk), true) { goOn(SkydiveForeground.NEW) }, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(20) })
+            addView(writing, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
             addView(search, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
         }
         addView(problem)
         addView(content, MATCH_PARENT, WRAP_CONTENT)
+        if (one != null) {
+            addView(answering)
+            addView(writing, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        }
     }
 
     /** Says that something went wrong. What is shown stays. */
@@ -113,8 +146,10 @@ internal class TalksView(context: Context, private val one: Long?, private val l
         if (query.isEmpty()) button(context.pill(context.getString(R.string.delete_talks), false) { delete(null, context.getString(R.string.delete_talks_help)) })
     }
 
-    fun talk(talk: Talks.Kept) {
+    /** [works]: Halo still works on something of it. */
+    fun talk(talk: Talks.Kept, works: Boolean = false) {
         content.removeAllViews()
+        answering.visibility = if (works) VISIBLE else GONE
         val lines = LinearLayout(context).apply { orientation = VERTICAL }
         content.addView(lines, MATCH_PARENT, WRAP_CONTENT)
         if (talk.lines.isEmpty()) lines.addView(words(R.string.talk_unreadable))

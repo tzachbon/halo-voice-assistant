@@ -599,7 +599,24 @@ class MainActivity : ComponentActivity() {
         show(Page.TALKS, rebuild = true)
     }
 
-    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::talkIn, { (current as? TalksView)?.let(::readTalks) }, ::goBack).also(::readTalks)
+    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::talkIn, { (current as? TalksView)?.let(::readTalks) }, ::write, ::goBack).also(::readTalks)
+
+    /** Typing needs no session. The answer comes into the talk, also when the user left the app meanwhile. */
+    private fun write(text: String) {
+        val view = current as? TalksView ?: return
+        val one = openTalk
+        val talks = Talks.of(this)
+        loginScope.launch {
+            val talk = runCatching { if (one == null) talks.begin(text).get() else one.takeIf { talks.add(it, text, you = true).get() } }.getOrNull()
+            if (talk != null) TaskRun.add(applicationContext, talk, text, typed = true)
+            withContext(Dispatchers.Main) {
+                if (current !== view) return@withContext
+                if (talk == null) return@withContext view.problem(R.string.not_sent)
+                view.written()
+                if (one == null) showTalks(talk) else readTalks(view)
+            }
+        }
+    }
 
     private fun talkIn(talk: Long) {
         show(Page.HOME)
@@ -617,7 +634,7 @@ class MainActivity : ComponentActivity() {
         }
         val words = view.query
         // An older search can end after a newer one.
-        if (one == null) later(talks.list(words)) { if (view.query == words) view.list(it) } else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it) }
+        if (one == null) later(talks.list(words)) { if (view.query == words) view.list(it) } else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it, TaskRun.tasks(this).works(it.id)) }
     }
 
     /** [one] is null for all of them. */
@@ -962,6 +979,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         visible.value = this
         refresh()
+        // An answer can have come meanwhile.
+        if (openTalk != null) (current as? TalksView)?.let(::readTalks)
         if (widgetStart) {
             widgetStart = false
             // Setup must not swallow a shortcut. Start asks for anything that is still missing.
@@ -1000,6 +1019,12 @@ class MainActivity : ComponentActivity() {
         private const val MICROPHONE = 1
         private const val PHONE = 3
         private val visible = MutableStateFlow<MainActivity?>(null)
+        /** Shows what came into this [talk]. False when the user isn't looking at it. Main thread. */
+        fun arrived(talk: Long): Boolean {
+            val a = visible.value?.takeIf { it.openTalk == talk } ?: return false
+            a.readTalks(a.current as? TalksView ?: return false)
+            return true
+        }
         private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
         private const val RETURN_TIMEOUT_MS = 180_000L
         private suspend fun awaitActivity() = withTimeout(RETURN_TIMEOUT_MS) { visible.filterNotNull().first() }

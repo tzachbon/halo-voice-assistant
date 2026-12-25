@@ -168,6 +168,10 @@
     <string name="no_talks_found">No talk has all of these words.</string>
     <string name="search_talks">Search your talks</string>
     <string name="new_talk">New talk</string>
+    <string name="write_to_halo">Write to Halo</string>
+    <string name="send">Send</string>
+    <string name="halo_answers">Halo is answering…</string>
+    <string name="not_sent">I couldn’t save that, so nothing was sent.</string>
     <string name="continue_talk">Continue this talk</string>
     <string name="older_talks">Show older talks</string>
     <string name="more_of_talk">Show more of this talk</string>
@@ -175,6 +179,7 @@
     <string name="talks_unreadable">I couldn’t read your talks.</string>
     <string name="you">You</string>
     <string name="task_channel">Tasks in the background</string>
+    <string name="task_channel_running">Halo is working</string>
     <string name="task_running">Halo is working on your task</string>
     <string name="task_stop">Stop</string>
     <string name="task_done">Your task is done</string>

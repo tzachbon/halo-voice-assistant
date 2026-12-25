@@ -472,6 +472,18 @@ class TalksTest {
         assertEquals(1, files.size)
     }
 
+    @Test fun aTypedTalkGoesOnByVoice() {
+        val id = talks.begin("What about Rome?").get()!!
+        assertFalse(talks.one(id).get()!!.outside)
+        assertTrue(talks.add(id, "Warm.").get())
+        assertTrue(talks.add(id, "And in May?", you = true).get())
+        goOn()
+        assertEquals(listOf("You: What about Rome?", "Halo: Warm.", "You: And in May?"), said.known.map { "${it.who.label}: ${it.text}" })
+        you("Thanks")
+        keeping.end()
+        assertEquals(4, texts.single().size)
+    }
+
     @Test fun deletingATalkThatGoesOnEndsIt() {
         talk("Rome?", "Yes.")
         goOn()

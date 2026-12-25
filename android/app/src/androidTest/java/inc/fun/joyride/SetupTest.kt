@@ -1,5 +1,8 @@
 package inc.`fun`.joyride
 
+import inc.`fun`.joyride.skydive.ServerChat
+import inc.`fun`.joyride.skydive.Role
+import inc.`fun`.joyride.skydive.Outside
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -981,6 +984,44 @@ class SetupTest {
     }
 
     /** A folder with something in it can't be deleted like a file. */
+    /** Typed and spoken words share a talk, and typing needs no session. */
+    @Test fun aTalkCanBeTyped() = withTalks {
+        val before = Outside.now
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val chat = { address: String, key: String, model: String, briefing: String, role: Role -> object : ServerChat(address, key, model, briefing, role) {
+            override fun send(body: org.json.JSONObject, wanted: () -> Boolean): org.json.JSONObject {
+                asked.add(body.toString())
+                return org.json.JSONObject().put("choices", org.json.JSONArray().put(org.json.JSONObject().put("message", org.json.JSONObject().put("content", "Answer ${asked.size}."))))
+            }
+        } }
+        Outside.now = Outside(chat = chat, plan = { _, briefing, role -> chat("", "", role.model, briefing, role) })
+        try {
+            keep(may, listOf("What should we do in Rome?", "Start in Trastevere."))
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.openTalks()
+                scenario.press("What should we do in Rome?")
+                scenario.awaitText("Start in Trastevere.")
+                fun type(text: String) {
+                    scenario.onActivity { a -> a.controls().filterIsInstance<android.widget.EditText>().single { it.hint == context.getString(R.string.write_to_halo) }.setText(text) }
+                    scenario.press(context.getString(R.string.send))
+                }
+                type("And for dinner?")
+                scenario.awaitText("Answer 1.")
+                assertTrue(asked.single(), "Start in Trastevere." in asked.single() && "And for dinner?" in asked.single())
+                scenario.back()
+                scenario.awaitText(context.getString(R.string.new_talk))
+                type("What about Oslo?")
+                scenario.awaitText("Answer 2.")
+                assertFalse(asked.last(), "Trastevere" in asked.last())
+                picture("talks-typed")
+            }
+            assertEquals(2, kept().size)
+        } finally {
+            Outside.now = before
+            TaskRun.tasks(context).delete(null)
+        }
+    }
+
     @Test fun aTalkThatCannotBeDeletedStays() = withTalks {
         java.io.File(talksFolder, "$may.jsonl/inside").mkdirs()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

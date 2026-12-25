@@ -48,6 +48,8 @@ import java.io.IOException
  */
 internal object TaskRun {
     private const val CHANNEL = "tasks"
+    // Without a sound, because it only says that something goes on.
+    private const val QUIET = "tasks_running"
     private const val JOB = 1
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     // Android can start the service and the job at the same time.
@@ -64,8 +66,8 @@ internal object TaskRun {
     }
 
     /** Keeps [request] for the [talk] and begins with it. Call it while Halo may start a service, such as during a session. */
-    fun add(context: Context, talk: Long, request: String) {
-        tasks(context).add(talk, request)
+    fun add(context: Context, talk: Long, request: String, typed: Boolean = false) {
+        tasks(context).add(talk, request, typed)
         later(context)
         // Without it, the job does the work.
         try { context.startForegroundService(Intent(context, TaskService::class.java)) }
@@ -101,16 +103,17 @@ internal object TaskRun {
             val look = Look(context)
             val plan = look.talk == Provider.CHATGPT
             val briefing = Briefing.collect(context, workflows = false)
-            val chat = if (plan) Outside.now.plan(ChatLogin(context)::access, briefing, Role.BACK)
-                else ServerSettings(context).let { Outside.now.chat(it.address, it.key(), it.model, briefing, Role.BACK) }
+            val role = if (task.typed) Role.TALK else Role.BACK
+            val chat = if (plan) Outside.now.plan(ChatLogin(context)::access, briefing, role)
+                else ServerSettings(context).let { Outside.now.chat(it.address, it.key(), it.model, briefing, role) }
             chat.history = task.steps
             val talks = Talks.of(context)
             val before = withContext(Dispatchers.IO) { talks.one(task.talk).get() } ?: return true.also { tasks.cancel(task.id) }
             val talk = Talk(CoroutineScope(Dispatchers.Default + mine), { chat }, { body ->
                 // Everything until here is done. A task that is gone by now was cancelled.
                 tasks.step(task.id, chat.history) ?: throw CancellationException()
-                send(chat, body)
-            }, { 0 }, { "Said before in this talk, for \"that\" and \"it\" only:\n" + before.recent.joinToString("\n") { "> $it" } + "\n\n" }, {}, talks::find,
+                send(chat, body, role.limit)
+            }, { 0 }, { "Said before in this talk, for \"that\" and \"it\" only:\n" + before.recent.dropLastWhile { it.you && it.text == task.request }.joinToString("\n") { "> $it" } + "\n\n" }, {}, talks::find,
                 { text, from -> sources = from; end = { tasks.complete(task.id, text) } },
                 { end = { tasks.wait(task.id, context.getString(R.string.task_needs_you)) } },
                 { e -> end = {
@@ -135,7 +138,7 @@ internal object TaskRun {
         return tasks.one(task.id)?.state != Tasks.State.QUEUED
     }
 
-    private suspend fun send(chat: ServerChat, body: JSONObject): JSONObject = withTimeoutOrNull(Role.BACK.limit) {
+    private suspend fun send(chat: ServerChat, body: JSONObject, limit: Long): JSONObject = withTimeoutOrNull(limit) {
         val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
         try { answer.await() } catch (e: CancellationException) {
             withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
@@ -148,6 +151,8 @@ internal object TaskRun {
         // A session that goes on in the same talk writes it itself.
         val live = withContext(Dispatchers.Main) { SkydiveForeground.active?.result(task.talk, task.result, sources) == true }
         if (live || withContext(Dispatchers.IO) { Talks.of(context).add(task.talk, task.result, sources).get() }) tasks(context).told(task.id)
+        // They are looking at it.
+        if (withContext(Dispatchers.Main) { MainActivity.arrived(task.talk) }) return
         context.getSystemService(NotificationManager::class.java)!!.notify("task", task.id.hashCode(), note(context, when (task.state) {
             Tasks.State.COMPLETED -> R.string.task_done
             Tasks.State.WAITING -> R.string.task_waits
@@ -159,10 +164,11 @@ internal object TaskRun {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
     }
 
-    fun note(context: Context, title: Int): Notification.Builder {
+    fun note(context: Context, title: Int, quiet: Boolean = false): Notification.Builder {
+        val channel = if (quiet) QUIET else CHANNEL
         context.getSystemService(NotificationManager::class.java)!!.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.task_channel), NotificationManager.IMPORTANCE_DEFAULT))
-        return Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification_cursor).setContentTitle(context.getString(title))
+            NotificationChannel(channel, context.getString(if (quiet) R.string.task_channel_running else R.string.task_channel), if (quiet) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT))
+        return Notification.Builder(context, channel).setSmallIcon(R.drawable.notification_cursor).setContentTitle(context.getString(title))
     }
 
     /** The user stopped everything that goes on in the background. */
@@ -176,7 +182,7 @@ class TaskService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val stop = PendingIntent.getService(this, 1, Intent(this, TaskService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         try {
-            startForeground(3, TaskRun.note(this, R.string.task_running).setOngoing(true).setOnlyAlertOnce(true)
+            startForeground(3, TaskRun.note(this, R.string.task_running, quiet = true).setOngoing(true).setOnlyAlertOnce(true)
                 .addAction(Notification.Action.Builder(null, getString(R.string.task_stop), stop).build()).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: RuntimeException) {
             // The six hours are used up. The job does the rest.

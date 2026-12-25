@@ -29,6 +29,16 @@ class TasksTest {
         assertEquals(COMPLETED, tasks.one(id)!!.state)
     }
 
+    @Test fun whatWasTypedIsKnownAsThat() {
+        val id = tasks.add(7, "And in May?", typed = true).id
+        assertTrue(tasks.one(id)!!.typed && tasks.works(7) && !tasks.works(8))
+        tasks.next()
+        assertTrue(tasks.works(7))
+        tasks.complete(id, "Warm.")
+        assertFalse(tasks.works(7))
+        assertFalse(tasks.one(tasks.add(7, "Research").id)!!.typed)
+    }
+
     @Test fun nothingComesBackAfterACancel() {
         val id = tasks.add(7, "Research").id
         tasks.next()

@@ -25,14 +25,16 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
         /** When it ended, or began to wait for the user. */
         val at: Long = 0,
         /** Whether the talk has the result. */
-        val told: Boolean = false) {
+        val told: Boolean = false,
+        /** The user typed it and waits for the answer, so Halo may ask back. */
+        val typed: Boolean = false) {
         internal fun json() = JSONObject().put("id", id).put("talk", talk).put("request", request).put("state", state.name).put("steps", JSONArray(steps))
-            .put("result", result).put("tries", tries).put("at", at).put("told", told).toString()
+            .put("result", result).put("tries", tries).put("at", at).put("told", told).put("typed", typed).toString()
 
         internal companion object {
             fun of(json: String) = runCatching { JSONObject(json).run {
                 Task(getLong("id"), getLong("talk"), getString("request"), State.valueOf(getString("state")), getJSONArray("steps").toString(), getString("result"),
-                    getInt("tries"), getLong("at"), getBoolean("told"))
+                    getInt("tries"), getLong("at"), getBoolean("told"), optBoolean("typed"))
             } }.getOrNull()
         }
     }
@@ -51,7 +53,9 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
     /** The oldest first. */
     @Synchronized fun all() = folder.listFiles().orEmpty().mapNotNull { it.name.removeSuffix(".json").toLongOrNull() }.sorted().mapNotNull(::one)
 
-    @Synchronized fun add(talk: Long, request: String) = write(Task(generateSequence(now()) { it + 1 }.first { !file(it).exists() }, talk, request))
+    @Synchronized fun add(talk: Long, request: String, typed: Boolean = false) = write(Task(generateSequence(now()) { it + 1 }.first { !file(it).exists() }, talk, request, typed = typed))
+    /** Whether something of this [talk] still goes on by itself. */
+    fun works(talk: Long) = all().any { it.talk == talk && (it.state == State.QUEUED || it.state == State.RUNNING) }
 
     /** Null when the task is gone or its state is none of [from], such as after the user cancelled it. Then the caller has to stop. */
     @Synchronized private fun change(id: Long, vararg from: State, to: Task.() -> Task) = one(id)?.takeIf { it.state in from }?.let { write(it.to()) }
