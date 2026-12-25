@@ -47,11 +47,11 @@ class ObstacleTest {
     }
 
     @Test fun onlyRealTriesCount() {
-        obstacle.refuse("sms Send", 1)
+        obstacle.refuse("sms", "Send", 1)
         assertTrue(obstacle.blocked)
         assertTrue(obstacle.holds(reply("stuck"), blind = false))
         // The same button, the same page, scrolling and going home are none.
-        obstacle.refuse("sms Send", 1)
+        obstacle.refuse("sms", "Send", 1)
         obstacle.moved(listOf("tap"), 1)
         obstacle.moved(listOf("swipe"), 2)
         obstacle.moved(listOf("go_home"), 3)
@@ -60,7 +60,7 @@ class ObstacleTest {
         obstacle.moved(listOf("go_back"), 4)
         assertFalse(obstacle.enough)
         assertTrue(obstacle.holds(reply("stuck"), blind = false))
-        obstacle.refuse("sms Call", 5)
+        obstacle.refuse("sms", "Call", 5)
         assertTrue(obstacle.enough)
         assertFalse(obstacle.holds(reply("stuck"), blind = false))
         obstacle.reset()
@@ -69,19 +69,25 @@ class ObstacleTest {
 
     /** Until another task begins, also after the user said something. */
     @Test fun whatWasRefusedStaysRefused() {
-        obstacle.refuse("sms Senden", 1)
-        assertTrue(obstacle.stays("sms Senden"))
-        assertFalse(obstacle.stays("sms Open") || obstacle.stays("mail Senden"))
+        obstacle.refuse("sms", "Senden", 1)
+        assertTrue(obstacle.stays("sms", "Senden"))
+        assertFalse(obstacle.stays("sms", "Open") || obstacle.stays("mail", "Senden"))
         obstacle.reset(another = false)
-        assertTrue(obstacle.stays("sms Senden") && !obstacle.blocked)
+        assertTrue(obstacle.stays("sms", "Senden") && !obstacle.blocked)
         obstacle.reset()
-        assertFalse(obstacle.stays("sms Senden"))
+        assertFalse(obstacle.stays("sms", "Senden"))
+        // The number in it counts on.
+        obstacle.refuse("sms", "Ver\u00f6ffentlichen (3)", 1)
+        assertTrue(obstacle.stays("sms", "Ver\u00f6ffentlichen (4)") && obstacle.stays("sms", "Ver\u00f6ffentlichen"))
+        // Two keys with nothing but a number are two buttons, and one without a name is none.
+        obstacle.refuse("sms", "5", 1)
+        assertFalse(obstacle.stays("sms", "6") || obstacle.stays("sms", ""))
     }
 
     /** Also when the model uses another word for it, and never for a question that only the user can answer. */
     @Test fun givingUpIsHeldBackAndAQuestionIsNot() {
         assertFalse(obstacle.holds(reply("done", "It is ten."), blind = false))
-        obstacle.refuse("sms Send", 1)
+        obstacle.refuse("sms", "Send", 1)
         assertFalse(obstacle.holds(reply("wait", "Which Dana?"), blind = false))
         assertFalse(obstacle.holds(reply("go_on", "One moment."), blind = false))
         assertFalse(obstacle.holds(reply("stuck"), blind = true))
@@ -91,11 +97,40 @@ class ObstacleTest {
         assertFalse(obstacle.holds(reply("stuck"), blind = false))
     }
 
+    /** The user wants to hear it only after several ways, whatever the model calls it. */
+    @Test fun waitingWithoutAQuestionIsGivingUp() {
+        obstacle.refuse("sms", "Send", 1)
+        obstacle.moved(listOf("go_back"), 2)
+        assertTrue(obstacle.holds(reply("wait", "You have to send it yourself."), blind = false))
+        // A result after the one way that worked is spoken at once.
+        assertFalse(obstacle.holds(reply("done", "Dana knows that you are late."), blind = false))
+        obstacle.moved(listOf("open_app"), 3)
+        assertFalse(obstacle.holds(reply("wait", "You have to send it yourself."), blind = false))
+        // Also when nothing was refused.
+        obstacle.reset()
+        assertTrue(obstacle.holds(reply("wait", "Unlock the notes first."), blind = false))
+        assertFalse(obstacle.holds(reply("wait", "Which notes? The red or the blue ones."), blind = false))
+    }
+
+    @Test fun askingTheUserToPressItIsNoQuestion() {
+        val press = reply("wait", "Can you press Send yourself?")
+        // Nothing was refused, so it can be about anything.
+        assertFalse(obstacle.gives(press))
+        obstacle.refuse("sms", "Send", 1)
+        assertTrue(obstacle.gives(press) && obstacle.gives(reply("", "Can you tap Send?")))
+        for (real in listOf("Which Dana should I send it to?", "What should the message say?", "Which button should I press?")) assertFalse(real, obstacle.gives(reply("wait", real)))
+        assertTrue(obstacle.holds(press, blind = false))
+        // A button without a name says nothing about the question.
+        obstacle.reset()
+        obstacle.refuse("sms", "", 1)
+        assertFalse(obstacle.gives(press))
+    }
+
     /** Ending without a word would hide that nothing was done. */
     @Test fun doneWithoutAWordIsHeldBackToo() {
         val done = ToolCall("", "done", JSONObject())
         assertFalse(obstacle.holds(done, blind = false))
-        obstacle.refuse("sms Send", 1)
+        obstacle.refuse("sms", "Send", 1)
         assertTrue(obstacle.holds(done, blind = false))
         obstacle.moved(listOf("open_app"), 2)
         assertFalse(obstacle.holds(done, blind = false))
@@ -105,7 +140,7 @@ class ObstacleTest {
     @Test fun whatCameBeforeDoesNotCount() {
         obstacle.moved(emptyList(), 1)
         for (page in 2..5) obstacle.moved(listOf("tap"), page)
-        obstacle.refuse("sms Send", 5)
+        obstacle.refuse("sms", "Send", 5)
         assertTrue(obstacle.holds(reply("stuck"), blind = false))
         obstacle.moved(listOf("go_back"), 4)
         assertFalse(obstacle.enough)

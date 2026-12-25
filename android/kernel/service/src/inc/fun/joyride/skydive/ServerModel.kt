@@ -266,11 +266,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
      */
     fun around(app: String?, label: String, named: Boolean): Boolean {
         if (Obstacle.point(errand.own, label, named)) return false
-        obstacle.refuse("$app $label", front)
+        obstacle.refuse(app, label, front)
         return true
     }
     /** Whether that button was refused in this task already. */
-    fun stays(app: String?, label: String) = label.isNotEmpty() && obstacle.stays("$app $label")
+    fun stays(app: String?, label: String) = obstacle.stays(app, label)
     // The page that the model saw last.
     private var front: Any? = null
     private fun page(now: Picture): Any = now.texts.firstOrNull { it.id == ax.target()?.id }?.let { it.id to it.letters.hashCode() } ?: 0
@@ -402,7 +402,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         errand.said(own)
         // The user could have cleared the way.
         obstacle.reset(another = !more)
-        owner.forget()
+        owner.forget(another = !more)
         if (!more) { workflow = ""; chat.another() }
         pages.clear()
         counting = null
@@ -450,7 +450,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             // Nothing of the task is left to do now but that button. When the model says nothing about it, Halo does.
             if (over && obstacle.blocked) calls.lastOrNull { it.name == "reply" || it.name == "done" }?.let { end ->
-                if (end.text("next") == "stuck") owner.handLeft(aloud = false) else if (end.name == "done" && !obstacle.tried) owner.handLeft()
+                if (obstacle.gives(end)) owner.handLeft(aloud = false) else if (end.name == "done" && !obstacle.tried) owner.handLeft()
             }
             // "Remember that I'm vegan" can come in the middle of something longer.
             if (over || said && !errand.open) return
@@ -542,7 +542,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> {
                 val text = call.text("text")
-                if (obstacle.holds(call, blind = seen == null)) return "failed".since("you have not tried enough other ways yet, so the user did not hear that. Take a way that you have not tried")
+                if (obstacle.holds(call, blind = seen == null)) return "failed".since("you have not tried enough other ways yet, so the user did not hear that. Take a way that you have not tried. If only the user can know something, ask it as a question")
                 owner.answer(text)
                 // Only news, and the work goes on.
                 if (call.text("next") == "go_on") "done" else "finished"

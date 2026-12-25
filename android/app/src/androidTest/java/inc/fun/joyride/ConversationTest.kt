@@ -425,13 +425,14 @@ class ConversationTest {
         named()
         val home = front
         next("keep" to """{"text":"Plum cake: 35 minutes"}""", "open_app" to """{"name":"Clock"}""")
-        next("reply" to """{"text":"Unlock the notes first.","next":"wait"}""")
+        // After a question, "go home" could be the answer. This is none, so the model has to insist before the user hears it.
+        repeat(3) { next("reply" to """{"text":"Unlock the notes first.","next":"wait"}""") }
         say("copy the oven times into my notes")
         hears("Unlock the notes first.")
         waitFor("the clock") { front == clock }
         say("go home")
         waitFor("the home screen") { front == home }
-        assertEquals("$asked", 2, asked.size)
+        assertEquals("$asked", 4, asked.size)
         next("reply" to """{"text":"All of them are in.","next":"done"}""")
         say("okay, go on")
         hears("All of them are in.")
@@ -1692,6 +1693,8 @@ class ConversationTest {
         // The same button again is no other way.
         next(tap("Send"))
         next("open_app" to """{"name":"Clock"}""")
+        // One other way is not enough, and "wait" is only another word for giving up.
+        next("reply" to """{"text":"You have to send it yourself.","next":"wait"}""")
         next("go_back" to "{}")
         answers.add {
             driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "New message" }, 0) }
@@ -2134,6 +2137,40 @@ class ConversationTest {
         waitFor("the message to be sent") { pressed.toList() == listOf("Send") }
         assertNull(card())
         assertEquals(listOf("whatsapp 0501111111 I'm late"), acts.toList())
+    }
+
+    /**
+     * The user agreed, and the message is in its chat. They still talked at that moment, so Halo may not press Send by itself, and it can't ask
+     * about a number either. Nothing is left but that tap, and another way would send it twice.
+     */
+    @Test fun aWhatsappMessageInItsChatHasNoOtherWay() {
+        page()
+        lateinit var title: android.widget.TextView
+        driver.runOnMainSync {
+            title = android.widget.TextView(page.context).apply { text = "Chats" }
+            page.addView(title, 0)
+            page.all().filterIsInstance<EditText>().single().setText("")
+        }
+        chat = {
+            title.text = "Dana Levi"
+            page.all().filterIsInstance<EditText>().single().setText("4471")
+        }
+        SystemClock.sleep(500)
+        next("whatsapp" to """{"who":"Dana","message":"4471"}""")
+        say("send Dana a WhatsApp that says 4471")
+        shows()
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync { hearing!!.began() }
+        answers.add { SystemClock.sleep(500); answer(tap("Send")) }
+        touch("Send")
+        waitFor("the handover") { handed("Send") }
+        waitFor("the circle") { inked() }
+        settled()
+        assertEquals(listOf("whatsapp 0501111111 4471"), acts.toList())
+        assertEquals("$asked", 2, asked.size)
+        assertEquals("$said", 1, said.count { "last tap" in it })
+        assertEquals(1, circles())
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     /** The yes was for a message, and this button sends something else. */

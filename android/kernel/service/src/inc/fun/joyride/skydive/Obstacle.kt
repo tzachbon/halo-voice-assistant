@@ -33,6 +33,7 @@ internal class Obstacle {
         private val receiving = words("to sms text message mms via אל ל הודעה הודעת סמס")
         /** "Send to 2345" and "Send SMS". Never "Send money" or "Send bitcoin". */
         private fun addresses(label: String) = Names.words(label).let { it.firstOrNull() in sending && it.getOrNull(1) in receiving && it.none(sums::contains) }
+        private val pressing = words("press tap click hit push לחץ לחצי תלחץ תלחצי ללחוץ הקש הקישי להקיש")
         private val written = words("it that this them now את זה עכשיו")
         private val joining = words("and then also ואז וגם")
         private fun command(request: String) = Names.words(request).dropWhile(polite::contains)
@@ -73,7 +74,7 @@ internal class Obstacle {
     private val refused = mutableSetOf<String>()
     private val ways = mutableSetOf<String>()
     private val pages = mutableSetOf<Any>()
-    private var early = 0
+    private var held = 0
     // Whether a refused button is still in the way.
     var blocked = false
         private set
@@ -83,20 +84,28 @@ internal class Obstacle {
 
     /** The user said something, so the search begins again. What was refused stays refused until [another] task begins. */
     fun reset(another: Boolean = true) {
-        if (another) refused.clear()
+        if (another) { refused.clear(); name = emptyList() }
         ways.clear(); pages.clear()
-        early = 0
+        held = 0
         blocked = false
     }
 
-    /** Whether [button] was refused before. A model that warned about it with tap_critical must not press it with a plain tap. */
-    fun stays(button: String) = button in refused
+    /** Without numbers, because "Publish (3)" is the same button when it says 4. */
+    private fun key(app: String?, label: String) = "$app " + Names.words(label).map { word -> word.filterNot(Char::isDigit) }.filter(String::isNotEmpty).joinToString(" ").ifEmpty { label }
+
+    /** Whether the button [label] was refused before. A model that warned about it with tap_critical must not press it with a plain tap. */
+    fun stays(app: String?, label: String) = label.isNotBlank() && key(app, label) in refused
 
     // What was done before is the way here, and no other way.
     private fun block() { if (!blocked) { blocked = true; ways.clear() } }
 
-    /** Halo left [button] to the user while [page] was in front. The same one again is no other way. */
-    fun refuse(button: String, page: Any?) {
+    // The name of the button that was refused last.
+    private var name = emptyList<String>()
+
+    /** Halo left the button [label] to the user while [page] was in front. The same one again is no other way. */
+    fun refuse(app: String?, label: String, page: Any?) {
+        val button = key(app, label)
+        name = Names.words(label)
         page?.let(pages::add)
         val other = blocked
         block()
@@ -108,16 +117,27 @@ internal class Obstacle {
         if (pages.add(page) && tools.any(MOVING::contains)) ways.add("page $page")
     }
 
+    private fun asks(reply: ToolCall) = reply.text("next") !in setOf("stuck", "done", "go_on") && reply.text("text").any(ToolCall.asking::contains)
+
+    /**
+     * Whether [reply] leaves something to the user. Waiting without a question does, and so does "Can you press Send yourself?".
+     * Only the name of the button would not be enough for that: "Which Dana should I send it to?" is a real question.
+     */
+    fun gives(reply: ToolCall): Boolean = when (reply.text("next")) {
+        "stuck" -> true
+        "wait" -> !asks(reply)
+        else -> false
+    } || blocked && name.isNotEmpty() && asks(reply) && Names.words(reply.text("text")).let { said -> said.any(pressing::contains) && said.containsAll(name) }
+
     /**
      * Whether Halo keeps this [reply] to itself and lets the model go on. Done without a word gives up as well. A question that only the user can answer is never held back.
      * [blind]: Android hides the screen, so there is nothing to try.
      */
     fun holds(reply: ToolCall, blind: Boolean): Boolean {
-        val next = reply.text("next")
-        val asks = next != "stuck" && next != "done" && reply.text("text").lastOrNull() in ToolCall.asking
-        // Some models say "you have to do that yourself" with another word than stuck.
-        val gives = next == "stuck" || blocked && ways.isEmpty() && next != "go_on" && !asks
-        if (next == "stuck") block()
-        return gives && !blind && !enough && ++early < PATIENCE
+        val up = gives(reply)
+        // Some models say "you have to do that yourself" with done. After another way that can be a real result.
+        val early = up || blocked && ways.isEmpty() && reply.text("next") != "go_on" && !asks(reply)
+        if (up) block()
+        return early && !blind && !enough && ++held < PATIENCE
     }
 }

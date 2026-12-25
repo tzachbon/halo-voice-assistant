@@ -467,6 +467,8 @@ class SkydiveForeground : android.app.Service() {
     private var agreed = ""
     private var agreedTo = ""
     private var agreedAt = 0L
+    // Whether Halo opened a WhatsApp chat with a message in this task, after a yes. It doesn't matter whether Halo may press Send there.
+    private var written = false
     // Whether WhatsApp came to the front since then.
     private var inChat = false
 
@@ -562,9 +564,8 @@ class SkydiveForeground : android.app.Service() {
         if (button != null && button.known && (Critical.writes(label) || (label.isEmpty() || !button.shown) && Critical.hidden(label)) && askToPress(p, window, button, now, row)) return true
         if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
         val rest = Left(window.app, button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
-        // After a yes the message is already in its chat, and only that tap is left.
-        val approved = window.app == Outside.now.whatsapp && agreedTo.isNotEmpty() && SystemClock.uptimeMillis() - agreedAt < 60_000L
-        if (!approved && peer?.around(window.app, label, kind || sends) == true) {
+        // After a yes the message is already in its chat, and only that tap is left. Another way would send it twice.
+        if (!(written && window.app == Outside.now.whatsapp) && peer?.around(window.app, label, kind || sends) == true) {
             left = rest
             why += ". That button stays refused. It is not what the user asked for, so take another way to do the task"
             return true
@@ -576,7 +577,11 @@ class SkydiveForeground : android.app.Service() {
     /** A button that Halo refused, for when no other way is left. */
     private class Left(val app: String, val spot: Rect, val x: Int, val y: Int, val label: String, val row: String, val shown: Boolean)
     private var left: Left? = null
-    internal fun forget() { left = null }
+    /** The user said something, or [another] task begins. */
+    internal fun forget(another: Boolean) {
+        left = null
+        if (another) written = false
+    }
     /** Circles the button that was in the way, and says so, unless the model did. False when it is not in front any more. An app can be slow to tell. */
     internal suspend fun handLeft(aloud: Boolean = true): Boolean {
         val it = left ?: return false
@@ -863,6 +868,7 @@ class SkydiveForeground : android.app.Service() {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
+                if (opened) written = true
                 // The rest of a sentence can be a no, so then Halo asks again before it presses Send.
                 if (opened && yesAt == talked) {
                     agreed = command.text.trim()
