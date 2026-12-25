@@ -39,14 +39,25 @@ internal class Obstacle {
         private fun command(request: String) = Names.words(request).dropWhile(polite::contains)
         /** "Send it" is about what is already written, so that Send is the user's. */
         private fun sends(request: String) = command(request).let { it.firstOrNull() in messaging && it.drop(1).all { word -> word in written || word in polite } }
-        /** Whether [request] asks to write to someone, in its first words. "Text Dana to call me" does. */
-        fun writes(request: String): Boolean = command(request).let { all ->
-            // "Tell me" and "let me pay" are no messages, and "send Dana 50 dollars" is a payment.
-            all.firstOrNull() in messaging && all.getOrNull(1) !in setOf("me", "לי") && !sends(request) && all.none(sums::contains) && !Critical.money(request)
+        // Where one part of a sentence ends. "4.50" goes on.
+        private val stop = Regex("[,.;:!?\\n]+(?=\\s|$)")
+        /** The words of [request], and where a message to someone begins in them, or -1. "Open the app and text Dana to call me" has one. */
+        private fun read(request: String): Pair<List<String>, Int> {
+            val all = mutableListOf<String>()
+            val starts = mutableSetOf(0)
+            for (part in request.split(stop)) { starts.add(all.size); all += Names.words(part).let { if (all.isEmpty()) it.dropWhile(polite::contains) else it } }
+            // "Send Dana 50 dollars" is a payment.
+            if (all.any(sums::contains) || Critical.money(request)) return all to -1
+            return all to all.indices.indexOfFirst { i ->
+                (i in starts || all[i - 1] in joining || all[i - 1] == "please" || all[i].startsWith("ו")) && all[i].removePrefix("ו") in messaging &&
+                    // "Tell me" and "let me pay" are no messages, and "open it and send it" is about what is already written.
+                    all.getOrNull(i + 1) !in setOf("me", "לי") && !all.drop(i + 1).takeWhile { it !in joining }.all { it in written || it in polite }
+            }
         }
+        fun writes(request: String): Boolean = read(request).second >= 0
         /** Whether [request] asks for something critical. What stands in a message does not count, except after "and", because that can be a second wish. */
-        private fun asks(request: String) = command(request).let { all ->
-            all.indices.any { i -> (!writes(request) || i > 0 && (all[i - 1] in joining || all[i].startsWith("ו"))) &&
+        private fun asks(request: String) = read(request).let { (all, message) ->
+            all.indices.any { i -> (message < 0 || i < message || i > message && (all[i - 1] in joining || all[i].startsWith("ו"))) &&
                 // "ותמחק" is "and delete".
                 listOf(all[i], all[i].removePrefix("ו")).any { Critical.of(it) || costs(it) || it in wishes || it in sums } }
         }
