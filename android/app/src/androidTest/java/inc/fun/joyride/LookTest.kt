@@ -66,15 +66,16 @@ class LookTest {
     }
 
     /** Nobody chose yet. ConversationTest has the case where everything goes to the user's own server. */
-    @Test fun questionsGoWhereSomethingElseGoesAlready() {
+    @Test fun questionsGoToWhoeverSeesTheScreen() {
         store.edit().remove("talk").commit()
         for (voice in Provider.entries) {
             look.voice = voice
-            assertEquals(if (look.chatGpt) Provider.CHATGPT else Provider.SELF, look.talk)
+            assertEquals(look.brain, look.talk)
         }
         look.voice = Provider.CHATGPT
-        store.edit().putString("talk", "SELF").commit()
-        assertEquals(Provider.SELF, look.talk)
+        val other = Provider.entries.single { it != look.brain }
+        store.edit().putString("talk", other.name).commit()
+        assertEquals(other, look.talk)
     }
 
     /** A voice change shows in the open panel, and a tap in the panel changes the pointer in place. */

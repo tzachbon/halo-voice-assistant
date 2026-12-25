@@ -673,7 +673,8 @@ class ConversationTest {
 
     /** It gets no picture, and all of its answer is read, one piece after the other. */
     @Test fun liveAQuestionGoesToTheConversation() {
-        assertEquals(Provider.CHATGPT, Look(context).talk)
+        // Nobody chose ChatGPT for questions, and its voice alone is no such choice.
+        assertEquals(Provider.SELF, Look(context).talk)
         questionsAreTalk()
         val text = story(50) + " That is all."
         assertTrue("${text.length}", text.length in 2_900..3_000)

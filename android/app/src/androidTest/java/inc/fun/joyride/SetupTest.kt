@@ -371,25 +371,25 @@ class SetupTest {
     }
 
     /** They had two choices, so the third one is worked out, stored once, shown, and can be changed by itself. */
-    @Test fun anUpdateGetsItsConversationFromTheTwoChoices() {
+    @Test fun anUpdateSendsQuestionsToNobodyNew() {
         withSetup(true, true, true) { withoutProviders {
             store(Provider.SELF, Provider.CHATGPT, null)
             assertFalse(choices.contains("talk"))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.awaitText("Start")
-                assertEquals("CHATGPT", choices.getString("talk", null))
+                assertEquals("SELF", choices.getString("talk", null))
                 scenario.openProviders()
-                assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.CHATGPT), scenario.shown())
-                assertTrue(scenario.sees("ChatGPT answers your questions."))
+                assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), scenario.shown())
+                assertFalse(scenario.sees("ChatGPT answers your questions."))
                 picture("providers-updated")
-                scenario.choose(R.string.talk, Provider.SELF)
+                scenario.choose(R.string.talk, Provider.CHATGPT)
                 // Nothing else is asked again.
                 assertTrue(scenario.sees(context.getString(R.string.providers_who)))
-                assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), stored)
-                assertFalse(scenario.sees("ChatGPT answers your questions."))
+                assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.CHATGPT), stored)
+                assertTrue(scenario.sees("ChatGPT answers your questions."))
             }
         } }
-        // Someone who moved everything to their own server stays there, also when only the voice changes later.
+        // Someone who moved everything to their own server stays there, also when the other two change later.
         withSetup(true, false, true) { withoutProviders {
             store(Provider.SELF, Provider.SELF, null)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -397,7 +397,7 @@ class SetupTest {
                 assertEquals("SELF", choices.getString("talk", null))
                 assertFalse(Look(context).chatGpt)
             }
-            Look(context).voice = Provider.CHATGPT
+            Look(context).run { voice = Provider.CHATGPT; brain = Provider.CHATGPT }
             assertEquals(Provider.SELF, Look(context).talk)
         } }
     }
@@ -407,19 +407,22 @@ class SetupTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitText(context.getString(R.string.providers_first))
             scenario.choose(R.string.brain, Provider.SELF)
-            assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.CHATGPT), scenario.shown())
+            assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), scenario.shown())
             scenario.recreate()
             scenario.awaitText(context.getString(R.string.providers_first))
-            // Nobody touched it, so it still follows the other two.
+            // Nobody touched it, so it is still whoever sees the screen.
+            scenario.choose(R.string.brain, Provider.CHATGPT)
+            assertEquals(List(3) { Provider.CHATGPT }, scenario.shown())
+            scenario.choose(R.string.brain, Provider.SELF)
             scenario.choose(R.string.voice, Provider.SELF)
-            assertEquals(listOf(Provider.SELF, Provider.SELF, Provider.SELF), scenario.shown())
+            assertEquals(List(3) { Provider.SELF }, scenario.shown())
             scenario.choose(R.string.talk, Provider.CHATGPT)
             scenario.recreate()
             scenario.awaitText(context.getString(R.string.providers_first))
             assertEquals(listOf(Provider.SELF, Provider.SELF, Provider.CHATGPT), scenario.shown())
             scenario.choose(R.string.talk, Provider.SELF)
-            scenario.choose(R.string.voice, Provider.CHATGPT)
-            assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), scenario.shown())
+            scenario.choose(R.string.brain, Provider.CHATGPT)
+            assertEquals(listOf(Provider.CHATGPT, Provider.SELF, Provider.SELF), scenario.shown())
             assertFalse(choices.contains("talk"))
         }
     } }
@@ -443,8 +446,8 @@ class SetupTest {
             scenario.awaitText("Next")
             scenario.press("Next")
             scenario.awaitText(context.getString(R.string.providers_first))
-            scenario.choose(R.string.voice, Provider.CHATGPT)
-            assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), scenario.shown())
+            scenario.choose(R.string.brain, Provider.CHATGPT)
+            assertEquals(listOf(Provider.CHATGPT, Provider.SELF, Provider.SELF), scenario.shown())
         }
     } }
 

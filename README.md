@@ -112,7 +112,7 @@ Under **Settings → Providers** you choose **ChatGPT** or **Self-hosted** three
 | Self-hosted | Self-hosted | ChatGPT | The sign-in and your server. A voice server is optional |
 | Self-hosted | Self-hosted | Self-hosted | Your server. A voice server is optional |
 
-Until you choose it, Conversation is ChatGPT if one of the other two is, otherwise your own server. After an update from a version without this choice, Halo keeps that value until you change it. ChatGPT's voice always answers small talk and simple questions itself, and with a self-hosted voice, what you say goes to your provider for vision and intelligence first, also a question.
+Until you choose it, Conversation is the same as vision and intelligence, because that provider gets Halo's memory and the facts about your day anyway. So an update sends your questions to nobody new. ChatGPT's voice always answers small talk and simple questions itself, and with a self-hosted voice, what you say goes to your provider for vision and intelligence first, also a question.
 
 **ChatGPT** uses your plan and its limits, not an API key. As the voice, it listens and talks at the same time, so you can interrupt Halo. OpenAI doesn't list Hebrew for it.
 

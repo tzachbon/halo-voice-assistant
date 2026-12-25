@@ -7,8 +7,8 @@ internal data class Choice(val brain: Provider, val voice: Provider, val picked:
     /** What has to be there before the choice can count, in the order in which setup asks for it. */
     enum class Need(val step: Int) { SIGN_IN(R.string.step_sign_in), SERVER(R.string.step_server), VOICE(R.string.step_voice) }
 
-    /** Without a pick, ChatGPT if anything else uses it already, so the user's own server alone stays alone. */
-    val talk get() = picked ?: if (brain == Provider.CHATGPT || voice == Provider.CHATGPT) Provider.CHATGPT else Provider.SELF
+    /** Without a pick, whoever sees the screen. That one gets Halo's memory anyway, so nobody else starts to get it before the user chooses that. */
+    val talk get() = picked ?: brain
 
     /** Whether anything needs the ChatGPT sign-in. */
     val chatGpt get() = Provider.CHATGPT in listOf(brain, voice, talk)

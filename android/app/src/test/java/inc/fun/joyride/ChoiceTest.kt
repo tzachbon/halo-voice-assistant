@@ -19,11 +19,11 @@ class ChoiceTest {
     private fun choice(letters: String) = letters.map { if (it == 'C') CHATGPT else SELF }.let { (brain, voice, talk) -> Choice(brain, voice, talk) }
     private val all = listOf("CCC", "CCS", "CSC", "CSS", "SCC", "SCS", "SSC", "SSS")
 
-    /** Someone who has only their own server never gets ChatGPT without choosing it. */
-    @Test fun withoutAPickQuestionsGoWhereSomethingElseGoesAlready() {
-        assertEquals(SELF, Choice(SELF, SELF, null).talk)
+    /** With questions go Halo's memory and the facts about the day, so an update gives them to nobody new. */
+    @Test fun withoutAPickQuestionsGoToWhoeverSeesTheScreen() {
+        for (brain in Provider.entries) for (voice in Provider.entries) assertEquals("$brain $voice", brain, Choice(brain, voice, null).talk)
         assertFalse(Choice(SELF, SELF, null).chatGpt)
-        for ((brain, voice) in listOf(CHATGPT to CHATGPT, CHATGPT to SELF, SELF to CHATGPT)) assertEquals("$brain $voice", CHATGPT, Choice(brain, voice, null).talk)
+        assertFalse(R.string.sharing_talk in Choice(SELF, CHATGPT, null).shares(CHATGPT))
     }
 
     @Test fun aPickStaysWhateverElseChanges() {

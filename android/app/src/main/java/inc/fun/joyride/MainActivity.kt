@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
     // What the user picked. It counts once everything it needs is there, so going back keeps the old choice.
     private var brain = Provider.CHATGPT
     private var voice = Provider.CHATGPT
-    // Null in the first setup until the user picks it. Until then it follows the other two.
+    // Null in the first setup until the user picks it. Until then it is whoever sees the screen.
     private var talk: Provider? = null
     private val choice get() = Choice(brain, voice, talk)
     // The user came from the Providers page and goes back there.
