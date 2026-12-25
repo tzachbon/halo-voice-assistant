@@ -6,9 +6,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.PowerManager
 import android.text.InputType
+import android.text.Spanned
+import android.text.style.URLSpan
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.*
@@ -23,8 +26,13 @@ class SkydiveWindows : AccessibilityService() {
         private const val NODES = 800
         // An app that is busy answers slowly, once for every node. What Halo can't read in this time belongs to the user.
         private const val READ_MS = 3_000L
+        // The most that a model gets of one page.
+        private const val LONGEST = 8_000
+        // Where Chrome and web views put the address of a link.
+        private const val ADDRESS = "AccessibilityNodeInfo.targetUrl"
         var instance: SkydiveWindows? = null
             private set
+        private fun web(address: String) = address.length < 1_000 && (address.startsWith("https://") || address.startsWith("http://"))
         private const val NO_FOCUS = "nothing has the focus"
         private const val NO_CONTENT = "app without content"
     }
@@ -83,12 +91,19 @@ class SkydiveWindows : AccessibilityService() {
                 type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && !SkydiveEditor.sensitive(type)
     }
     private var binding: Binding? = null
+    /** How often an app connected a field to the keyboard. */
+    internal var inputs = 0
+        private set
+    /** Whether text would go through such a connection now. */
+    internal val connected get() = inputMethod?.currentInputStarted == true
 
     internal fun clearBinding() { binding = null }
 
     override fun onCreateInputMethod() = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
+            // Compose and web pages only restart the connection for another field.
+            inputs++
             val active = SkydiveForeground.active ?: return
             val window = windows.firstOrNull { it.isFocused }
             binding = if (window != null && window.isActive && attribute.packageName != null)
@@ -152,6 +167,12 @@ class SkydiveWindows : AccessibilityService() {
         return SystemClock.uptimeMillis() <= end
     }
 
+    /**
+     * Whether something on the screen can be inside a [node] that says it can't be seen. Jetpack Compose says so about the box around every
+     * Android view in it, such as Google's pay button.
+     */
+    private fun holds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+        .intersect(getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds)
     // What the parts of a Jetpack Compose page offer.
     private val COMPOSE = "androidx.compose.ui.semantics.id"
 
@@ -223,6 +244,84 @@ class SkydiveWindows : AccessibilityService() {
             }
             Texts(window.id, Rect().also(window::getBoundsInScreen), found, cut = !all)
         }
+    }
+
+    private class Part(val node: AccessibilityNodeInfo, val inside: Part?) {
+        val address = node.extras.getCharSequence(ADDRESS)?.toString()?.takeIf(::web)
+        /** Whether there is a password field in it. Then its own text can repeat what stands there. */
+        var secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
+        val around get() = generateSequence(this) { it.inside }
+        val seen = node.isVisibleToUser
+    }
+
+    /**
+     * The exact text of the focused window with the addresses of its links, in [readingOrder]: what belongs together in a grid
+     * stays together, and a Hebrew row begins on the right. [shot] is that window alone. It leaves out
+     * text on one plain colour, because nobody sees that, and says which text only describes something. ponytail: text that is hidden over a
+     * picture still comes along. Compare it with the text in the picture when that matters.
+     * It can take [READ_MS], so it does not belong on the main thread. Never logged.
+     */
+    internal fun page(shot: Bitmap): String {
+        val end = SystemClock.uptimeMillis() + READ_MS
+        val window = windows.firstOrNull { it.isFocused } ?: return ""
+        val frame = Rect().also(window::getBoundsInScreen)
+        if (frame.isEmpty) return ""
+        /** Whether there is more than one colour. */
+        fun shows(spot: Rect): Boolean {
+            fun across(x: Int) = ((x - frame.left).toLong() * shot.width / frame.width()).toInt().coerceIn(0, shot.width)
+            fun down(y: Int) = ((y - frame.top).toLong() * shot.height / frame.height()).toInt().coerceIn(0, shot.height)
+            val (left, top) = across(spot.left) to down(spot.top)
+            val (width, height) = across(spot.right) - left to down(spot.bottom) - top
+            if (width <= 0 || height <= 0) return false
+            val pixels = IntArray(width * height).also { shot.getPixels(it, 0, width, left, top, width, height) }
+            return listOf(16, 8, 0).any { shift -> pixels.minOf { it shr shift and 255 } + 40 < pixels.maxOf { it shr shift and 255 } }
+        }
+        val parts = mutableListOf<Part>()
+        val open = ArrayDeque(listOfNotNull(window.root?.let { Part(it, null) }))
+        while (open.isNotEmpty() && parts.size < NODES && SystemClock.uptimeMillis() < end) {
+            val part = open.removeLast()
+            if (!part.seen && !holds(part.node)) continue
+            parts.add(part)
+            if (part.secret) part.around.forEach { it.secret = true }
+            else readingOrder((0 until part.node.childCount).mapNotNull(part.node::getChild)) { child ->
+                Rect().also(child::getBoundsInScreen).run { intArrayOf(left, top, right, bottom) }
+            }.asReversed().mapTo(open) { Part(it, part) }
+        }
+        val used = mutableSetOf<Part>()
+        class Shown(val part: Part, val words: String, val drawn: Boolean, val link: String)
+        val lines = parts.filterNot { it.secret || !it.seen || it.node.isShowingHintText }.mapNotNull { part ->
+            val spot = Rect().also(part.node::getBoundsInScreen)
+            val own = part.node.text?.takeIf(CharSequence::isNotBlank)?.let(::linked)?.trim()
+            val text = own ?: part.node.contentDescription?.toString().orEmpty().trim()
+            if (text.isEmpty() || !shows(spot)) return@mapNotNull null
+            // A link can have its words in another node.
+            val link = part.around.firstOrNull { it.address != null }?.takeIf(used::add)?.address?.takeIf { it !in text }
+            Shown(part, text, own != null, if (link == null) "" else " <$link>")
+        }
+        // A row often repeats the words inside it as its name. The same words beside it belong to something else.
+        fun Shown.repeats(other: Shown) = this !== other && words == other.words && other.part in part.around
+        val all = lines.filter { one -> one.link.isNotEmpty() || lines.none(one::repeats) }
+            // A page could also hide a text for the model in letters that nobody sees, in its words or in an address.
+            .joinToString("\n") { one -> (if (one.drawn || lines.any { it.drawn && it.repeats(one) }) one.words else "(described as: ${one.words})") + one.link }.replace(ToolCall.tags, "")
+        return if (all.length <= LONGEST && open.isEmpty()) all else all.take(LONGEST) + "\n(There is more on this page than Halo could read.)"
+    }
+
+    /** [text] with the address of each link behind its words. */
+    private fun linked(text: CharSequence): String {
+        if (text !is Spanned) return text.toString()
+        val out = StringBuilder(text)
+        for (span in text.getSpans(0, text.length, URLSpan::class.java).sortedByDescending(text::getSpanEnd)) {
+            val address = span.url.orEmpty()
+            if (web(address) && address != text.substring(text.getSpanStart(span), text.getSpanEnd(span))) out.insert(text.getSpanEnd(span), " <$address>")
+        }
+        return out.toString()
+    }
+
+    /** The field under this point of the focused window. */
+    internal fun field(x: Int, y: Int): AccessibilityNodeInfo? {
+        var found: AccessibilityNodeInfo? = null
+        walk(windows.firstOrNull { it.isFocused }?.root, SystemClock.uptimeMillis() + READ_MS) { if (it.at.contains(x, y) && it.node.isEditable) found = it.node }
+        return found
     }
 
     /** The window that a touch at this point goes to now, whatever is in it. */
@@ -341,6 +440,19 @@ class SkydiveWindows : AccessibilityService() {
         return Target(focused.id, pkg, all.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.id,
             field?.takeIf { it.isEditable }, input)
     }
+}
+
+/**
+ * What lies side by side stays in the order of the app, such as a grid or a Hebrew row. Anything else goes from top to bottom, because a chat
+ * can hand over its newest message first. [spot] is left, top, right and bottom.
+ */
+internal fun <T> readingOrder(parts: List<T>, spot: (T) -> IntArray): List<T> {
+    val all = parts.map { it to spot(it) }
+    fun apart(a: IntArray, b: IntArray, from: Int) = a[from + 2] <= b[from] || b[from + 2] <= a[from]
+    // An empty spot is beside nothing.
+    fun flat(a: IntArray) = a[2] <= a[0] || a[3] <= a[1]
+    val beside = all.indices.any { i -> (0 until i).any { k -> val (a, b) = all[i].second to all[k].second; !flat(a) && !flat(b) && apart(a, b, 0) && !apart(a, b, 1) } }
+    return if (beside) parts else all.sortedBy { it.second[1] }.map { it.first }
 }
 
 // Match specific panel contents because System UI also owns confirmation dialogs.
