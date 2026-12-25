@@ -2691,4 +2691,73 @@ class ConversationTest {
         assertTrue("Session ended" in log)
         for (word in listOf("Zanthorpe", "Quibbleford", "Snorvale", "plimwick")) assertFalse(word, log.contains(word, true))
     }
+
+    /** A talk is open when the session starts. Halo never sees it, and can't come back to it: not by the row, and not when Android builds the page again. */
+    @Test fun haloNeverSeesTheTalksPage() {
+        next("discuss" to "{}")
+        talks("Because blue light scatters the most.")
+        say("why is the sky blue")
+        hears("Because blue light scatters the most.")
+        SystemClock.sleep(1_000)
+        closes()
+        val talk = kept().single().id
+        fun activity(): MainActivity? {
+            var found: MainActivity? = null
+            driver.runOnMainSync { found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().firstOrNull() }
+            return found
+        }
+        fun texts(): List<String> {
+            var all = emptyList<String>()
+            activity()?.let { a -> driver.runOnMainSync { all = a.window.decorView.all().filter { it.isShown }.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList() } }
+            return all
+        }
+        fun press(text: String) {
+            waitFor(text) { text in texts() }
+            val a = activity()!!
+            driver.runOnMainSync {
+                val view = a.window.decorView.all().filterIsInstance<android.widget.TextView>().first { it.isShown && it.text.toString() == text }
+                generateSequence<View>(view) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick()
+            }
+        }
+        fun open() = shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+        val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+        val before = setup.all
+        setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("providers", true).putBoolean("asked_assistant", true).commit()
+        try {
+            open()
+            waitFor("Halo's app") { activity() != null }
+            // It can still be on the first page of the setup, and would come back to that.
+            val old = activity()!!
+            driver.runOnMainSync { old.finishAndRemoveTask() }
+            waitFor("no app") { activity() == null }
+            open()
+            press(context.getString(R.string.settings))
+            press(context.getString(R.string.talks))
+            press("why is the sky blue")
+            waitFor("the talk") { "Because blue light scatters the most." in texts() }
+            context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+            waitFor("the session") { SkydiveForeground.active != null }
+            waitFor("Halo to listen") { hearing != null }
+            open()
+            waitFor("Halo's app") { activity() != null }
+            assertFalse("${texts()}", texts().any { "blue" in it })
+            val a = activity()!!
+            driver.runOnMainSync { a.recreate() }
+            waitFor("another one") { activity().let { it != null && it !== a } }
+            assertFalse("${texts()}", texts().any { "blue" in it })
+            press(context.getString(R.string.settings))
+            press(context.getString(R.string.talks))
+            SystemClock.sleep(500)
+            assertFalse("${texts()}", context.getString(R.string.keep_talks) in texts() || texts().any { "blue" in it })
+            // Not by voice either.
+            driver.runOnMainSync { assertEquals(Phrases.noSetting, Look(context).change("keep talks", "off") {}) }
+            assertTrue(Look(context).keepTalks)
+            closes()
+            assertEquals(listOf(talk), kept().map { it.id })
+        } finally {
+            val editor = setup.edit()
+            for (key in listOf("welcomed", "finished", "providers", "asked_assistant")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
+            editor.commit()
+        }
+    }
 }

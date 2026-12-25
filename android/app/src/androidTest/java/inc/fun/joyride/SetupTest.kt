@@ -24,11 +24,13 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.skydive.Provider
 import inc.`fun`.joyride.skydive.Look
+import inc.`fun`.joyride.skydive.Said
 import inc.`fun`.joyride.art.HomeView
 import inc.`fun`.joyride.art.Setting
 import inc.`fun`.joyride.art.SettingsPage
 import inc.`fun`.joyride.art.GalaxyGuideView
 import inc.`fun`.joyride.art.SetupView
+import inc.`fun`.joyride.art.TalksView
 import inc.`fun`.joyride.art.WelcomeView
 import inc.`fun`.joyride.art.dp
 import inc.`fun`.joyride.skydive.SkydiveWindows
@@ -228,7 +230,7 @@ class SetupTest {
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
-                assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.default_assistant,
+                assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.talks, R.string.phone_access, R.string.default_assistant,
                     R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }
@@ -291,7 +293,7 @@ class SetupTest {
     } }
 
     private fun ActivityScenario<MainActivity>.press(text: String) = onActivity { a ->
-        a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+        a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { text -> generateSequence<View>(text) { it.parent as? View }.first { it.hasOnClickListeners() } }.performClick()
     }
     private fun ActivityScenario<MainActivity>.back() = onActivity { a -> a.controls().single { it.contentDescription == "Back" }.performClick() }
     private fun ActivityScenario<MainActivity>.openProviders() {
@@ -722,7 +724,7 @@ class SetupTest {
                 android.os.SystemClock.sleep(100)
             }
             scenario.onActivity { a ->
-                for (title in (if (Look(context).voice == Provider.SELF) listOf(context.getString(R.string.phone_voice), "Speaking speed") else emptyList()) + listOf("Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
+                for (title in (if (Look(context).voice == Provider.SELF) listOf(context.getString(R.string.phone_voice), "Speaking speed") else emptyList()) + listOf("Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Talks", "Calls, texts and calendar",
                     "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.
@@ -838,5 +840,190 @@ class SetupTest {
             scenario.recreate()
             scenario.onActivity { assertTrue(it.button("Start").isEnabled) }
         }
+    }
+
+    // The Talks page.
+
+    private val talksFolder get() = java.io.File(context.noBackupFilesDir, "talks")
+    private val hour = 3_600_000L
+    private val may = java.time.LocalDate.of(2026, 5, 1).atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    /** Keeps one talk as a session does. The user begins, and then it goes back and forth. */
+    private fun keep(at: Long, lines: List<String>, sources: List<Said.Source> = emptyList()): Long {
+        val said = Said({ at })
+        val keeping = Talks.of(context).keep(said) { true }
+        said.cite(lines, sources)
+        for ((i, line) in lines.withIndex()) said.add(if (i % 2 == 0) Said.Who.YOU else Said.Who.HALO, line)
+        keeping.answered()
+        keeping.end()
+        return at
+    }
+    /** Without talks before and after it. Someone's own talks are never touched. */
+    private fun withTalks(body: () -> Unit) = withSetup(true, true, true) {
+        assumeTrue(Talks.of(context).list().get().isEmpty())
+        val before = choices.all["keep_talks"] as? Boolean
+        choices.edit().remove("keep_talks").commit()
+        try { body() } finally {
+            Talks.of(context).deleteAll().get()
+            choices.edit().remove("keep_talks").apply { before?.let { putBoolean("keep_talks", it) } }.commit()
+        }
+    }
+    private fun ActivityScenario<MainActivity>.openTalks() {
+        awaitText("Settings")
+        press("Settings")
+        awaitText(context.getString(R.string.talks))
+        press(context.getString(R.string.talks))
+        awaitText(context.getString(R.string.keep_talks))
+    }
+    /** Presses the last button with this name, also one of a dialog. */
+    private fun confirm(name: Int) {
+        val end = SystemClock.uptimeMillis() + 4_000
+        var done = false
+        while (!done) {
+            assertTrue("No button ${context.getString(name)}", SystemClock.uptimeMillis() < end)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                WindowInspector.getGlobalWindowViews().drop(1).flatMap { it.descendants() }.filterIsInstance<Button>().firstOrNull { it.isShown && it.text.toString() == context.getString(name) }?.let { it.performClick(); done = true }
+            }
+            SystemClock.sleep(50)
+        }
+    }
+    private fun kept() = Talks.of(context).list().get().map { it.id }
+
+    /** Each delete asks first, and the list is right after it, also after the page was built again. */
+    @Test fun theTalksPageListsAndDeletes() = withTalks {
+        val rome = keep(may, listOf("What should we do in Rome?", "Start in Trastevere."))
+        val oslo = keep(may + hour, listOf("מה עם אוסלו in winter?", "קר שם, but it is worth it."))
+        val broken = may + 2 * hour
+        java.io.File(talksFolder, "$broken.jsonl").writeText("not json")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.openTalks()
+            val words = listOf(context.getString(R.string.talk_unreadable), "מה עם אוסלו in winter?", "What should we do in Rome?")
+            scenario.awaitText(words[2])
+            picture("talks-list")
+            scenario.onActivity { a -> assertEquals(words, a.controls().filterIsInstance<TextView>().map { it.text.toString() }.filter { it in words }.toList()) }
+            scenario.press("What should we do in Rome?")
+            scenario.awaitText("Start in Trastevere.")
+            picture("talks-one")
+            // The one that is open stays open.
+            scenario.recreate()
+            scenario.awaitText("Start in Trastevere.")
+            scenario.press(context.getString(R.string.delete_this_talk))
+            confirm(android.R.string.cancel)
+            assertEquals(listOf(broken, oslo, rome), kept())
+            scenario.press(context.getString(R.string.delete_this_talk))
+            confirm(R.string.delete)
+            scenario.awaitText(context.getString(R.string.keep_talks))
+            scenario.awaitText(words[1])
+            assertEquals(listOf(broken, oslo), kept())
+            assertFalse(scenario.sees("Rome"))
+            scenario.recreate()
+            scenario.awaitText(words[1])
+            assertFalse(scenario.sees("Rome"))
+            // Also one that can't be read.
+            scenario.press(words[0])
+            scenario.awaitText(context.getString(R.string.delete_this_talk))
+            scenario.press(context.getString(R.string.delete_this_talk))
+            confirm(R.string.delete)
+            scenario.awaitText(words[1])
+            assertEquals(listOf(oslo), kept())
+            scenario.press(context.getString(R.string.delete_talks))
+            confirm(android.R.string.cancel)
+            assertEquals(listOf(oslo), kept())
+            scenario.press(context.getString(R.string.delete_talks))
+            confirm(R.string.delete_all)
+            scenario.awaitText(context.getString(R.string.no_talks))
+            assertTrue(kept().isEmpty())
+            scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<Button>().none { it.text.toString() == context.getString(R.string.delete_talks) }) }
+            scenario.back()
+            scenario.awaitText(context.getString(R.string.workflows))
+        }
+    }
+
+    /** A folder with something in it can't be deleted like a file. */
+    @Test fun aTalkThatCannotBeDeletedStays() = withTalks {
+        java.io.File(talksFolder, "$may.jsonl/inside").mkdirs()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.openTalks()
+            scenario.awaitText(context.getString(R.string.talk_unreadable))
+            scenario.press(context.getString(R.string.talk_unreadable))
+            scenario.awaitText(context.getString(R.string.delete_this_talk))
+            scenario.press(context.getString(R.string.delete_this_talk))
+            confirm(R.string.delete)
+            scenario.awaitText(context.getString(R.string.talk_not_deleted))
+            scenario.awaitText(context.getString(R.string.delete_this_talk))
+            assertEquals(listOf(may), kept())
+        }
+    }
+
+    @Test fun turningTalksOffKeepsTheOldOnes() = withTalks {
+        keep(may, listOf("What should we do in Rome?", "Start in Trastevere."))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.openTalks()
+            scenario.awaitText(context.getString(R.string.talks_on))
+            scenario.press(context.getString(R.string.keep_talks))
+            scenario.awaitText(context.getString(R.string.talks_off))
+            assertFalse(Look(context).keepTalks)
+            assertEquals(listOf(may), kept())
+            scenario.awaitText("What should we do in Rome?")
+            scenario.recreate()
+            scenario.awaitText(context.getString(R.string.talks_off))
+            scenario.press(context.getString(R.string.keep_talks))
+            scenario.awaitText(context.getString(R.string.talks_on))
+            assertTrue(Look(context).keepTalks)
+        }
+    }
+
+    /** Nothing opens by itself, and what is no web page can't be opened. */
+    @Test fun onlyATapOpensASource() = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        val visits = mutableListOf<String>()
+        val sources = listOf(Said.Source("A guide", "https://example.com/rome"), Said.Source("", "https://example.org/a"), Said.Source("A trick", "intent://example.com#Intent;end"))
+        val view = TalksView(context, may, Look(context), "ChatGPT", {}, { _, _ -> }, visits::add) {}
+        view.talk(Talks.Kept(may, listOf(Talks.Line(may, true, "What about Rome?"), Talks.Line(may, false, "Go there.", sources))))
+        assertTrue(visits.isEmpty())
+        val links = view.descendants().filter { it.contentDescription?.startsWith("Open ") == true }.toList()
+        assertEquals(listOf("Open A guide on example.com", "Open example.org on example.org"), links.map { it.contentDescription.toString() })
+        links.forEach { it.performClick() }
+        assertEquals(sources.take(2).map { it.url }, visits)
+        val trick = view.descendants().filterIsInstance<TextView>().single { it.text.toString() == "A trick" }
+        assertFalse(trick.isClickable || (trick.parent as View).isClickable)
+    }
+
+    /** A long talk comes in parts. With the largest text on a small phone, nothing is cut off, and each button says which talk it is about. */
+    @Test fun aLongTalkFitsWithLargeText() = InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        val large = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = 2f })
+        fun View.lay() {
+            measure(View.MeasureSpec.makeMeasureSpec(context.dp(320), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            layout(0, 0, measuredWidth, measuredHeight)
+            for (text in descendants().filterIsInstance<TextView>().filter { it.visibility == View.VISIBLE && it.text.isNotEmpty() }) {
+                assertTrue("${text.text}", text.width > 0 && text.layout.height <= text.height - text.paddingTop - text.paddingBottom)
+                assertTrue("${text.text}", (0 until text.lineCount).none { text.layout.getLineMax(it) > text.width + 1 })
+            }
+            for (button in descendants().filter { it.hasOnClickListeners() }) assertTrue(button.height >= context.dp(48))
+        }
+        val lines = (1..120).map { Talks.Line(may, it % 2 == 1, if (it % 3 == 0) "שורה מספר $it with some English in it" else "Line number $it " + "and more ".repeat(20)) }
+        val asked = mutableListOf<Pair<Long?, String>>()
+        val one = TalksView(large, may, Look(context), "ChatGPT", {}, { id, question -> asked.add(id to question) }, {}) {}
+        one.talk(Talks.Kept(may, lines))
+        fun shown() = one.descendants().filterIsInstance<TextView>().count { text -> lines.any { it.text == text.text.toString() } }
+        for (count in listOf(50, 100, 120)) {
+            one.lay()
+            assertEquals(count, shown())
+            one.descendants().filterIsInstance<TextView>().singleOrNull { it.text.toString() == context.getString(R.string.more_of_talk) }?.let { (it.parent as View).performClick() }
+        }
+        val delete = one.descendants().filterIsInstance<Button>().single()
+        assertTrue("${delete.contentDescription}", "2026" in delete.contentDescription && "Line number 1 " in delete.contentDescription)
+        delete.performClick()
+        assertEquals(may, asked.single().first)
+        assertTrue(asked.single().second, "2026" in asked.single().second && "Line number 1 " in asked.single().second)
+        val opened = mutableListOf<Long>()
+        val all = TalksView(large, null, Look(context), "ChatGPT", opened::add, { _, _ -> }, {}) {}
+        all.lay()
+        all.list(List(120) { Talks.Head(may - it * hour, "Talk number $it, מה שלומך") })
+        all.lay()
+        fun rows() = all.descendants().filterIsInstance<TextView>().filter { it.text.startsWith("Talk number") }.toList()
+        assertEquals(50, rows().size)
+        (all.descendants().filterIsInstance<TextView>().single { it.text.toString() == context.getString(R.string.older_talks) }.parent as View).performClick()
+        assertEquals(100, rows().size)
+        (rows()[60].parent.parent as View).performClick()
+        assertEquals(listOf(may - 60 * hour), opened)
     }
 }

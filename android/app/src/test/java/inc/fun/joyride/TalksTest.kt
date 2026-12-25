@@ -307,6 +307,58 @@ class TalksTest {
         assertEquals(Talks.NONE, find())
     }
 
+    /** The page in Settings. A broken talk is listed too, because otherwise nobody could delete it. */
+    @Test fun aListNamesEveryTalk() {
+        assertTrue(talks.list().get().isEmpty())
+        begin()
+        halo("Hey, what can I do?")
+        you("מה עם רומא? " + "x".repeat(300))
+        keeping.answered()
+        keeping.end()
+        val first = talks.all().single().id
+        now = day("2026-12-03")
+        talk("What about Rome?", "Warm.")
+        val broken = day("2026-12-05")
+        File(folder, "$broken.jsonl").writeText("not json")
+        File(folder, "notes.txt").writeText("Rome")
+        val list = talks.list().get()
+        assertEquals(listOf(broken, day("2026-12-03"), first), list.map { it.id })
+        assertEquals(listOf("", "What about Rome?"), list.map { it.first }.take(2))
+        assertTrue(list.last().first.startsWith("מה עם רומא?") && list.last().first.length == 200)
+        assertEquals(listOf("What about Rome?", "Warm."), talks.one(list[1].id).get()!!.lines.map { it.text })
+        assertTrue(talks.one(broken).get()!!.lines.isEmpty())
+        assertNull(talks.one(7).get())
+        assertTrue(talks.delete(broken).get())
+        assertEquals(2, talks.list().get().size)
+    }
+
+    /** The page can be built again, such as after a rotation, while a delete still waits. */
+    @Test fun aListComesAfterTheDeletesBeforeIt() {
+        talk("What about Rome?", "Warm.")
+        talk("What about Paris?", "Rainy.")
+        val id = talks.all().first().id
+        held = true
+        talks.delete(id)
+        val list = talks.list()
+        val one = talks.one(id)
+        talks.deleteAll()
+        val after = talks.list()
+        assertFalse(list.isDone)
+        work()
+        assertEquals(listOf("What about Rome?"), list.get().map { it.first })
+        assertNull(one.get())
+        assertTrue(after.get().isEmpty())
+    }
+
+    /** A model wrote the address, and a tap opens it. The site is what the user sees, so it has to be the one that opens. */
+    @Test fun onlyWebPagesCanBeOpened() {
+        assertEquals("example.com", Talks.site("https://example.com/a?b=c#d"))
+        assertEquals("example.com", Talks.site("HTTP://example.com"))
+        assertEquals("evil.example", Talks.site("https://example.com@evil.example/a"))
+        for (url in listOf("", "example.com", "javascript:alert(1)", "file:///sdcard/a", "content://a/b", "intent://example.com#Intent;end", "tel:0501111111", "https:example.com", "https://", "https:///a",
+            " https://example.com", "url:https://example.com", "https://example.com/a b", "https://evil.example\\@example.com/", "https://example.com\njavascript:a")) assertNull(url, Talks.site(url))
+    }
+
     /** The session goes on, the log says only what kind of error it was, and what waits is written later. */
     @Test fun aFullDiskCostsNothingElse() {
         folder.writeText("in the way")

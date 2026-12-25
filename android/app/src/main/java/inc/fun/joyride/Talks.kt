@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
+import java.net.URL
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -51,6 +52,11 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private fun forms(word: String) = (0..3).filter { it == 0 || word.length - it >= 3 && word.take(it).all { sign -> sign in "ובלהמכש" } }.map(word::drop)
         /** Whether someone who looks for [wanted] means the word [said]. It can have another ending. */
         private fun same(wanted: String, said: String) = forms(said).let { all -> forms(wanted).any { one -> all.any { it == one || one.length >= 3 && it.startsWith(one) } } }
+        /** The site that a source opens in the browser, or null when its address is no web page. A model can write anything there. */
+        fun site(url: String): String? = url.takeIf { web.matches(it) }?.let { runCatching { URL(it).host }.getOrNull() }?.takeIf(String::isNotEmpty)
+        // A browser reads a backslash as a slash, so the site would be another one than the one that is shown.
+        private val web = Regex("https?://[^\\s\\\\]+", RegexOption.IGNORE_CASE)
+
         private fun hits(wanted: List<String>, text: String) = Names.words(text).let { said -> wanted.filter { one -> said.any { same(one, it) } } }
     }
 
@@ -74,18 +80,27 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     }
 
     /** One talk. Its [id] is when it began, in milliseconds. */
-    class Kept(val id: Long, val lines: List<Line>)
+    class Kept(val id: Long, val lines: List<Line>) {
+        /** What the user said first, for a list. Empty when nothing in it can be read. */
+        val first get() = (lines.firstOrNull { it.you } ?: lines.firstOrNull())?.text.orEmpty().take(200).dropLastWhile(Char::isHighSurrogate)
+    }
+    class Head(val id: Long, val first: String)
 
     private fun file(id: Long) = File(folder, "$id.jsonl")
 
     /** Newest first, and each one is read only when it is needed. ponytail: a search reads every talk. Add an index when that takes seconds. */
-    private fun each() = folder.listFiles().orEmpty().mapNotNull { name.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }.sortedDescending().asSequence().mapNotNull { id ->
-        // One file or line that can't be read hides no other one.
-        runCatching { file(id).useLines { lines -> lines.mapNotNull(Line::of).toList() } }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { Kept(id, it) }
-    }
+    private fun each() = files().map(::load).filter { it.lines.isNotEmpty() }
+    private fun files() = folder.listFiles().orEmpty().mapNotNull { name.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }.sortedDescending().asSequence()
+    // One file or line that can't be read hides no other one.
+    private fun load(id: Long) = Kept(id, runCatching { file(id).useLines { lines -> lines.mapNotNull(Line::of).toList() } }.getOrDefault(emptyList()))
 
     /** All of them, newest first, also the one that is running. It reads files, so not on the main thread. */
     fun all(): List<Kept> = each().toList()
+
+    /** All of them for a list, newest first, after every delete that was asked for before. One that can't be read is there too, so that it can be deleted. */
+    fun list(): Future<List<Head>> = FutureTask { files().map { Head(it, load(it).first) }.toList() }.also(worker::execute)
+    /** One talk, or null when it is gone. */
+    fun one(id: Long): Future<Kept?> = FutureTask { if (file(id).exists()) load(id) else null }.also(worker::execute)
 
     // The sessions that still go on. Only the thread of [worker] uses this.
     private val running = mutableSetOf<Keeping>()

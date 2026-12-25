@@ -27,7 +27,7 @@
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only after a yes to that text on that page, and never beside an amount of money | `CriticalTest`, `ConversationTest` |
 | AC25 | The side that answers questions gets no picture, and hands over only the user's own words. It alone can search the web, and only with ChatGPT. Once something from outside was read, no call goes out and no memory is saved without a yes | `TalkTest`, `PlanChatTest`, `SaidTest`, `ConversationTest` |
-| AC29 | A session that was a talk is kept as text on the phone, only as it was really spoken, and nothing of it is written again after it was deleted. An old talk is found by its words or day, never the one that is running. A session that read one asks before every call, and the log has no word of a talk | `TalksTest`, `TalkTest`, `ConversationTest` |
+| AC29 | A session that was a talk is kept as text on the phone, only as it was really spoken, and nothing of it is written again after it was deleted. An old talk is found by its words or day, never the one that is running. A session that read one asks before every call, and the log has no word of a talk. The user can read, delete and turn off talks, and Halo can't | `TalksTest`, `TalkTest`, `ConversationTest`, `SetupTest` |
 
 ## Android facts
 
