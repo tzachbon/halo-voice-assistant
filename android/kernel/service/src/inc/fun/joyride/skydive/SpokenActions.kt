@@ -5,7 +5,7 @@ package inc.`fun`.joyride.skydive
  * had time to report a voice, because it can be a "no, wait". A report ends no wait, because nobody knows which voice it is about.
  * ponytail: a "no" that begins during another sound, such as music, or right after it has no beginning of its own, so it counts only once it is reported.
  */
-internal class Unreported(private val now: () -> Long) {
+internal class Unreported(/** Whether words of the user are still on their way. */ private val overdue: () -> Boolean = { false }, private val now: () -> Long) {
     companion object {
         const val REPORT_MS = 3_000L
         // One noise after another holds nothing up for longer than this after it was due.
@@ -24,7 +24,7 @@ internal class Unreported(private val now: () -> Long) {
      * How long something still has to wait that was [due] then. A sound around that time can be a "no" that came too soon after another one,
      * such as Halo's own voice, to have a beginning. Later ones need a beginning, because music would hold everything up.
      */
-    fun left(due: Long) = maxOf(0L, minOf(maxOf(began, minOf(sounded, due + PAUSE_MS)) + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    fun left(due: Long) = maxOf(if (overdue()) PAUSE_MS else 0L, minOf(maxOf(began, minOf(sounded, due + PAUSE_MS)) + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
     /** The microphone hears something. */
     fun sounds() {
         if (now() - sounded > PAUSE_MS) began = now()

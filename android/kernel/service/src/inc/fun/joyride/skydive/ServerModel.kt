@@ -238,6 +238,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. [message]: it asks whether to send one. */
     fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = live && ears.read(line, message, told)
     val reading get() = ears.reading
+    val overdue get() = ears.overdue
     /** What is being read is not needed any more. */
     fun cut() = ears.cut()
     /** Something it should know but not say. */
