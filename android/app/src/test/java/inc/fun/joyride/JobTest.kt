@@ -1,0 +1,208 @@
+package inc.`fun`.joyride.skydive
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class JobTest {
+    private var now = 0L
+    private var timers = listOf<Pair<Long, () -> Unit>>()
+    private fun later(ms: Long, run: () -> Unit) { timers = timers + (now + ms to run) }
+    private fun advance(ms: Long) {
+        val end = now + ms
+        while (true) {
+            val next = timers.filter { it.first <= end }.minByOrNull { it.first } ?: break
+            timers = timers - next
+            now = maxOf(now, next.first)
+            next.second()
+        }
+        now = end
+    }
+
+    private var count = 0
+    private fun job(said: String) = Job(Request(Turn("t${++count}", 0, false, null, null), Lane.PHONE, said))
+    private val first = job("text Dana I'm late")
+    private var talks = false
+    private val started = mutableListOf<Job>()
+    private val next = Next({ !first.held && !talks }, { now }, ::later, started::add)
+
+    /** A yes: the work goes on before the card lets go. */
+    @Test fun aHoldThatIsTakenInTimeKeepsThePlace() {
+        val card = first.hold()
+        val second = job("open the clock").also(next::wait)
+        advance(1_000)
+        val work = first.hold()
+        card()
+        assertTrue(first.held)
+        advance(1_000)
+        assertTrue(started.isEmpty())
+        work()
+        assertFalse(first.held)
+        advance(100)
+        assertEquals(listOf(second), started)
+        assertNull(next.job)
+        // It begins once.
+        advance(5_000)
+        assertEquals(1, started.size)
+    }
+
+    @Test fun aSecondReleaseFreesNothingElse() {
+        val card = first.hold()
+        card()
+        val work = first.hold()
+        card()
+        assertTrue(first.held)
+        work()
+        assertFalse(first.held)
+    }
+
+    /** The answer can come before the time is over, or never. */
+    @Test fun aTimeLimitEndsAHold() {
+        for (answered in listOf(true, false)) {
+            val question = first.hold().also { later(30_000, it) }
+            advance(10_000)
+            if (answered) question()
+            assertEquals(!answered, first.held)
+            advance(19_999)
+            assertEquals(!answered, first.held)
+            advance(1)
+            assertFalse(first.held)
+        }
+    }
+
+    /** An old limit ends only its own hold. */
+    @Test fun aLateLimitLeavesTheNextHold() {
+        val question = first.hold().also { later(30_000, it) }
+        question()
+        first.hold()
+        advance(60_000)
+        assertTrue(first.held)
+    }
+
+    @Test fun aStopEndsEverything() {
+        val card = first.hold()
+        first.hold()
+        next.wait(job("open the clock"))
+        first.stop()
+        next.clear()
+        assertFalse(first.held)
+        card()
+        advance(120_000)
+        assertTrue(started.isEmpty())
+        // What the user asks for after it is new.
+        val third = job("open the calendar").also(next::wait)
+        assertEquals(listOf(third), started)
+    }
+
+    /** "No, Robert instead" can still be on its way. */
+    @Test fun nothingBeginsWhileTheUserTalks() {
+        talks = true
+        next.wait(job("call Dana"))
+        advance(20_000)
+        assertTrue(started.isEmpty())
+        val changed = job("no, Robert instead").also(next::wait)
+        talks = false
+        advance(100)
+        assertEquals(listOf(changed), started)
+    }
+
+    /** After a minute the user can have changed their mind. The words that count are the last ones. */
+    @Test fun whatWaitedLongAsksFirst() {
+        for ((waited, asks) in listOf(59_000L to false, 60_000L to false, 60_200L to true)) {
+            started.clear()
+            val held = first.hold()
+            next.wait(job("call Dana"))
+            advance(waited - 100)
+            held()
+            advance(100)
+            assertEquals("$waited", asks, started.single().request.turn.doubted)
+        }
+        started.clear()
+        val held = first.hold()
+        next.wait(job("call Dana"))
+        advance(50_000)
+        next.wait(job("no, Robert instead"))
+        advance(50_000)
+        held()
+        advance(100)
+        assertFalse(started.single().request.turn.doubted)
+    }
+
+    private val running = job("copy the oven times")
+    private val waiting = job("call Dana")
+    private fun way(lane: Lane, about: Job? = running, waits: Job? = null, takes: Boolean = false, busy: Boolean = true) =
+        Way.of(lane, about, waits, takes, busy) { it === running || it === waits }
+
+    @Test fun aSecondRequestWaitsAndAThirdDoesNot() {
+        assertEquals(Way.NOW, way(Lane.PHONE, about = null, busy = false))
+        assertEquals(Way.WAIT, way(Lane.PHONE))
+        assertEquals(Way.FULL, way(Lane.PHONE, waits = waiting))
+        // The first one is over, and the second one is about to begin.
+        assertEquals(Way.WAIT, way(Lane.PHONE, waits = waiting, busy = false))
+    }
+
+    @Test fun aCorrectionChangesTheRightOne() {
+        assertEquals(Way.NOW, way(Lane.CHANGE))
+        assertEquals(Way.NOW, way(Lane.CHANGE, waits = waiting))
+        // "No, Robert instead" after "call Dana", which waits. What runs goes on.
+        assertEquals(Way.CHANGE, way(Lane.CHANGE, about = waiting, waits = waiting))
+        assertEquals(Way.CHANGE, way(Lane.CHANGE, about = waiting, waits = waiting, busy = false))
+        // Halo asked something, so nothing runs, and the job is still open.
+        assertEquals(Way.NOW, way(Lane.CHANGE, waits = waiting, busy = false))
+    }
+
+    /** It must not land in the other one. */
+    @Test fun aCorrectionOfWhatIsOverChangesNothing() {
+        val over = job("open the clock")
+        for (busy in listOf(true, false)) for (waits in listOf(null, waiting)) assertEquals("$busy", Way.OVER, way(Lane.CHANGE, about = over, waits = waits, busy = busy))
+        // Without a job before it, it is a request like any other.
+        assertEquals(Way.NOW, way(Lane.CHANGE, about = null, busy = false))
+        assertEquals(Way.WAIT, way(Lane.CHANGE, about = null))
+    }
+
+    /** Under a card, or instead of an announced call. The one that waits stays where it is. */
+    @Test fun whatClosesACardTakesItsPlace() {
+        for (lane in listOf(Lane.PHONE, Lane.CHANGE)) for (waits in listOf(null, waiting)) for (about in listOf(null, running))
+            assertEquals("$lane", Way.NOW, way(lane, about = about, waits = waits, takes = true))
+        // "Call Dana" was still being sorted when the user said "no, Robert instead" under the card.
+        assertEquals(Way.CHANGE, way(Lane.CHANGE, about = waiting, waits = waiting, takes = true))
+        assertEquals(Way.NOW, way(Lane.PHONE, about = waiting, waits = waiting, takes = true))
+    }
+
+    /** Kept text, refused buttons and own words never reach another request. A correction is the same task. */
+    @Test fun twoJobsShareNothing() {
+        running.errand.begin(running.words, more = false)
+        running.errand.said(running.request.said)
+        running.errand.keep("Plum cake: 35 minutes")
+        running.obstacle.refuse("app", "Senden", null)
+        assertTrue(waiting.errand.kept.isEmpty() && waiting.errand.own.isEmpty())
+        assertFalse(waiting.obstacle.stays("app", "Senden"))
+        assertEquals(listOf("call Dana"), waiting.own)
+        val changed = Job(job("only the cakes").request, "both", running)
+        assertEquals(listOf("Plum cake: 35 minutes"), changed.errand.kept)
+        assertTrue(changed.obstacle.stays("app", "Senden"))
+        // The errand has the first words already.
+        assertEquals(listOf("only the cakes"), changed.own)
+        // One that did not begin yet has its words only here.
+        assertEquals(listOf("call Dana", "no, Robert instead"), Job(job("no, Robert instead").request, "both", waiting).own)
+    }
+
+    /** Its contact can still be looked up when another job has its place. */
+    @Test fun whatWasReplacedDoesNothingMore() {
+        val turn = running.request.turn
+        assertFalse(turn.old(0))
+        turn.over = true
+        assertTrue(turn.old(0))
+        assertFalse(waiting.request.turn.old(0))
+    }
+
+    /** Only a job that ended well and in silence, while the user talked about something else. */
+    @Test fun aSilentJobIsSaidToBeDoneAfterATalk() {
+        for (talked in listOf(true, false)) for (spoke in listOf(true, false)) for (done in listOf(true, false)) for (replaced in listOf(true, false)) {
+            val mine = job("copy the oven times")
+            mine.talked = talked
+            mine.spoke = spoke
+            mine.request.turn.over = replaced
+            assertEquals("$talked $spoke $done $replaced", talked && !spoke && done && !replaced, mine.unsaid(done))
+        }
+    }
+}

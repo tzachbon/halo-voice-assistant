@@ -75,7 +75,7 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         if (lane == Lane.TALK && !mine.turn.old(round())) chat()
         if (!mine.turn.old(round())) when {
             lane == null -> if (mine.awaited) guess(mine) else {
-                mine.turn.about?.let { it.request.turn.doubted = true }
+                mine.turn.doubt()
                 if (mine.over) nothing.add(mine.turn.id) else undecided = mine
             }
             lane != Lane.TALK -> start(mine, lane)

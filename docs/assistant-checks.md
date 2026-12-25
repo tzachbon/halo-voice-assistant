@@ -31,6 +31,7 @@
 | AC27 | A refused button that is only in the way never ends a task. Halo stays quiet until two other ways were really tried or the limit is reached, and then says it once. A button that the user asked for, or that costs money, is handed over at once and no second way is tried | `ObstacleTest`, `ConversationTest` |
 | AC28 | The side that answers questions gets no picture, and hands over only the user's own words. It alone can search the web, and only with ChatGPT. Once something from outside was read, also the exact text of a page on the screen or an old talk, no call goes out and no memory is saved without a yes | `TalkTest`, `PlanChatTest`, `SaidTest`, `ConversationTest` |
 | AC29 | A session that was a talk is kept as text on the phone, only as it was really spoken, and nothing of it is written again after it was deleted. An old talk is found by its words or day, never the one that is running. The log has no word of a talk. The user can read, delete and turn off talks, and Halo can't | `TalksTest`, `TalkTest`, `ConversationTest`, `SetupTest` |
+| AC30 | With ChatGPT's voice, a second request waits for the first one, and a third is refused aloud. A correction changes the one it is about, and what it replaced never acts again. A stop ends both. The two never share kept text, refused buttons, words or a yes | `JobTest`, `SorterTest`, `ConversationTest` |
 
 ## Android facts
 

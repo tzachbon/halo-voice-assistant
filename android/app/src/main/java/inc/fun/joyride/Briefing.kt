@@ -27,7 +27,7 @@ internal object Briefing {
 
     /** The time for the beginning of a request, once what was [collected] then is older than a few minutes. It stays true when the request is sent again later. */
     fun later(collected: ZonedDateTime, now: ZonedDateTime) = if (Duration.between(collected, now).abs() <= FRESH) ""
-        else "(When the user said this, it was ${day.format(now)} (${now.zone}).)\n\n"
+        else "(When this request began, it was ${day.format(now)} (${now.zone}).)\n\n"
 
     /** [workflows] are only for the side that can do them. */
     fun collect(context: Context, workflows: Boolean = true): String {
