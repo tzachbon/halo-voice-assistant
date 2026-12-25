@@ -526,6 +526,31 @@ class ErrandTest {
         assertTrue(errand.known, "2. turn on dark mode (now)" in errand.known)
     }
 
+    /** The timer worked and the tap did not. The part of the tap can't use up what the timer showed, whichever the model marks first. */
+    @Test fun aTimerFinishesOnlyItsOwnPart() {
+        for ((tool, part) in listOf("set_timer" to "set a timer for ten minutes", "set_timer" to "לשים טיימר", "set_alarm" to "an alarm for seven", "flashlight" to "turn on the flashlight", "volume" to "volume to half")) {
+            errand.begin("two things", more = false)
+            errand.plan(listOf("open the notes", part, "the bread"))
+            after(tool, "done")
+            after("tap", "failed")
+            errand.looked(changed = false)
+            assertNotNull(part, errand.mark(1, "done"))
+            assertNull(part, errand.mark(2, "done"))
+            assertNotNull(part, errand.mark(3, "done"))
+            // No part that is left names it now, so the model decides which one it was.
+            after(tool, "done")
+            assertNull(part, errand.mark(3, "done"))
+        }
+        // Two timers finish two parts.
+        errand.begin("two timers", more = false)
+        errand.plan(listOf("a timer for the bread", "a timer for the soup", "open the notes"))
+        after("set_timer", "done")
+        after("set_timer", "done")
+        assertNotNull(errand.mark(3, "done"))
+        assertNull(errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+    }
+
     /** The user went on with something else, or ended it, before Android said what came of the text. */
     @Test fun aLateResultChangesNoOtherTask() {
         for (next in listOf({ errand.begin("open the clock", more = false) }, { errand.close() })) {
