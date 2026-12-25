@@ -2,36 +2,23 @@ package inc.`fun`.joyride.skydive
 
 /**
  * GPT-Live says up to 2.4 seconds late that the user talks, and the microphone knows it at once. So nothing goes out until the service
- * had time to report a voice, because it can be a "no, wait". A voice that it never reports was a noise, or Halo's own.
+ * had time to report a voice, because it can be a "no, wait". A report ends no wait, because nobody knows which voice it is about.
  * ponytail: a "no" that begins during another sound, such as music, or right after it has no beginning of its own, so it counts only once it is reported.
  */
 internal class Unreported(private val now: () -> Long) {
     companion object {
         const val REPORT_MS = 3_000L
-        // It is never reported sooner than this, so a report then is about an earlier voice.
-        const val SOONEST_MS = 600L
         // One noise after another holds nothing up for longer than this after it was due.
         const val LONGEST_MS = 10_000L
-        // Closer together, it is one voice.
-        private const val APART_MS = 600L
     }
-    // When each voice began that can still be reported.
-    private val voices = ArrayDeque<Long>()
-    // When the last report came.
+    // When the last voice began, and when the last report came.
+    private var began = -REPORT_MS
     private var heard = 0L
     /** How long something still has to wait that was [due] then. */
-    fun left(due: Long) = voices.lastOrNull()?.let { maxOf(0L, minOf(it + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now()) } ?: 0L
-    private fun forget() { voices.removeAll { now() - it >= REPORT_MS } }
-    fun begins() {
-        forget()
-        if (voices.isEmpty() || now() - voices.last() >= APART_MS) voices.add(now())
-    }
-    /** It is about the oldest voice. After "yes" and then "no, wait", the report of the yes says nothing about the no. */
-    fun reported() {
-        heard = now()
-        forget()
-        if (voices.isNotEmpty() && now() - voices.first() >= SOONEST_MS) voices.removeFirst()
-    }
+    fun left(due: Long) = maxOf(0L, minOf(began + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    fun begins() { began = now() }
+    /** The noises before it are over, so the next voice has its whole time again. */
+    fun reported() { heard = now() }
 }
 
 /** Calls and messages run one at a time, with time left to cancel. A call has to be read aloud first. A text also runs when that went wrong, because the user said yes to it. */

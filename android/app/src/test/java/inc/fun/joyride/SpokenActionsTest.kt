@@ -67,40 +67,27 @@ class SpokenActionsTest {
         assertEquals(listOf("did two"), log)
     }
 
-    @Test fun aVoiceWaitsForItsOwnReport() {
+    /** "Yes" over Halo's own voice has no beginning. Its report comes while the user already says "no, wait", and must not end the wait for that. */
+    @Test fun aReportEndsNoWait() {
         val voice = Unreported { now }
         assertEquals(0, voice.left(now))
-        voice.begins()
-        // Too soon, so that was an earlier one.
-        advance(200)
-        voice.reported()
-        assertEquals(Unreported.REPORT_MS - 200, voice.left(now))
-        // Still the same voice.
-        voice.begins()
-        advance(1_000)
-        voice.reported()
-        assertEquals(0, voice.left(now))
-    }
-
-    /** "Yes", and a second later "no, wait". The report of the yes comes when the no is already being said. */
-    @Test fun theReportOfAYesIsNotTheReportOfTheNoAfterIt() {
-        val voice = Unreported { now }
-        voice.begins()
-        advance(1_000)
         voice.begins()
         advance(700)
         voice.reported()
         assertEquals(Unreported.REPORT_MS - 700, voice.left(now))
-        advance(600)
-        voice.reported()
+        advance(Unreported.REPORT_MS - 700)
         assertEquals(0, voice.left(now))
-        // A noise that nobody reported in time is not what a later report is about.
+    }
+
+    /** What was due long ago still waits for a new voice once the user was heard in between. */
+    @Test fun aReportGivesTheNextVoiceItsWholeTime() {
+        val voice = Unreported { now }
+        val due = now
+        advance(Unreported.LONGEST_MS)
         voice.begins()
-        advance(Unreported.REPORT_MS)
-        voice.begins()
-        advance(1_300)
+        assertEquals(0, voice.left(due))
         voice.reported()
-        assertEquals(0, voice.left(now))
+        assertEquals(Unreported.REPORT_MS, voice.left(due))
     }
 
     /** One noise after another delays something by ten seconds and no more. Noises before it was due use up none of that. */
