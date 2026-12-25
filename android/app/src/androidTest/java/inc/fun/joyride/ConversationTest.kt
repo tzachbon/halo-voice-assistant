@@ -80,6 +80,8 @@ class ConversationTest {
     @Volatile private var slowly = false
     // Where the first part of a question ends, so an answer can come before the rest.
     @Volatile private var until = ""
+    // What happens right after that first part, before the question can open.
+    @Volatile private var meanwhile: (() -> Unit)? = null
     /** What GPT-Live reports while it talks. */
     private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
@@ -156,6 +158,7 @@ class ConversationTest {
                     talk("turn.created")
                     val part = if (until.isNotEmpty() && until in text) text.indexOf(until) + until.length else text.length / 2
                     talk(text.take(part))
+                    if (told != null) meanwhile?.also { meanwhile = null }?.invoke()
                     main.postDelayed({ talk(text.drop(part)); talk("turn.done") }, if (slowly) 5_000 else 200)
                     return true
                 }
@@ -2029,6 +2032,31 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
         assertEquals(1, asked.size)
         assertFalse("$said", Phrases.needsTap.english in said)
+    }
+
+    /** The voice model hands the yes over as work too. As a new request it would take the card away. */
+    @Test fun liveAYesThatCameTooEarlyKeepsTheCard() {
+        slowly = true
+        until = "Should"
+        meanwhile = {
+            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+            turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d2").put("target", "client").put("content", LiveTurns.content("The user confirmed"))))
+        }
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        model("d1", "Text Dana that the user is late")
+        hears(Phrases.needsTap.english)
+        slowly = false
+        SystemClock.sleep(1_500)
+        assertTrue(acts.isEmpty())
+        assertEquals(1, asked.size)
+        shows()
+        touch("Send")
+        hears("Sent.")
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals(1, asked.size)
     }
 
     @Test fun liveOtherWordsNeedATap() {

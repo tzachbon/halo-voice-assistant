@@ -17,7 +17,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”, or leave out the “and a half” after “42”, and it is saved with your capitals, because “5 mW” is not “5 MW”. So Halo asks before it saves only “I'm vegan” from “remember that I'm vegan and find me a restaurant”.
 - Safer: Halo leaves most invisible characters out of what it writes for you, such as Unicode tags. A web page could have hidden a text in them. The ones that most emoji and some languages need stay. The flags of England, Scotland and Wales turn into a black flag.
 - Fixed: Halo dropped a text that you had said yes to when ChatGPT's voice added words to “Texting Dana”. It now goes out, and you still have 2.5 seconds to cancel.
-- Changed: a spoken yes to a message counts as soon as Halo has read who gets what, also before the end of “Should I send it?”. Before, Halo took an early yes for something new and asked again.
+- Changed: a spoken yes to a message counts from “Should I send it?” on, once Halo has read who gets what. You don't have to wait for the end of that question. Before, Halo took an early yes for something new and asked again. If a yes still comes too early, the card stays and a tap on it counts.
 - Fixed: “send, I said” and “I said yes” are a yes.
 - Fixed: after a no, Halo could say “Cancelled” although the message was already out. It now says “Okay, I stopped”.
 - Fixed: “press it” is a yes when Halo asks whether to press a button.

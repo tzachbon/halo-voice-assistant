@@ -113,8 +113,8 @@ internal object Consent {
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
         "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
 
-    private val again = Regex("^(?:$AGAIN) | (?:$AGAIN)$")
-    /** "I said no" is only a no. "No, I said send it" is not, so it stays as it is. */
+    private val again = Regex("^(?:$AGAIN) | (?:$AGAIN)$|(?:$AGAIN) (?=(?:${no.joinToString("|")})(?: |$))")
+    /** "I said no" and "no, I said stop" are only a no. "No, I said send it" is not, so it stays as it is. */
     private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again, "").split(' ')
 
     /** The same for a no. */
