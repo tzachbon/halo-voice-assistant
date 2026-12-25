@@ -108,7 +108,7 @@ internal object Critical {
     private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start accept end authorize authorise לבצע לבטל לאשר לסיים להשלים לקבוע לסגור לחדש בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
     private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership premium trial renewal deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים מינוי מינויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
     private val repeated = words("automatic auto recurring")
-    private val repeats = words("payment payments renewal renewals billing donation donations transfer transfers top")
+    private val repeats = words("payment payments renewal renewals billing donation donations transfer transfers top reload refill deposit deposits invest investment")
     private val signing = words("sign חתום חתמי חתמו חתימה לחתימה לחתום")
     private val alsoSigning = words("וחתום וחתמי וחתמו")
     private fun thing(word: String) = word in things || word in known && word.drop(1) in things
@@ -274,8 +274,8 @@ internal object Critical {
 
     private val coins = words("dollar dollars euro euros pound pounds shekel shekels rupee rupees pesos rubles zloty שח שקל שקלים דולר דולרים יורו אירו לירות")
     private val sums = words("total subtotal amount סכום סהכ")
-    // Android knows every code.
-    private val codes by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() + "NIS" }
+    // The ones that countries use now. Android also lists old ones, such as BRB, PLZ and BAD, and people write those as words.
+    private val codes by lazy { java.util.Locale.getISOCountries().mapNotNull { runCatching { java.util.Currency.getInstance(java.util.Locale("", it))?.currencyCode }.getOrNull() }.toSet() + "NIS" }
     // Words and names too, so these only count in capitals and beside a number: "TRY 50", and not "try 5 times" or "See you at 5, Ron".
     private val doubled = words("ALL TRY TOP CUP PEN BOB RON MAD COP SOS ANG GEL MOP BAM STD DEM CHE ESP SIT XXX")
     // Other ways to write one. They only count beside a number, and the short ones only in these letters.
