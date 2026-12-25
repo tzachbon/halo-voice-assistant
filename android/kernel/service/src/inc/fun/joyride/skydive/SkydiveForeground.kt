@@ -130,11 +130,10 @@ class SkydiveForeground : android.app.Service() {
     /** What [away] was when the user began the sentence that Halo deals with now. */
     internal var bornAway = false
         private set
-    // The turns that began with a phone screen. A request can arrive after a newer sentence began, and it names its own turn.
-    private val seenTurns = mutableSetOf<String>()
-    internal fun turnBegan(id: String) { if (!away && id.isNotEmpty()) seenTurns.add(id) }
-    /** What comes next is from these [turns]. One that Halo doesn't know could be from before an unlock. */
-    internal fun dealsWith(turns: List<String>) { if (wrist != null) bornAway = !seenTurns.containsAll(turns) }
+    private val sentences = Sentences()
+    internal fun turnBegan(id: String) = sentences.began(id, away)
+    /** What comes next is from these [turns]. */
+    internal fun dealsWith(turns: List<String>) { bornAway = sentences.locked(turns) }
     /** Whether anything personal is allowed. A watch without a PIN could be on anyone's wrist. */
     internal val trusted get() = wrist?.secure != false
     private val quiet by lazy { Quiet(SystemClock.uptimeMillis()) }
@@ -170,6 +169,7 @@ class SkydiveForeground : android.app.Service() {
         val now = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked || !getSystemService(PowerManager::class.java)!!.isInteractive
         if (active !== this || now == away) return
         away = now
+        if (now) sentences.shut = true
         Diary.note(if (now) "no phone screen" else "phone screen")
         if (now) {
             // A press that was agreed to belongs to a screen that nobody sees any more. A call or text doesn't need one.
@@ -276,6 +276,7 @@ class SkydiveForeground : android.app.Service() {
                 away = true
                 look()
                 bornAway = away
+                sentences.shut = away
             } else showScreen()
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)

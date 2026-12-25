@@ -174,7 +174,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") }; it.passed = owner::passed; it.observes = owner::observes; it.update = owner::update } }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.begins = owner::turnBegan; it.about = owner::dealsWith; it.simple = owner::simple; it.asked = { owner.asked("?") }; it.passed = owner::passed; it.observes = owner::observes; it.update = owner::update } }
                 override fun note(text: String) { notes.add(text) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }

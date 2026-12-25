@@ -1547,16 +1547,17 @@ class LiveTurnsTest {
 
     /** Which work began with a phone that was locked when the user said it, as a session from a watch keeps it. */
     private fun locks(): MutableList<Pair<String, Boolean>> {
-        val open = mutableSetOf<String>()
         val seen = mutableListOf<Pair<String, Boolean>>()
         var born = false
-        turns.begins = { if (locked) open.remove(it) else open.add(it) }
-        turns.about = { all -> born = all.any { it !in open } }
+        turns.begins = { sentences.began(it, away = locked) }
+        turns.about = { born = sentences.locked(it) }
         turns.simple = { simple -> seen.add("simple $simple" to born); false }
         note = { seen.add(it to born) }
         return seen
     }
+    private val sentences = Sentences()
     private var locked = false
+        set(value) { field = value; if (value) sentences.shut = true }
     private var note: (String) -> Unit = {}
 
     /** The first sentence was said to a locked phone. The user unlocks it and says something else, and only then the request for the first arrives. */
@@ -1592,10 +1593,9 @@ class LiveTurnsTest {
     /** The end of the older sentence comes late. Whether Halo may do it at once depends on when it began. */
     @Test fun aLateEndKeepsTheLockOfItsOwnSentence() {
         val asked = mutableListOf<Boolean>()
-        val open = mutableSetOf<String>()
         var born = false
-        turns.begins = { if (locked) open.remove(it) else open.add(it) }
-        turns.about = { all -> born = all.any { it !in open } }
+        turns.begins = { sentences.began(it, away = locked) }
+        turns.about = { born = sentences.locked(it) }
         locked = true
         turn("turn.created", "t1")
         locked = false
@@ -1609,11 +1609,25 @@ class LiveTurnsTest {
     /** A handover without the ID of its sentence could be from before the unlock. */
     @Test fun aRequestOfAnUnknownSentenceCountsAsLocked() {
         val seen = locks()
+        locked = true
+        locked = false
         turn("turn.created", "t1")
         turn("turn.done", "t1", "hello there")
         model("d1", "Look at the screen")
         handover("d2", "t9", "Look at the screen again")
         assertEquals(listOf("Look at the screen" to true, "Look at the screen again" to true), seen.filter { "simple" !in it.first })
+    }
+
+    /** On a phone that was never locked there is nothing to protect, so no request may be refused, also without the ID of its sentence. */
+    @Test fun nothingCountsAsLockedOnAPhoneThatStayedOpen() {
+        val seen = locks()
+        user("hello there")
+        model("d1", "Look at the screen")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "and again")
+        handover("d2", "t9", "Look once more")
+        assertEquals(listOf("Look at the screen" to false, "Look once more" to false), seen.filter { "simple" !in it.first })
+        assertTrue(seen.none { it.second })
     }
 
     /** The two parts of a request belong to one sentence, and its timer can end after the next one began. */
