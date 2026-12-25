@@ -43,7 +43,7 @@ internal class SettingsPanel(context: Context, done: () -> Unit) : LinearLayout(
         row(Pointer.entries, { look.pointer }) { look.pointer = it }
         heading(R.string.setting_glow)
         row(Glow.entries, { look.glow }) { look.glow = it }
-        if (look.voice == Provider.SELF) {
+        if (look.voice != Provider.CHATGPT) {
             heading(R.string.setting_speed)
             row(Speed.entries, { look.speed }) { look.speed = it }
         }
