@@ -151,6 +151,8 @@ class ConversationTest {
         if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
         begun = true
         voiceBefore = look.getString("voice", null)
+        languageBefore = languages.getString("language", null)
+        languages.edit().remove("language").commit()
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
@@ -172,7 +174,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") }; it.observes = owner::observes; it.update = owner::update } }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") }; it.passed = owner::passed; it.observes = owner::observes; it.update = owner::update } }
                 override fun note(text: String) { notes.add(text) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
@@ -224,6 +226,9 @@ class ConversationTest {
 
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private var voiceBefore: String? = null
+    // Halo goes on in the language of the last conversation, and that could be another test's.
+    private val languages get() = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    private var languageBefore: String? = null
     private var sendBefore: Set<String>? = null
     private var begun = false
 
@@ -232,6 +237,7 @@ class ConversationTest {
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
+        languages.edit().putString("language", languageBefore).commit()
         look.edit().putString("voice", voiceBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
@@ -1402,6 +1408,109 @@ class ConversationTest {
         hears("Opening Maps")
         assertEquals(listOf("open Google Maps", "open Google Maps"), acts.toList())
         assertEquals(1, asked.size)
+    }
+
+    private fun turn(what: String, id: String, said: String) = driver.runOnMainSync {
+        turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", said)))
+    }
+    private fun model(id: String, from: String, text: String) = driver.runOnMainSync {
+        turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", from).put("content", LiveTurns.content(text))))
+    }
+
+    /** The user already says "search for it" when the words of the first sentence arrive. */
+    @Test fun liveALateTranscriptKeepsTheMissingApp() {
+        mapsAvailable = false
+        next("open_app" to """{"name":"Google Maps"}""")
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "t1", "")
+        model("d1", "t1", "Open my navigation app")
+        hears(Phrases.noApp("Google Maps").english)
+        turn("turn.created", "t2", "")
+        turn("turn.done", "t1", "Open my navigation app")
+        mapsAvailable = true
+        turn("turn.done", "t2", "Search for it")
+        hears("Opening Maps")
+        assertEquals(List(2) { "open Google Maps" }, acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** The app turned out to be missing only while the user said something else, so "it" is not that app any more. */
+    @Test fun liveAMissingAppBelongsToItsOwnRequest() {
+        mapsAvailable = false
+        answers.add {
+            SystemClock.sleep(1_500)
+            answer("open_app" to """{"name":"Google Maps"}""")
+        }
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "t1", "")
+        model("d1", "t1", "Open my navigation app")
+        turn("turn.done", "t1", "Open my navigation app")
+        turn("turn.created", "t2", "")
+        hears(Phrases.noApp("Google Maps").english)
+        turn("turn.done", "t2", "nice weather today")
+        mapsAvailable = true
+        next("reply" to """{"text":"Search for what?"}""")
+        turn("turn.created", "t3", "")
+        turn("turn.done", "t3", "Search for it")
+        model("d3", "t3", "Search for it")
+        hears("Search for what?")
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(2, asked.size)
+    }
+
+    /** The answer was handed over before its own words, and its app was missing. The question is over then. */
+    @Test fun liveAMissingAppAfterAQuestionIsSearchedOnThePhone() = answersWithAMissingApp("Open my navigation app", 2)
+    /** The model also gets the user's own words, and that is still the same sentence. */
+    @Test fun liveAMissingAppSurvivesTheRestOfItsSentence() {
+        answersWithAMissingApp("the navigation one", 3)
+    }
+    private fun answersWithAMissingApp(words: String, requests: Int) {
+        next("reply" to """{"text":"Which app?"}""")
+        user("open an app for me")
+        model("d1", "Open an app")
+        hears("Which app?")
+        mapsAvailable = false
+        next("open_app" to """{"name":"Google Maps"}""")
+        turn("turn.created")
+        model("d2", "Open my navigation app")
+        hears(Phrases.noApp("Google Maps").english)
+        if (requests == 3) next("done" to "{}")
+        turn("turn.done", words)
+        waitFor("the user's own words") { asked.size == requests }
+        settled()
+        mapsAvailable = true
+        user("Search for it")
+        hears("Opening Maps")
+        assertEquals(List(2) { "open Google Maps" }, acts.toList())
+        assertEquals(requests, asked.size)
+    }
+
+    /** Until the words of that answer arrive, they are still an answer. */
+    @Test fun liveAnEarlyAnswerIsNoSwitch() {
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("reply" to """{"text":"Okay."}""")
+        turn("turn.created")
+        model("d1", "Write to Dana: open Google Maps")
+        hears("Okay.")
+        next("done" to "{}")
+        turn("turn.done", "open Google Maps")
+        waitFor("the user's own words") { asked.size == 2 }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** A tap answers the question too, so the next request is no answer any more. */
+    @Test fun liveASimpleRequestAfterATapNeedsNoModel() {
+        named()
+        liveTextDana()
+        shows()
+        touch("Cancel")
+        gone()
+        user("open the clock")
+        waitFor("the clock") { front == clock }
+        assertEquals(1, asked.size)
+        assertTrue("$acts", acts.isEmpty())
     }
 
     @Test fun liveMapsDrawingReturnAndLocalSearch() {

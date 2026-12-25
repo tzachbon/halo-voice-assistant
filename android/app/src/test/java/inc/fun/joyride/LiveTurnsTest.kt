@@ -19,8 +19,12 @@ class LiveTurnsTest {
     private val sent = mutableListOf<JSONObject>()
     // Halo works on something, so a no in what the user says has to reach it at once.
     private var busy = false
-    private val turns = LiveTurns({ asking }, { pending }, { Consent.closes(it) || busy && Consent.objects(it) }, { request, said -> work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
-        { if (it) began++ else rested++ }, { card }, { reminded++ }) { idle++ }
+    // Whether Halo opens Maps from the user's own words, and whether an app was missing.
+    private var maps = false
+    private var missing = false
+    private val turns = LiveTurns({ asking }, { pending }, { Consent.closes(it) || busy && Consent.objects(it) || maps && PhoneActions.appRequest(it, if (missing) "Google Maps" else null) != null },
+        { request, said -> work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
+        { if (it) began++ else rested++ }, { card }, { reminded++ }, waitingForApp = { missing }) { idle++ }
     private var card: ((String) -> Boolean)? = null
     private var reminded = 0
     private fun fire(ms: Long) = timers.filter { it.first == ms }.also { timers.removeAll(it) }.forEach { it.second() }
@@ -258,6 +262,67 @@ class LiveTurnsTest {
         handover("d3", "t1", "Open Notes For Me")
         assertEquals(2, work.size)
         assertEquals(listOf(1, 1), listOf(closed("d2"), closed("d3")))
+    }
+
+    /** The sentence took longer than five seconds, so the model already opens Maps. */
+    @Test fun mapsOpensOnceWhenTheSentenceEndsLate() {
+        maps = true
+        turns.simple = { Instant.read(it) != null || PhoneActions.appRequest(it, null) != null }
+        for ((i, late) in listOf("open Google Maps", "return to Google Maps, please").withIndex()) {
+            work.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Open Google Maps")
+            fire(5_000)
+            turn("turn.done", "a$i", late)
+            assertEquals(late, listOf("Open Google Maps" to ""), work)
+        }
+        // The next sentence has begun by then.
+        work.clear()
+        turn("turn.created", "b")
+        handover("d3", "b", "Open Google Maps")
+        fire(5_000)
+        turn("turn.created", "c")
+        turn("turn.done", "b", "open Google Maps")
+        assertEquals(listOf("Open Google Maps" to ""), work)
+    }
+
+    @Test fun aCorrectionAfterAnEarlyLaunchStillCounts() {
+        maps = true
+        turns.simple = { Instant.read(it) != null || PhoneActions.appRequest(it, null) != null }
+        turn("turn.created", "a")
+        handover("d1", "a", "Open the clock")
+        fire(5_000)
+        turn("turn.done", "a", "open Google Maps")
+        assertEquals(listOf("Open the clock" to "", "open Google Maps" to "open Google Maps"), work)
+        work.clear()
+        turn("turn.created", "b")
+        handover("d2", "b", "Open Google Maps")
+        fire(5_000)
+        turn("turn.done", "b", "open the clock")
+        handover("d3", "b", "Open the clock")
+        assertEquals(listOf("", "open the clock"), work.map { it.second })
+        assertTrue(work.last().first, work.last().first.startsWith("open the clock\n"))
+    }
+
+    /** The app of the first sentence was missing, and the voice already wants to search the web for the second one. */
+    @Test fun aLateSentenceStartsNothingForTheNewerOne() {
+        maps = true
+        for ((i, late) in listOf("open my navigation app", "").withIndex()) {
+            missing = false
+            work.clear()
+            sent.clear()
+            turn("turn.created", "a$i")
+            handover("d$i", "a$i", "Open my navigation app")
+            missing = true
+            turn("turn.created", "b$i")
+            handover("e$i", "b$i", "Search the web for Google Maps")
+            turn("turn.done", "a$i", late)
+            assertEquals("\"$late\"", listOf("Open my navigation app" to ""), work)
+            assertFalse("$sent", sent.any { "repeat what they said" in it.toString() })
+            turn("turn.done", "b$i", "search for it")
+            assertEquals("search for it" to "search for it", work.last())
+            assertEquals(2, work.size)
+        }
     }
 
     @Test fun aRepeatedPartCountsOnce() {
