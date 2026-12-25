@@ -47,14 +47,18 @@ class HaloTest {
 
     @Test fun appSearchFollowsOnlyTheMissingApp() {
         for (request in listOf("Enter Google Maps", "Return to Google Maps.", "Go back to the Google Maps app", "תחזור לגוגל מפות",
-            "תוכל לפתוח את גוגל מפות", "אתה יכול לחזור לגוגל מפות", "תוכלי לעבור לגוגל מפות", "את יכולה להיכנס לגוגל מפות"))
+            "תוכל לפתוח את גוגל מפות", "אתה יכול לחזור לגוגל מפות", "תוכלי לעבור לגוגל מפות", "את יכולה להיכנס לגוגל מפות",
+            "תיכנסי לגוגל מפות", "תכנס לגוגל מפות", "היכנס לגוגל מפות", "כנסי לגוגל מפות"))
             assertEquals(request, "Google Maps", PhoneActions.appRequest(request, null))
         assertEquals("Clock", PhoneActions.appRequest("search for it", "Clock"))
         assertEquals("Clock", PhoneActions.appRequest("Can you search for it?", "Clock"))
         assertEquals("Clock", PhoneActions.appRequest("Okay, could you please find it on my phone?", "Clock"))
         assertNull(PhoneActions.appRequest("Could you search for it online?", "Clock"))
-        for (request in listOf("תחפש אותה בטלפון", "תוכל לחפש אותה בטלפון?", "תוכלי לנסות שוב"))
+        for (request in listOf("תחפש אותה בטלפון", "תוכל לחפש אותה בטלפון?", "תוכלי לנסות שוב", "תנסה שוב", "תנסי שוב", "נסי שוב", "חפשי אותה")) {
             assertEquals(request, "Google Maps", PhoneActions.appRequest(request, "Google Maps"))
+            assertNull(request, PhoneActions.appRequest(request, null))
+        }
+        assertNull(PhoneActions.appRequest("תנסה שוב באינטרנט", "Google Maps"))
         assertNull(PhoneActions.appRequest("תוכל לחפש אותה באינטרנט?", "Google Maps"))
         assertNull(PhoneActions.appRequest("search for it", null))
         for (request in listOf("search for it online", "open Maps and go home", "don't open Maps", "draw a horse", "go back to Maps tomorrow"))
