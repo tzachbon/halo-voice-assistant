@@ -15,6 +15,10 @@ import kotlinx.coroutines.*
 
 /** Reads the focused window into a [ScreenList]. */
 internal object ScreenReader {
+    private const val TRIES = 3
+    // Longer than the 333 ms that Android wants between two pictures of a window.
+    private const val ANSWER_MS = 500L
+
     private class Part(val node: AccessibilityNodeInfo, val inside: Part?) {
         val seen: Boolean = node.isVisibleToUser && inside?.seen != false
         val secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
@@ -121,15 +125,17 @@ internal object ScreenReader {
      */
     suspend fun sendable(ax: SkydiveWindows, window: Int): Boolean {
         val began = SystemClock.uptimeMillis()
-        val yes = Build.VERSION.SDK_INT >= 34 && withTimeoutOrNull(1_000) {
-            withContext(Dispatchers.Default) {
-                val (shot, error) = shoot(ax, window)
-                // Android gives one such picture of a window in 333 ms.
-                (if (error == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) { delay(350); shoot(ax, window).first } else shot)?.let(::colourful) == true
+        val yes = if (Build.VERSION.SDK_INT < 34) false else withContext(Dispatchers.Default) {
+            // Sometimes Android never answers, and the next request works.
+            repeat(TRIES) {
+                val (shot, error) = withTimeoutOrNull(ANSWER_MS) { shoot(ax, window) } ?: return@repeat
+                if (error != AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) return@withContext shot?.let(::colourful) == true
+                delay(350)
             }
-        } == true
-        Diary.note((if (yes) "list allowed" else "no list: protected") + ", ${SystemClock.uptimeMillis() - began} ms")
-        return yes
+            null
+        }
+        Diary.note(when (yes) { true -> "list allowed"; false -> "no list: protected"; null -> "no list: no answer" } + ", ${SystemClock.uptimeMillis() - began} ms")
+        return yes == true
     }
 
     @android.annotation.TargetApi(34)

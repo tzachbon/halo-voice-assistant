@@ -94,6 +94,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 }
                 if (outcome == DONE && focusing) {
                     tapped = true
+                    // The keyboard opens first, which takes a while.
+                    end = SystemClock.uptimeMillis() + LOOK_MS
                     no(ELSEWHERE)
                 } else if (outcome != SKIPPED) return outcome to reason
                 else if (why.isEmpty()) why = reason

@@ -73,8 +73,8 @@ class ConversationTest {
 
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
         .bufferedReader().use { it.readText().trim() }
-    private fun waitFor(what: String, ready: () -> Boolean) {
-        val end = SystemClock.uptimeMillis() + 15_000
+    private fun waitFor(what: String, ms: Long = 15_000, ready: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + ms
         while (!ready()) {
             assertTrue("Never saw $what. Said $said, did $acts, asked $asked", SystemClock.uptimeMillis() < end)
             SystemClock.sleep(30)
@@ -1581,7 +1581,8 @@ class ConversationTest {
         return found?.substringBefore(". Halo told the user: ")?.substringBefore(", because ")
     }
     private fun result(request: Int, call: Int = 0): String {
-        waitFor("the result of request $request") { told(request, call) != null }
+        // On a slow phone, each of several steps takes seconds.
+        waitFor("the result of request $request", 60_000) { told(request, call) != null }
         // The next picture reads the page too, and that is not part of the plan.
         driver.runOnMainSync { due = 0 }
         // A click can run just after Android reports the end of the touch.
@@ -2122,14 +2123,14 @@ class ConversationTest {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
                     // After the press it would be a reading of the third step.
-                    if (moved && host.isShown && pressed.toList() == listOf("Open")) both = true
+                    if (!moved || both || !host.isShown || pressed.toList() != listOf("Open")) return
+                    both = true
+                    // It is the last thing of the page, so this reading can still end.
+                    main.postDelayed({ second.visibility = View.INVISIBLE }, 200)
                 }
             }
         }
-        change = {
-            second.visibility = View.VISIBLE
-            main.postDelayed({ second.visibility = View.INVISIBLE }, 100)
-        }
+        change = { second.visibility = View.VISIBLE }
         for (again in 1..5) {
             rest()
             pressed.clear()

@@ -43,7 +43,7 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - voice server failed: the user's voice server. Halo read with the phone's voice instead.
 - speech recognition failed: the phone's own speech app. Its microphone permission, its language or the internet connection.
 - no usable window, no picture: Android hides that screen, or the app was still opening.
-- no list: incomplete: the page was too long or too slow to read all of it. no list: protected: the app allows no screenshots, or the phone has Android 13. Halo then works with the picture alone.
+- no list: incomplete: the page was too long or too slow to read all of it. no list: protected: the app allows no screenshots, or the phone has Android 13. no list: no answer: Android did not say in time whether the app allows it. Halo then works with the picture alone.
 - steps 3 of 5 skipped or failed: Halo stopped at the third of five steps, and the rest did not run. The thing was missing or not clear, the page was new, or the user began to talk. Then Halo usually looks again and goes on. steps 3 of 5 handed over: that button is the user's, or Halo asked about it. steps 3 of 5 card: a question of Halo was still open.
 - nothing changed: the action ran, and the page looked the same after it.
 - step limit: a long task, and Halo asked whether to go on.
