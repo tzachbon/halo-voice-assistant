@@ -5,7 +5,8 @@ set -u
 cd "$(dirname "$0")/.."
 p=dev.tzach.joyride.debug; bad=0
 ok() { echo "ok   $1"; }; no() { echo "FAIL $1"; bad=1; }
-texts() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"'; }
+# A text with quotation marks in it stands between single ones.
+texts() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE "text=(\"[^\"]*\"|'[^']*')"; }
 sees() { for i in $(seq 1 25); do texts | grep -qF "$1" && return 0; sleep 2; done; echo "in front: $(front)"; texts; return 1; }
 front() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
 

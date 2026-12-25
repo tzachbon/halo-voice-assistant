@@ -11,7 +11,7 @@
     <string name="unmute">Unmute</string>
     <string name="over">Hold the button or tap Talk.</string>
     <string name="needs_microphone">Halo needs the microphone to hear you.</string>
-    <string name="no_phone">Can\'t reach your phone. Is Halo there, with \"Halo on your watch\" turned on under Settings?</string>
+    <string name="no_phone">Can\'t reach your phone. Turn on \"Halo on your watch\" there.</string>
     <string name="lost">The connection to your phone broke.</string>
     <string name="no_voice">The voice didn\'t connect. Try again, or turn on Wi-Fi on the watch.</string>
     <string name="use_button">Use the button</string>
