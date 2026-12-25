@@ -7,6 +7,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.skydive.*
@@ -39,6 +40,7 @@ class WristTest {
     private var enabled = ""
     private var voiceBefore: String? = null
     private lateinit var watch: Watch
+    private var begun = false
 
     private fun waitFor(what: String, limit: Long = 15_000, ready: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + limit
@@ -125,6 +127,7 @@ class WristTest {
 
     @Before fun begin() {
         assumeTrue(ServerSettings(context).model.isEmpty())
+        begun = true
         val look = context.getSharedPreferences("look", Context.MODE_PRIVATE)
         voiceBefore = look.getString("voice", null)
         for (permission in PhoneActions.PERMISSIONS + "android.permission.POST_NOTIFICATIONS") shell("pm grant ${context.packageName} $permission")
@@ -141,27 +144,36 @@ class WristTest {
     }
 
     @After fun end() {
+        // A skipped test changed nothing, so there is nothing to put back.
+        if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
-        unlock()
-        shell("svc power stayon true")
         Memory(context).run { name = ""; notes.toList().forEach(::forget) }
         context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putString("voice", voiceBefore).commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services" else "settings put secure enabled_accessibility_services $enabled")
+        // Last, because it can fail, and the next test needs all of the above.
+        try { unlock() } finally { shell("svc power stayon true") }
     }
 
     private val shut get() = context.getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked
     private fun lock() {
+        shell("locksettings clear --old 1234")
         shell("locksettings set-pin 1234")
         shell("input keyevent 223")
         waitFor("a locked phone") { shut }
     }
     private fun unlock() {
-        shell("input keyevent 224")
-        shell("locksettings clear --old 1234")
-        shell("wm dismiss-keyguard")
-        waitFor("an open phone") { !shut }
+        // Android needs a moment to forget the PIN, and until then it asks for it instead.
+        val end = SystemClock.uptimeMillis() + 60_000
+        while (shut || !context.getSystemService(PowerManager::class.java)!!.isInteractive) {
+            assertTrue("The phone stays locked: ${shell("locksettings verify")}", SystemClock.uptimeMillis() < end)
+            shell("locksettings clear --old 1234")
+            shell("input keyevent 224")
+            SystemClock.sleep(500)
+            shell("wm dismiss-keyguard")
+            SystemClock.sleep(1_000)
+        }
     }
     private fun open(locked: Boolean = true, secure: Boolean = true) {
         if (locked) lock() else unlock()
