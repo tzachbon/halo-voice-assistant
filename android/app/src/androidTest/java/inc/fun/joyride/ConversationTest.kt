@@ -1365,6 +1365,24 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 \ud83d\udc4d"), acts.toList())
     }
 
+    /** The first words of "Should I send it?" already open the question, and the rest must not say it again. */
+    @Test fun liveAnEmojiNeedsATapAndHaloSaysItOnce() {
+        slowly = true
+        until = "Should"
+        next("sms" to """{"who":"Dana","message":"\ud83d\udc4d"}""")
+        user("text Dana a thumbs up")
+        model("d1", "Text Dana a thumbs up")
+        hears(Phrases.needsTap.english)
+        slowly = false
+        SystemClock.sleep(6_000)
+        assertFalse(SkydiveForeground.active!!.asking)
+        assertEquals("$said", 1, said.count { it == Phrases.needsTap.english })
+        shows()
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 \ud83d\udc4d"), acts.toList())
+    }
+
     /** Off the screen, Android refuses the last part of a swipe. */
     @Test fun aSwipeOffTheScreenEndsNothing() {
         page()

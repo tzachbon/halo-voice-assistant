@@ -157,7 +157,7 @@ internal object Critical {
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ").replace(Regex("[,\\n]"), " ")).any(::begins) ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".
             // "12.30" beside a chat is a time.
-            texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any { of(it) || Names.words(it).let { all -> all.firstOrNull() in offering && (all.size <= 2 || "${all[0]} ${all[1]}" !in casual || all[2] == "now" || all[2] in offering) } } || named.any(::pays)
+            texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any { of(it) || Names.words(it).let { all -> (all.firstOrNull() in offering || all.take(2) == listOf("sign", "up")) && (all.size <= 2 || "${all[0]} ${all[1]}" !in casual || all[2] == "now" || all[2] in offering) } } || named.any(::pays)
     }
 
     // What can stand in front of what a button does: "Continue to order", "Agree and subscribe" or "Tap here to pay".
@@ -234,7 +234,7 @@ internal object Critical {
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
         return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
-            amount && (words[0] in offering || begin.startsWith("sign up ")) && money(label) ||
+            amount && (words[0] in offering || begin == "sign up" || begin.startsWith("sign up ")) && money(label) ||
             // It sends later, without another question.
             words[0] == "schedule" && words.any { it == "message" || it == "messages" } ||
             // "Drag to reorder" sorts a list.

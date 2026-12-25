@@ -262,6 +262,9 @@ class LiveTurnsTest {
         talk("A text to Dana Levi: I'm late.")
         assertTrue(told.isEmpty())
         talk(" Should")
+        // The text runs ahead of the voice, which can still be saying the message.
+        assertTrue(told.isEmpty())
+        fire(1_000)
         assertEquals(listOf(true), told)
         assertTrue(turns.busy)
         asking = true
@@ -276,16 +279,17 @@ class LiveTurnsTest {
     }
 
     @Test fun anotherEndOfTheQuestionClosesItAgain() {
-        for (end in listOf(" I not send it?", " I send it to Robert?", " we wait?")) {
+        for (end in listOf(" I not send it?", " I send it to Robert?", " we wait?", " I send it? No.", " I send it, no")) {
             told.clear()
             ask()
             model("turn.created")
             talk("A text to Dana Levi: I'm late. Should")
+            fire(1_000)
             assertEquals(end, listOf(true), told)
             end.split(" ").drop(1).forEach { talk(" $it") }
-            assertEquals(end, listOf(true, false), told)
             model("turn.done")
             fire(3_000)
+            assertFalse(end, told.last())
         }
         // The voice may leave the question out, but not change the message.
         for ((said, counts) in listOf("A text to Dana Levi: I'm late." to true, "A text to Dana Levi: I'm late now." to false, "A text to Dana Levi:" to false, "A text to Dana Cohen: I'm late." to false)) {
@@ -294,9 +298,37 @@ class LiveTurnsTest {
             model("turn.created")
             talk(said)
             model("turn.done")
+            fire(1_000)
             fire(3_000)
             assertEquals(said, counts, told.last())
         }
+    }
+
+    /** It turns around while the voice is still at the message, so a yes never counts. */
+    @Test fun aQuestionThatChangesAtOnceIsNeverOpen() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late. Should")
+        talk(" we wait?")
+        fire(1_000)
+        model("turn.done")
+        fire(3_000)
+        assertEquals(listOf(false), told)
+    }
+
+    /** The voice stops in the middle of a word when the user talks over the rest of the question. */
+    @Test fun aHalfWordDoesNotCloseTheQuestion() {
+        ask()
+        model("turn.created")
+        talk("A text to Dana Levi: I'm late. Should")
+        fire(1_000)
+        asking = true
+        talk(" I se")
+        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        model("turn.done")
+        assertEquals(listOf(true), told)
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+        assertEquals(listOf("yes" to "yes"), work)
     }
 
     /** They began while Halo was still reading the message, so they can't have agreed to all of it. */
@@ -306,6 +338,7 @@ class LiveTurnsTest {
         talk("A text to Dana Levi:")
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
         talk(" I'm late. Should I")
+        fire(1_000)
         asking = true
         assertEquals(listOf(true), told)
         turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
@@ -318,7 +351,7 @@ class LiveTurnsTest {
         val message = "A text to Dana Levi: I'm late."
         for (said in listOf("", "$message Sho", "$message Should I se")) assertNull(said, asks(said))
         for (said in listOf("$message Should", "$message Should I send", "$message Should I send it now?")) assertEquals(said, true, asks(said))
-        for (said in listOf("A text to Dana", message, "$message Or not", "$message Should I not", "$message Should I send it to")) assertEquals(said, false, asks(said))
+        for (said in listOf("A text to Dana", message, "$message Or not", "$message Should I not", "$message Should I send it to", "$message Should I send it? No.")) assertEquals(said, false, asks(said))
         // Only a message can be answered early.
         assertEquals(false, LiveTurns.asks("Should I call Dana?", "Should I call", true))
         val hebrew = Phrases.confirm("sms", "דנה", "אני מאחר").hebrew

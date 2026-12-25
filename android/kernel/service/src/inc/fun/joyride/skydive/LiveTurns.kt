@@ -103,7 +103,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
         /**
          * How far [said] is in the question [line] about a message: true from the first word of "Should I send it?" on, because the user knows who gets what
-         * by then. False before that, or when something else follows. Null in the middle of a word. With [ended], nothing more of that sentence comes.
+         * by then. False before that, or when something else follows. Null when the last word can still go on. With [ended], nothing more of that sentence comes.
          */
         fun asks(line: String, said: String, ended: Boolean): Boolean? {
             val end = listOf(Phrases.sendIt.english, Phrases.sendIt.hebrew).firstOrNull { line.endsWith(" $it") } ?: return false
@@ -115,11 +115,16 @@ internal class LiveTurns(private val asking: () -> Boolean,
             if (ended && last == Names.words(message).lastOrNull() && covers(message, said)) return true
             // This runs for every few words, and most of them are not about the end.
             val near = ends.filter { all -> all.any { it.startsWith(last) } }
-            fun upTo(words: List<String>, count: Int, heard: String) = covers(message + words.take(count).joinToString(" "), heard)
-            if (near.any { all -> all.indices.any { all[it] == last && upTo(all, it + 1, said) } }) return true
-            val before = said.trimEnd().substringBeforeLast(' ', "")
-            return if (near.any { all -> all.indices.any { upTo(all, it, before) && all[it].startsWith(last) } }) null else false
+            // Most ends begin alike, so each beginning is only looked at once.
+            fun upTo(heard: String, more: Int, fits: (String) -> Boolean) = near.flatMap { all -> all.indices.filter { fits(all[it]) }.map { all.take(it + more).joinToString(" ") } }
+                .distinct().any { covers(message + it, heard) }
+            if (upTo(said, 1) { it == last }) return true
+            // "No." is not the beginning of "now".
+            return if (said.last().isLetterOrDigit() && upTo(said.substringBeforeLast(' ', ""), 0) { it.startsWith(last) }) null else false
         }
+
+        /** Whether a sentence stopped at "no". It could have been the beginning of "now". Any other half word was only cut off. */
+        private fun denies(said: String) = Names.words(said).lastOrNull() == "no"
 
         fun content(text: String): JSONArray = JSONArray().put(JSONObject().put("type", "input_text").put("text", text))
 
@@ -158,8 +163,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val covered get() = covers(line, said)
         // Whether the user has heard who gets what, so a yes already counts.
         var open = false
-        // Nothing was said yet that could turn it around.
-        val holds get() = covered || open && asks(line, said, true) != false
+        // Set once that much arrived as text. The voice can still be saying the end of the message then.
+        var soon: Any? = null
+        /** Nothing was said yet that could turn it around. */
+        fun holds(ended: Boolean) = covered || open && (asks(line, said, true) ?: !(ended && denies(said)))
     }
     private var reading: Reading? = null
     // The line that was just read. More words after it can turn it around, such as "or should I cancel?".
@@ -201,7 +208,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun heardModel(kind: String, text: String) {
         val mine = reading ?: return last?.let {
             it.said += text
-            if (!it.holds) { last = null; it.told(false) }
+            if (!it.holds(kind != "text")) { last = null; it.told(false) }
             // Only a question stays open after its sentence.
             else if (kind == "turn.done" && !it.line.endsWith("?")) last = null
         } ?: Unit
@@ -222,9 +229,13 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     /** The user can say yes as soon as they know who gets what. Anything but the rest of the question after that can turn it around. */
     private fun opens(mine: Reading, ended: Boolean) {
-        val asks = asks(mine.line, mine.said, ended)
-        if (mine.open) { if (asks == false) finish(mine, false) }
-        else if (asks == true) { mine.open = true; mine.told(true) }
+        val asks = asks(mine.line, mine.said, ended) ?: if (ended && denies(mine.said)) false else return
+        if (mine.open) { if (!asks) finish(mine, false) }
+        else if (!asks) mine.soon = null
+        else if (mine.soon == null) {
+            val soon = Any().also { mine.soon = it }
+            later(TAIL_MS) { if (reading === mine && mine.soon === soon && !mine.cut) { mine.open = true; mine.told(true) } }
+        }
     }
 
     /** That was another sentence, or not what the line says. The line counts as unread unless someone goes on talking. */

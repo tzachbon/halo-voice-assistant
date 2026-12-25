@@ -89,11 +89,11 @@ class ConsentTest {
     }
 
     @Test fun aBareNoRefusesAndMoreIsANewRequest() {
-        for (no in listOf("No", "no, stop", "don't do it", "never mind", "forget it", "not now", "תעזוב", "לא", "לא תודה")) for (call in listOf(true, false))
+        for (no in listOf("No", "no, stop", "don't do it", "never mind", "forget it", "not now", "I said no", "no, I said", "אמרתי לא", "תעזוב", "לא", "לא תודה")) for (call in listOf(true, false))
             assertTrue(no, Consent.refuses(no, call))
         for (no in listOf("please don't send it", "אל תשלח", "don't text her")) assertTrue(no, Consent.refuses(no, false) && !Consent.refuses(no, true))
         for (no in listOf("don't call her", "no, don't call", "אל תתקשר אליה")) assertTrue(no, Consent.refuses(no, true) && !Consent.refuses(no, false))
-        for (other in listOf("yes", "no, call Robert", "no, say I'm late", "לא, תשלח ליעל", "")) for (call in listOf(true, false))
+        for (other in listOf("yes", "no, call Robert", "no, say I'm late", "I said yes, not no way", "לא, תשלח ליעל", "")) for (call in listOf(true, false))
             assertFalse(other, Consent.refuses(other, call))
     }
 }
