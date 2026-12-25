@@ -7,6 +7,8 @@ android {
     dependenciesInfo { includeInApk = false }
     // Package native libraries unchanged so builds match with or without the NDK.
     packaging.jniLibs.keepDebugSymbols += "**/*.so"
+    // Stored compressed, because the voice on the phone would otherwise more than double the download for everyone. Android unpacks them.
+    packaging.jniLibs.useLegacyPackaging = true
     // The voice on the phone is offered only on 64-bit phones, and this file is 18 MB.
     packaging.jniLibs.excludes += "lib/armeabi-v7a/libsherpa-onnx-jni.so"
     defaultConfig {
