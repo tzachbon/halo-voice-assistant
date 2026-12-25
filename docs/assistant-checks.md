@@ -28,6 +28,7 @@
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only in the apps chosen for that and after a yes to that text on that page, and leaves it to the user where it sees an amount of money | `CriticalTest`, `ConversationTest` |
 | AC25 | Only a whole request to open an app, go home or go back runs without the model, once, and never as an answer to a question. What the user taught Halo comes first | `InstantTest`, `LiveTurnsTest`, `ConversationTest` |
 | AC26 | A task keeps all of its parts, what the user added and what Halo kept until it is done, stopped or replaced. A sentence starts it once. A no by voice, touch or power button ends it. What Halo reads leaves out password fields and protected pages, needs Android 14, and is never logged. Halo tries to leave out hidden text | `ErrandTest`, `LiveTurnsTest`, `ServerChatTest`, `ConversationTest` |
+| AC27 | A refused button that is only in the way never ends a task. Halo stays quiet until two other ways were really tried or the limit is reached, and then says it once. A button that the user asked for, or that costs money, is handed over at once and no second way is tried | `ObstacleTest`, `ConversationTest` |
 
 ## Android facts
 

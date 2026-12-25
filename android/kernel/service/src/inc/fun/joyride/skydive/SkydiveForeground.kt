@@ -537,6 +537,9 @@ class SkydiveForeground : android.app.Service() {
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
         }
+        // Beside a button that was just refused, one without a name could do the same.
+        if (!kind && !sends && !p.optBoolean("critical") && left?.app == window.app && (button?.shown == false || button?.label?.isBlank() == true)) return true.also {
+            why = "that button has no name, and Halo just left another one in this app to the user, so it could do the same" }
         // The model says so for a button that Android doesn't name.
         if (!kind && !sends && !p.optBoolean("critical")) return false
         val was = p.optString("row", row)
@@ -557,7 +560,31 @@ class SkydiveForeground : android.app.Service() {
         // So does a named one that only the model knows, such as "Kaufen". Without a name it can be the arrow that sends.
         if (button != null && button.known && (Critical.writes(label) || (label.isEmpty() || !button.shown) && Critical.hidden(label)) && askToPress(p, window, button, now, row)) return true
         if (why.isEmpty()) why = if (kind || sends) "Halo always leaves a button like that to the user" else "you marked that button as critical, and Halo leaves those to the user"
-        handOver(button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
+        val rest = Left(window.app, button?.spot ?: Rect(), x, y, label, row, button?.shown != false)
+        // After a yes the message is already in its chat, and only that tap is left.
+        val approved = window.app == Outside.now.whatsapp && agreedTo.isNotEmpty() && SystemClock.uptimeMillis() - agreedAt < 60_000L
+        if (!approved && peer?.around(window.app, label, kind || sends) == true) {
+            left = rest
+            why += ". That button stays refused. It is not what the user asked for, so take another way to do the task"
+            return true
+        }
+        handOver(rest)
+        return true
+    }
+
+    /** A button that Halo refused, for when no other way is left. */
+    private class Left(val app: String, val spot: Rect, val x: Int, val y: Int, val label: String, val row: String, val shown: Boolean)
+    private var left: Left? = null
+    internal fun forget() { left = null }
+    /** Circles the button that was in the way, and says so, unless the model did. False when it is not in front any more. An app can be slow to tell. */
+    internal suspend fun handLeft(aloud: Boolean = true): Boolean {
+        val it = left ?: return false
+        observe()
+        val there = target?.app == it.app && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            ax.button(it.x, it.y)?.label.orEmpty().replace(Regex("\\s+"), " ").trim() == it.label
+        }
+        if (!there || active !== this || left !== it) return false
+        handOver(it, aloud)
         return true
     }
 
@@ -647,13 +674,18 @@ class SkydiveForeground : android.app.Service() {
 
     /**
      * Paying, deleting and booking is never pressed by Halo, and neither is anything it can't ask about clearly. It circles the
-     * button around ([x], [y]) instead.
+     * button instead.
      */
-    private fun handOver(spot: Rect, x: Int, y: Int, label: String, row: String, shown: Boolean) {
+    private fun handOver(it: Left, aloud: Boolean = true) {
+        val (x, y) = it.x to it.y
+        val label = it.label
+        val row = it.row
         handed = true
+        left = null
+        Diary.note("handed over")
         // A name that the button only has inside its app says nothing to the user.
-        say(Phrases.yours(if (shown) label else ""))
-        circled(spot, x, y)
+        if (aloud) say(Phrases.yours(if (it.shown) label else ""))
+        circled(it.spot, x, y)
         val mine = ++circle
         val since = SystemClock.uptimeMillis()
         val until = since + ServerModel.MARK_MS

@@ -258,6 +258,20 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var workflow = ""
     // What the user wants done. Only [heard], their latest words, decides about calls, texts and notes.
     private val errand = Errand()
+    private val obstacle = Obstacle()
+
+    /**
+     * Halo refuses a button with [label] in [app]. True when that is only in the way, so the model can find another way and nobody hears about it.
+     * It stays refused in any case.
+     */
+    fun around(app: String?, label: String, named: Boolean): Boolean {
+        if (Obstacle.point(errand.own, label, named)) return false
+        obstacle.refuse("$app $label", front)
+        return true
+    }
+    // The page that the model saw last.
+    private var front: Any? = null
+    private fun page(now: Picture): Any = now.texts.firstOrNull { it.id == ax.target()?.id }?.let { it.id to it.letters.hashCode() } ?: 0
 
     /** Time to finish a sentence that Halo cannot hear the end of. */
     val linger get() = if (live) 2_500L else 0L
@@ -327,8 +341,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val whole = if (said.isEmpty() || said in text) text else "$text\n(In the user's own words: $said)"
                 val news = if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $whole" else if (line.isEmpty()) whole else "Halo told the user: $line\n\nThe user: $whole"
                 if (errand.open) work("$news\n\n(This task is not finished: ${errand.words}\nWhat the user says now adds to it, corrects it or answers you, so go on from where you are. " +
-                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(said) != null)
-                else work(news, first, whole)
+                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(said) != null, own = said)
+                else work(news, first, whole, own = said)
             }
         }
     }
@@ -380,9 +394,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    /** [root] is what the user asked for, when [request] says more. With [more], it goes on with the last task, and [command] is something like "go home" in the middle of it. */
-    private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request, more: Boolean = false, command: Boolean = false) {
+    /** [root] is what the user asked for, when [request] says more. With [more], it goes on with the last task, and [command] is something like "go home" in the middle of it. [own] is what the user said. */
+    private suspend fun work(request: String, first: Deferred<Picture?>?, root: String = request, more: Boolean = false, command: Boolean = false, own: String = "") {
         errand.begin(root, more, command)
+        errand.said(own)
+        // The user could have cleared the way.
+        obstacle.reset()
+        owner.forget()
         if (!more) { workflow = ""; chat.another() }
         pages.clear()
         counting = null
@@ -392,7 +410,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         var text = request + known()
         var brief = request
         var next = first?.await() ?: picture()
-        next?.let { circles(it) }
+        next?.let { circles(it); front = page(it); obstacle.moved(emptyList(), front!!) }
         repeat(STEPS) { round ->
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
@@ -406,12 +424,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             var dropped = false
             var said = false
             var told = 0
+            val ran = mutableListOf<String>()
             try { for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val before = owner.told
                 why = ""
                 typing = calls.getOrNull(i + 1)?.name == "type_text"
                 val outcome = if (dropped) "skipped" else act(call, seen)
+                if (outcome == "done") ran.add(call.name)
                 if (!dropped) errand.after(call, outcome, round == 0, over, owner.pending, if (owner.told == before) "" else owner.told)
                 // Without it, the model could not tell the user what the problem was.
                 val reason = if (dropped) ", because an earlier action did not run" else if (why.isEmpty()) "" else ", because $why".also { mark("${ServerChat.known(call.name)} $outcome$it") }
@@ -426,10 +446,17 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // An interrupted answer would otherwise make the server refuse the next request.
                 for (call in calls.drop(told)) chat.result(call, "stopped, because the user said something else")
             }
+            // Nothing of the task is left to do now but that button. When the model says nothing about it, Halo does.
+            if (over && obstacle.blocked) calls.lastOrNull { it.name == "reply" || it.name == "done" }?.let { end ->
+                if (end.text("next") == "stuck") owner.handLeft(aloud = false) else if (end.name == "done" && !obstacle.tried) owner.handLeft()
+            }
             // "Remember that I'm vegan" can come in the middle of something longer.
             if (over || said && !errand.open) return
             delay(SETTLE_MS)
             next = picture(acted = true) ?: return owner.tell(Phrases.cannotSee)
+            front = page(next!!)
+            // What was refused or skipped led nowhere.
+            obstacle.moved(ran, front!!)
             // A long task can outlast the conversation that is kept.
             text = "The screen now. The request was: $root" + errand.hint + known()
             brief = "The screen then."
@@ -441,10 +468,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (circles(next!!)) {
                 mark("going in circles")
                 text += "\n\n(You saw this same page several times now without getting further. Don't repeat what you did. Try another way, " +
-                    "or say with reply what is in the way or ask what you need to know, with next wait.)"
+                    "ask what only the user can know, with next wait, or when several ways failed, use next stuck.)"
             }
         }
         mark("step limit")
+        // The button is still in the way, so the user hears about that.
+        if (obstacle.blocked && owner.handLeft()) return
         owner.tell(Phrases.tooManySteps)
         // Any spoken answer works as well, and goes to the server in the user's own words.
         owner.show(Card(Phrases.tooManySteps, "", "", Phrases.keepGoing, Phrases.stopHere) { how ->
@@ -511,6 +540,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return when (call.name) {
             "reply" -> {
                 val text = call.text("text")
+                if (obstacle.holds(call, blind = seen == null)) return "failed".since("you have not tried enough other ways yet, so the user did not hear that. Take a way that you have not tried")
                 owner.answer(text)
                 // Only news, and the work goes on.
                 if (call.text("next") == "go_on") "done" else "finished"
@@ -520,7 +550,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "drop" -> Errand.line(call.text("text")).let { text ->
                 if (!errand.drop(text)) "failed".since("nothing like that is kept") else "done".also { chat.another(text.takeIf { it.lowercase() != "all" }) }
             }
-            "done" -> "finished"
+            "done" -> if (obstacle.holds(call, blind = seen == null)) "failed".since("a button is in the way, and you have not tried another way yet") else "finished"
             "close" -> "finished".also { owner.leave(keep = false) }
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> {

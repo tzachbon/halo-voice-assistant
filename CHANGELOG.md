@@ -2,6 +2,14 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## Next
+
+- New: Halo can do longer tasks over several apps. It reads exact text and links from the page, keeps what it needs and types it in the other app.
+- New: when something is in the way, Halo goes back or takes another way by itself. It talks to you only after several ways failed. Before, it stopped at the first button that it may not press. Paying, posting, deleting, booking and calling stay yours, and Halo looks for no second way to do them.
+- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task.
+- Fixed: Halo could drop the first part of what you said when the sentence had a "no" or "not" in it.
+- Fixed: Halo couldn't type right after it tapped a field.
+
 ## 0.13.3
 
 - Safer: a button with a name that only the model sees as critical, such as “Kaufen”, is yours again. In 0.13.2, Halo could ask and then press it.

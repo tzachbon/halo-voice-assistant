@@ -1532,9 +1532,13 @@ class ConversationTest {
         }
         SystemClock.sleep(800)
         next(tap("Open"))
+        // It is only in the way, so Halo waits for another way. This model tries none.
+        repeat(3) { next("reply" to """{"text":"Reply lies over it.","next":"stuck"}""") }
         say("open it")
-        waitFor("the handover") { handed("Reply") }
+        hears("Reply lies over it.")
+        waitFor("the circle") { inked() }
         settled()
+        assertEquals("$said", 1, said.size)
         assertNull(card())
         assertTrue("$pressed", pressed.isEmpty())
     }
@@ -1605,6 +1609,112 @@ class ConversationTest {
         say("book a table")
         waitFor("the handover") { handed("") }
         settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    private fun circles() = File(context.getExternalFilesDir(null), "halo-log.txt").readLines().takeLastWhile { " session " !in it }.count { "handed over" in it }
+
+    /** The Send of an app that nobody chose is in the way, and there is a safer one. The user hears nothing about the button. */
+    @Test fun aRefusedButtonIsWorkedAround() {
+        Look(context).sendApps = emptySet()
+        page()
+        next(tap("Send"))
+        next("go_home" to "{}")
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        say("text Dana I'm late")
+        hears(question)
+        say("yes")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals("$said", 0, said.count { "last tap" in it })
+        assertEquals(0, circles())
+        assertTrue(results, "take another way" in results)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** What is in the way of a text to a number. Halo's own text asks who gets what, and the user hears nothing about the button. */
+    private fun textsAnotherWay(button: String, reason: String, prepare: () -> Unit) {
+        page()
+        driver.runOnMainSync(prepare)
+        SystemClock.sleep(500)
+        next(tap(button))
+        next("sms" to """{"who":"2345","message":"1"}""")
+        say("send 1 to 2345")
+        hears("A text to 2345: 1. Should I send it?")
+        assertTrue(results, reason in results && "take another way" in results)
+        assertTrue("$acts", acts.isEmpty())
+        say("yes")
+        hears("Sent.")
+        assertEquals(listOf("sms 2345 1"), acts.toList())
+        assertEquals("$said", 0, said.count { "last tap" in it })
+        assertEquals(0, circles())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** In a list of people, such a row can open a chat or send at once, so Halo never presses it. */
+    @Test fun aRowThatSendsToANumberIsWorkedAround() = textsAnotherWay("Send to 2345", "always leaves a button like that to the user") {
+        page.addView(Button(page.context).apply { text = "Send to 2345"; setOnClickListener { pressed.add("Send to 2345") } })
+    }
+
+    /** A draft that is only a number could be an amount of money. */
+    @Test fun aNumberAsTheWholeMessageIsWorkedAround() = textsAnotherWay("Send", "only a number is written there") {
+        page.all().filterIsInstance<EditText>().single().setText("1")
+    }
+
+    /** Halo gives up only after other ways, and then says it once and circles the button once. */
+    @Test fun whenEveryWayFailsTheUserHearsItOnce() {
+        named()
+        Look(context).sendApps = emptySet()
+        page()
+        fun give(text: String) = next("reply" to """{"text":"$text","next":"stuck"}""")
+        next(tap("Send"))
+        give("You have to do it.")
+        // The same button again is no other way.
+        next(tap("Send"))
+        next("open_app" to """{"name":"Clock"}""")
+        next("go_back" to "{}")
+        answers.add {
+            driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "New message" }, 0) }
+            SystemClock.sleep(500)
+            answer("open_app" to """{"name":"Halo Dev"}""")
+        }
+        give("I tried the clock and a new message. The Send button is left for you.")
+        say("text Dana I'm late")
+        hears("I tried the clock and a new message. The Send button is left for you.")
+        settled()
+        assertFalse("$said", "You have to do it." in said)
+        assertEquals("$said", 0, said.count { "last tap" in it })
+        assertEquals("$said", 1, said.count { "tried" in it || "You have" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** What the user asked for is never tried in another way. */
+    @Test fun aPaymentHasNoOtherWay() {
+        page()
+        next(tap("Pay now"), "open_app" to """{"name":"Clock"}""")
+        say("open the shop and pay for it")
+        waitFor("the handover") { handed("Pay now") }
+        waitFor("the circle") { inked() }
+        settled()
+        assertEquals(1, asked.size)
+        assertEquals(1, said.count { "last tap" in it })
+        assertEquals(context.packageName, front)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** A model that never finds a way is stopped, and the user hears about the button once. */
+    @Test fun theLimitEndsTheSearch() {
+        Look(context).sendApps = emptySet()
+        page()
+        repeat(40) { next(tap("Send")) }
+        say("text Dana I'm late")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        waitFor("the handover") { handed("Send") }
+        waitFor("the circle") { inked() }
+        settled()
+        assertEquals(40, asked.size)
+        assertEquals("$said", 1, said.size)
+        assertEquals(1, circles())
         assertTrue("$pressed", pressed.isEmpty())
     }
 

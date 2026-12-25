@@ -24,6 +24,10 @@ internal class Errand {
     /** Whether the model asked something that only the user can answer, so Halo does not go on by itself. */
     var waiting = false
         private set
+    /** Only what the user said themselves for this, without anything from a page or a model. */
+    val own: List<String> get() = spoken
+    private val spoken = mutableListOf<String>()
+    fun said(text: String) { if (text.isNotBlank()) spoken.add(text) }
     // Whether the newest words came to something that was not finished.
     private var joined = false
     /** What the model took from one app for another. It is from the screen, so it is never logged. */
@@ -39,7 +43,7 @@ internal class Errand {
         joined = more
         open = true
         waiting = false
-        if (!more) notes.clear()
+        if (!more) { notes.clear(); spoken.clear() }
     }
 
     /** The user said no to it, or it is under way. */
