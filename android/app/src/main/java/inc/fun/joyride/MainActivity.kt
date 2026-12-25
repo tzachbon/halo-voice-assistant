@@ -771,7 +771,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askReset() {
-        dialog = AlertDialog.Builder(this).setTitle(R.string.reset).setMessage(R.string.reset_help)
+        dialog = AlertDialog.Builder(this).setTitle(R.string.reset)
+            .setMessage(getString(R.string.reset_help) + if (user.available) " " + getString(R.string.reset_user) else "")
             .setNegativeButton(android.R.string.cancel, null)
             .setNeutralButton(R.string.reset_erase) { _, _ ->
                 // Android erases the data, takes back the permissions and closes the app.

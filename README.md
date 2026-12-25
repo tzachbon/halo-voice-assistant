@@ -10,7 +10,7 @@ Halo is a modified copy of [Joyride](https://github.com/fundotinc/joyride), itse
 
 You need all of these:
 
-- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. The voice can also run **on your phone**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need only your Halo user.
+- **A ChatGPT plan or your own server.** You choose who sees the screen and does the work, and who listens and talks: **ChatGPT** or **self-hosted**. The voice can also run **on your phone**. See [Providers](#providers). Halo has only been tried with ChatGPT Pro. Without ChatGPT you need no account with OpenAI.
 - **Android 13 or later** on an ARM phone, 32-bit or 64-bit.
 - **To be fine with an experiment.** Halo has been tried on one phone so far. It can misunderstand you or tap the wrong thing. OpenAI doesn't document the ways Halo uses a ChatGPT plan, so it can change or block them at any time.
 
@@ -41,7 +41,7 @@ Your ChatGPT sign-in, your servers' API keys and your workflows are stored only 
 ## Install
 
 1. Download `halo-<version>.apk` from the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and open it on your phone.
-2. Open Halo and log in with Google or an email address. If you update from an older version, you can tap **Not now**. Then choose your [providers](#providers). Halo then asks only for what they need: the ChatGPT sign-in, your server, or both.
+2. Open Halo and choose your [providers](#providers). If your release has the login, Halo first asks you to log in with Google or an email address. After an update from an older version, you can tap **Not now**. Halo then asks only for what they need: the ChatGPT sign-in, your server, or both.
 3. Tap **Enable app access**, then turn on **Halo Controls** in Accessibility. If Android blocks it, open App info → ⋮ → **Allow restricted settings**, then try again.
 4. On **Make Halo your assistant**, tap **Open assistant settings**, choose Halo and go back. Halo starts and tells you what to say.
 5. If holding the power button still opens the power menu, search Android Settings for **Press & hold power button** and choose **Digital assistant**.

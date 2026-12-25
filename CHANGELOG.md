@@ -25,6 +25,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 - New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
 - New: a voice that works on your phone. Under **Settings → Providers → Voice**, choose **On this phone** and download 314 MB over Wi-Fi. Halo then listens in English and Hebrew without ChatGPT and without a server, and no sound leaves the phone. What you say still goes as text to your provider for vision and intelligence. It needs a 64-bit phone with about 6 GB of memory or more. You can stop the download and remove the files again.
+- Not tried on a real phone yet: this voice passed its tests with recorded sentences on an emulated phone. Its microphone part and its files for real phones have never run. If it doesn't work, switch back under **Settings → Providers → Voice**.
 - Hebrew with this voice is much weaker than English, and it can miss a “לא”. So the only spoken Hebrew yes is a plain “כן”, and after anything less clear only a tap on the card counts. Halo also asks before every call and every note in Hebrew. A “כן” that you take back in the same breath can still count, so a tap is safer.
 - Changed: the download of the app is about 1 MB bigger. Android now unpacks parts of it, so the installed app takes more room.
 - New: After ending a session, tap **Settings > On this phone > Copy last session log** to share recent timings without your words or screen contents.
