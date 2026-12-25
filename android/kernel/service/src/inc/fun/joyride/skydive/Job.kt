@@ -46,8 +46,53 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
  */
 internal class Request(val turn: Turn, val lane: Lane?, val said: String, val moved: Boolean = false, val late: Boolean = false)
 
-/** What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request. */
-internal class Job(val request: Request, val words: String = request.said)
+/**
+ * What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request.
+ * It can go on after its last action, for example while a card is open. Whatever it still waits for holds it.
+ */
+internal class Job(val request: Request, val words: String = request.said) {
+    private val holds = mutableSetOf<Any>()
+    /** Whether something of it is still going on, so nothing else may begin. */
+    val held get() = holds.isNotEmpty()
+    /** Call the returned function when that is over. Only the first call counts, so a time limit can call it as well. */
+    fun hold(): () -> Unit = Any().also(holds::add).let { mine -> { holds.remove(mine) } }
+    /** It was stopped, so nothing holds it any more. */
+    fun stop() = holds.clear()
+}
+
+/** The one request that waits until Halo is done with what it works on. */
+internal class Next(
+    /** Whether nothing is going on, and nobody is saying something that could change this. */
+    private val free: () -> Boolean, private val now: () -> Long, private val later: (Long, () -> Unit) -> Unit, private val start: (Job) -> Unit) {
+    companion object {
+        private const val LOOK_MS = 100L
+        /** After this long, the user can have changed their mind. */
+        const val OLD_MS = 60_000L
+    }
+    var job: Job? = null
+        private set
+    private var since = 0L
+
+    /** [next] waits from now on. It takes the place of the one that waited. */
+    fun wait(next: Job) {
+        val first = job == null
+        job = next
+        since = now()
+        if (first) look()
+    }
+    // It looks again and again, so no end of anything can be missed.
+    private fun look() {
+        if (job != null) if (free()) go() else later(LOOK_MS, ::look)
+    }
+    /** Its turn has come. A call that waited long asks first. */
+    fun go() {
+        val mine = job ?: return
+        job = null
+        if (now() - since > OLD_MS) mine.request.turn.doubted = true
+        start(mine)
+    }
+    fun clear() { job = null }
+}
 
 /**
  * Keeps a sentence that the user finished before a yes from taking back what they agreed to after it. Sorting can take seconds, so its work
