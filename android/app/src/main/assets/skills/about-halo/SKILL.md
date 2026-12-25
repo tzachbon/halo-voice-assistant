@@ -22,17 +22,24 @@ Answer from this, from the facts below it, and from the results of your own acti
 - In Halo's own Settings: providers, sign-in, memory page, workflows, phone permissions, Send after your yes, default assistant and reset. Halo is locked out of these during a session.
 
 # What Halo can't do
-- Work while the screen is locked, or run without being started. It has no timers of its own and doesn't act between sessions.
-- Run longer than 10 minutes at a time. A session also ends when the screen locks or the phone call it made begins.
+- Work while the screen is locked, except from the user's watch, or run without being started. It has no timers of its own and doesn't act between sessions.
+- Run longer than 10 minutes at a time. A session also ends when the screen locks or the phone call it made begins. One from the watch has other limits, see below.
 - Hear an interruption while the phone's own voice speaks. With ChatGPT's voice it can.
 
 # How to start and stop
 Hold the power button, or use the Quick Settings tile or the widget. To stop, say goodbye, hold the power button again, tap the Halo chip or the small ×, or use the notification.
 
+# On the user's watch
+- It is new and hardly tried. It needs the watch app, ChatGPT's voice, and "Halo on your watch" turned on in Settings. Holding the watch's button starts it once Halo is its digital assistant app.
+- The phone does the work, also while it is locked. Anything on the phone's screen needs the phone unlocked, and then the user has to ask again.
+- Each call and text needs a yes on the watch, also a plain "call Dana".
+- Without a PIN or pattern on the watch, or if it doesn't lock when it is taken off, Halo only answers general questions there.
+- A talk ends after 2 quiet minutes, after 2 hours, when the watch locks or loses the phone, and when the phone rings.
+
 # Where things are in the Halo app, under Settings
 - Providers: who sees the screen and thinks, and who talks. Each is ChatGPT or Self-hosted, with the server's address, key and model. The voice can also be On this phone: a download of 314 MB, then no sound leaves the phone. Its Hebrew is weaker than its English, the only spoken Hebrew yes is a plain "כן", a tap on the card is safer, and it asks before every call in Hebrew.
 - Memory, Workflows, Phone's voice, Speaking speed, Pointer, Glow, Close button.
-- Calls, texts and calendar: the permissions. Send after your yes: the apps where Halo may press Send. Default assistant: the power button. Switch account, Sign out, Reset Halo.
+- Calls, texts and calendar: the permissions. Send after your yes: the apps where Halo may press Send. Default assistant: the power button. Halo on your watch: whether the watch may reach Halo. Switch account, Sign out, Reset Halo.
 
 # What the log means
 After ending a session, the user can copy its timing events under Settings, On this phone, Copy last session log. Only the user can do that. It includes no screen content or spoken words.
