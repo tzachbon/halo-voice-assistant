@@ -318,8 +318,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val answer = open && begun || pending()
         val held = waiting.also { waiting = null }
         if (answer || closes(text) || alone) {
-            // Only a repeat of this sentence is dropped, not an earlier request that comes late.
-            if (alone) { dealt.add(turn); current?.let(::drop) } else handled = true
+            // A repeat of this sentence is dropped, also when it comes much later. An earlier request that comes late is not.
+            dealt.add(id)
+            if (alone) current?.let(::drop) else handled = true
             said = ""
             current = held?.first
             return work(text, text)
@@ -354,7 +355,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         early = false
         val (id, request) = waiting ?: return
         waiting = null
-        released[turn] = request.lines()
+        // As a whole too, because one part can have a line break in it.
+        released[turn] = request.lines() + request
         start(id, text ?: request)
     }
 

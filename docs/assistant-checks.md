@@ -26,7 +26,7 @@
 | AC21 | Every combination of providers asks only for what it needs, and a new choice counts only once it is complete | `SetupTest`, `ConversationTest`, `PlanChatTest` |
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only in the apps chosen for that and after a yes to that text on that page, and leaves it to the user where it sees an amount of money | `CriticalTest`, `ConversationTest` |
-| AC25 | Only a whole request to open an app, go home or go back runs without the model, once, and never as an answer to a question. What the user taught Halo comes first | `InstantTest`, `LiveTurnsTest`, `ConversationTest` |
+| AC25 | Only a whole request to open an app, go home or go back runs without the model, once, and never while Halo works or right after it asked something with a question mark. What the user taught Halo comes first | `InstantTest`, `LiveTurnsTest`, `ConversationTest` |
 
 ## Android facts
 

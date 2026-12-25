@@ -504,6 +504,24 @@ class ConversationTest {
         assertEquals(2, asked.size)
     }
 
+    /** The request from before the question arrives only after it, so the question is still open. */
+    @Test fun liveALateRequestAnswersNoQuestion() {
+        named()
+        val home = front
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("done" to "{}")
+        model("d1", "Text Dana")
+        waitFor("the first request") { asked.size == 1 }
+        settled()
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d2", "Write to Dana: open the clock")
+        hears("Okay.")
+        assertEquals(home, front)
+        assertEquals(2, asked.size)
+    }
+
     /** What Halo is doing can need it, so the model decides what becomes of the request before. */
     @Test fun liveASimpleRequestDuringATaskIsForTheModel() {
         named()
@@ -976,6 +994,142 @@ class ConversationTest {
             settled()
             assertEquals(if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
         }
+    }
+
+    /** Nothing is pressed or armed any more, the model got the words, and the next "go home" runs at once. */
+    private fun tookThePressBack(home: String?) {
+        hears("Cancelled.")
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "go home" in asked.last() && "already cancelled" in asked.last())
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertNull(SkydiveForeground.active!!.agreeing)
+        assertFalse(SkydiveForeground.active!!.pending)
+        assertEquals(context.packageName, front)
+        said.clear()
+        if (live) user("go home") else say("go home")
+        waitFor("the home screen") { front == home }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals(2, asked.size)
+    }
+
+    /** Going home would leave the page that the user said yes to, so it takes the yes back. The model decides, because Halo was not idle. */
+    @Test fun goingHomeTakesAPressBack() {
+        val home = front
+        page()
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go home")
+        tookThePressBack(home)
+    }
+
+    /** Says yes to the open question, and [words] before Halo has pressed anything. */
+    private fun yesThen(words: String) {
+        waitFor("Halo to listen") { hearing != null }
+        next("done" to "{}")
+        driver.runOnMainSync {
+            val events = hearing!!
+            hearing = null
+            events.ended()
+            events.heard("yes, send it")
+            assertNotNull("The yes armed nothing", SkydiveForeground.active!!.agreeing)
+            events.ended()
+            events.heard(words)
+        }
+    }
+
+    /** With the card open and with a press on its way, going back is for the model, and nothing is pressed. */
+    @Test fun goingBackFromTheSendCardIsForTheModel() {
+        named()
+        page()
+        fun untouched(requests: Int) {
+            waitFor("the request") { asked.size == requests }
+            assertTrue(asked.last(), "go back" in asked.last())
+            gone()
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+            assertNull(SkydiveForeground.active!!.agreeing)
+            assertEquals(context.packageName, front)
+            assertEquals(requests, asked.size)
+        }
+        next(tap("Send"))
+        say("send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        say("go back")
+        untouched(2)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go back")
+        hears("Cancelled.")
+        untouched(4)
+    }
+
+    /** Halo's own settings lie over the app, so going back closes them first. */
+    @Test fun goingBackClosesHalosPanelFirst() {
+        fun panel(): Boolean {
+            var open = false
+            driver.runOnMainSync { open = WindowInspector.getGlobalWindowViews().any { view -> view.isAttachedToWindow && view.all().any { it is inc.`fun`.joyride.art.SettingsPanel } } }
+            return open
+        }
+        named()
+        val home = front
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        SystemClock.sleep(1_500)
+        next("change_setting" to """{"setting":"panel","value":"open"}""")
+        say("open your settings")
+        waitFor("the panel") { panel() }
+        say("go back")
+        waitFor("no panel") { !panel() }
+        settled()
+        assertEquals(clock, front)
+        say("go back")
+        waitFor("the home screen") { front == home }
+        assertEquals(1, asked.size)
+    }
+
+    /** Android would only close the keyboard, and Halo would think that it went back. */
+    @Test fun goingBackWithTheKeyboardOpenIsForTheModel() {
+        named()
+        page()
+        val field = Rect()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().getGlobalVisibleRect(field) }
+        shell("input tap ${field.centerX()} ${field.centerY()}")
+        val end = SystemClock.uptimeMillis() + 8_000
+        while (SkydiveWindows.instance?.target()?.keyboard == null && SystemClock.uptimeMillis() < end) SystemClock.sleep(100)
+        assumeTrue("No keyboard on this phone", SkydiveWindows.instance?.target()?.keyboard != null)
+        next("done" to "{}")
+        say("go back")
+        waitFor("the request") { asked.size == 1 }
+        settled()
+        assertNotNull("The keyboard was closed", SkydiveWindows.instance?.target()?.keyboard)
+        assertEquals(context.packageName, front)
+    }
+
+    /** The voice model hands "go home" over while the user still says it, and they tapped Send in the middle of that. */
+    @Test fun liveGoingHomeTakesAPressBack() {
+        val home = front
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        turn("turn.created")
+        touch("Send")
+        gone()
+        model("d2", "Go to the home screen")
+        SystemClock.sleep(3_000)
+        assertNotNull("The yes armed nothing", SkydiveForeground.active!!.agreeing)
+        assertTrue("$pressed", pressed.isEmpty())
+        next("done" to "{}")
+        turn("turn.done", "go home")
+        tookThePressBack(home)
     }
 
     /** Halo stopped on purpose, and can say so when the user asks. */
