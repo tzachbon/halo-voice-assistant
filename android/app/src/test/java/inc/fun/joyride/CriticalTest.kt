@@ -75,7 +75,7 @@ class CriticalTest {
     }
 
     @Test fun ordinaryButtonsAreHalos() {
-        for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "23.40", "Remove ads and more", "Sent", "Payments",
+        for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "Check out what's new", "Check out these photos", "23.40", "Remove ads and more", "Sent", "Payments",
             "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy.

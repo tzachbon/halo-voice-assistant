@@ -74,7 +74,7 @@ internal object Critical {
     private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
-        "order" to "history details status number summary id tracking of by total updates",
+        "order" to "history details status number summary id tracking of total updates",
         "book" to "club clubs store shop review reviews of title series cover list lists",
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
         "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
@@ -90,6 +90,7 @@ internal object Critical {
     private val asking = words("how what why when where who which did does do can could should is are איך מה למה מתי איפה מי האם")
     // At the start these count at any length, such as "Transfer $500 to Dana Levi from my checking account".
     private val always = words("purchase transfer subscribe")
+    private val looking = words("our what whats how these new more some")
     // These are also "the time", "which" and "the device", so they only count at the start.
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
@@ -124,7 +125,7 @@ internal object Critical {
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
         val named = texts.filterNot(::amount)
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
-        return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ")).any(::begins) ||
+        return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ").replace(Regex("[,\\n]"), " ")).any(::begins) ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".
             // "12.30" beside a chat is a time.
             texts.any { amount(it) && money(it) && !time.matches(it.trim()) } && named.any(::of) || named.any(::pays)
@@ -195,7 +196,7 @@ internal object Critical {
         // A message can begin with "Send me the photos", and a slider can't.
         return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
             // "Check out our menu" is something else.
-            begin == "check out" || phrases.any { begin == it || begin.startsWith("$it ") } ||
+            begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
             does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
             anywhere && words[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||
