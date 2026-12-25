@@ -69,6 +69,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private val minus = Regex("(?<![\\p{L}\\p{N}]|\\p{N}\\s)[-\\x{2010}-\\x{2014}\\x{2212}]\\s?\\p{Sc}?\\s?[.,]?\\d")
         /** Whether a voice could leave something out of [text] that changes what it means. */
         fun silent(text: String) = unsaid.containsMatchIn(text) || minus.containsMatchIn(text)
+        /** Whether the user has to see the question [line] about [text], because a voice can leave some of it out. All of "?" can stay unsaid. */
+        fun seen(line: String, text: String) = silent(line) || text.isNotBlank() && Names.words(text).isEmpty()
+
+        /** Whether [text] can be the name of a chat: a voice says something for it, or the question about it needs a tap. */
+        fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text)
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
@@ -168,8 +173,6 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private val working = mutableSetOf<String>()
     private val started get() = turn in working
     private var turn = ""
-    // An older answer that is read together with the sentence after it.
-    private var before = ""
     // Turns that are over, so nothing more of them can come.
     private val ended = mutableSetOf<String>()
     // Turns that Halo dealt with as a whole sentence. The voice model can hand them over again, also much later.
@@ -222,11 +225,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (quiet) { held.add { read(line, told) }; return }
         last = null
         if (told != null) {
-            // Older words can't be about this one. A mere result, such as "Sent.", takes nothing away.
-            before = ""
-            val old = reading
+            val before = reading
             val mine = Reading(line, told).also { reading = it }
-            old?.told?.invoke(false)
+            before?.told?.invoke(false)
             later(8_000L + line.length * 100L) { finish(mine, mine.open) }
         }
         // Without an order it takes the line for something the user said, and says nothing before the user has spoken.
@@ -250,9 +251,13 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if ('?' in text && greeted && !quiet) asked()
         val mine = reading ?: return last?.let {
             it.said += text
-            if (!it.holds(kind != "text")) { last = null; it.told(false) }
+            if (!it.holds(kind != "text")) {
+                // A question is closed now. News can go on, and the time to cancel it begins after its last word.
+                if (it.question) last = null
+                it.told(false)
+            }
             // Only a question stays open after its sentence.
-            else if (kind == "turn.done" && !it.line.endsWith("?")) last = null
+            if (kind == "turn.done" && last === it && !it.question) last = null
         } ?: Unit
         if (kind == "text") {
             mine.said += text
@@ -321,14 +326,15 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     val id = it.optString("id").ifEmpty { turn }
                     val text = it.optString("transcript").trim()
                     ended.add(id)
-                    // An answer that ends only during the next sentence, such as "yes" before "no, wait". Alone it would let go what waits for that one.
-                    if (id != turn && talking && (pending() || asking() && begun)) {
+                    // It ends only while the user already says the next one, so nobody knows what it was about. It is never a yes, and it can be a no.
+                    if (id != turn && talking && (pending() || asking())) {
                         dealt.add(id)
-                        before = "$before $text".trim()
+                        // That cancels what waits, and the user is still talking.
+                        if (pending()) { work("", ""); talks(true) } else unsettle()
                         return
                     }
                     if (id == turn) talking = false
-                    heard(if (id == turn) "$before $text".trim().also { before = "" } else text, id)
+                    heard(text, id)
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
                     if (!asking()) last = null
@@ -396,9 +402,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val answer = open && begun || pending()
         val held = waiting.also { waiting = null }
         if (answer || closes(text) || alone) {
-            // A repeat of this sentence is dropped, also when it comes much later. An earlier request that comes late is not.
+            // A repeat of this sentence is dropped, also when it comes much later. An earlier request that comes late is not, but after an answer or a goodbye
+            // it still is until the next sentence begins.
             dealt.add(id)
-            if (alone) current?.let(::drop) else handled = true
+            // An older one says nothing about what the user says now, so a request in that still counts.
+            if (alone) current?.let(::drop) else if (!older) handled = true
             said = ""
             current = held?.first
             // The rest of the question that they just answered.

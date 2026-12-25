@@ -42,14 +42,17 @@ internal class Errand {
         this.words = words
         joined = more
         open = true
+        underway = false
         waiting = false
         if (!more) { notes.clear(); spoken.clear() }
     }
 
     /** The user said no to it, or it is under way. */
-    fun close() { open = false }
-    /** What was under way got cancelled, because the user wants it in another way. */
-    fun reopen() { open = true }
+    fun close(announced: Boolean = false) { open = false; underway = announced }
+    /** What was under way got cancelled, because the user wants it in another way or nobody knows what they said. */
+    fun reopen() { if (underway) open = true }
+    // Whether it is closed only because its call or text was about to go out.
+    private var underway = false
 
     /** For later rounds: the newest words can also be about something else, and only the model can tell. */
     val hint get() = if (joined) "\n(If the user's last words here want something else instead, leave the rest.)" else ""
@@ -73,7 +76,7 @@ internal class Errand {
             // It was all that the user wanted, or it came in between. Then the rest is still left.
             call.name in ASIDE -> if (first && !joined && !over && (outcome == "said" || outcome == "stopped")) open = false
             // An unclear name, a missing message and a question that the user has not answered are not the end.
-            call.name in CONTACT && outcome == "stopped" -> { open = !announced; if (open) asked(told) }
+            call.name in CONTACT && outcome == "stopped" -> { open = !announced; underway = announced; if (open) asked(told) }
             outcome == "stopped" -> open = true
             !over -> open = true
         }

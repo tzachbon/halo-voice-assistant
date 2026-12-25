@@ -34,6 +34,17 @@ class ErrandTest {
         }
         errand.reopen()
         assertTrue(errand.open)
+        // Something new began meanwhile, or the user ended it, so there is nothing to go on with.
+        after("sms", "stopped", announced = true)
+        errand.begin("thanks", more = false)
+        after("done", "finished", first = true)
+        errand.reopen()
+        assertFalse(errand.open)
+        copying()
+        after("sms", "stopped", announced = true)
+        errand.close()
+        errand.reopen()
+        assertFalse(errand.open)
     }
 
     /** "Remember that I'm vegan" in the middle of copying is not the end of the copying. */

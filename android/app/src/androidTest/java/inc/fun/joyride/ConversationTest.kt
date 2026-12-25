@@ -106,6 +106,8 @@ class ConversationTest {
     }
 
     @Volatile private var tooOften = false
+    /** On a screen that Halo may not see, the model gets no picture. */
+    @Volatile private var blind = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
         override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
@@ -113,7 +115,7 @@ class ConversationTest {
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
             asked.add(last.getJSONObject(0).getString("text"))
-            assertEquals("A request without a picture", 2, last.length())
+            if (!blind) assertEquals("A request without a picture", 2, last.length())
             // Any other error here would end the whole run, and not only this test.
             return (answers.poll() ?: run { tooOften = true; throw java.io.IOException() })()
         }
@@ -446,6 +448,48 @@ class ConversationTest {
         for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes", "go home")) assertTrue("$part in ${asked.last()}", part in asked.last())
     }
 
+    /** "No" is reported only while the user already says the rest. The text doesn't go out, and the task is still known. */
+    @Test fun liveALateSentenceKeepsTheTask() {
+        fun turn(what: String, id: String, text: String = "") = driver.runOnMainSync {
+            turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        }
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        turn("turn.created", "a")
+        turn("turn.created", "b")
+        turn("turn.done", "a", "no")
+        hears("Cancelled.")
+        next("reply" to """{"text":"Ten minutes, got it."}""")
+        turn("turn.done", "b", "make it ten minutes")
+        model("d9", "Make it ten minutes")
+        hears("Ten minutes, got it.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        for (part in listOf("is not finished", "Text Dana that the user is late", "make it ten minutes")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
+    /** What Halo said reaches the model once, also when an instant command came first and another task is open by then. */
+    @Test fun whatHaloSaidIsToldOnce() {
+        named()
+        val home = front
+        textDana()
+        say("yes")
+        hears("Sent.")
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        say("go home")
+        waitFor("the home screen") { front == home }
+        next("reply" to """{"text":"Which cook book is it?","next":"wait"}""")
+        say("copy the oven times")
+        hears("Which cook book is it?")
+        assertEquals(asked.last(), 1, asked.last().split("Sent.").size - 1)
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        say("the red one")
+        hears("All of them are in.")
+        assertFalse(asked.last(), "Sent." in asked.last())
+    }
+
     /** Halo paused after many steps. "Go home" is done in between, and the task still knows everything afterwards. */
     @Test fun aSimpleRequestKeepsAPausedTask() {
         next("keep" to """{"text":"Plum cake: 35 minutes"}""")
@@ -501,6 +545,79 @@ class ConversationTest {
         say("go back")
         waitFor("the home screen") { front == home }
         assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** "Sent." is still news for the model, whether Halo did the next request at once or not. It hears it once. */
+    @Test fun theModelLearnsWhatHaloSaidBeforeAnInstantCommand() {
+        val before = Memory(context).notes
+        try {
+            for ((i, note) in listOf("Vegan", "Home is where the couch is").withIndex()) {
+                Memory(context).notes = listOf(note)
+                said.clear()
+                // The same text again within ten seconds is a repeat.
+                next("sms" to """{"who":"Dana","message":"I'm late $i"}""")
+                say("text Dana I'm late $i")
+                hears("A text to Dana Levi: I'm late $i. Should I send it?")
+                say("yes")
+                hears("Sent.")
+                settled()
+                asked.clear()
+                next("reply" to """{"text":"Okay $i."}""")
+                say("go home")
+                if (i == 0) {
+                    settled()
+                    assertTrue("$asked", asked.isEmpty())
+                    say("what time is it")
+                }
+                hears("Okay $i.")
+                val request = asked.single()
+                assertTrue(request, "go home" in request && request.split("Halo told the user: Sent.").size == 2)
+            }
+        } finally { Memory(context).notes = before }
+    }
+
+    /** What was announced is cancelled, and the model decides about the new request. */
+    @Test fun aSimpleRequestDuringAnAnnouncementIsForTheModel() {
+        named()
+        val home = front
+        textDana()
+        say("yes")
+        hears("Texting Dana Levi: I'm late")
+        next("reply" to """{"text":"Okay."}""")
+        say("open the clock")
+        hears("Okay.")
+        next("call" to """{"who":"Dana"}""")
+        say("call Dana")
+        hears("Calling Dana Levi")
+        next("reply" to """{"text":"All right."}""")
+        say("open the clock")
+        hears("All right.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue("$asked", asked.count { "open the clock" in it && "already cancelled" in it } == 2)
+        assertEquals(home, front)
+    }
+
+    /** Halo leaves such a screen to the user, so it doesn't leave it at once either. */
+    @Test fun goingAwayFromAPasswordIsForTheModel() {
+        named()
+        page()
+        blind = true
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().single().run {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                requestFocus()
+            }
+        }
+        waitFor("a screen that is the user's") { SkydiveWindows.instance?.target() == null }
+        for (request in listOf("go home", "go back")) {
+            next("reply" to """{"text":"Not $request."}""")
+            say(request)
+            hears("Not $request.")
+            assertTrue(asked.last(), request in asked.last())
+            driver.runOnMainSync { assertTrue("Halo left the page", page.hasWindowFocus()) }
+        }
+        assertEquals(2, asked.size)
     }
 
     @Test fun moreThanASimpleRequestIsForTheModel() {
@@ -699,6 +816,20 @@ class ConversationTest {
         SystemClock.sleep(1_500)
         driver.runOnMainSync(::voice)
         SystemClock.sleep(2_000)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** The voice goes on after "Texting Dana Levi", so the time to cancel begins again. */
+    @Test fun liveMoreWordsGiveTheWholeTimeToCancelAgain() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
+        // Without that, it would be gone by now.
+        SystemClock.sleep(1_800)
         assertTrue("$acts", acts.isEmpty())
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
@@ -2321,6 +2452,21 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 \ud83d\udc4d"), acts.toList())
     }
 
+    /** The voice can say nothing for a "?", so a spoken yes could be to a message that the user never heard. */
+    @Test fun liveAMessageWithoutWordsNeedsATap() {
+        next("sms" to """{"who":"Dana","message":"?"}""")
+        user("text Dana a question mark")
+        model("d1", "Text Dana a question mark")
+        hears(Phrases.needsTap.english)
+        user("yes")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        shows()
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 ?"), acts.toList())
+    }
+
     /** The first words of "Should I send it?" already open the question, and the rest must not say it again. */
     @Test fun liveAnEmojiNeedsATapAndHaloSaysItOnce() {
         slowly = true
@@ -3189,6 +3335,38 @@ class ConversationTest {
         }
         assertEquals(results, 2, fingers)
         assertTrue("$gaps", gaps.last() > gaps.first() * 2)
+    }
+
+    /** A narrow window comes to the place where a finger of the zoom would land, after the picture. */
+    @Test fun aZoomDoesNotTouchAnotherWindow() {
+        page()
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        val screen = windows.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        val finger = SkydiveGesture.fingers(0f, screen.width(), true).first().first.toInt()
+        val other = View(page.context).apply { setOnTouchListener { _, _ -> pressed.add("other window"); true } }
+        val spot = IntArray(2)
+        var there = false
+        answers.add {
+            driver.runOnMainSync {
+                windows.addView(other, android.view.WindowManager.LayoutParams(20, 400, finger - 10, screen.height() / 2 - 200, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT })
+                there = true
+            }
+            SystemClock.sleep(800)
+            answer("zoom" to """{"x":0,"y":${height / 2},"in":true}""")
+        }
+        next("done" to "{}")
+        say("zoom in")
+        try {
+            waitFor("the refusal") { asked.size == 2 }
+            driver.runOnMainSync { other.getLocationOnScreen(spot) }
+            assertTrue("${spot[0]} is not around $finger", finger in spot[0] until spot[0] + 20)
+            assertTrue(results, "another window is in that place now" in results)
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { if (there) driver.runOnMainSync { windows.removeViewImmediate(other) } }
     }
 
     /** All strokes of one answer, each without lifting the finger. */
