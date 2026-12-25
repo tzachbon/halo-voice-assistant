@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.Rect
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
@@ -28,7 +30,9 @@ import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Sessions that begin on a watch. A stand-in plays the watch over the real messages: it holds the call, talks like GPT-Live and answers
@@ -394,6 +398,12 @@ class WristTest {
         says(Phrases.unlockFirst.english)
         settled()
         assertNotEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
+        // What the user says next doesn't go on with it either. They have to ask again.
+        next("reply" to """{"text":"Hello."}""")
+        watch.user("hello there")
+        watch.hands("d3", "Hello there")
+        says("Hello.")
+        assertFalse(asked.last(), "This task is not finished" in asked.last())
         // A new request can use the screen, and sees it.
         next("done" to "{}")
         watch.user("what is on the screen")
@@ -422,17 +432,26 @@ class WristTest {
         textDana()
         var agreed = false
         var dark = false
-        // All in one go, so Halo notices the lock while the yes is on its way. What went wrong is asserted later, because here it would end the app.
-        driver.runOnMainSync {
-            val session = SkydiveForeground.active!!
-            session.watch.tapped(true)
-            agreed = session.agreeing != null
-            shell("input keyevent 223")
-            val end = SystemClock.uptimeMillis() + 4_000
-            while (context.getSystemService(PowerManager::class.java)!!.isInteractive && SystemClock.uptimeMillis() < end) SystemClock.sleep(20)
-            session.observe()
-            dark = session.away
+        val entered = CountDownLatch(1)
+        val locked = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        // Halo can't notice the lock before the yes, because its main thread waits here until the screen is off.
+        Handler(Looper.getMainLooper()).post {
+            entered.countDown()
+            locked.await(4, TimeUnit.SECONDS)
+            SkydiveForeground.active?.let { session ->
+                session.watch.tapped(true)
+                agreed = session.agreeing != null
+                session.observe()
+                dark = session.away
+            }
+            done.countDown()
         }
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        shell("input keyevent 223")
+        waitFor("a dark screen", 3_500) { !context.getSystemService(PowerManager::class.java)!!.isInteractive }
+        locked.countDown()
+        assertTrue(done.await(10, TimeUnit.SECONDS))
         assertTrue("The yes was already dealt with", agreed)
         assertTrue("Halo did not notice the lock", dark)
         waitFor("the text") { acts.isNotEmpty() }
