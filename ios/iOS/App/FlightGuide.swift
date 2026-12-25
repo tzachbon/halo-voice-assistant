@@ -257,7 +257,7 @@ struct FlightGuide: View {
         }
     }
     @ViewBuilder private var change: some View {
-        if model.brain.routed { other("Use ChatGPT instead") { model.use(.skydive); model.signIn() } }
+        if model.brain.routed { other("Use ChatGPT instead") { model.signIn(.skydive) } }
         else { other("Use your own server instead", action: server) }
     }
     private func other(_ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {

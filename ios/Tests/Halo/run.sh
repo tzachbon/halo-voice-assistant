@@ -13,7 +13,7 @@ swiftc -swift-version 5 -parse-as-library "$work/Never.swift" Tests/Halo/Words.s
 if "$work/never" "$cases" > "$work/log" 2>&1; then echo "The checks did not notice rules that never find anything" >&2; exit 1; fi
 echo "With broken rules: $(tail -1 "$work/log")"
 
-swiftc -swift-version 5 -parse-as-library iOS/App/Halo/{OwnServer,HaloMemory,ServerAnswer}.swift Tests/Halo/Own.swift -o "$work/own"
+swiftc -swift-version 5 -parse-as-library iOS/App/Halo/{OwnServer,HaloMemory,ServerAnswer,Hearing}.swift Tests/Halo/Own.swift -o "$work/own"
 "$work/own"
 { printf 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n'; sed -n '/^final class StayPut/,/^}$/p' iOS/App/Halo/ServerLink.swift; } > "$work/StayPut.swift"
 swiftc -swift-version 5 -parse-as-library "$work/StayPut.swift" Tests/Halo/Redirect.swift -o "$work/redirect"

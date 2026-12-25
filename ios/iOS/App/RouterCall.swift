@@ -31,6 +31,7 @@ import Foundation
     var onError: ((FlightFault?) -> Void)?
     var onHangup: (() -> Void)?
     var onTrouble: ((String) -> Void)?
+    var talking: (() -> Bool)?
 
     private var key = ""
     private var capture: PhoneCapture?
@@ -76,7 +77,7 @@ import Foundation
         key = ServerKey.read(.answers)
         self.capture = capture
         history.removeAll { $0["role"] as? String == "system" }
-        var greeted = false, failures = 0
+        var greeted = false, failures = 0, gone = false
         // Only listening needs a lasting line. If it drops, the work goes on.
         while true {
             let ears = PhoneEars(loud: { [microphone] in microphone.lastLoud })
@@ -96,7 +97,7 @@ import Foundation
                             await self?.follow()
                         }
                     }
-                    try await onConnected?()
+                    do { try await onConnected?() } catch { gone = error is CancellationError; throw error }
                 }
                 for try await words in ears.heard {
                     guard active else { return }
@@ -110,7 +111,8 @@ import Foundation
             } catch {
                 ears.close()
                 if !active, greeted { return }
-                if error is CancellationError || error is GlideError { throw error }
+                // Apple can report a failure as a cancellation too.
+                if error is GlideError || gone || Task.isCancelled || self.ears !== ears { throw error }
                 failures += 1
                 errors += 1
                 if let fault = error as? FlightFault {
@@ -161,9 +163,9 @@ import Foundation
     // MARK: Listening
 
     private func listen(_ heard: PhoneEars.Words) {
-        let words = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard words.contains(where: { $0.isLetter || $0.isNumber }) else { return }
-        if echoes(words) {
+        let all = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard all.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        guard let words = echo.user(all, began: heard.began) else {
             if heard.final { counters["echo", default: 0] += 1; early?.gate.shut(); early = nil }
             return
         }
@@ -195,17 +197,7 @@ import Foundation
             begin(words, gate: gate, keep: true, opened: ahead)
         }
     }
-    /// Replies are read out loud, and the shared microphone hears them too.
-    private var spoken = [(words: Set<String>, until: Double)]()
-    private func echoes(_ heard: String) -> Bool {
-        spoken.removeAll { $0.until < now }
-        let words = Self.words(heard)
-        guard words.count >= 2 else { return false }
-        return spoken.contains { reply in words.filter(reply.words.contains).count * 4 >= words.count * 3 }
-    }
-    private static func words(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
-    }
+    private var echo = Echo()
     private static func plain(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
 
     private func begin(_ words: String, gate: Gate, keep: Bool = false, opened: Opened? = nil) {
@@ -268,7 +260,7 @@ import Foundation
             if kept, !finished { history.append(["role": "assistant", "content": "I stopped there, because the owner said something new."]) }
         }
         func keep() { if !kept { kept = true; history.append(request) } }
-        var talked = false, acted = false
+        var talked = false, acted = false, empty = 0
         // When the server stopped answering
         var failing: Double?
         var actedAt: Double?, restarts = 0
@@ -281,6 +273,14 @@ import Foundation
             guard active, !Task.isCancelled else { return }
             var answer = ServerAnswer(), outcomes = [Outcome]()
             let asked = now
+            // What was done has to be in the conversation, also when the owner interrupts. Otherwise it's done again.
+            var written = false
+            func write() {
+                guard !written, !outcomes.isEmpty else { return }
+                written = true
+                history += answer.messages(outcomes.map { ($0.ok ? "ok. " : "failed. ") + $0.note }, made: &made)
+            }
+            defer { write() }
             var moved = 0.0, jumped = false, patience = 0.0, over = false
             /// Does the next step. The answer can still grow behind it.
             func act() async -> Bool {
@@ -293,9 +293,8 @@ import Foundation
                     return true
                 }
                 let result = await carryOut(step, words: words, first: outcomes.isEmpty, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
-                guard !Task.isCancelled else { return false }
                 outcomes.append(result)
-                return true
+                return !Task.isCancelled
             }
             do {
                 for try await next in try ask(history + (kept ? [] : [request]), picture, watch: restarts == 0) {
@@ -303,6 +302,17 @@ import Foundation
                     while outcomes.count < answer.steps.count, answer.steps[outcomes.count].whole { guard await act() else { return } }
                 }
                 while outcomes.count < answer.steps.count { guard await act() else { return } }
+                // Thoughts that reached the limit before the first step aren't an answer.
+                if answer.steps.isEmpty, answer.cut, !plain { throw ServerAnswer.Trouble(status: nil) }
+                if answer.isEmpty, answer.ended, !answer.cut, !acted {
+                    empty += 1
+                    if empty > 1 {
+                        guard await gate.wait(), active, !Task.isCancelled else { return }
+                        strikes = 0
+                        tell("Your server sent an empty answer. Please say it again.")
+                        return
+                    }
+                }
                 // Some models say nothing once they are done. Before the first step that is no answer.
                 if answer.isEmpty, answer.cut || !answer.ended || !acted { throw ServerAnswer.Trouble(status: nil) }
             } catch is CancellationError { return } catch is Moved {
@@ -350,8 +360,8 @@ import Foundation
                 return
             }
             acted = true
-            history += answer.messages(outcomes.map { ($0.ok ? "ok. " : "failed. ") + $0.note }, made: &made)
-            if answer.steps.contains(where: { $0.name == "reply" }) { talked = true }
+            write()
+            if zip(answer.steps, outcomes).contains(where: { $0.name == "reply" && $1.ok }) { talked = true }
             if history.count > 160 { history = ServerAnswer.trimmed(history) }
             // An answer ends the request. A word on the way, sent with other steps, doesn't.
             if over, moved == 0 { finished = true; return }
@@ -373,11 +383,9 @@ import Foundation
         onAnswer?(String(words.prefix(2048)))
     }
 
-    /// The microphone may hear this for as long as reading it out can take, with the wait for a voice server.
+    /// The microphone may hear this too.
     private func expect(_ words: String) {
-        guard SpeechChoice.aloud else { return }
-        let said = Self.words(words)
-        spoken.append((Set(said), now + (OwnServer.saved(.speech).speaks ? 12 : 5) + 0.5 * Double(said.count) / Double(SpeechChoice.speed.rate)))
+        if SpeechChoice.aloud { echo.reply(words, at: now) }
     }
 
     private func carryOut(_ step: ServerAnswer.Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
@@ -392,7 +400,9 @@ import Foundation
             over = true
             return outcome(true, "The owner got it.")
         case .confirm(let question):
-            return outcome(true, await consent(question) ? "The owner allows it." : "The owner says no. Don't do it.")
+            let yes = await consent(question)
+            if Task.isCancelled { return outcome(false, "The owner answered in words. See their next message.") }
+            return outcome(true, yes ? "The owner allows it." : "The owner says no. Don't do it.")
         case .hangUp(let quoted):
             if PhoneMove.farewell(quoted, heard: words), line.mayHangUp() { over = true; onHangup?(); return outcome(true) }
             return outcome(false, "The owner didn't ask to end the call.")
@@ -466,6 +476,7 @@ import Foundation
     // MARK: Screen
 
     private func follow() async {
+        if talking?() == true { echo.voice(at: now) }
         guard let capture, capture.lastFrameAt != seenAt, let image = capture.latestFrame else { return }
         let at = capture.lastFrameAt, before = seen
         seenAt = at
@@ -526,12 +537,13 @@ import Foundation
                                              body: server.body(messages, plain: plain, folds: capture?.pose?.folds == true, memory: memory), timeout: 30)
         request.networkServiceType = .responsiveData
         let looked = seen, started = now, sent = request
-        return AsyncThrowingStream { feed in
+        // Each answer holds all of the ones before.
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { feed in
             var chosen = false
             let reader = Task { @MainActor [weak self] in
                 do {
-                    guard let http = self?.http else { feed.finish(); return }
-                    _ = try await ServerLink.answer(sent, by: http) { answer in
+                    guard let self, active, !Task.isCancelled else { feed.finish(); return }
+                    _ = try await ServerLink.answer(sent, by: self.http) { answer in
                         if !answer.isEmpty { chosen = true }
                         feed.yield(answer)
                     }

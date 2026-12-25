@@ -6,7 +6,7 @@ import Speech
 /// Turns the shared microphone into words on this iPhone. No sound leaves it.
 @MainActor final class PhoneEars {
     /// `finished` is how likely it is that the sentence is over, for a service that can tell.
-    struct Words: Sendable { let text: String; let final: Bool; let finished: Double }
+    struct Words: Sendable { let text: String; let final: Bool; let finished: Double; let began: Double }
     /// The language the user speaks to Halo. Empty follows the iPhone.
     static let slot = "halo.hears"
     private static var locale: Locale {
@@ -27,10 +27,8 @@ import Speech
     private let loud: () -> Double
     private var analyzer: SpeechAnalyzer?
     private var work = [Task<Void, Never>]()
-    /// What is certain, what may still change, and when it last did.
-    private var kept = "", open = "", changedAt = 0.0, sures = 0
-    /// Until where the sound was delivered before it was certain. What comes in about that later is old.
-    private var openEnd = CMTime.zero, givenEnd = CMTime.zero
+    /// When its first word was recognized, and when it last changed.
+    private var sentence = Sentence(), began = 0.0, changedAt = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private(set) var mayRetry = true
     var heard: AsyncThrowingStream<Words, Error> { words.stream }
@@ -87,28 +85,27 @@ import Speech
         try await analyzer.start(inputSequence: input.stream)
     }
     private func take(_ text: String, sure: Bool, _ range: CMTimeRange) {
-        guard range.start >= givenEnd else { return }
-        if text != open || sure { changedAt = now }
-        if sure { kept += text; open = ""; sures += 1 } else { open = text; openEnd = range.end }
-        let all = kept + open
-        if !all.isEmpty { words.continuation.yield(Words(text: all, final: false, finished: 0)) }
+        let before = sentence.text
+        guard sentence.take(text, sure: sure, from: range.start.seconds, to: range.end.seconds) else { return }
+        if before.isEmpty { began = now }
+        if sure || sentence.text != before { changedAt = now }
+        if !sentence.text.isEmpty { words.continuation.yield(Words(text: sentence.text, final: false, finished: 0, began: began)) }
     }
     /// A sentence is over after a short silence. With music in the room there is
     /// none, so then it is over once the words stop changing.
     private func close(sentence analyzer: SpeechAnalyzer) async {
         let still = now - changedAt
-        guard !(kept + open).isEmpty, still > 0.35, now - loud() > 0.6 || still > 1.2 else { return }
-        // Its last result arrives by itself. What comes after that is the next sentence.
-        let before = sures
-        if !open.isEmpty {
+        guard !sentence.text.isEmpty, still > 0.35, now - loud() > 0.6 || still > 1.2 else { return }
+        // Its last result arrives by itself, but only if it still changes something.
+        let end = sentence.end
+        if !sentence.sure {
             try? await analyzer.finalize(through: nil)
-            let limit = now + 1
-            while sures == before, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+            let limit = now + 0.3
+            while !sentence.sure, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
         }
-        var text = kept
-        kept = ""
-        if sures == before { text += open; open = ""; givenEnd = openEnd }
-        words.continuation.yield(Words(text: text, final: true, finished: 1))
+        let text = sentence.give(through: end), first = began
+        began = now
+        words.continuation.yield(Words(text: text, final: true, finished: 1, began: first))
     }
 
     nonisolated func send(_ sound: Data) {

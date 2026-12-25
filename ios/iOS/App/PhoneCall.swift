@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 
 /// Takes the shared microphone: 48 kHz mono Int16.
@@ -35,6 +36,8 @@ extension SoloAudio: VoiceInput {}
     var onError: ((FlightFault?) -> Void)? { get set }
     var onHangup: (() -> Void)? { get set }
     var onTrouble: ((String) -> Void)? { get set }
+    /// Halo's voice is reading something out.
+    var talking: (() -> Bool)? { get set }
 
     /// Returns when the call is over. `earlier` is set when it is dialled again.
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws
@@ -51,6 +54,8 @@ extension SoloAudio: VoiceInput {}
     func close()
 }
 extension PhoneCall {
+    /// Only a call that listens to words has to know.
+    var talking: (() -> Bool)? { get { nil } set {} }
     func resume(after previous: any PhoneCall) {}
 }
 extension PhoneSession: PhoneCall {

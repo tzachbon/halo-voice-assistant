@@ -57,7 +57,52 @@ import Foundation
         precondition((try? HaloMemory.load(from: file)) == nil, "a broken file must not count as empty")
         same(try! JSONDecoder().decode(OwnServer.self, from: Data(#"{"address":"https://example.com","model":"m"}"#.utf8)), OwnServer(address: "https://example.com", model: "m"), "server")
         answers()
+        hearing()
         print("Passed the rules for the user's own server, its answers, memory and workflows")
+    }
+
+    /// One sentence from Apple's results, and what is only Halo's own voice.
+    static func hearing() {
+        func same(_ got: String?, _ want: String?, _ what: String) { precondition(got == want, "\(what): \(got ?? "nil")") }
+        // A pause, and Apple never repeats the first part, because it was right.
+        var one = Sentence()
+        _ = one.take("open", sure: false, from: 0, to: 0.5)
+        _ = one.take("open the settings", sure: false, from: 0, to: 1.5)
+        _ = one.take(" and turn on", sure: false, from: 2, to: 3)
+        precondition(one.take(" and turn on dark mode", sure: true, from: 2, to: 3.5) && !one.sure)
+        same(one.give(through: one.end), "open the settings and turn on dark mode", "a pause")
+        // Late words about it are old. The next sentence isn't.
+        precondition(!one.take("Open the settings.", sure: true, from: 0, to: 1.5) && one.text.isEmpty)
+        precondition(one.take("go back", sure: false, from: 4, to: 5))
+        // Words that come while the end is worked out stay for the next sentence.
+        let end = one.end
+        _ = one.take(" please", sure: false, from: 5, to: 5.4)
+        same(one.give(through: end), "go back", "the end")
+        same(one.text, " please", "the next sentence")
+        // One result that corrects two earlier parts takes the place of both.
+        one = Sentence()
+        _ = one.take("text", sure: false, from: 0, to: 1)
+        _ = one.take(" Sam", sure: false, from: 1, to: 2)
+        _ = one.take("Text Sam.", sure: true, from: 0, to: 2)
+        same(one.text, "Text Sam.", "a correction")
+
+        // Halo speaks from 1 to 4.
+        var echo = Echo()
+        echo.reply("Do you want the small one or the large one?", at: 0)
+        same(echo.user("the large one", began: 0.5), "the large one", "before the voice")
+        echo.voice(at: 4)
+        same(echo.user("do you want the small one", began: 1.2), nil, "its own voice")
+        same(echo.user("The large one", began: 4.6), "The large one", "an answer in the words of the question")
+        same(echo.user("Do you want the small one or the large one? The large one.", began: 1.2), "The large one.", "an answer in the same breath")
+        same(echo.user("stop", began: 2), "stop", "one word")
+        same(echo.user("open the camera instead", began: 2), "open the camera instead", "a new request")
+        echo.reply("Done.", at: 5)
+        echo.voice(at: 6)
+        same(echo.user("done", began: 5.5), nil, "a short reply")
+        same(echo.user("Done", began: 6.6), "Done", "after a short reply")
+        echo.reply("できました", at: 7)
+        echo.voice(at: 8)
+        same(echo.user("できました", began: 7.5), nil, "a language without spaces")
     }
 
     /// What real servers send, and what broken ones do.
@@ -86,6 +131,10 @@ import Foundation
         check(names(answer), [tap, reply], "beginning at 1")
         answer = read([calls(#"{"function":{"name":"tap","arguments":"{\"x\":1}"}}"#), calls(#"{"function":{"name":"reply","arguments":{"text":"a"}}}"#)]).0
         check(names(answer), [tap, reply], "no numbers and no IDs")
+        // One number for all, and no IDs. A repeated name with an empty end is still the same step.
+        answer = read([calls(#"{"index":0,"function":{"name":"tap","arguments":"{\"x\":1}"}}"#), calls(#"{"index":0,"function":{"name":"tap","arguments":""}}"#),
+                       calls(#"{"index":0,"function":{"name":"reply","arguments":"{\"text\":\"a\"}"}}"#)]).0
+        check(names(answer), [tap, reply], "one number and no IDs")
         // The name and a new ID with every piece.
         answer = read([calls(#"{"index":0,"id":"a","function":{"name":"tap","arguments":"{\"x\""}}"#), calls(#"{"index":0,"id":"z","function":{"arguments":":1}"}}"#)]).0
         check(names(answer), [tap], "changing IDs")

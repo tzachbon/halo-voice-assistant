@@ -197,7 +197,12 @@ import AVFAudio
             defer {signingIn=false;signedIn=connected;auth=nil}
             do {try await account.browserLogin()}
             catch is CancellationError {Brain.chosen=before;brain=before}
-            catch { explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:brain.account)) }
+            catch {
+                Brain.chosen=before;brain=before
+                let message=(error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again."
+                // The server is back in use then, and its own page wouldn't help.
+                explain(before.routed ? .service(message):.account(message))
+            }
         }
     }
     func cancelSignIn(){auth?.cancel()}
@@ -673,6 +678,7 @@ import AVFAudio
     private func wire(_ service:any PhoneCall,_ id:UUID){
         service.valid={ [weak self] in self?.mediaReady(id)==true }
         service.clear={ [weak self] in self?.ready(id)==true }
+        service.talking={ [weak self] in self?.voice.talking==true }
         service.onAnswer={ [weak self] value in
             guard let self,self.ticket==id else {return}
             self.lastAnswer=value

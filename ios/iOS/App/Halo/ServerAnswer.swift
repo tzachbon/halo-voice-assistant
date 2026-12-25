@@ -61,8 +61,10 @@ struct ServerAnswer {
         var place = number == nil ? steps.indices.last : places[number!]
         if let at = place {
             let known = steps[at]
-            // A name with another ID is another step. Without IDs and numbers, a name after a whole step is one too.
-            if !name.isEmpty, !id.isEmpty && !known.id.isEmpty && id != known.id || number == nil && id.isEmpty && known.whole { place = nil }
+            // A name with another ID is another step. Without IDs, a name after a whole step is one too,
+            // unless it is only repeated with an empty end.
+            let more = (function?["arguments"] as? String)?.allSatisfy(\.isWhitespace) == false || function?["arguments"] is [String: Any]
+            if !name.isEmpty, !id.isEmpty && !known.id.isEmpty && id != known.id || id.isEmpty && known.whole && (number == nil || more) { place = nil }
         }
         if place == nil {
             guard steps.count < 64 else { return }
