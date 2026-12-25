@@ -62,7 +62,7 @@ class SkydiveForeground : android.app.Service() {
         // Handed over to the service, because a connection doesn't fit into an intent.
         private var arriving: Wrist? = null
         /** Starts a session for the watch at the other end of [wrist], or tells it why not. Main thread. */
-        fun start(context: Context, wrist: Wrist) {
+        internal fun start(context: Context, wrist: Wrist) {
             val why = when {
                 active != null || arriving != null -> "Halo is already busy on your phone."
                 Look(context).voice != Provider.CHATGPT -> "Halo on your watch needs ChatGPT's voice. Choose it on your phone under Settings, Providers."
