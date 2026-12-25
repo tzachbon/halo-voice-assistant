@@ -299,7 +299,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else if (instant != null && alone(instant)) {
+            } else if (instant != null && alone(instant, line)) {
                 first?.cancel()
             } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
@@ -307,11 +307,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
-    // What the user asked for and Halo did at once, so the model can still follow "do that again".
+    // What the user asked for and Halo did at once, and what Halo said before that, so the model can still follow "do that again" and knows that a text went out.
     private var meanwhile = ""
 
-    /** Does [wish] without the model. False when the model has to decide after all. */
-    private suspend fun alone(wish: Instant): Boolean {
+    /** Does [wish] without the model. False when the model has to decide after all, and then it still has to learn [line], the last thing that Halo said. */
+    private suspend fun alone(wish: Instant, line: String): Boolean {
         val said = heard
         val app = if (wish.verb == "open") owner.named(wish) else ""
         val page = wish.verb == "open" && owner.paged
@@ -320,8 +320,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("instant ${wish.verb}")
         // Halo has already said why when no app opened.
         val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb, seen)
-        if (ran) meanwhile += "\n- $said"
-        return ran || wish.verb == "open"
+        if (!ran && wish.verb != "open") return false
+        if (line.isNotEmpty()) meanwhile += "\n- Halo told the user: $line"
+        if (ran) meanwhile += "\n- Halo did what the user asked: $said"
+        return true
     }
 
     private fun turn(body: suspend () -> Unit) {
@@ -364,7 +366,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val done = if (meanwhile.isEmpty()) "" else "(Since your last turn, Halo did this for the user without you:$meanwhile)\n\n"
+            val done = if (meanwhile.isEmpty()) "" else "(This happened since your last turn, without you:$meanwhile)\n\n"
             meanwhile = ""
             val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
             val calls = chat.read(send(body))

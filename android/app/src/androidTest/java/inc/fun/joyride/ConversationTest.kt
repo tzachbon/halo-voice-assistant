@@ -106,6 +106,8 @@ class ConversationTest {
     }
 
     @Volatile private var tooOften = false
+    /** On a screen that Halo may not see, the model gets no picture. */
+    @Volatile private var blind = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
         override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
@@ -113,7 +115,7 @@ class ConversationTest {
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
             asked.add(last.getJSONObject(0).getString("text"))
-            assertEquals("A request without a picture", 2, last.length())
+            if (!blind) assertEquals("A request without a picture", 2, last.length())
             // Any other error here would end the whole run, and not only this test.
             return (answers.poll() ?: run { tooOften = true; throw java.io.IOException() })()
         }
@@ -460,6 +462,79 @@ class ConversationTest {
         say("go back")
         waitFor("the home screen") { front == home }
         assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** "Sent." is still news for the model, whether Halo did the next request at once or not. It hears it once. */
+    @Test fun theModelLearnsWhatHaloSaidBeforeAnInstantCommand() {
+        val before = Memory(context).notes
+        try {
+            for ((i, note) in listOf("Vegan", "Home is where the couch is").withIndex()) {
+                Memory(context).notes = listOf(note)
+                said.clear()
+                // The same text again within ten seconds is a repeat.
+                next("sms" to """{"who":"Dana","message":"I'm late $i"}""")
+                say("text Dana I'm late $i")
+                hears("A text to Dana Levi: I'm late $i. Should I send it?")
+                say("yes")
+                hears("Sent.")
+                settled()
+                asked.clear()
+                next("reply" to """{"text":"Okay $i."}""")
+                say("go home")
+                if (i == 0) {
+                    settled()
+                    assertTrue("$asked", asked.isEmpty())
+                    say("what time is it")
+                }
+                hears("Okay $i.")
+                val request = asked.single()
+                assertTrue(request, "go home" in request && request.split("Halo told the user: Sent.").size == 2)
+            }
+        } finally { Memory(context).notes = before }
+    }
+
+    /** What was announced is cancelled, and the model decides about the new request. */
+    @Test fun aSimpleRequestDuringAnAnnouncementIsForTheModel() {
+        named()
+        val home = front
+        textDana()
+        say("yes")
+        hears("Texting Dana Levi: I'm late")
+        next("reply" to """{"text":"Okay."}""")
+        say("open the clock")
+        hears("Okay.")
+        next("call" to """{"who":"Dana"}""")
+        say("call Dana")
+        hears("Calling Dana Levi")
+        next("reply" to """{"text":"All right."}""")
+        say("open the clock")
+        hears("All right.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue("$asked", asked.count { "open the clock" in it && "already cancelled" in it } == 2)
+        assertEquals(home, front)
+    }
+
+    /** Halo leaves such a screen to the user, so it doesn't leave it at once either. */
+    @Test fun goingAwayFromAPasswordIsForTheModel() {
+        named()
+        page()
+        blind = true
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().single().run {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                requestFocus()
+            }
+        }
+        waitFor("a screen that is the user's") { SkydiveWindows.instance?.target() == null }
+        for (request in listOf("go home", "go back")) {
+            next("reply" to """{"text":"Not $request."}""")
+            say(request)
+            hears("Not $request.")
+            assertTrue(asked.last(), request in asked.last())
+            driver.runOnMainSync { assertTrue("Halo left the page", page.hasWindowFocus()) }
+        }
+        assertEquals(2, asked.size)
     }
 
     @Test fun moreThanASimpleRequestIsForTheModel() {

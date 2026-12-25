@@ -44,6 +44,9 @@ internal open class PhoneActions(private val context: Context) {
             }
         }
 
+        /** The only one of these app [names] that is called [words]. Never one of two. */
+        fun only(words: String, names: Collection<String>) = names.filter { Instant.same(words, it) }.singleOrNull()
+
         /** Never guess between two people. */
         fun pick(words: String, rows: List<PhoneRow>): Person {
             val people = rows.filter { it.name.equals(words, true) }.ifEmpty { rows }.groupBy { it.contact }
@@ -109,11 +112,11 @@ internal open class PhoneActions(private val context: Context) {
     }
 
     /** The name of the only app that is called [words]. Null as well until [prepare] has read all names, because nothing may wait for that. */
-    fun named(words: String): String? = if (prepared) labels.values.filter { Instant.same(words, it) }.singleOrNull() else null
+    fun named(words: String): String? = if (prepared) only(words, labels.values) else null
     @Volatile private var prepared = false
 
     /** Whether [name] is still the only app that is called [words]. Not for the main thread. */
-    fun still(words: String, name: String) = apps().map(::label).filter { Instant.same(words, it) }.singleOrNull() == name
+    fun still(words: String, name: String) = only(words, apps().map(::label)) == name
 
     /** Whether [app] is the home screen. */
     fun home(app: String?) = app != null && app == context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),

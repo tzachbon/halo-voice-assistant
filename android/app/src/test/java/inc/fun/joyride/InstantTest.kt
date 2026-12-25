@@ -22,6 +22,11 @@ class InstantTest {
             assertFalse("$heard, $label", Instant.same(heard, label))
     }
 
+    @Test fun twoAppsWithOneNameAreForTheModel() {
+        assertEquals("Clock", PhoneActions.only("the clock", listOf("Clock", "Clockify", "Maps")))
+        for (names in listOf(listOf("Clock", "Clock"), listOf("Clock", "שעון"), listOf("Maps"))) assertNull("$names", PhoneActions.only("the clock", names))
+    }
+
     /** The model picks the app when the name can be another one. */
     @Test fun aNameIsNotCutShort() {
         for ((heard, label) in listOf("google calendar" to "Calendar", "google photos" to "Photos", "google maps" to "Maps", "גוגל מפות" to "Maps")) assertFalse(heard, Instant.same(heard, label))
