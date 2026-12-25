@@ -15,7 +15,7 @@ Examples of what to report:
 - Halo sends a message without your yes, or another text than you said yes to. It can't see attachments, and the README says so.
 - Halo presses a button that is named Post, Pay, Delete, Order or Book, or presses Send in an app that isn't chosen under **Settings → Send after your yes**.
 - Halo keeps recording or sharing after a session ends.
-- On a locked phone, Halo does anything but talk and search the web, or tells what it knows from your phone, memory, calendar, workflows or an earlier talk. A talk that was running goes on after the lock by design, and what was said in it stays known. The README says so, and the user can turn it off.
+- On a locked phone, Halo does anything but talk and search the web, or tells what it knows from your phone, memory, calendar, workflows or an earlier talk, or repeats what it answered before the lock. After the unlock, words that were said to the locked phone make Halo call, send or tap something. A talk that was running goes on after the lock by design, and what the user said in it stays known there, but not what Halo answered. The README says so, and the user can turn it off.
 - The ChatGPT sign-in, a server's API key, Halo's memory or a kept talk leaks out of the app.
 - Halo opens, changes or deletes your kept talks by itself, or a talk comes back after you deleted it.
 

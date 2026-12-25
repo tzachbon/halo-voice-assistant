@@ -193,6 +193,7 @@ internal class LiveTurns(
     private var after: (() -> Unit)? = null
     // The last thing that it may say is said, and its sound can still be playing.
     private var ended = false
+    private var named = false
     /** Whether nobody may hear it any more. */
     val silenced get() = left && after == null
 
@@ -216,6 +217,8 @@ internal class LiveTurns(
         }
         after = then
         val mine = talk
+        // It began before the lock, also when its line begins only now.
+        if (mine != null && mine.id.isEmpty()) said.begun("")
         if (mine == null || hidden || mine.unheard || mine.words.isBlank()) finish() else still(mine)
     }
     private fun still(mine: Talk) {
@@ -235,9 +238,8 @@ internal class LiveTurns(
             "output_transcript.added" -> if (ended) finish() else talk?.let { it.words.append(event.words); still(it) }
             // The next line, and nobody may hear that one.
             "turn.created" -> if (turn?.optString("role") != "user") {
-                // Its first words come before its ID.
-                val mine = talk?.takeIf { it.id.isEmpty() }
-                if (mine == null) finish() else mine.id = turn?.optString("id").orEmpty()
+                // Its first words come before its ID, so the first one can still be this line.
+                if (talk?.id?.isEmpty() == true && !named) named = true else finish()
             }
             // Its last words can still be playing.
             "turn.done" -> if (turn?.optString("role") != "user") { ended = true; timer(TAIL_MS) { finish() } }

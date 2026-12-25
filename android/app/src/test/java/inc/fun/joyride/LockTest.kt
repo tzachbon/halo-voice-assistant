@@ -58,60 +58,69 @@ class LockTest {
         for (tool in tools) assertTrue(tool, Lock.allows(tool, turn()))
     }
 
-    /** One made-up word for each thing that Halo knows. None may be in the whole request, or in what the new voice learns. */
+    private var locked = false
+    private val said = Said(locked = { locked })
+    /** What someone who may not be the user learns of this talk. */
+    private fun ask(chat: ServerChat, quotes: Quotes, text: String, locked: Boolean = true): String {
+        val request = Request(turn(locked = locked), Lane.ASK, text)
+        return chat.ask(quotes.before(request) + text, null).toString()
+    }
+
+    /** One made-up word for each thing that Halo knows. None may be in the whole request, or in what the new voice learns, whatever words an answer had. */
     @Test fun aLockedRequestHasNothingPrivate() = runBlocking {
         val now = ZonedDateTime.of(2026, 12, 22, 14, 5, 0, 0, ZoneId.of("UTC"))
         val alarm = now.plusHours(17).toInstant().toEpochMilli()
-        val facts = listOf("Zelda", "allergic to walnuts", "Dentist Quokka")
         val briefing = Briefing.text("Zelda", listOf("allergic to walnuts"), now, 83, false, alarm, listOf(Briefing.Event("Dentist Quokka", alarm, false))) +
             "\n\nWorkflows:\n- Marzipan: opens the shop"
-        val secrets = listOf("Zelda", "walnuts", "Quokka", "07:05", "83%", "Marzipan", "Trombone", "Pelican", "Gazebo")
         val made = mutableListOf<String>()
         val chats = Lock.Chats({ briefing }) { ServerChat("https://example.com/v1", "", "some-model", it().also(made::add), Role.TALK) }
-        val said = Said().also { it.facts = facts }
-        fun halo(text: String, personal: Boolean = false) { if (personal) said.personal(text); said.add(HALO, text) }
-        // A page, an old talk, and the conversation side with something from the memory.
-        halo("The page says Trombone lessons.", true)
-        halo("You talked about a Pelican in May.", true)
-        halo("You can't eat that, because walnuts are in it.")
-        halo("Hello Zelda.")
-        // It never begins, so it isn't in there at all.
-        said.personal("The Gazebo app is open.")
         said.add(YOU, "tell me about Rome")
-        halo("Rome is warm in May.")
-        // The open chat knows it, and a question was asked there before the lock.
-        fun ask(chat: ServerChat, quotes: Quotes, text: String): String {
-            val request = Request(turn(locked = true), Lane.ASK, text)
-            return chat.ask(quotes.before(request) + text, null).toString()
-        }
-        val before = ask(chats.of(locked = false), Quotes(said), "what is next")
-        for (secret in secrets - "Gazebo") assertTrue(secret, secret in before)
+        // In words that neither the memory nor the calendar has, and that nobody can tell from any other answer.
+        val answers = listOf("Better leave out the pesto, it would make you ill.", "Someone looks at your teeth at seven.", "Hello Zelda.", "The page says Trombone lessons.")
+        for (answer in answers) said.add(HALO, answer)
+        val secrets = answers + listOf("Zelda", "walnuts", "Quokka", "07:05", "83%", "Marzipan")
+        val before = ask(chats.of(locked = false), Quotes(said, Quotes.Side.TALK), "what is next", locked = false)
+        for (secret in secrets) assertTrue(secret, secret in before)
         chats.lock()
-        val after = ask(chats.of(locked = true), Quotes(said, locked = true), "and in June?")
+        locked = true
+        said.add(YOU, "and in May?")
+        said.add(HALO, "Rome is warm in May.")
+        val after = ask(chats.of(locked = true), Quotes(said, Quotes.Side.LOCKED), "and in June?")
         val voice = LiveCall.body("v=0", said.recent()).toString()
         for (secret in secrets) {
             assertFalse("The locked request has $secret", secret in after)
             assertFalse("The new voice knows $secret", secret in voice)
         }
-        // The talk itself goes on.
-        for (part in listOf("Rome is warm in May.", "tell me about Rome")) assertTrue(part, part in after && part in voice)
+        // The user's words and all that was said to the locked phone go on.
+        for (part in listOf("tell me about Rome", "and in May?", "Rome is warm in May.")) assertTrue(part, part in after && part in voice)
         assertEquals(Lock.STRANGER, made.last())
         // A locked question finds the same chat after the unlock, and an open one a new one with the briefing.
         assertSame(chats.of(locked = true), chats.of(locked = true))
-        assertTrue("Zelda" in ask(chats.of(locked = false), Quotes(said), "and now?"))
+        assertTrue("Zelda" in ask(chats.of(locked = false), Quotes(said, Quotes.Side.TALK), "and now?", locked = false))
         val old = chats.of(locked = true)
         chats.lock()
         assertNotSame(old, chats.of(locked = true))
     }
 
-    @Test fun oneTellingWordIsEnough() {
-        val facts = listOf("Zelda", "", "allergic to walnuts", "The user has a dog, Max", "door code 471", "The user likes this")
-        for (text in listOf("Hi Zelda!", "That has walnuts.", "It is 471.", "Is Max hungry?")) assertTrue(text, Lock.tells(text, facts))
-        for (text in listOf("Rome is warm.", "This is about the user of a phone with that.", "")) assertFalse(text, Lock.tells(text, facts))
+    /** Someone else can have said it, and "send that to Dana" would then send their words. */
+    @Test fun thePhoneSideNeverLearnsWhatALockedPhoneHeard() {
+        said.add(YOU, "tell me about Rome")
+        said.add(HALO, "It is warm.")
+        locked = true
+        said.open(YOU, "y1")
+        said.add(HALO, "I can only talk now.")
+        // It stays so when it ends after the unlock.
+        locked = false
+        said.close(YOU, "y1", "Dana should bring the money")
+        said.add(YOU, "thanks")
+        val request = Request(turn(), Lane.PHONE, "send that to Dana")
+        assertEquals(listOf("> You: tell me about Rome", "> Halo: It is warm.", "> You: thanks"), Quotes(said).before(request).trim().lines().drop(1))
+        assertEquals(listOf("> You: tell me about Rome", "> Halo: It is warm.", "> Someone at the locked phone, maybe not the user: Dana should bring the money", "> Halo: I can only talk now.", "> You: thanks"),
+            Quotes(said, Quotes.Side.TALK).before(request).trim().lines().drop(1))
     }
 
     @Test fun theNewVoiceGetsTheNewestLinesThatFit() {
-        val said = Said()
+        locked = true
         for (i in 1..80) said.add(if (i % 2 == 0) HALO else YOU, "line $i")
         said.open(HALO, "h1")
         assertEquals((21..80).map { "line $it" }, said.recent().map { it.text })

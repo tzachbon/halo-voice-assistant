@@ -1643,6 +1643,25 @@ class LiveTurnsTest {
         assertEquals(1, over)
     }
 
+    /** Its first words come before its name, and the lock right between them. What it says is from before the lock. */
+    @Test fun aLineThatBeganBeforeTheLockStaysFromBefore() {
+        var locked = false
+        val said = Said(locked = { locked })
+        val mine = another(said)
+        fun words(text: String) = mine.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
+        fun event(type: String) = mine.event(JSONObject().put("type", type).put("turn", JSONObject().put("id", "a1").put("role", "assistant")))
+        words("You have")
+        locked = true
+        mine.leave { over++ }
+        event("turn.created")
+        words(" two messages.")
+        event("turn.done")
+        fire(1_000)
+        assertEquals(1, over)
+        assertEquals(listOf("Halo: You have two messages."), said.since(0, 1_000).map { "$it" })
+        assertEquals(emptyList<Said.Line>(), said.recent())
+    }
+
     /** It can be about the screen. */
     @Test fun aLineThatWasSentButNotBegunIsNeverHeard() {
         turns.read("You have two messages.")
@@ -1674,7 +1693,7 @@ class LiveTurnsTest {
         }
         assertFalse(lines.any { "messages" in it })
     }
-    private fun another() = LiveTurns({ Turn(it, 0, false, null, null) }, { null }, { false }, { false }, {}, {}, {}, { false }, said, {}, {}, { ms, run -> timers.add(ms to run) }, {}, { null }, {}) {}
+    private fun another(said: Said = this.said) = LiveTurns({ Turn(it, 0, false, null, null) }, { null }, { false }, { false }, {}, {}, {}, { false }, said, {}, {}, { ms, run -> timers.add(ms to run) }, {}, { null }, {}) {}
 
     /** The end of a line can get lost, and the new voice must not wait for it. */
     @Test fun aLineWithoutAnEndHoldsNothingUp() {

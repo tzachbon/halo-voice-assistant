@@ -5659,12 +5659,23 @@ class ConversationTest {
         knows("Warm in May.")
         locked()
         assertTrue(SkydiveForeground.active!!.staysAwake)
-        assertEquals(listOf("You: What is Rome like?", "Halo: Warm in May."), opened.last())
+        // What Halo said before the lock can hold anything, so nobody learns it there.
+        assertEquals(listOf("You: What is Rome like?"), opened.last())
         talks("Hot.")
         user("And in July?")
         hears("Hot.")
-        assertTrue(talkSide.asked.last(), "> Halo: Warm in May." in talkSide.asked.last())
+        assertTrue(talkSide.asked.last(), "> You: What is Rome like?" in talkSide.asked.last() && "Warm in May." !in talkSide.asked.last())
         assertTrue("$asked", asked.isEmpty())
+        // After the unlock, the phone side learns nothing of what was said meanwhile, and the other side whose words they can be.
+        unlocked()
+        next("reply" to """{"text":"There are two apps."}""")
+        user("count the apps")
+        hears("There are two apps.")
+        assertTrue(asked.last(), "> Halo: Warm in May." in asked.last() && "July" !in asked.last() && "Hot." !in asked.last())
+        talks("Mild.")
+        user("And in March?")
+        hears("Mild.")
+        assertTrue(talkSide.asked.last(), "> Someone at the locked phone, maybe not the user: And in July?" in talkSide.asked.last() && "> Halo: Warm in May." in talkSide.asked.last())
         driver.runOnMainSync { SkydiveForeground.active!!.end() }
         over()
         assertAsleep()
@@ -5804,7 +5815,7 @@ class ConversationTest {
         lasts = 200
         settled()
         assertFalse("$said", said.any { "Trombone" in it })
-        assertEquals(listOf("You: What is Rome like?", "Halo: Warm in May.", "You: read the page"), opened.last())
+        assertEquals(listOf("You: What is Rome like?", "You: read the page"), opened.last())
     }
 
     /** A model can name any tool, also one that it was not given, and its answer can come after the unlock. */
@@ -5834,7 +5845,7 @@ class ConversationTest {
         val memory = Memory(context)
         val before = memory.notes
         val name = memory.name
-        val secrets = listOf("Zelda", "walnuts", "Trombone", "Pelican")
+        val secrets = listOf("Zelda", "walnuts", "Trombone", "Pelican", "pesto")
         try {
             memory.name = "Zelda"
             memory.notes = listOf("allergic to walnuts")
@@ -5844,7 +5855,7 @@ class ConversationTest {
             knows("Trombone")
             oldTalk = "Halo: The Pelican was in Rome."
             talks("", "past_talks" to """{"words":"Rome","day":""}""")
-            talks("You saw a Pelican there.")
+            talks("You saw a Pelican there, and better leave out the pesto.")
             user("What did we say about Rome?")
             knows("Pelican")
             assertTrue(talkSide.requests.last().let { "Zelda" in it && "walnuts" in it })

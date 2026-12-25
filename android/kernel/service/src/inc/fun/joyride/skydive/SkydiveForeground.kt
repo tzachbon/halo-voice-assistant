@@ -222,6 +222,8 @@ class SkydiveForeground : android.app.Service() {
     private fun unlock() {
         away = false
         Diary.note("unlocked")
+        // Whatever Halo said last was not said to the user.
+        told = ""
         awake?.takeIf { it.isHeld }?.release()
         showScreen()
         controls?.run { connected(null); show(if (muted == true) Aura.MUTED else Aura.LISTENING) }
@@ -332,7 +334,7 @@ class SkydiveForeground : android.app.Service() {
             if (active === this) spoken.result { utter(Phrases.voiceServerRefused) }
         } }?.also { it.idle = { spoken.idle() } }
         quiet = Quiet(SystemClock.uptimeMillis(), Outside.now.longest())
-        said = Said { muted == true }.apply { stirs = { quiet.stir(SystemClock.uptimeMillis()) } }
+        said = Said(muted = { muted == true }, locked = { wrist == null && (away || bornAway) }).apply { stirs = { quiet.stir(SystemClock.uptimeMillis()) } }
         kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks && trusted } }
         marked = false
         current.value = this
@@ -475,7 +477,6 @@ class SkydiveForeground : android.app.Service() {
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
     private fun read(line: Line, told: (Boolean) -> Unit) {
-        said.personal(shown(line))
         if (peer?.read(shown(line), told) == true) return
         speech?.say(line, said.reads(shown(line)), told) ?: told(false)
     }
@@ -1067,8 +1068,6 @@ class SkydiveForeground : android.app.Service() {
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
     private fun utter(line: Line) {
-        // A name or a note can be in it.
-        said.personal(shown(line))
         if (peer?.read(shown(line), null) == true) return
         speech?.say(line, said.reads(shown(line)))
     }
@@ -1132,8 +1131,8 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting. With [personal], it stays out of a locked phone. */
-    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false, personal: Boolean = !talk) {
+    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting. */
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false) {
         if (active !== this || text.isBlank()) return
         val parts = SpokenActions.parts(text)
         val part = parts.first()
@@ -1141,10 +1140,9 @@ class SkydiveForeground : android.app.Service() {
         val pieces = if (peer?.talks == true) SpokenActions.pieces(part) + listOfNotNull(more) else listOf(listOfNotNull(part, more).joinToString(" "))
         listOfNotNull(part, more).joinToString(" ").let { if (talk) asked(it) else asks(it) }
         var first = true
-        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), talk = talk, personal = personal) } }) { piece ->
+        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), talk = talk) } }) { piece ->
             if (first) {
                 said.cite(pieces, sources)
-                if (personal) pieces.forEach(said::personal)
                 // Not earlier, because it can wait behind a card.
                 caption(part)
             }

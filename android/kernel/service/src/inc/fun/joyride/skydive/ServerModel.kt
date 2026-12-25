@@ -386,13 +386,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // An older sentence takes back nothing that the user agreed to after it.
     private val behind = Behind({ owner.delivering }) { ms, run -> scope.launch { delay(ms); run() } }
 
-    private val quotes = Quotes(owner.said, time = ::time)
-    private var talkQuotes = Quotes(owner.said, time = ::time)
-    private var lockedQuotes = Quotes(owner.said, locked = true, ::time)
+    private val quotes = Quotes(owner.said, Quotes.Side.PHONE, ::time)
+    private var talkQuotes = Quotes(owner.said, Quotes.Side.TALK, ::time)
+    private var lockedQuotes = Quotes(owner.said, Quotes.Side.LOCKED, ::time)
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
-    private val talk = Talk(scope, ::chatFor, { send(it, asked, Role.TALK.limit) }, { owner.round }, { (if (it.turn.locked) lockedQuotes else talkQuotes).before(it) }, owner::outside,
-        { words, day -> chats.recalled = true; (Outside.now.talks ?: Talks.of(owner)::find)(words, day) },
-        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true, personal = chats.recalled) }, { request -> place(request, null) }) {
+    private val talk = Talk(scope, ::chatFor, { send(it, asked, Role.TALK.limit) }, { owner.round }, { (if (shut(it)) lockedQuotes else talkQuotes).before(it) }, owner::outside,
+        Outside.now.talks ?: Talks.of(owner)::find,
+        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true) }, { request -> place(request, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.aside(Phrases.questionFailed(mind, refusal(it)))
     }
@@ -401,8 +401,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     val answering get() = talk.busy
 
     /** A question from a locked phone stays there, also when its answer comes after the unlock. */
-    private suspend fun chatFor(request: Request) = chats.of(locked = request.turn.locked && owner.wrist == null).also { asked = it }
-    private fun briefing() = if (owner.trusted) Briefing.collect(owner, workflows = false).also { owner.said.facts = Briefing.facts(owner) } else ServerChat.STRANGER
+    private suspend fun chatFor(request: Request) = chats.of(shut(request)).also { asked = it }
+    /** Whether someone asked this on a locked phone. */
+    private fun shut(request: Request) = request.turn.locked && owner.wrist == null
+    private fun briefing() = if (owner.trusted) Briefing.collect(owner, workflows = false) else ServerChat.STRANGER
 
     // The voice is changing, so nothing can be said or heard until the new one is there.
     private var moving = false
@@ -411,8 +413,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val leaving = mutableSetOf<Ears>()
 
     /**
-     * The phone was locked. Everything on the phone side ends without a word, and a new voice takes over that knows only what was said and is
-     * not personal. Questions that nobody answered yet are asked again, from a locked phone. Without a new voice, the session ends.
+     * The phone was locked. Everything on the phone side ends without a word, and a new voice takes over that knows only what
+     * [Lock.crosses]. Questions that nobody answered yet are asked again, from a locked phone. Without a new voice, the session ends.
      */
     fun lock() {
         val open = talk.open + sorter.open
@@ -424,8 +426,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         last = null
         paused = null
         chats.lock()
-        lockedQuotes = Quotes(owner.said, locked = true, ::time)
-        talkQuotes = Quotes(owner.said, time = ::time)
+        lockedQuotes = Quotes(owner.said, Quotes.Side.LOCKED, ::time)
+        talkQuotes = Quotes(owner.said, Quotes.Side.TALK, ::time)
         move?.cancel()
         moving = true
         val old = ears.also(leaving::add)
@@ -449,6 +451,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (!there) return@launch owner.end("Halo's voice didn't start again after the lock")
             moving = false
             mark("a new voice after the lock")
+            next.note(Lock.VOICE)
             if (open.isNotEmpty()) next.note(LiveTurns.HAS)
             if (wanted) next.listen(language(), switching)
             owner.silent()
@@ -490,7 +493,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private fun sort(request: Request, known: Known?) {
         behind.ended(request.turn)
-        sorter.sort(request, owner.said.before(request.turn.id, 2).filterNot { request.turn.locked && it.personal }.map { it.toString() }) { begin(it, known) }
+        sorter.sort(request, owner.said.before(request.turn.id, 2).filter { !shut(request) || Lock.crosses(it) }.map { it.toString() }) { begin(it, known) }
     }
 
     /** What Halo does for a sentence once it knows where it belongs. [known] is there when the sentence was already checked against a question or a call. */
@@ -512,7 +515,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun place(request: Request, known: Known?) {
         val turn = request.turn
         // Anyone can have said it. It also stays undone after the unlock.
-        if (turn.locked && owner.wrist == null) {
+        if (shut(request)) {
             owner.news(Phrases.unlockFirst) { old(request) }
             return turn.leave()
         }
