@@ -73,7 +73,8 @@ class HaloTest {
     }
 
     @Test fun drawingCanInterruptAfterAPause() {
-        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "עכשיו, תצייר סוס", "אתה יכול לצייר סוס"))
+        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "Draw me an elephant",
+            "עכשיו, תצייר סוס", "אתה יכול לצייר סוס", "צייר לי סוס"))
             assertTrue(words, PhoneActions.draws(words))
         assertFalse(PhoneActions.draws("Don't draw a horse"))
     }
