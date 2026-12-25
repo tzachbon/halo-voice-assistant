@@ -24,7 +24,6 @@ import com.google.android.gms.wearable.Wearable
 import inc.`fun`.joyride.skydive.CallLine
 import inc.`fun`.joyride.skydive.Frames
 import inc.`fun`.joyride.skydive.LivePeer
-import inc.`fun`.joyride.skydive.VoiceSpectrum
 import inc.`fun`.joyride.skydive.Voiced
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
@@ -117,15 +116,11 @@ class WatchCall : Service() {
     }
 
     private val voiced = Voiced()
-    private var spectrum: VoiceSpectrum? = null
     /** Whether the user can be heard now. */
     @Volatile private var hears = false
     /** On the microphone's own thread. The same writer as everything else, so the phone knows about a voice before the next answer to its ping. */
     private fun loud(samples: JavaAudioDeviceModule.AudioSamples) {
-        if (closed || samples.channelCount != 1) return
-        val meter = spectrum?.takeIf { it.rate == samples.sampleRate } ?: VoiceSpectrum(samples.sampleRate).also { spectrum = it }
-        val bands = meter.add(samples.data) ?: return
-        voiced.hears(if (hears) bands.average() else 0.0, SystemClock.uptimeMillis())?.let { on -> tell("voice") { put("on", on) } }
+        if (!closed) voiced.hears(samples, hears, SystemClock.uptimeMillis())?.let { on -> tell("voice") { put("on", on) } }
     }
 
     private val noVoice = Runnable { end(getString(R.string.no_voice)) }
