@@ -323,6 +323,49 @@ class LiveTurnsTest {
         }
     }
 
+    /** The newer sentence answered the first question and is over, and then Halo asked another one. */
+    @Test fun aSentenceThatEndsAfterTheNewerOneAnswersNothing() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "no")
+        assertEquals(listOf("no" to "no"), work)
+        turns.read("Should I call Robert?") { told.add(it); asking = it }
+        says("Should I call Robert?")
+        assertTrue("The question never opened: $told", asking)
+        turn("turn.done", "t1", "yes")
+        assertEquals(1, work.size)
+        assertEquals(false, told.last())
+        assertFalse(asking)
+    }
+
+    @Test fun aSentenceThatEndsAfterTheNewerOneCancelsWhatWaits() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "text Dana")
+        pending = true
+        val before = began
+        turn("turn.done", "t1", "yes")
+        assertEquals(listOf("" to ""), work)
+        assertEquals("Nobody talks any more", before, began)
+    }
+
+    /** The card only takes a tap by now. What the user said last still counts, with their own words. */
+    @Test fun aSentenceThatEndsAfterTheNewerOneLeavesItsRequestAlone() {
+        for ((i, late) in listOf("yes", "thanks").withIndex()) {
+            work.clear()
+            card = { it == "yes" }
+            turn("turn.created", "a$i")
+            turn("turn.created", "b$i")
+            turn("turn.done", "b$i", "what time is it")
+            turn("turn.done", "a$i", late)
+            assertNotNull(card)
+            assertEquals(0, reminded)
+            handover("d$i", "b$i", "Tell the time")
+            assertEquals(listOf("Tell the time" to "what time is it"), work)
+        }
+    }
+
     private fun says(text: String) {
         turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
         turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))

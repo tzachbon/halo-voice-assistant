@@ -493,6 +493,18 @@ class ConversationTest {
         } finally { Memory(context).notes = before }
     }
 
+    /** Halo asked whether to keep going, and the card for that is gone. "Go home" can be the answer. */
+    @Test fun aSimpleRequestAfterTheStepLimitIsForTheModel() {
+        named()
+        waitFor("Halo to listen") { hearing != null }
+        // Forty real steps take more than a minute, and other tests do them.
+        driver.runOnMainSync { hearing!!.javaClass.getDeclaredField("paused").run { isAccessible = true; set(hearing, "play the game") } }
+        next("reply" to """{"text":"Okay."}""")
+        say("go home")
+        hears("Okay.")
+        assertTrue(asked.single(), "go home" in asked.single() && "play the game" in asked.single())
+    }
+
     /** What was announced is cancelled, and the model decides about the new request. */
     @Test fun aSimpleRequestDuringAnAnnouncementIsForTheModel() {
         named()

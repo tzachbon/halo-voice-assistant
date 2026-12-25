@@ -322,11 +322,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     reading?.let(::expire)
                     val id = it.optString("id").ifEmpty { turn }
                     val text = it.optString("transcript").trim()
-                    // It ends only while the user already says the next one, so nobody knows what it was about. It is never a yes, and it can be a no.
-                    if (id != turn && talking && (pending() || asking())) {
+                    // A newer sentence has begun, and can be over too, so nobody knows what this one was about. It is never a yes, and it can be a no.
+                    if (id != turn && (pending() || asking() || card() != null)) {
                         dealt.add(id)
-                        // That cancels what waits, and the user is still talking.
-                        if (pending()) { work("", ""); talks(true) } else unsettle()
+                        // That cancels what waits, and the user can still be talking.
+                        if (pending()) { work("", ""); if (talking) talks(true) } else unsettle()
                         return
                     }
                     if (id == turn) talking = false
