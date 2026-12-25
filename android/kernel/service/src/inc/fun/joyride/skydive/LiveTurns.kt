@@ -177,6 +177,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
     var observes: (String) -> Boolean = { false }
     /** How far that is. */
     var update: () -> String = { "" }
+    /** The user began the turn with this ID. */
+    var begins: (String) -> Unit = {}
+    /** What is dealt with next comes from these turns. A handover that names none has an empty ID here. */
+    var about: (List<String>) -> Unit = {}
     // Turns that only asked this. The voice model can answer it from the last update, or hand it over, also much later.
     private val looks = mutableSetOf<String>()
     // Whether [waiting] is a request that waits for the end of its sentence. It usually arrives a second before that, and the user can go on with "and tell me the time".
@@ -206,6 +210,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
     // The turn that [said] is from. A late request from another one must not get these words.
     private var saidIn = ""
     private var waiting: Pair<String, String>? = null
+    // The turns that [waiting] named, and the one that the sentence which just ended named.
+    private var waitsFrom = emptyList<String>()
+    private var own = ""
     // The user's turn was already dealt with, so the voice model's own request for it is a repeat.
     private var handled = false
     private var earlyDrawing: String? = null
@@ -348,6 +355,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 talking = true
                 turn = event.optJSONObject("turn")!!.optString("id")
                 talks(true)
+                begins(turn)
                 // Work that waited for words from an earlier turn has nothing to do with this one.
                 waiting?.let { drop(it.first) }
                 waiting = null
@@ -360,7 +368,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
             "turn.done" -> event.optJSONObject("turn")?.let {
                 if (it.optString("role") == "user") {
                     reading?.let(::expire)
-                    val id = it.optString("id").ifEmpty { turn }
+                    own = it.optString("id")
+                    about(listOf(own))
+                    val id = own.ifEmpty { turn }
                     val text = it.optString("transcript").trim()
                     ended.add(id)
                     if (id != turn || !talking) unknown.remove(unknown.firstOrNull { old -> old.id == id })
@@ -396,17 +406,19 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 val id = item.optString("id")
                 if (id.isEmpty() || item.optString("target", "client") != "client") return
                 // It can come 15 seconds after its sentence, when the user has already said something else.
-                val from = item.optString("user_bidi_turn_id").ifEmpty { turn }
+                val named = item.optString("user_bidi_turn_id")
+                about(listOf(named))
+                val from = named.ifEmpty { turn }
                 when {
                     // The sentence can still go on, so only the same request again is a repeat.
                     from in looks && from !in dealt -> { dealt.add(from); if (card() != null || pending()) drop(id) else tell(id) }
                     handled || from in dealt || released[from]?.any { same(it, text) } == true -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
-                    asking() || pending() || talking && (card() != null || waitingForApp()) -> { hold(id, text); early = false }
+                    asking() || pending() || talking && (card() != null || waitingForApp()) -> { hold(id, text, named); early = false }
                     talking && !started && from == turn && (early || !PhoneActions.draws(text)) -> {
                         // The request can come in two parts. The whole sentence decides, or both parts when its end never comes.
                         val before = waiting?.second.takeIf { early }.orEmpty()
-                        hold(id, if (within(before, text)) text else if (within(text, before)) before else "$before\n$text")
+                        hold(id, if (within(before, text)) text else if (within(text, before)) before else "$before\n$text", named)
                         // Another one in its place does not get more time.
                         if (!early) (++holds).let { mine -> later(END_MS) { if (early && holds == mine) release() } }
                         early = true
@@ -510,13 +522,14 @@ internal class LiveTurns(private val asking: () -> Boolean,
             said = ""
             current?.takeIf { it != held?.first }?.let(::drop)
             current = held?.first
+            if (held != null) about(waitsFrom + own)
             // They began before an open question, so they are no answer to it.
             return work(missing(both(text, held?.second), turn), if (open) "" else text)
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text
         saidIn = id
-        if (held != null) start(held.first, held.second) else unsettle()
+        if (held != null) { about(waitsFrom + own); start(held.first, held.second) } else unsettle()
     }
 
     /** A later yes could be about something else than the open question, so that needs a tap now. */
@@ -537,8 +550,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
         return Names.words(a) == Names.words(b) || PhoneActions.appRequest(a, null) != null && PhoneActions.appRequest(b, null) != null || one != null && one.verb == two?.verb && (one.verb != "open" || Instant.same(one.app, two.app) && mine(one) == mine(two))
     }
 
-    private fun hold(id: String, text: String) {
+    private fun hold(id: String, text: String, named: String) {
         waiting?.let { drop(it.first) }
+        waitsFrom = if (early) waitsFrom + named else listOf(named)
         waiting = id to text
     }
 
@@ -554,6 +568,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (text == null && (asking() || pending() || card() != null)) return
         val (id, request) = waiting ?: return
         waiting = null
+        about(if (text == null) waitsFrom else waitsFrom + own)
         start(id, text ?: request)
         // As a whole too, because one part can have a line break in it.
         released[turn] = request.lines() + request

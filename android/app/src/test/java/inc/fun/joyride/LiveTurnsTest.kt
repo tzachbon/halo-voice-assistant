@@ -23,7 +23,7 @@ class LiveTurnsTest {
     private var maps = false
     private var missing = false
     private val turns = LiveTurns({ asking }, { pending }, { Consent.closes(it) || busy && Consent.objects(it) || maps && PhoneActions.appRequest(it, if (missing) "Google Maps" else null) != null },
-        { request, said -> work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
+        { request, said -> note(request); work.add(request to said); asking = false; pending = false; card = null }, sent::add, { ms, run -> timers.add(ms to run) },
         { if (it) began++ else rested++ }, { card }, { reminded++ }, waitingForApp = { missing }) { idle++ }
     private var card: ((String) -> Boolean)? = null
     private var reminded = 0
@@ -1653,5 +1653,101 @@ class LiveTurnsTest {
         user("stop")
         turns.done()
         assertFalse("$sent", sent.any { "finished" in it.toString() })
+    }
+
+    /** Which work began with a phone that was locked when the user said it, as a session from a watch keeps it. */
+    private fun locks(): MutableList<Pair<String, Boolean>> {
+        val seen = mutableListOf<Pair<String, Boolean>>()
+        var born = false
+        turns.begins = { sentences.began(it, away = locked) }
+        turns.about = { born = sentences.locked(it) }
+        turns.simple = { simple -> seen.add("simple $simple" to born); false }
+        note = { seen.add(it to born) }
+        return seen
+    }
+    private val sentences = Sentences()
+    private var locked = false
+        set(value) { field = value; if (value) sentences.shut = true }
+    private var note: (String) -> Unit = {}
+
+    /** The first sentence was said to a locked phone. The user unlocks it and says something else, and only then the request for the first arrives. */
+    @Test fun aLateRequestKeepsTheLockOfItsOwnSentence() {
+        val seen = locks()
+        locked = true
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what is on my screen")
+        locked = false
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Look at the screen")
+        turn("turn.done", "t2", "and tell me the time")
+        handover("d2", "t2", "Tell the time")
+        assertEquals(listOf("Look at the screen" to true, "Tell the time" to false), seen.filter { "simple" !in it.first })
+        assertEquals("Its own words are from an open phone", listOf(true, false), seen.filter { "simple" in it.first }.map { it.second })
+    }
+
+    /** It waits while Halo asks something, and then goes on with the words of a newer sentence. */
+    @Test fun aRequestThatWaitedKeepsItsLockToo() {
+        val seen = locks()
+        locked = true
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "what is on my screen")
+        locked = false
+        turn("turn.created", "t2")
+        asking = true
+        handover("d1", "t1", "Look at the screen")
+        asking = false
+        turn("turn.done", "t2", "never mind the time")
+        assertEquals(listOf("Look at the screen" to true), seen.filter { "simple" !in it.first })
+    }
+
+    /** The end of the older sentence comes late. Whether Halo may do it at once depends on when it began. */
+    @Test fun aLateEndKeepsTheLockOfItsOwnSentence() {
+        val asked = mutableListOf<Boolean>()
+        var born = false
+        turns.begins = { sentences.began(it, away = locked) }
+        turns.about = { born = sentences.locked(it) }
+        locked = true
+        turn("turn.created", "t1")
+        locked = false
+        turn("turn.created", "t2")
+        maps = true
+        note = { asked.add(born) }
+        turn("turn.done", "t1", "open Google Maps")
+        assertEquals(listOf(true), asked)
+    }
+
+    /** A handover without the ID of its sentence could be from before the unlock. */
+    @Test fun aRequestOfAnUnknownSentenceCountsAsLocked() {
+        val seen = locks()
+        locked = true
+        locked = false
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "hello there")
+        model("d1", "Look at the screen")
+        handover("d2", "t9", "Look at the screen again")
+        assertEquals(listOf("Look at the screen" to true, "Look at the screen again" to true), seen.filter { "simple" !in it.first })
+    }
+
+    /** On a phone that was never locked there is nothing to protect, so no request may be refused, also without the ID of its sentence. */
+    @Test fun nothingCountsAsLockedOnAPhoneThatStayedOpen() {
+        val seen = locks()
+        user("hello there")
+        model("d1", "Look at the screen")
+        turn("turn.created", "t2")
+        turn("turn.done", "t2", "and again")
+        handover("d2", "t9", "Look once more")
+        assertEquals(listOf("Look at the screen" to false, "Look once more" to false), seen.filter { "simple" !in it.first })
+        assertTrue(seen.none { it.second })
+    }
+
+    /** The two parts of a request belong to one sentence, and its timer can end after the next one began. */
+    @Test fun aRequestThatStartsInTheMiddleOfItsSentenceKeepsItsLock() {
+        val seen = locks()
+        locked = true
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Look at the screen")
+        locked = false
+        turn("turn.created", "t2")
+        assertEquals(listOf("Look at the screen" to true), seen.filter { "simple" !in it.first })
     }
 }

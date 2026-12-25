@@ -128,10 +128,13 @@ class SkydiveForeground : android.app.Service() {
     /** Whether there is no phone screen to work with, because it is off or locked. A session without a watch ends then, so there it stays false. */
     internal var away = false
         private set
-    /** What [away] was when the user began the sentence that they said last. */
-    // ponytail: one for all sentences. Move it to each of them once they have a class of their own.
+    /** What [away] was when the user began the sentence that Halo deals with now. */
     internal var bornAway = false
         private set
+    private val sentences = Sentences()
+    internal fun turnBegan(id: String) = sentences.began(id, away)
+    /** What comes next is from these [turns]. */
+    internal fun dealsWith(turns: List<String>) { bornAway = sentences.locked(turns) }
     /** Whether anything personal is allowed. A watch without a PIN could be on anyone's wrist. */
     internal val trusted get() = wrist?.secure != false
     private val quiet by lazy { Quiet(SystemClock.uptimeMillis()) }
@@ -167,6 +170,7 @@ class SkydiveForeground : android.app.Service() {
         val now = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked || !getSystemService(PowerManager::class.java)!!.isInteractive
         if (active !== this || now == away) return
         away = now
+        if (now) sentences.shut = true
         Diary.note(if (now) "no phone screen" else "phone screen")
         if (now) {
             // A press that was agreed to belongs to a screen that nobody sees any more. A call or text doesn't need one.
@@ -273,6 +277,7 @@ class SkydiveForeground : android.app.Service() {
                 away = true
                 look()
                 bornAway = away
+                sentences.shut = away
             } else showScreen()
             MainActivity.update(getString(R.string.connecting))
             StartWidget.refresh(this)
