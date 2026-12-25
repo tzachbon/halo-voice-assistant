@@ -254,6 +254,8 @@ class SkydiveForeground : android.app.Service() {
     // How often the user began to talk. A press they agreed to waits for a look at the screen, and "no, wait" can come in between.
     private var talked = 0
     private var talking = false
+    // What [talked] was at the user's last yes, or -1 when they tapped it in the middle of a sentence.
+    private var yesAt = 0
     /** The user begins to talk. That can take back a yes, or stop what was announced, so both wait for the words. */
     internal fun spoke() {
         agreed = ""
@@ -276,6 +278,7 @@ class SkydiveForeground : android.app.Service() {
         leaving = false
         // A new request can be about another message.
         agreed = ""
+        yesAt = talked
         spoken.stay()
         closeCard()
         return confirmation.take()
@@ -370,7 +373,7 @@ class SkydiveForeground : android.app.Service() {
         val seen = LiveTurns.silent(line.english)
         show(Card(title, place, text, yes, tapOnly = seen) { how ->
             when (how) {
-                Card.Answer.YES -> peer?.approved(question)
+                Card.Answer.YES -> { yesAt = if (talking) -1 else talked; peer?.approved(question) }
                 // The user is looking at the screen, and the question can still be on its way to its end.
                 Card.Answer.NO -> if (peer?.talks == true) controls?.announce(shown(Phrases.cancelled)) else say(Phrases.cancelled)
                 Card.Answer.LATE -> say(Phrases.noAnswer)
@@ -560,6 +563,8 @@ class SkydiveForeground : android.app.Service() {
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false.also { why = "Halo found no written text next to that button that it could read to the user first" }
+        // Both halves of such a letter are needed, and this is the first one.
+        if ('\uDB40' in chat.typed) return false.also { why = "the text that is written there has invisible characters in it, so the user can't see all of it" }
         if (!button.sole) return false.also { why = "another button lies in the same place, so Halo can't tell which one a touch would press" }
         if (!Look(this).sends(button.app ?: window.app)) {
             why = "Halo presses Send only in the apps that the user chose, and this app is not one of them. The user can add it in the Halo app under Settings, Send after your yes"
@@ -765,7 +770,8 @@ class SkydiveForeground : android.app.Service() {
             val question = Question(toCall, Consent.names(person.name), "The user said yes, and Halo opened the WhatsApp chat with the message in it. " +
                 "Press Send if the picture shows that chat.") { asked ->
                 val opened = contact(command, person)
-                if (opened) {
+                // The rest of a sentence can be a no, so then Halo asks again before it presses Send.
+                if (opened && yesAt == talked) {
                     agreed = command.text.trim()
                     agreedTo = person.name
                     agreedAt = SystemClock.uptimeMillis()

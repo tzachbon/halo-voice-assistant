@@ -770,7 +770,7 @@ class ConversationTest {
     }
 
     /** The words can arrive in the same moment as the tap, before Halo has done anything about it. */
-    @Test fun wordsRightAfterATapTakeAPressBack() {
+    @Test fun liveWordsRightAfterATapTakeAPressBack() {
         page()
         next(tap("Send"))
         user("send it")
@@ -1444,7 +1444,7 @@ class ConversationTest {
     }
 
     /** Says yes to a WhatsApp message to Dana. The chat that opens belongs to [name]. */
-    private fun whatsapp(name: String, button: String = "Send", before: () -> Unit = {}) {
+    private fun whatsapp(name: String, button: String = "Send", yes: () -> Unit = { user("yes") }, before: () -> Unit = {}) {
         page()
         lateinit var title: android.widget.TextView
         driver.runOnMainSync {
@@ -1467,7 +1467,7 @@ class ConversationTest {
             SystemClock.sleep(500)
             answer(tap(button))
         }
-        user("yes")
+        yes()
     }
 
     @Test fun liveAWhatsappYesIsNotAskedTwice() {
@@ -1521,6 +1521,20 @@ class ConversationTest {
     /** The user began to say something, and nobody knows yet what. */
     @Test fun liveTalkingTakesBackAWhatsappYes() {
         whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
+        waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Nobody knows yet whether the rest of the sentence is a no, and it can end before the chat is open. */
+    @Test fun liveATapWhileTalkingIsNoWhatsappYes() {
+        whatsapp("Dana Levi", yes = {
+            shows()
+            turn("turn.created")
+            touch("Send")
+            gone()
+            turn("turn.done", "so anyway")
+        })
         waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
         settled()
         assertTrue("$pressed", pressed.isEmpty())

@@ -11,8 +11,11 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
     fun text(field: String) = if (arguments.isNull(field)) "" else arguments.optString(field).replace(tags, "").trim()
 
     companion object {
-        /** Letters that no phone shows. A page could hide a text for someone else in them. */
-        val tags = Regex("[\\x{E0000}-\\x{E007F}]")
+        /**
+         * Letters that no phone shows. A page could hide a text for someone else in them.
+         * Emoji and some languages need U+FE0F, the joiners and the direction marks, so those stay.
+         */
+        val tags = Regex("[\\x{E0000}-\\x{E01EF}\\x{FE00}-\\x{FE0D}\\x{200B}\\x{2060}-\\x{2064}\\x{FEFF}\\x{180E}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]")
     }
 
     /** Without a message, Halo asks the user what to write. */

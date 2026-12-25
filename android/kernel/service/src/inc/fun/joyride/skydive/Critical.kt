@@ -72,7 +72,7 @@ internal object Critical {
     private val chatty = words("send resend publish tweet שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסמו פרסום לפרסם")
     // Anywhere in a short label, such as "Agree and pay", or at the start of a long one.
     private val verbs = chatty + words("repost retweet pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate approve install " +
-        "הגישו העבירו התקינו רכשו שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך התקנה להתקין התקיני")
+        "הגישו העבירו התקינו רכשו שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר להעביר משיכה למשוך התקנה להתקין התקיני")
     private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
@@ -97,18 +97,22 @@ internal object Critical {
     // "Start your 7-day free trial" and "Proceed to secure payment".
     private val between = words("day days week month secure item items file files photo photos video videos message messages conversation conversations chat chats email emails selected את")
     // With "the": "אישור ההזמנה".
-    private val known = words("ההזמנה ההזמנות התשלום המנוי החשבון התור ההעברה הרכישה הקנייה הכרטיס הכרטיסים הנסיעה הטיסה העסקה התרומה")
+    private val known = words("ההזמנה ההזמנות התשלום המנוי המינוי החשבון התור ההעברה הרכישה הקנייה הכרטיס הכרטיסים הנסיעה הטיסה העסקה התרומה")
     // "Clear chat" deletes it, and "Clear search" doesn't.
     private val talks = words("chat chats conversation conversations message messages history")
     private val doubtful = words("הזמן אשר התקן")
     // One of the first and then one of the second is a button, and so are the phrases. More can follow, such as "Place order with Visa".
-    private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start authorize authorise בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
-    private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
+    private val acting = words("make complete finish finalize finalise place submit request cancel renew schedule start accept end authorize authorise לבצע לבטל לאשר לסיים להשלים לקבוע לסגור לחדש בצע בצעי בצעו ביצוע לביצוע השלם השלימי השלימו השלמת להשלמת סיים סיימי סיימו סיום לסיום אשר אשרי אשרו אישור לאישור בטל בטלי בטלו ביטול לביטול קבע קבעי קבעו קביעת לקביעת זימון לזימון סגור סגרי סגרו סגירת לסגירת חידוש לחידוש")
+    private val things = words("transfer transfers donation donations purchase purchases payment payments order orders booking bookings reservation reservations appointment appointments ride trip trips ticket tickets flight flights subscription subscriptions membership deposit withdrawal refund bid הזמנה הזמנות תשלום תשלומים העברה העברות רכישה רכישות קנייה תור תורים מנוי מנויים מינוי מינויים חשבון כרטיס כרטיסים נסיעה טיסה עסקה תרומה")
     private fun thing(word: String) = word in things || word in known && word.drop(1) in things
     private val phrases = ("check out now|check out with|proceed to payment|continue to payment|go to payment|make call|place call|continue with paypal|continue with google pay|continue with apple pay|bid now|" +
         "start call|share now|apply now|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|empty trash|empty bin|factory reset|" +
         "voice call|video call|audio call|close account|מעבר לקופה|להזמין|להזמנה|שיחה קולית|שיחת וידאו|top up|add funds|sell now|rent now|rent movie|request car|cancel plan|format sd card|" +
-        "format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
+        "cancel account|get for|report and block|format card|format drive|format usb|wipe|clear storage|clear data|cancel anyway|place bet|sell|rent|block|cash out|accept ride|leave group|תרום|תרמי|תרמו|חסום|חסמי|רוקן אשפה|רוקני אשפה|השבה לכולם").split('|')
+
+    // "Rent is due tomorrow" is what someone wrote, and "Block Blast!" is a game.
+    private val titles = "rent is|rent was|rent prices|block blast".split('|')
+    private val cancelling = words("cancel בטל ביטול לבטל")
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
     private val touching = words("tap click press הקש הקישי לחץ לחצי")
@@ -138,6 +142,8 @@ internal object Critical {
         fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
         val named = texts.filterNot(::amount)
+        // "$4.99" alone buys it in many stores.
+        if (texts.size == 1 && price(texts[0])) return true
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ").replace(Regex("[,\\n]"), " ")).any(::begins) ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".
@@ -151,7 +157,7 @@ internal object Critical {
     private val question = Regex("\\?")
     // Where one part of a text ends, as in "This can't be undone. Delete" or "2 items · Pay".
     private val ends = Regex("[?\n]|[,.:!;] | [·•|–—-] ")
-    private val leading = words("i lets yes ok okay sure really permanently כן אוקיי אוקי")
+    private val leading = words("i lets yes ok okay sure really actually permanently כן אוקיי אוקי")
 
     /** Whether [text] begins with something critical, also after a question or such an opening. */
     private fun begins(text: String): Boolean {
@@ -223,9 +229,9 @@ internal object Critical {
             anywhere && !slider && words[0] == "reorder" ||
             words[0] == "reply" && words.take(3).any { it == "all" || it == "everyone" } || words[0] == "clear" && words.any(talks::contains) ||
             // "Check out our menu" is something else.
-            begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
+            begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } && titles.none { begin == it || begin.startsWith("$it ") } ||
             // "Cancel trip", "Make a transfer" and "Cancel premium subscription".
-            words[0] in acting && (if (short) words.drop(1).any(::thing) else begin.split(' ').getOrNull(1) in things) ||
+            words[0] in acting && (if (short || words[0] in cancelling) words.drop(1).any(::thing) else begin.split(' ').getOrNull(1) in things) ||
             // "Cancel" alone closes a question, and "Yes, cancel" answers one.
             words[0] in setOf("cancel", "בטל", "לבטל") && all[0] in setOf("yes", "כן") ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
@@ -273,6 +279,13 @@ internal object Critical {
         val beside = all.filterIndexed { i, _ -> all.getOrNull(i - 1)?.first()?.isDigit() == true || all.getOrNull(i + 1)?.first()?.isDigit() == true }
         return all.any { it.lowercase() in coins || it.lowercase() in sums } || beside.any(::currency) ||
             cents.matches(plain) && !date.matches(plain)
+    }
+
+    /** Whether [text] is a price and nothing else. "TOP 10" is a list. */
+    private fun price(text: String): Boolean {
+        val plain = text.replace(Regex("[\"”״\\p{Cf}]"), "")
+        val all = pieces.findAll(plain).map { it.value }.filter { it[0].isLetter() }.toList()
+        return plain.any(Char::isDigit) && all.all { currency(it) && it !in doubled } && (all.isNotEmpty() || plain.any { Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() })
     }
 
     /** Whether one of the fields in [typed] holds only a number, which can be an amount. */

@@ -18,6 +18,8 @@ class CriticalTest {
             "Make a reservation", "Make an appointment", "Finish booking", "Schedule appointment", "Continue with PayPal", "Renew subscription", "Reorder", "Bid now", "Clear chat", "Clear chat history", "Start a call", "Reply to everyone",
             "השלם את ההזמנה", "השלם את ההזמנה ₪89", "סיים את ההזמנה", "בצע את התשלום", "השלם את התשלום", "בטל את המנוי", "בטל את ההזמנה", "קבע את התור", "סגור את החשבון", "לביצוע התשלום", "להשלמת ההזמנה", "לביטול ההזמנה", "לסגירת החשבון",
             "Cancel premium subscription", "Cancel dinner reservation", "Cancel upcoming trip", "Make one-time payment", "Complete hotel booking", "Renew annual subscription", "בטל את כל ההזמנות", "השלמת רכישת כרטיסים", "Yes, cancel", "כן, בטל", "Cancel anyway",
+            "לבטל את ההזמנה", "לבטל מנוי", "לאשר את התשלום", "לסיים את ההזמנה", "להשלים את ההזמנה", "לסגור את החשבון", "לרכוש עכשיו", "להעביר כסף", "ביטול מינוי", "בטל את המינוי",
+            "Cancel my Netflix premium subscription now", "Cancel all my upcoming hotel bookings", "Accept payment", "End subscription", "Cancel account", "Report and block", "Block Dana Levi from calling and texting you", "Get for $4.99",
             "Rent $3.99", "Place bet", "Sell all", "Cash out", "Accept ride", "Leave group", "Block", "Block user", "תרום עכשיו", "רוקן אשפה",
             "בצע העברה", "ביצוע העברה", "בצע את ההעברה", "לאישור ההעברה", "השלמת הרכישה", "השלם את הרכישה", "לסיום הרכישה", "סיום קנייה", "זימון תור", "ביטול תור", "בטל את התור", "השבה לכולם", "ביטול טיסה", "ביטול הנסיעה",
             "Make a transfer", "Make a donation", "Top up now", "Add funds", "Sell now", "Rent movie", "Request ride", "Request a car", "Clear all data", "Request a refund", "Cancel trip", "Cancel ticket", "Cancel 2 orders", "Cancel flight", "Format SD card", "Wipe data", "Clear storage", "Clear data",
@@ -54,9 +56,9 @@ class CriticalTest {
 
     /** A question can stand in front of what the button does. */
     @Test fun aQuestionDoesNotHideAButton() {
-        for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete", "Photo\nReally delete? This can't be undone"))
+        for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete", "Photo\nReally delete? This can't be undone", "Photo\nActually delete? This can't be undone", "$4.99", "₪89", "89 ש״ח", "USD 5"))
             assertTrue(label, Critical.of(listOf(label)))
-        for (label in listOf("Are you sure? Go back", "Need help? Open settings", "Cancel download", "Blocked numbers", "Rental cars", "Complete profile", "פרטי הרכישה", "ההעברה שלי", "Start", "Start timer", "Make a list", "Cancel", "Finish setup", "Request desktop site", "Schedule", "Clear", "Clear search", "Continue with Google", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?")) assertFalse(label, Critical.of(listOf(label)))
+        for (label in listOf("Are you sure? Go back", "Need help? Open settings", "TOP 10", "5 GB", "89", "23.40", "Total ₪89", "Cancel download", "Blocked numbers", "Rental cars", "Complete profile", "פרטי הרכישה", "ההעברה שלי", "Start", "Start timer", "Make a list", "Cancel", "Finish setup", "Request desktop site", "Schedule", "Clear", "Clear search", "Continue with Google", "Continue to settings", "Agree and continue", "Save and close", "Go to call history", "Tap here to retry", "Review order history", "Did you pay?")) assertFalse(label, Critical.of(listOf(label)))
     }
 
     /** What people write in a chat or a list says nothing about the row it stands in. */
@@ -84,7 +86,7 @@ class CriticalTest {
 
     @Test fun ordinaryButtonsAreHalos() {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "Check out what's new", "Check out these photos", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
+            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Rent is due tomorrow", "Rent prices rise again in the city", "Block Blast!", "לסגור", "לסיים", "Accept", "End", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy, and a page can repeat any word.
         for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ")) {
