@@ -343,7 +343,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             handled = true
             said = ""
             // An early handoff can already be drawing this. A correction still replaces it.
-            if (!answer && held == null && earlyDrawing?.let { Names.words(it) == Names.words(text) } == true) return
+            if (!answer && held == null && earlyDrawing != null && earlyDrawing == PhoneActions.drawingSubject(text)) return
             current?.let(::drop)
             current = held?.first
             // The rest of the question that they just answered.
@@ -373,7 +373,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private fun start(id: String, text: String) {
         current?.let(::drop)
         current = id
-        if (talking) earlyDrawing = text.takeIf { PhoneActions.draws(it) }
+        if (talking) earlyDrawing = PhoneActions.drawingSubject(text)
         work(text.ifEmpty { said }, said)
         said = ""
     }

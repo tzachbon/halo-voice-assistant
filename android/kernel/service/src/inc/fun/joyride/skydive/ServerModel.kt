@@ -255,7 +255,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val app = PhoneActions.appRequest(said, owner.missingApp)
         owner.missingApp = null
         val unfinished = paused
-        paused = ""
+        if (app == null) paused = ""
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
@@ -280,6 +280,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val agreed = question?.takeIf { !it.refused(said) && it.agreed(said) }
         if (agreed != null) arm(agreed)
         owner.rested()
+        // A second switch can cancel the local turn before it even starts.
+        if (app != null) {
+            if (halted) meanwhile += "\n- Halo already cancelled what it was about to do."
+            else if (line.isNotEmpty()) meanwhile += "\n- Halo told the user: $line"
+        }
         turn {
             if (dropped) {
                 first?.cancel()
@@ -303,9 +308,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.leave(keep = Consent.parts(said))
             } else if (app != null) {
                 first?.cancel()
-                paused = unfinished
-                if (halted) meanwhile += "\n- Halo already cancelled what it was about to do."
-                else if (line.isNotEmpty()) meanwhile += "\n- Halo told the user: $line"
                 moves++
                 run(PhoneCommand("open", app, ""))
             } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else

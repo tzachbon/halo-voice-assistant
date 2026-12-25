@@ -637,6 +637,24 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 I'm late", "open Google Maps"), acts.toList())
     }
 
+    @Test fun liveSwitchingAgainBeforeMapsStartsKeepsTheResult() {
+        liveTextDana()
+        user("yes")
+        hears("Sent.")
+        next("reply" to """{"text":"A horse."}""")
+        // Deliver both transcripts before the main thread can launch the Maps turn.
+        driver.runOnMainSync {
+            for (words in listOf("Return to Google Maps", "Draw a horse")) {
+                turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+                turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            }
+        }
+        hears("A horse.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals(2, asked.size)
+        assertEquals(asked.last(), 2, asked.last().split("Halo told the user: Sent.").size)
+    }
+
     @Test fun liveMapsDrawingReturnAndLocalSearch() {
         user("Enter Google Maps")
         hears("Opening Maps")

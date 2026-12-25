@@ -110,7 +110,7 @@ class LiveTurnsTest {
     @Test fun anEarlyDrawingRunsOnceUnlessTheUserChangesIt() {
         val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
             sent::add, { _, _ -> }, {}, { null }, {}) {}
-        for (words in listOf("Draw a horse.", "", "Draw a cat")) {
+        for (words in listOf("Draw a horse.", "Okay, draw a horse.", "Could you please draw a horse?", "", "Draw a cat")) {
             work.clear()
             live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
             live.event(JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"draw a horse"}]}}"""))

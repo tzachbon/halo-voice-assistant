@@ -41,8 +41,9 @@ internal open class PhoneActions(private val context: Context) {
         private const val BEFORE = "(?:(?:ok|okay|please|now|instead|actually|can you|could you|would you|בבקשה|עכשיו|תוכל|תוכלי|אתה יכול|את יכולה) )*"
         private val enter = Regex("$BEFORE(?:(?:open|launch|enter|go to|go back to|return to|take me back to|switch to|back to) |(?:ת?פתחי?|לפתוח|[תל]?חזור|ת?חזרי|[תל]?עבור|ת?עברי|(?:[תה]י?)?כנסי?|להיכנס) (?:את |ל|אל )?)(.+?)(?: please| בבקשה)?")
         private val retry = Regex("$BEFORE(?:search for it|search for the app|find it|look for it|try again|(?:לחפש|ת?חפשי?) (?:אותה|אותו|את זה)|(?:ת?נס[הי]|לנסות) שוב)(?: on my phone| on the phone| בטלפון)?(?: please| בבקשה)?")
-        private val drawing = Regex("^$BEFORE(?:draw|ת?ציירי?|לצייר) ")
-        fun draws(speech: String) = drawing.containsMatchIn(Names.words(speech).joinToString(" "))
+        private val drawing = Regex("$BEFORE(?:draw|ת?ציירי?|לצייר) (.+)")
+        fun drawingSubject(speech: String) = drawing.matchEntire(Names.words(speech).joinToString(" "))?.groupValues?.get(1)
+        fun draws(speech: String) = drawingSubject(speech) != null
 
         /** Only a whole request. "Search for it online" and directions in Maps still go to the model. */
         fun appRequest(speech: String, missing: String?): String? {
