@@ -104,7 +104,7 @@ internal object Critical {
     private val fillers = words("here to כאן כדי")
     private val ways = words("to the right left up down כדי ימינה שמאלה למעלה למטה")
     /** A slider that does something critical. Halo never moves one, because the slide itself is the user's yes. */
-    fun slides(label: String) = Names.words(label).let { it.firstOrNull() in sliding && (of(label) || it.any { word -> word in setOf("accept", "approve", "לאישור", "לאשר") }) }
+    fun slides(label: String) = Names.words(label).let { it.firstOrNull() in sliding && (of(listOf(label)) || it.any { word -> word in setOf("accept", "approve", "לאישור", "לאשר") }) }
 
     /**
      * Whether the name of a button gives away that it does something critical.
@@ -142,7 +142,7 @@ internal object Critical {
         if (any("?") || of(text, anywhere = false)) return true
         val all = Names.words(text.replace("&", " and ")).let { if (it.firstOrNull() == "i" && it.getOrNull(1) in opening) it.drop(1) else it }
         // "Yes, order now" or "Permanently delete", and not "Yes, call me".
-        val rest = all.dropWhile(leading::contains)
+        val rest = if (all.firstOrNull() in sliding) all.drop(1).dropWhile(ways::contains) else all.dropWhile(leading::contains)
         if (rest.size < all.size) return rest.isNotEmpty() && rest.getOrNull(1) != "me" && begins(rest.joinToString(" "))
         // "I agree, pay now".
         if (any(", ", "\n")) return true
@@ -177,9 +177,12 @@ internal object Critical {
     /** "ושלם" is "and pay". */
     private fun and(word: String) = word.removePrefix("ו").takeIf { it != word && (it in verbs || it in loose) } ?: word
 
-    private fun of(label: String, anywhere: Boolean): Boolean {
+    // "Agree & pay" is "agree and pay", and "Complete & order" is close to "complete order".
+    private fun of(label: String, anywhere: Boolean) = judge(label.replace("&", " and "), anywhere) || '&' in label && judge(label.replace("&", " "), anywhere)
+
+    private fun judge(label: String, anywhere: Boolean): Boolean {
         // An amount says nothing about what the button does.
-        val all = Names.words(label.replace("&", " and ")).filter { it.any(Char::isLetter) }.map(::and)
+        val all = Names.words(label).filter { it.any(Char::isLetter) }.map(::and)
         // "Slide to pay" pays.
         val slider = all.firstOrNull() in sliding
         // "Yes, delete" deletes, and in a row of a list "Yes, call me" is what someone wrote.

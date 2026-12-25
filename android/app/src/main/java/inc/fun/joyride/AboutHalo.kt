@@ -30,7 +30,7 @@ internal object AboutHalo {
             "Contacts ${allowed(Manifest.permission.READ_CONTACTS)}, calls ${allowed(Manifest.permission.CALL_PHONE)}, texts ${allowed(Manifest.permission.SEND_SMS)}, " +
                 "calendar ${allowed(Manifest.permission.READ_CALENDAR)}",
             "Default assistant: ${if (context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true) "yes" else "no"}",
-            "Apps where Halo may press Send after a yes: ${look.sendApps.count { runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess }}",
+            "Apps where Halo may press Send after a yes: ${look.sendApps.count(look::sends)}",
             "Pointer ${look.pointer.label}, glow ${look.glow.label}, speaking speed ${look.speed.label}, close button ${look.closeButton.label}")
     }
 }

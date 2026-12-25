@@ -709,6 +709,8 @@ class MainActivity : ComponentActivity() {
         loginScope.launch {
             val apps = launchers().mapNotNull { id -> runCatching { id to packageManager.getApplicationLabel(packageManager.getApplicationInfo(id, 0)).toString() }.getOrNull() }
                 .sortedWith(compareBy({ it.first !in chosen }, { it.second.lowercase() }))
+                // Two apps can have the same name.
+                .let { all -> all.map { (id, name) -> id to if (all.count { it.second == name } > 1) "$name ($id)" else name } }
             withContext(Dispatchers.Main) { readingApps = false; if (!isDestroyed && page == Page.SETTINGS && !live && dialog?.isShowing != true) chooseSendApps(chosen, apps) }
         }
     }

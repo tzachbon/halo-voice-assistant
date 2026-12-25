@@ -60,6 +60,9 @@ internal class Look(private val context: Context) {
         get() = store.getStringSet("send_apps", null)?.toSet() ?: MESSENGERS
         set(value) = store.edit().putStringSet("send_apps", value).apply()
 
+    /** Whether Halo may do that in [app]. One without an icon on the home screen is not in the list, so the user could not turn it off. */
+    fun sends(app: String?) = app != null && app in sendApps && context.packageManager.getLaunchIntentForPackage(app) != null
+
     /** Stays on ChatGPT until the user's server has an address and a model. */
     var brain: Provider
         get() = if (server.enabled) Provider.SELF else Provider.CHATGPT

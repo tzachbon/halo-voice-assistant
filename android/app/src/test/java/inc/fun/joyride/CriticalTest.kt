@@ -65,7 +65,7 @@ class CriticalTest {
             listOf("Your order", "Agree and pay ₪1,234.50"), listOf("Visa 1234", "Save and pay ₪1,234.50"), listOf("Visa 1234", "Agree and pay ₪89.90 / month"), listOf("Your order", "Agree and pay with Google Pay"), listOf("Visa 1234", "Save and pay 89 Kč"),
             listOf("Dana Levi", "Tap to call"), listOf("Your cart", "Tap to order"),
             // A chat can look the same. Then the user opens it.
-            listOf("Dana, please buy milk, 09:14"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Adobe", "Sign and send"), listOf("Order Received"), listOf("Your parcel", "Order Received"), listOf("Order Received", "₪89"),
+            listOf("Dana, please buy milk, 09:14"), listOf("Your order", "& delete"), listOf("Your order", "Complete & order"), listOf("Visa 1234", "2 & checkout"), listOf("Slide to continue to pay with your saved card"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Adobe", "Sign and send"), listOf("Order Received"), listOf("Your parcel", "Order Received"), listOf("Order Received", "₪89"),
             listOf("Your files", "Permanently delete"), listOf("Your files", "OK, delete"), listOf("Your order", "OK, pay"), listOf("Your order", "I agree, pay now"), listOf("Your trip", "Request to book"), listOf("Your order", "Yes, place your order"), listOf("Your order", "Yes, order now"), listOf("Your order", "כן, הזמן עכשיו"), listOf("Your order", "Agree and order by card"), listOf("Your order", "Yes, go to checkout with Google Pay"), listOf("Visa 1234", "Are you sure? Delete"), listOf("Visa 1234", "Continue to subscribe"), listOf("Your order", "Agree & place order"), listOf("Your order", "I agree to the terms and place your order"), listOf("Mom", "Go and pay now", "09:14"), listOf("Mom", "Go and pay rent", "09:14"), listOf("Dad", "dinner and pay later", "09:14"),
             listOf("Haircut with Dana Levi, Tap to book, 14:30"), listOf("2 items in your cart, Go to checkout, ₪89"), listOf("Premium plan for one year, Subscribe"), listOf("Your cart from Wolt, Tap to pay"), listOf("Premium plan for one year\nSubscribe"),
             listOf("Visa 1234", "Save and pay ₪89 with Google Pay"), listOf("Visa 1234", "Save and pay by card"), listOf("ההזמנה שלך", "שמור ושלם באשראי"), listOf("Your order", "I agree to the terms and pay"), listOf("Your order", "Review and book"),
@@ -142,7 +142,7 @@ class CriticalTest {
 
     @Test fun aSliderThatPaysIsTheUsers() {
         for (label in listOf("Slide to pay", "Swipe to confirm order", "Swipe right to pay \u20aa89", "Slide to confirm", "Swipe up to confirm", "Swipe up to submit", "Slide down to pay", "Slide to accept", "\u05d4\u05d7\u05dc\u05e7 \u05dc\u05ea\u05e9\u05dc\u05d5\u05dd",
-            "Slide to pay \u20aa89 to Wolt Enterprises Israel Ltd", "Slide to send money to Dana Levi now", "Slide to remove account")) assertTrue(label, Critical.slides(label))
+            "Slide to pay \u20aa89 to Wolt Enterprises Israel Ltd", "Slide to send money to Dana Levi now", "Slide to remove account", "Slide to continue to pay with your saved card", "Slide to agree and pay with your saved card", "Swipe up to continue to order")) assertTrue(label, Critical.slides(label))
         for (label in listOf("Slide to unlock", "Swipe for more", "Swipe up for more", "Pay", "Drag to reorder", "")) assertFalse(label, Critical.slides(label))
     }
 
