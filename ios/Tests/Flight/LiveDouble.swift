@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 #if !targetEnvironment(simulator)
 #error("Never build the isolated Flight doubles on a device")
 #endif
@@ -101,7 +102,7 @@ enum RouterProbe {
         }
         UserDefaults.standard.set(completed, forKey:"flight.completedSetup")
         switch state {
-        case "guest", "paired", "ready": break
+        case "welcome", "guest", "paired", "ready": break
         case "warming":
             phase = .waking
             status = "Starting the local connection…"

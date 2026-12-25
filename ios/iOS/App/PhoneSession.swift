@@ -67,7 +67,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             for await _ in opening.stream { break }
         }
         try Task.checkCancellation()
-        guard channel.readyState == .open else {throw GlideError("Skydive couldn’t connect. Check your connection and try again.")}
+        guard channel.readyState == .open else {throw GlideError("Halo couldn’t connect. Check your connection and try again.")}
     }
 
     func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
@@ -209,7 +209,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         dc.channelId = 0
         dc.isOrdered = true
         guard let data = pc.dataChannel(forLabel: "", configuration: dc)
-        else { throw GlideError("Unable to create the Skydive command channel.") }
+        else { throw GlideError("Unable to create the command channel.") }
         let listener = LiveEvents()
         events = listener
         channel = data
@@ -348,7 +348,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             guard active else {return}
             try await handle(item)
         }
-        if active {throw parting() ?? FlightFault.service("Skydive disconnected. Start a new session.")}
+        if active {throw parting() ?? FlightFault.service("Halo was disconnected. Start a new session.")}
     }
 
     /// A tap often changes nothing the capture notices. Send one current frame

@@ -13,7 +13,7 @@ import SwiftUI
         else {
             LiveView(model: live, setup: check)
                 .overlay(alignment: .bottomTrailing) {
-                    Button("Reading test") { reading = true }.font(.caption2).padding(8).disabled(!check.paired)
+                    if check.paired { Button("Reading test") { reading = true }.font(.caption2).padding(8) }
                 }
                 .sheet(isPresented: $reading) { ReadingPage(live: live) }
         }
@@ -88,7 +88,7 @@ struct FlightView: View {
                         Text(
                             model.info.isEmpty
                                 ? (model.paired
-                                    ? "Keep your hands off the blue target. Halo will tap it for you."
+                                    ? "Keep your hands off the target. Halo will tap it for you."
                                     : "Pair this iPhone to try one tap here.") : model.info
                         )
                         .font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(2)
@@ -101,20 +101,20 @@ struct FlightView: View {
                 // All animation is below the target. Its bounds must be identical
                 // between issuing the tap and receiving the UIKit event.
                 ZStack {
-                    Circle().fill(.white.opacity(0.69))
-                        .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                    Circle().fill(FlightPalette.card)
+                        .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1.5))
                     Circle().fill(
                         LinearGradient(
                             colors: model.hit
-                                ? [Color(red: 0.0, green: 0.75, blue: 0.67), FlightPalette.sea]
-                                : [Color(red: 0.12, green: 0.67, blue: 1), FlightPalette.action],
+                                ? [Color(red: 0.22, green: 0.83, blue: 1), FlightPalette.sea]
+                                : [Color(red: 0.38, green: 0.78, blue: 1), FlightPalette.action],
                             startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
                     .shadow(color: FlightPalette.action.opacity(0.24), radius: 14, y: 7)
                     .padding(model.armed ? 9 : 16)
                     Image(systemName: model.hit ? "checkmark" : "hand.tap")
                         .font(.system(size: diameter * 0.31, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.black)
                 }
                 .animation(reduced ? nil : .smooth(duration: 0.24), value: model.hit)
                 .allowsHitTesting(false).accessibilityHidden(true).frame(width: diameter, height: diameter)

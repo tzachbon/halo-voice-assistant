@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import SwiftUI
 
 /// Who runs the phone, and the choices that change how. Everything applies from
@@ -11,7 +12,7 @@ struct YourAIPage: View {
     var body: some View {
         FlightPage(title: "Your AI", id: "ai.done", close: close) {
             VStack(spacing: 10) {
-                Choice(title: "Skydive", note: "On your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
+                Choice(title: "ChatGPT", note: "Uses your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
                 Choice(title: "Your own mix", note: "On OpenRouter. Experimental", chosen: brain == .mix, id: "ai.mix") { use(.mix) }
             }
             if brain == .mix { MixSections(setup: $setup) } else {
@@ -222,7 +223,7 @@ private struct HandsPage: View {
     }
 }
 
-/// A second level inside the sheet, with the same sky and cards.
+/// A second level inside the sheet, with the same background and cards.
 struct ChoicePage<Content: View>: View {
     let title: LocalizedStringKey
     @ViewBuilder let content: Content
@@ -232,7 +233,7 @@ struct ChoicePage<Content: View>: View {
                 .frame(maxWidth: 560).frame(maxWidth: .infinity)
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)
         }
-        .background { FlightSky(calm: true) }
+        .background { FlightSky() }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
 }

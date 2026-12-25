@@ -56,16 +56,16 @@ targets:
         CFBundleDisplayName: Halo
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
-        UIUserInterfaceStyle: Light
+        UIUserInterfaceStyle: Dark
         UILaunchScreen:
           UIColorName: LaunchInk
           UIImageName: LaunchMark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Skydive.
+        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Halo.
         NSCameraUsageDescription: "The WebRTC library supports camera video. Halo shares only your screen and microphone during a session and does not request camera access."
-        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Skydive session.
+        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Halo session.
         UIBackgroundModes: [audio, screen-capture]
         NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]

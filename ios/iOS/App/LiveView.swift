@@ -16,9 +16,10 @@ struct LiveView: View {
     @State private var afterSheet: SettingsStep?
     @State private var showTest = false
     @AppStorage("flight.completedSetup") private var completedSetup = false
+    @AppStorage("halo.welcomed") private var welcomed = false
     @State private var pendingCheck = false
     @State private var draft = ""
-    /// Whole spins of the cloud, one for each tap.
+    /// Whole spins of the ring, one for each tap.
     @State private var turns = 0.0
     @FocusState private var writing: Bool
     @State private var micDenied = AVAudioApplication.shared.recordPermission == .denied
@@ -42,6 +43,8 @@ struct LiveView: View {
         guard model.phase == .idle || model.checking else { return false }
         return !completedSetup || !setup.paired || !model.signedIn || model.needsPairing || setup.repairSuggested
     }
+    /// The first pages, once and only before pairing.
+    private var welcoming: Bool { !welcomed && guided && idle && !setup.paired && setup.fault == nil && model.fault == nil }
     private var live: Bool { model.phase == .live }
     private var interrupted: Bool { idle && model.fault != nil }
     private var level: Double {
@@ -76,8 +79,10 @@ struct LiveView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header.padding(.horizontal, 18).padding(.top, 6)
-                if guided {
+                if !welcoming { header.padding(.horizontal, 18).padding(.top, 6) }
+                if welcoming {
+                    HaloWelcome { withAnimation(reduced ? nil : .smooth(duration: 0.32)) { welcomed = true } }
+                } else if guided {
                     FlightGuide(
                         model: model, device: setup,
                         finish: {
@@ -120,7 +125,7 @@ struct LiveView: View {
                     .toolbar(.visible, for: .navigationBar)
             }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(.dark)
         .tint(FlightPalette.action)
         .sheet(item: $sheet, onDismiss: finishSheet) { panel in
             Group {
@@ -145,7 +150,7 @@ struct LiveView: View {
                     }, close: { sheet = nil })
                 }
             }
-            .preferredColorScheme(.light)
+            .preferredColorScheme(.dark)
         }
         .onChange(of: setup.paired) { _, paired in
             model.pairingChanged()
@@ -203,7 +208,7 @@ struct LiveView: View {
             tool(.settings, "gearshape")
             Spacer(minLength: 4)
             HStack(spacing: 5) {
-                FlightPointer().fill(FlightPalette.ink).frame(width: 20, height: 20).accessibilityHidden(true)
+                HaloMark().frame(width: 30, height: 30).accessibilityHidden(true)
                 Text("Halo").font(.title3.weight(.bold)).tracking(-0.65)
                     .lineLimit(1).minimumScaleFactor(0.72).accessibilityAddTraits(.isHeader)
             }.padding(.trailing, 5)
@@ -237,8 +242,11 @@ struct LiveView: View {
         .accessibilityLabel(panel.rawValue)
         .accessibilityIdentifier(panel == .settings ? "flight.settings" : "flight.help")
     }
-    private var orb: some View {
-        let size: CGFloat = typeSize.isAccessibilitySize ? 108 : answer != nil || interrupted ? 136 : live && (said != nil || model.ask != nil) ? 116 : 187
+    @ViewBuilder private var orb: some View {
+        if model.phase == .sharing { HaloScene(kind: .share, paused: paused).frame(height: typeSize.isAccessibilitySize ? 130 : 200) } else { ring }
+    }
+    private var ring: some View {
+        let size: CGFloat = typeSize.isAccessibilitySize ? 120 : answer != nil || interrupted ? 160 : live && (said != nil || model.ask != nil) ? 140 : 236
         return FlightCloud(
             symbol: interrupted ? "exclamationmark" : nil,
             level: level, live: live, moving: !idle, paused: paused
@@ -251,7 +259,6 @@ struct LiveView: View {
             withAnimation(reduced ? nil : .spring(duration: 0.7, bounce: 0.32)) { turns += 1 }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: turns)
-        .modifier(FlightBob(on: idle && !interrupted && !paused))
         .padding(.bottom, 10)
     }
     /// Put away the last answer, error or check and return to "Ready when you are".
@@ -288,10 +295,10 @@ struct LiveView: View {
         case .idle:
             if !setup.paired {
                 return setup.info.isEmpty
-                    ? "Join trusted Wi-Fi. Pair this iPhone to let Skydive tap, swipe and type." : setup.info
+                    ? "Join trusted Wi-Fi. Pair this iPhone to let Halo tap, swipe and type." : setup.info
             }
             if shouldCheck { return "Check that iOS can open apps and handle taps before you sign in." }
-            if !model.signedIn { return "This iPhone is ready. Connect your account to use Skydive." }
+            if !model.signedIn { return "This iPhone is ready. Connect your account to use Halo." }
             if micDenied { return "Allow microphone access for Halo in Settings." }
             if model.checked { return "Your iPhone is ready. The local VPN is off." }
             return "Say what you need when the Home Screen appears."
@@ -348,7 +355,7 @@ struct LiveView: View {
                         Circle().fill(FlightPalette.sea).frame(width: 7, height: 7)
                         Text(elapsed).font(.subheadline.weight(.semibold).monospacedDigit())
                     }.padding(.vertical, 7).padding(.horizontal, 12)
-                        .foregroundStyle(FlightPalette.sea).background(.white.opacity(0.85), in: Capsule())
+                        .foregroundStyle(FlightPalette.sea).background(FlightPalette.card, in: Capsule())
                 }
             }
         }
@@ -379,7 +386,7 @@ struct LiveView: View {
                 .padding(.leading, 18).padding(.vertical, 12)
                 .accessibilityIdentifier("flight.reply")
             Button(action: send) {
-                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
                     .frame(width: 38, height: 38).background(FlightPalette.action, in: Circle())
                     .frame(width: 46, height: 46).contentShape(Circle())
             }
@@ -387,7 +394,7 @@ struct LiveView: View {
             .opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 1)
             .accessibilityLabel("Send").accessibilityIdentifier("flight.send").padding(.trailing, 4)
         }
-        .background(.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(FlightPalette.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(FlightPalette.ink.opacity(0.1), lineWidth: 1))
     }
 
@@ -419,7 +426,7 @@ struct LiveView: View {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
             Button(action: model.start) {
-                Label(interrupted ? "Try again" : model.brain.routed ? "Start talking" : "Start Skydive", systemImage: interrupted ? "arrow.clockwise" : "mic.fill")
+                Label(interrupted ? "Try again" : "Start talking", systemImage: interrupted ? "arrow.clockwise" : "mic.fill")
             }
             .buttonStyle(FlightButton(large: true)).accessibilityIdentifier("flight.start")
         }
@@ -431,7 +438,7 @@ struct LiveView: View {
         Button(action: perform) {
             HStack(spacing: 10) {
                 Image(systemName: icon).foregroundStyle(
-                    live ? Color(red: 1, green: 0.49, blue: 0.55) : secondary ? FlightPalette.ink : .white
+                    live ? .red : secondary ? FlightPalette.ink : .black
                 )
                 .accessibilityHidden(true)
                 Text(name)

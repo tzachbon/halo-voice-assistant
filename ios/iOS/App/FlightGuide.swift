@@ -26,6 +26,12 @@ struct FlightGuide: View {
     private var verified: Bool { !repair && model.readyForLogin && !busy && !error }
     private var complete: Bool { verified && model.signedIn }
     private var step: Int { !device.paired || device.pairing || repair ? 1 : (verified ? 3 : 2) }
+    /// What the user has to tap next, as a moving picture. The ring where nothing is.
+    private var picture: HaloScene.Kind? {
+        if error || offer || model.signingIn || model.supportStep.busy { return nil }
+        if step == 1 { return .pair }
+        return step == 2 && model.phase != .stopping ? .vpn : nil
+    }
     private var title: String {
         if device.pairing || device.busy { return device.title }
         if let fault { return fault.title }
@@ -34,7 +40,7 @@ struct FlightGuide: View {
         if let t = model.supportStep.title { return t }
         if model.phase == .stopping { return model.status.isEmpty ? "Finishing up" : "Checking controls" }
         if model.phase != .idle { return "Checking controls" }
-        if !device.paired { return device.title.isEmpty ? "Your iPhone, by voice" : device.title }
+        if !device.paired { return device.title.isEmpty ? "Pair this iPhone" : device.title }
         if verified { return "Controls verified" }
         return "Check this iPhone"
     }
@@ -46,20 +52,20 @@ struct FlightGuide: View {
                 "iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your ChatGPT sign-in stays in place."
         }
         if model.signingIn { return "Return here after approving in Safari." }
-        if offer { return "One small download lets Skydive tap, type and switch apps." }
+        if offer { return "One small download lets Halo tap, type and switch apps." }
         if busy { return model.status.isEmpty ? "Keep Halo open." : model.status }
         if !device.paired {
             return device.info.isEmpty
-                ? "Ask Skydive to open apps, tap and type. Pair this iPhone on Wi-Fi to get started."
+                ? "Stay on Wi-Fi and tap the button. Then choose Halo in Settings → Privacy & Security → Developer Mode."
                 : device.info
         }
         if complete {
-            return "Try a tap here, or finish setup and start talking to Skydive."
+            return "Try a tap here, or finish setup and start talking to Halo."
         }
         if verified {
-            return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Skydive."
+            return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Halo."
         }
-        return "You’re paired. Let’s make sure Skydive can control your iPhone."
+        return "You’re paired. If iOS asks to add a VPN, tap Allow. It only connects this iPhone to itself."
     }
     private var note: String {
         if busy { return "" }
@@ -72,7 +78,7 @@ struct FlightGuide: View {
             return "Independent app. Sign-in may say Codex."
         }
         if complete { return "You’ll approve the mic and screen before each call." }
-        return "Uses a local VPN, which may disconnect yours. " + files
+        return "It may disconnect another VPN. " + files
     }
     var body: some View {
         GeometryReader { bounds in
@@ -80,12 +86,17 @@ struct FlightGuide: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        FlightCloud(
-                            symbol: error ? "exclamationmark" : verified ? "checkmark" : nil,
-                            moving: busy, paused: showingDetails || scene != .active
-                        )
-                        .frame(height: error ? (tight ? 72 : 104) : tight ? 116 : (device.pairing ? 148 : min(190, bounds.size.height * 0.29)))
-                        .padding(.bottom, error ? 16 : tight ? 22 : 38)
+                        if let kind = picture {
+                            HaloScene(kind: kind, paused: showingDetails).id(kind)
+                                .frame(height: tight ? 150 : 200).padding(.horizontal, 22).padding(.bottom, tight ? 18 : 28)
+                        } else {
+                            FlightCloud(
+                                symbol: error ? "exclamationmark" : verified ? "checkmark" : nil,
+                                moving: busy, paused: showingDetails
+                            )
+                            .frame(height: error ? (tight ? 88 : 124) : tight ? 140 : min(230, bounds.size.height * 0.32))
+                            .padding(.bottom, error ? 12 : tight ? 14 : 22)
+                        }
                         if !model.supportStep.busy {
                             SetupSteps(step: step, finished: complete)
                         }
@@ -165,7 +176,7 @@ struct FlightGuide: View {
             FlightPage(title: "Setup details", id: "flight.details.done", close: { showingDetails = false }) {
                 FlightSection {
                     info("What it is", "iphone", .sky,
-                        "Apple’s Developer Disk Image adds the controls Skydive needs. Use it only if you’re authorized to use Apple’s developer tools.")
+                        "Apple’s Developer Disk Image adds the controls Halo needs. Use it only if you’re authorized to use Apple’s developer tools.")
                     info("Where it comes from", "arrow.down", .mint,
                         "Halo downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
                     info("What Apple receives", "lock.shield.fill", .lilac,
@@ -278,8 +289,8 @@ private struct SetupSteps: View {
                 HStack(spacing: 6) {
                     ZStack {
                         Circle().fill(now ? FlightPalette.ink : done ? FlightPalette.sea : FlightPalette.ink.opacity(0.09))
-                        if done { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white) }
-                        else { Text("\(index + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(now ? .white : FlightPalette.detail) }
+                        if done { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(.black) }
+                        else { Text("\(index + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(now ? .black : FlightPalette.detail) }
                     }
                     .frame(width: 22, height: 22)
                     if !type.isAccessibilitySize {

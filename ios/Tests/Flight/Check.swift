@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import XCTest
 
 @MainActor final class UI: XCTestCase {
@@ -8,7 +9,7 @@ import XCTest
         app.launch()
         // Active states intentionally hide Settings. Wait for the relevant
         // view rather than requiring a hidden control in their AX tree.
-        if !args.contains("--test-preview") {
+        if !args.isEmpty, !args.contains("--test-preview") {
             XCTAssertTrue(app.buttons["flight.settings"].firstMatch.waitForExistence(timeout: 12))
         }
         return app
@@ -101,7 +102,14 @@ import XCTest
     func testGuestPairingAndAccountEntry() {
         let app = open()
         defer { app.terminate() }
-        visible(app,"Your iPhone, by voice")
+        // The simulator is new, so the first pages come first.
+        for page in ["welcome","welcome-work","welcome-share"] {
+            button(app,"welcome.next")
+            sleep(page == "welcome-work" ? 6 : 2)
+            capture(app,page)
+            button(app,"welcome.next").tap()
+        }
+        visible(app,"Pair this iPhone")
         XCTAssertFalse(app.buttons["flight.start"].exists)
         button(app,"flight.pair")
         capture(app,"guest")
@@ -112,7 +120,7 @@ import XCTest
         button(app,"flight.pair").tap()
         visible(app,"Controls verified")
         button(app,"flight.connect")
-        visible(app,"Connect ChatGPT to use Skydive.")
+        visible(app,"Connect ChatGPT to use Halo.")
         visible(app,"Independent app. Sign-in may say Codex.")
         XCTAssertFalse(app.buttons["test.closeLogin"].exists)
         capture(app,"connect")

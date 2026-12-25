@@ -96,6 +96,16 @@ jobs:
           grep -aq "$page" ../debug/Build/Products/Debug-iphoneos/MobileDive.app/MobileDive
           grep -aq 'flight-live.json' ../release/Build/Products/Release-iphoneos/MobileDive.app/MobileDive
           if grep -aq "$page" ../release/Build/Products/Release-iphoneos/MobileDive.app/MobileDive; then echo 'The reading test is in the release' >&2; exit 1; fi
+      # Goes through setup and the main pages in a simulator, with stand-ins for every service.
+      - run: make ui
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-screens
+          path: |
+            ios/build/TestFlight/ui.*/screenshots
+            ios/build/TestFlight/ui.*/*.log
+            ios/build/TestFlight/ui.*/fail.png
       - name: Native tests
         run: |
           (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo fetch --locked)

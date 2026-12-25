@@ -19,9 +19,9 @@ struct HelpPage: View {
     var body: some View {
         FlightPage(title: "How it works", close: close) {
             FlightSection(title: "A call in three steps") {
-                HelpStep(number: 1, title: "Start", words: "Tap Start Skydive, turn on the microphone and share your entire screen.")
-                HelpStep(number: 2, title: "Talk", words: "When the Home Screen appears, say what you want. Skydive opens apps, taps and types while you watch.")
-                HelpStep(number: 3, title: "Answer or stop", words: "If Skydive asks you something, speak, reply to its notification or come back here. To end the call, tap the sharing indicator at the top of the screen or Stop Skydive. It also ends after 2 minutes without a request.")
+                HelpStep(number: 1, title: "Start", words: "Tap Start talking, turn on the microphone and share your entire screen.")
+                HelpStep(number: 2, title: "Talk", words: "When the Home Screen appears, say what you want. Halo opens apps, taps and types while you watch.")
+                HelpStep(number: 3, title: "Answer or stop", words: "If Halo asks you something, speak, reply to its notification or come back here. To end the call, tap the sharing indicator at the top of the screen or Stop Halo. It also ends after 2 minutes without a request.")
             }
             FlightSection(title: "Try saying") {
                 ForEach(Suggestion.all) { idea in
@@ -32,7 +32,7 @@ struct HelpPage: View {
                 HelpTopic(title: "Action button", icon: "button.programmable", hue: .mint, words: "\(ActionButton.steps)")
                 HelpTopic(title: "Control Center", icon: "switch.2", hue: .sky, words: "\(ControlButton.steps)")
                 HelpTopic(title: "What OpenAI receives", icon: "eye.fill", hue: .lilac,
-                    words: "Your entire screen and your voice during a call, including app switches and notifications. Skydive can also control this iPhone until the call ends. Keep sensitive information offscreen.")
+                    words: "Your entire screen and your voice during a call, including app switches and notifications. Halo can also control this iPhone until the call ends. Keep sensitive information offscreen.")
                 HelpTopic(title: "Pairing", icon: "link", hue: .sky,
                     words: "On trusted Wi-Fi, tap Pair this iPhone and allow Local Network. In Settings → Privacy & Security → Developer Mode, select Halo. If Developer Mode isn’t listed, wait 10 seconds while Halo is pairing and reopen Settings. If you need to turn it on, restart, confirm after unlocking and pair again.")
                 HelpTopic(title: "The one-time download", icon: "arrow.down", hue: .mint,
@@ -62,7 +62,7 @@ private struct HelpStep: View {
     let words: LocalizedStringKey
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Text("\(number)").font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(.white)
+            Text("\(number)").font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(.black)
                 .frame(width: 34, height: 34).background(FlightPalette.ink, in: Circle()).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.body.weight(.semibold))
