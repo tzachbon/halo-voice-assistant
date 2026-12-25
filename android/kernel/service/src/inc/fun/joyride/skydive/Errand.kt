@@ -9,8 +9,8 @@ internal class Errand {
         // What a user can want in the middle of something else.
         private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting")
 
-        /** On one line, so a text from a page can never look like the next line of a request, such as "Then the user said: ...". */
-        fun line(text: String) = text.replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").replace('"', '\'').trim()
+        /** On one line, without letters that nobody sees, so a text from a page can never look like the next line of a request, such as "Then the user said: ...". */
+        fun line(text: String) = text.replace(ToolCall.tags, "").replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").replace('"', '\'').trim()
     }
 
     /** The user's own request with everything they added to it. */

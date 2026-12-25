@@ -213,16 +213,25 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The user said yes to [question] by touch. */
     fun approved(question: Question) {
         mark("approved by touch")
-        tapped()
+        // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
+        if (!question.presses || !spoke) tapped()
+        arm(question)
         turn { go(question) }
     }
 
+    /** From the yes on, "no, wait" can take it back. The turn starts a moment later, and those words can come before it. */
+    private fun arm(question: Question) { owner.agreeing = question.takeIf { it.presses } }
+
     private suspend fun go(question: Question) {
-        if (question.presses) owner.agreeing = question
+        // Taken back before it began.
+        if (question.presses && owner.agreeing !== question) return
+        // Whether the time ran out before the touch. After it, Halo says itself what came of it.
+        var late = false
         val shows = try {
             withTimeoutOrNull(if (question.presses) PRESS_MS else ACTION_MS) { suspendCancellableCoroutine { done -> question.act { if (done.isActive) done.resume(it) } } }
+                .also { late = it == null && owner.agreeing === question }
         } finally { if (owner.agreeing === question) owner.agreeing = null }
-        if (shows == null && question.presses) owner.tell(Phrases.notPressed)
+        if (late) owner.tell(Phrases.notPressed)
         if (shows != true) {
             // The text or call is on its way now.
             if (owner.pending) errand.close()
@@ -272,16 +281,19 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
         val closing = Consent.closes(said)
         // "Thanks" while Halo is about to press takes nothing back.
-        if (owner.agreeing != null && !closing && (Consent.lets(said, line, call = false) || Consent.presses(said))) {
+        val lets = if (owner.agreeing != null) Consent.letsPress(said, line) else Consent.lets(said, line, owner.calling)
+        if (owner.agreeing != null && !closing && lets) {
             first?.cancel()
             owner.rested()
             return
         }
         // After "thanks, bye" it still runs. "Stop" and "close" end it like anything else that is new.
-        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !Consent.lets(said, line, owner.calling)
+        val halted = question == null && owner.pending && if (closing) !Consent.parts(said) || owner.agreeing != null else !lets
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && !halted && owner.dropped(said)
+        val agreed = question?.takeIf { !it.refused(said) && it.agreed(said) }
+        if (agreed != null) arm(agreed)
         owner.rested()
         // Such as a no to what Halo asked, or a goodbye. "No, use the second address" only wants it in another way.
         if (dropped || closing || question?.refused(said) == true && !question.own || halted && (Consent.refuses(said, true) || Consent.refuses(said, false))) errand.close()
@@ -296,10 +308,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
                 if (question.own) rest("no to that, so leave it")
-            } else if (question != null && question.agreed(said)) {
+            } else if (agreed != null) {
                 // The server has no part in this, so it cannot change who or what.
                 first?.cancel()
-                go(question)
+                go(agreed)
             } else if (closing) {
                 // Works also when the server does not.
                 first?.cancel()
@@ -551,9 +563,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
-            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }.also { if (it == "done") pages.clear() }
+            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text").replace(ToolCall.tags, "")) }.also { if (it == "done") pages.clear() }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
-            else -> "failed"
+            else -> "failed".since("Halo has no tool with that name")
         }
     }
 
@@ -621,7 +633,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun partly(seen: Picture, now: List<Texts>) = (seen.texts + now).any { it.cut }
 
     /** With what stood beside the point in the picture, because a button like Delete is about that. */
-    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)) } }
+    private fun JSONObject.at(seen: Picture, a: JSONObject) = a.getInt("x").let { x -> a.getInt("y").let { y -> put("x", x).put("y", y).put("row", owner.row(seen.texts, x, y)).put("cut", seen.texts.any { it.cut }) } }
 
     // Whether text for a field follows the action that runs now.
     private var typing = false
@@ -653,12 +665,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Also before the first tap. Only a clock beside it may run on.
         if (method != "click") counting = null
         else if (partly(seen, now!!)) {
+            mark("the page was read in part " + if (seen.texts.any { it.cut }) "for the picture" else "now")
             // A long page with a video in it never looks the same, so there the second try goes through as well.
             val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
             if (!same(seen, params.getInt("x"), params.getInt("y"), cut = true) && place != counting) return "skipped".since(MOVED).also { counting = place }
             counting = null
-            // Comparing took a while, and another button can stand there by now.
-            glance = withContext(Dispatchers.Default) { ax.again(glance!!, points!!) }
+            // Comparing took a while, and another button can stand there by now. A page that is still too long is not read once more.
+            glance = withContext(Dispatchers.Default) { if (now.any { it.cut }) ax.again(glance!!, points!!) else ax.glance(points!!, height, params.optBoolean("critical")) }
+            // Another window too, on a split screen.
+            val ground = owner.window(seen.texts, params.getInt("x"), params.getInt("y"))
+            if (points!!.first().let { (x, y) -> ax.window(x, y) } != ground || glance.buttons.first()?.window.let { it != null && it != ground }) return "skipped".since("another window is in that place now")
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))

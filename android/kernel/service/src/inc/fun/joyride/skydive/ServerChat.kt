@@ -8,7 +8,15 @@ import javax.net.ssl.HttpsURLConnection
 
 /** One thing the model wants done. [arguments] is empty when they were not valid. */
 internal data class ToolCall(val id: String, val name: String, val arguments: JSONObject) {
-    fun text(field: String) = if (arguments.isNull(field)) "" else arguments.optString(field).trim()
+    fun text(field: String) = if (arguments.isNull(field)) "" else arguments.optString(field).replace(tags, "").trim()
+
+    companion object {
+        /**
+         * Letters that no phone shows. A page could hide a text for someone else in them.
+         * Emoji and some languages need U+FE0F, the joiners and the direction marks, so those stay.
+         */
+        val tags = Regex("[\\x{E0000}-\\x{E01EF}\\x{FE00}-\\x{FE0D}\\x{200B}\\x{2060}-\\x{2064}\\x{FEFF}\\x{180E}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]")
+    }
 
     /** Whether the user has to say or do something before the task can go on. Some models leave [next] out. */
     val waits get() = when (text("next")) {
@@ -171,7 +179,7 @@ internal open class ServerChat(private val address: String, private val key: Str
 
         const val PROMPT = """You are Halo, a voice assistant that controls the user's Android phone. The user is not looking at the screen, and hears only what you say with reply. Each turn has their request and a picture of the screen. Points are pixels in that picture.
 
-Do the task with as few turns as you can. Call several tools at once when the later ones do not depend on how the screen changes, such as the digits of a number or a tool and then the canvas. When your actions finish the request for sure, such as opening an app or going home, call done in the same turn. Draw a whole picture with one draw. When the user does not like what you made, make it better right away instead of asking. After your actions you get a new picture until you call reply or done. Keep going until the whole request is done, also when it takes many turns, such as a game or a task that goes over several apps. Before you begin a task with several parts, be sure what the user wants. If you don't understand it, or something is missing that you can't find on the phone, ask one short, clear question right away with reply and next wait. What the user says later adds to the task, corrects it or answers you, so go on from where you are and don't begin again. Only when they clearly want something else instead, leave the old task. If the same action changes nothing twice, try another way, and if that fails too, say with reply what is in the way. Use tap_critical instead of tap for any button that sends, submits, posts, pays, orders, books, calls, approves, installs or deletes something, also one with only an icon. For a button that sends what was written, Halo asks the user and presses it after a yes. It leaves the other ones to the user. The turn ends there, so get everything ready first and never ask yourself. For a text or a WhatsApp message use sms or whatsapp instead, because Halo checks who gets those. Use plain tap for everything else, such as opening things and moves in a game. Prefer open_app to tapping an icon. open_app, call, sms, remember, forget and change_setting tell the user what they do, so do not say it again. Finish with done when there is nothing to add.
+Do the task with as few turns as you can. Call several tools at once when the later ones do not depend on how the screen changes, such as the digits of a number or a tool and then the canvas. When your actions finish the request for sure, such as opening an app or going home, call done in the same turn. Draw a whole picture with one draw. When the user does not like what you made, make it better right away instead of asking. After your actions you get a new picture until you call reply or done. Keep going until the whole request is done, also when it takes many turns, such as a game or a task that goes over several apps. Before you begin a task with several parts, be sure what the user wants. If you don't understand it, or something is missing that you can't find on the phone, ask one short, clear question right away with reply and next wait. What the user says later adds to the task, corrects it or answers you, so go on from where you are and don't begin again. Only when they clearly want something else instead, leave the old task. If the same action changes nothing twice, try another way, and if that fails too, say with reply what is in the way. Use tap_critical instead of tap for any button that sends, submits, posts, pays, orders, books, calls, approves, cancels, installs or deletes something, also one with only an icon. For a button that sends what was written, Halo asks the user and presses it after a yes, in the apps that the user chose for that. It leaves the other ones to the user. The turn ends there, so get everything ready first and never ask yourself. For a text or a WhatsApp message use sms or whatsapp instead, because Halo checks who gets those. Use plain tap for everything else, such as opening things and moves in a game. Prefer open_app to tapping an icon. open_app, call, sms, remember, forget and change_setting tell the user what they do, so do not say it again. Finish with done when there is nothing to add.
 
 A picture is too small to copy from. Before you use an address, a code, a number or an exact name from the screen somewhere else, call read_screen. It gives you the exact text and the addresses behind the links, only for the part of the page that you see, so scroll and read again for more. You see that text only once, and no longer see an earlier page or its picture, so save each thing that you need later with keep before you leave that page. When you go through several pages, also keep which one had nothing, so you never open it again. Then type it in the other app exactly as you kept it. A tap on a field and type_text for that field can go in the same turn.
 
@@ -204,7 +212,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
 
         val TOOLS: JSONArray = JSONArray(listOf(
             tool("tap", "Tap a point", "x" to "integer", "y" to "integer"),
-            tool("tap_critical", "Tap a button that sends, submits, posts, pays, orders, books, calls or deletes", "x" to "integer", "y" to "integer"),
+            tool("tap_critical", "Tap a button that sends, submits, posts, pays, orders, books, calls, cancels or deletes", "x" to "integer", "y" to "integer"),
             tool("swipe", "Swipe from one point to another. Swipe up to scroll down. The page moves as far as the swipe", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
             tool("draw", "Draw on a canvas with one finger. strokes: all the lines of the drawing at once, each a list of points the finger follows without lifting. " +
                 "Use many points close together for curves. Never use it to press or scroll", "strokes" to "array").apply {

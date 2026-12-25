@@ -696,6 +696,37 @@ class MainActivity : ComponentActivity() {
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    private fun launchers() = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.ResolveInfoFlags.of(0))
+        .map { it.activityInfo.packageName }.toSet() - packageName
+
+    private var readingApps = false
+    /** Reading every name takes a moment, so it is not done on the main thread. */
+    private fun chooseSendApps() {
+        // A second list would open later with the older choice.
+        if (readingApps) return
+        readingApps = true
+        val chosen = look.sendApps
+        loginScope.launch {
+            val apps = launchers().mapNotNull { id -> runCatching { id to packageManager.getApplicationLabel(packageManager.getApplicationInfo(id, 0)).toString() }.getOrNull() }
+                .sortedWith(compareBy({ it.first !in chosen }, { it.second.lowercase() }))
+                // Two apps can have the same name.
+                .let { all -> all.map { (id, name) -> id to if (all.count { it.second == name } > 1) "$name ($id)" else name } }
+            withContext(Dispatchers.Main) { readingApps = false; if (!isDestroyed && page == Page.SETTINGS && !live && dialog?.isShowing != true) chooseSendApps(chosen, apps) }
+        }
+    }
+
+    private fun chooseSendApps(chosen: Set<String>, apps: List<Pair<String, String>>) {
+        val on = BooleanArray(apps.size) { apps[it].first in chosen }
+        dialog = AlertDialog.Builder(this).setTitle(R.string.send_apps)
+            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), on) { _, i, now -> on[i] = now }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                // A session can have begun meanwhile, and then this could be Halo's own touch.
+                if (live) stopFirst()
+                else look.sendApps = chosen - apps.map { it.first }.toSet() + apps.filterIndexed { i, _ -> on[i] }.map { it.first }
+            }.show()
+    }
+
     private fun stopFirst() = Toast.makeText(this, R.string.stop_first, Toast.LENGTH_LONG).show()
 
     private fun settingsPage(): SettingsPage {
@@ -735,6 +766,9 @@ class MainActivity : ComponentActivity() {
             R.string.settings_phone to listOf(
                 Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {
                     if (missingPermissions().isEmpty()) openAppSettings() else requestPermissions(missingPermissions(), PHONE)
+                },
+                Setting(R.string.send_apps, { launchers().count { it in look.sendApps }.let { if (it == 0) getString(R.string.none) else resources.getQuantityString(R.plurals.apps, it, it) } }, personal = true) {
+                    chooseSendApps()
                 },
                 Setting(R.string.default_assistant, { getString(if (isAssistant) R.string.app_name else R.string.not_set_up) }, personal = true) {
                     if (isAssistant) openAssistantSettings() else show(Page.ASSISTANT)

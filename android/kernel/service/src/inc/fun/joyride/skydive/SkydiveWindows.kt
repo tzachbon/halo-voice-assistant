@@ -265,7 +265,8 @@ class SkydiveWindows : AccessibilityService() {
         // A row often repeats the words inside it as its name. The same words beside it belong to something else.
         fun Shown.repeats(other: Shown) = this !== other && words == other.words && other.part in part.around
         val all = lines.filter { one -> one.link.isNotEmpty() || lines.none(one::repeats) }.sortedWith(compareBy({ it.spot.top }, { it.spot.left }))
-            .joinToString("\n") { one -> (if (one.drawn || lines.any { it.drawn && it.repeats(one) }) one.words else "(described as: ${one.words})") + one.link }
+            // A page could also hide a text for the model in letters that nobody sees, in its words or in an address.
+            .joinToString("\n") { one -> (if (one.drawn || lines.any { it.drawn && it.repeats(one) }) one.words else "(described as: ${one.words})") + one.link }.replace(ToolCall.tags, "")
         return if (all.length <= LONGEST && open.isEmpty()) all else all.take(LONGEST) + "\n(There is more on this page than Halo could read.)"
     }
 
@@ -290,6 +291,10 @@ class SkydiveWindows : AccessibilityService() {
         }
         return found
     }
+
+    /** The window that a touch at this point goes to now, whatever is in it. */
+    internal fun window(x: Int, y: Int) = Rect().let { at -> windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }
+        .firstOrNull { it.getBoundsInScreen(at); at.contains(x, y) }?.id }
 
     /** The button that a touch at this point would press. */
     internal fun button(x: Int, y: Int, end: Long = SystemClock.uptimeMillis() + READ_MS): Button? {
@@ -326,14 +331,20 @@ class SkydiveWindows : AccessibilityService() {
             }
         }
         if (SystemClock.uptimeMillis() > end) return unknown
-        // A bar with Pay can lie over a list. Android doesn't say which of the two gets the touch, so the critical one counts.
+        // A bar with Pay can lie over a list. Android doesn't say which of the two gets the touch, so the critical one counts, and never Send before Delete.
         val around = generateSequence(found) { it.inside }.toSet()
-        for (other in pressable) if (other !in around) {
+        val critical = mutableListOf<Button>()
+        var beside = false
+        for (other in listOfNotNull(found) + pressable.filter { it !in around }) {
+            // What someone typed is no name: "Call me when you're home".
+            if (other.node.isEditable) continue
             val (texts, shown) = label(other.node, end) ?: return unknown
-            if (!Critical.users(texts, app)) continue
-            other.node.getBoundsInScreen(at)
-            return Button(texts.joinToString(" "), at, window.id, texts = texts, shown = shown, app = app)
+            // "Reply" sends too when something is written.
+            if (!Critical.users(texts, app) && !Critical.writes(texts.joinToString(" "))) continue
+            critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))
+            if (other !== found) beside = true
         }
+        if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical[0]).copy(sole = false)
         val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
@@ -350,7 +361,8 @@ class SkydiveWindows : AccessibilityService() {
         var left = 16
         while (open.isNotEmpty() && left-- > 0) {
             val next = open.removeFirst()
-            own(next).let { if (it.isNotEmpty()) words.add(it) }
+            // A box with a field in it isn't called what someone typed there.
+            if (!next.isEditable) own(next).let { if (it.isNotEmpty()) words.add(it) }
             for (i in 0 until next.childCount) {
                 next.getChild(i)?.let(open::add)
                 if (SystemClock.uptimeMillis() > end) return null
