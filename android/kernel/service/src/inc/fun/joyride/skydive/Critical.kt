@@ -151,8 +151,8 @@ internal object Critical {
                 .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || number && it.lowercase() in period || currency(it) && (number || it in codes) }
         }
         val named = texts.filterNot(::amount)
-        // "$4.99" alone buys it in many stores.
-        if (texts.size == 1 && price(texts[0])) return true
+        // "$4.99" alone buys it in many stores, also when the sign or "per month" is a text of its own.
+        if (price(texts.joinToString(" "))) return true
         // The name comes first, and "$9.99 per month" or "Visa 1234" after it. In a list the first text is who or what the row is about.
         return named.isNotEmpty() && of(named[0]) || (named + texts.joinToString(" ").replace(Regex("[,\\n]"), " ")).any(::begins) ||
             // With a price it is a button and no chat: "Subtotal ₪89" and then "Agree and pay".

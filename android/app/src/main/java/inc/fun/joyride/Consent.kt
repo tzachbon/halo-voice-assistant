@@ -18,23 +18,24 @@ internal object Consent {
     private const val REST = "(?: (?:please|thanks|thank you|בבקשה|תודה))*$"
 
     /**
-     * Whether [speech] itself asks Halo to remember [note]. A task can take many steps after "remember that I'm vegan and find me
+     * What to save when [speech] itself asks Halo to remember [note], or null. A task can take many steps after "remember that I'm vegan and find me
      * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember".
+     * It is saved with the user's own capitals, because "5 mW" is not "5 MW".
      */
-    fun remembers(speech: String, note: String): Boolean {
+    fun remembers(speech: String, note: String): String? {
         val said = plain(speech)
         val wanted = plain(note)
-        if (Names.words(wanted).isEmpty()) return false
+        if (Names.words(wanted).isEmpty()) return null
         // Letter for letter and all at one place, because -50 is not 50, "O+" is not "O-" and "50 \u20aa" is not "50".
-        return generateSequence(said.indexOf(wanted)) { said.indexOf(wanted, it + 1) }.takeWhile { it >= 0 }.any { at ->
+        return said.indices.firstOrNull { at ->
             val before = said.substring(0, at)
-            val after = said.substring(at + wanted.length)
-            before.endsWith(" ") && before.all { it.isLetter() || it in " ,.!?'" } && after.matches(Regex("[.,!?;:]*(?: \\p{L}.*)?")) &&
+            val after = said.drop(at + wanted.length)
+            said.startsWith(wanted, at, ignoreCase = true) && before.endsWith(" ") && before.all { it.isLetter() || it in " ,.!?'" } && after.matches(Regex("[.,!?;:]*(?: \\p{L}.*)?")) &&
                 Regex(REMEMBER).matches(Names.words(before).joinToString(" ", postfix = " ")) && Regex(REST).matches(Names.words(after).joinToString("") { " $it" })
-        }
+        }?.let { said.substring(it, it + wanted.length) }
     }
 
-    private fun plain(text: String) = text.lowercase().replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
+    private fun plain(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }

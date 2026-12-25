@@ -468,7 +468,6 @@ class SkydiveForeground : android.app.Service() {
     /** What stands beside a point of the picture. */
     internal fun row(texts: List<Texts>, x: Int, y: Int) = if (w == 0) "" else Texts.row(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
     /** The window under a point of the picture. */
-    internal fun window(texts: List<Texts>, x: Int, y: Int) = if (w == 0) null else Texts.window(texts, onScreen(x, w, screen.width()), onScreen(y, h, screen.height()))
     /** The points of the screen that decide whether a touch may happen. */
     internal fun points(method: String, p: JSONObject): List<Pair<Int, Int>> {
         if (w == 0) return emptyList()
@@ -520,6 +519,8 @@ class SkydiveForeground : android.app.Service() {
             val toY = onScreen(p.optInt("to_y"), h, screen.height()).coerceIn(0, screen.height() - 1)
             // When nobody knows how big the button is, only a long swipe surely leaves it.
             if (button?.known == false) return kotlin.math.hypot((toX - x).toFloat(), (toY - y).toFloat()) < screen.height() / 4
+            // Android doesn't say which of two buttons in one place has the touch, and the other one can reach further.
+            if ((kind || sends) && !button!!.sole) return true.also { why = "two buttons lie where that swipe starts, and Halo leaves one of them to the user. A swipe can start somewhere else" }
             return (kind || sends) && Rect(button!!.spot).apply { inset(-beside, -beside) }
                     // Where the finger really lifts. It never leaves the screen.
                     .contains(toX, toY)
@@ -563,15 +564,14 @@ class SkydiveForeground : android.app.Service() {
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false.also { why = "Halo found no written text next to that button that it could read to the user first" }
-        // Both halves of such a letter are needed, and this is the first one.
-        if ('\uDB40' in chat.typed) return false.also { why = "the text that is written there has invisible characters in it, so the user can't see all of it" }
+        if (ToolCall.tags.containsMatchIn(chat.typed)) return false.also { why = "the text that is written there has invisible characters in it, so the user can't see all of it" }
         if (!button.sole) return false.also { why = "another button lies in the same place, so Halo can't tell which one a touch would press" }
         if (!Look(this).sends(button.app ?: window.app)) {
             why = "Halo presses Send only in the apps that the user chose, and this app is not one of them. The user can add it in the Halo app under Settings, Send after your yes"
             return false
         }
         // A button without a clear name could belong to a form, such as one with a card number.
-        if (!Critical.writes(label) && chat.fields != 1) return false.also { why = "that button has no clear name and the page has more than one field" }
+        if (!Critical.writes(label) && chat.filled != 1) return false.also { why = "that button has no clear name and the page has more than one field" }
         val there = now.texts.filter { it.id == chat.window }
         if (there.any { it.cut }) return false.also { why = UNREAD }
         if (there.any { it.priced } || Critical.money(chat.typed)) return false.also { why = "an amount of money is on that page, and then Halo leaves Send to the user" }

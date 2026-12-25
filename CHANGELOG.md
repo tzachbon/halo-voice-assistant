@@ -8,11 +8,13 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Changed: Halo presses Send after your yes only in messaging and assistant apps, such as Telegram and ChatGPT. Add others under **Settings → Send after your yes**. In 0.13.2 it could do that in any app, also in one that sends money.
 - Safer: Halo recognizes many more amounts of money, also inside a sentence such as “You send $50.00”, and then leaves Send to you. It does the same when only a number was typed, except for a WhatsApp message that you already said yes to.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
-- Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back. For a WhatsApp message it asks again.
+- Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back. For a WhatsApp message it asks again. The phone's own speech recognition also listens again after your yes, until Halo has pressed.
+- Safer: Halo doesn't press Send when the text moved to another field after your yes, such as from the subject to the message.
 - Safer: Halo asks before it presses “Reply” when something is written.
-- Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip”, “השלם את ההזמנה” and prices, such as “US$4.99” and “Unlock for $4.99”.
-- Safer: when two buttons lie in the same place and one of them is critical, such as Delete over Send, both are yours.
-- Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”, or leave out the “and a half” after “42”. So Halo asks before it saves only “I'm vegan” from “remember that I'm vegan and find me a restaurant”.
+- Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip”, “השלם את ההזמנה” and prices, such as “US$4.99”, “Unlock for $4.99” and a “$” beside a “4.99”.
+- Safer: when two buttons lie in the same place and one of them is critical, such as Delete over Send, both are yours. A swipe that starts there is refused too.
+- Safer: Halo checks right before every touch that no other window came to that place, such as on a split screen.
+- Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”, or leave out the “and a half” after “42”, and it is saved with your capitals, because “5 mW” is not “5 MW”. So Halo asks before it saves only “I'm vegan” from “remember that I'm vegan and find me a restaurant”.
 - Safer: Halo leaves most invisible characters out of what it writes for you, such as Unicode tags. A web page could have hidden a text in them. The ones that most emoji and some languages need stay. The flags of England, Scotland and Wales turn into a black flag.
 - Fixed: “press it” is a yes when Halo asks whether to press a button.
 - Fixed: a card could leave out a field, such as a website that you typed in.

@@ -812,6 +812,65 @@ class ConversationTest {
         }
     }
 
+    /** The phone's own speech recognition ended with the tap, and listens again while the press waits. */
+    @Test fun wordsThatBeginAfterATapTakeAPressBack() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        shows()
+        waitFor("Halo to listen") { hearing != null }
+        val send = card!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+        val talks = java.util.concurrent.atomic.AtomicBoolean()
+        // Reading the page again needs this thread many times, so this comes first.
+        fun begin() { if (hearing == null) { main.post { begin() } } else { hearing!!.began(); talks.set(true) } }
+        driver.runOnMainSync {
+            assertTrue(send.performClick())
+            assertNull(hearing)
+            begin()
+        }
+        waitFor("Halo to hear the next words") { talks.get() }
+        SystemClock.sleep(2_000)
+        assertTrue("$pressed", pressed.isEmpty())
+        next("done" to "{}")
+        say("no wait, say twenty minutes")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** In a mail app, the same text can be the subject or the message. */
+    @Test fun aTextThatMovedToAnotherFieldIsNotSent() {
+        page()
+        lateinit var second: EditText
+        driver.runOnMainSync { page.addView(EditText(page.context).also { second = it }, 1) }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().first().setText("")
+            second.setText("Ten minutes late")
+        }
+        SystemClock.sleep(500)
+        say("yes")
+        hears(Phrases.screenChanged.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The user can't see on the card what such a text hides. */
+    @Test fun anInvisibleCharacterLeavesSendToTheUser() {
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().setText("Ten minutes\u200B late") }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the handover") { handed("Send") }
+        settled()
+        assertNull(card())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** Halo stopped on purpose, and can say so when the user asks. */
     @Test fun haloKnowsWhyItStopped() {
         page()
@@ -1727,6 +1786,54 @@ class ConversationTest {
         } finally { driver.runOnMainSync { windows.removeViewImmediate(there) } }
     }
 
+    /** Reading the page takes a while, and the window can change right after its text was read. */
+    @Test fun aWindowThatChangesWhileHaloReadsIsNotTouched() {
+        page()
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        var armed = false
+        var swapped = false
+        fun open(name: String) = Button(page.context).apply { text = "Next"; setOnClickListener { pressed.add(name) } }.also {
+            windows.addView(it, android.view.WindowManager.LayoutParams(400, 160, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.CENTER })
+        }
+        lateinit var there: Button
+        val field = page.all().filterIsInstance<EditText>().single()
+        driver.runOnMainSync {
+            there = open("first")
+            there.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    if (armed) { armed = false; main.post { windows.removeViewImmediate(there); there = open("second"); swapped = true } }
+                }
+            }
+            // The page below is read after that, and slowly enough for Android to notice the new window.
+            field.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    if (swapped) { swapped = false; SystemClock.sleep(800) }
+                }
+            }
+        }
+        SystemClock.sleep(800)
+        try {
+            val spot = IntArray(2)
+            driver.runOnMainSync { there.getLocationOnScreen(spot) }
+            val screen = windows.maximumWindowMetrics.bounds
+            val (width, height) = captureSize(screen.width(), screen.height())
+            val tap = "tap" to """{"x":${(spot[0] + there.width / 2) * width / screen.width()},"y":${(spot[1] + there.height / 2) * height / screen.height()}}"""
+            answers.add {
+                // Android remembers what it read until something changes there.
+                driver.runOnMainSync { there.text = "Next"; field.setText("Ten minutes late"); armed = true }
+                answer(tap)
+            }
+            next("done" to "{}")
+            say("go on")
+            waitFor("a new picture") { asked.size == 2 }
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { driver.runOnMainSync { windows.removeViewImmediate(there) } }
+    }
+
     /** An app can send when a line break is typed. */
     @Test fun aLineBreakAtTheEndIsNotTyped() {
         page()
@@ -1775,6 +1882,28 @@ class ConversationTest {
     }
 
     /** A big app has no window for seconds after it was opened, and that is not a hidden screen. */
+    /** The finger leaves the small button, but not the wide one that lies over it. */
+    @Test fun aSwipeOverTwoButtonsIsRefused() {
+        page()
+        driver.runOnMainSync {
+            for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                addView(Button(context).apply { text = "Delete"; setOnClickListener { pressed.add("Delete") } }, 200, 160)
+                addView(Button(context).apply { text = "Send"; elevation = 20f; setOnClickListener { pressed.add("Send") } }, 800, 160)
+            })
+        }
+        SystemClock.sleep(800)
+        val (left, y) = at("Delete")
+        val (middle, _) = at("Send")
+        next("swipe" to """{"x1":$left,"y1":$y,"x2":${middle + (middle - left) / 2},"y2":$y}""")
+        next("done" to "{}")
+        say("swipe there")
+        waitFor("the refusal") { asked.size == 2 }
+        settled()
+        assertTrue(results, "two buttons lie where that swipe starts" in results)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     @Test fun anAppThatOpensSlowlyIsWaitedFor() {
         page()
         driver.runOnMainSync {
