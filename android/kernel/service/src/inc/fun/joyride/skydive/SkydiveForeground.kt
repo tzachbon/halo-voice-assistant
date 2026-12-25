@@ -526,7 +526,7 @@ class SkydiveForeground : android.app.Service() {
         // The user already agreed to exactly this message to this person, and Halo opened the chat for it. One complete reading of the chat
         // has to show both, and the button has to be in it. A key of the keyboard is not, and nobody knows what it does.
         val chat = now.chat
-        if (window.app == Outside.now.whatsapp && Look(this).sends(window.app) && agreed.isNotEmpty() && Critical.sends(label) && chat != null && chat.window == window.id && button?.window == window.id &&
+        if (window.app == Outside.now.whatsapp && Look(this).sends(window.app) && agreed.isNotEmpty() && Critical.sends(label) && button?.sole == true && chat != null && chat.window == window.id && button.window == window.id &&
             was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
             agreed = ""
             return false
@@ -558,6 +558,7 @@ class SkydiveForeground : android.app.Service() {
         // Nobody knows a button by the name that it only has inside the app.
         val label = button.label.replace(Regex("\\s+"), " ").trim().takeIf { button.shown || Critical.writes(it) }.orEmpty()
         if (chat.window != button.window || chat.typed.isBlank()) return false
+        if (!button.sole) return false.also { why = "another button lies in the same place, so Halo can't tell which one a touch would press" }
         if (!Look(this).sends(button.app ?: window.app)) {
             why = "Halo presses Send only in the apps that the user chose, and this app is not one of them. The user can add it in the Halo app under Settings, Send after your yes"
             return false
@@ -570,9 +571,11 @@ class SkydiveForeground : android.app.Service() {
         val height = titleHeight
         val point = points("click", p)
         lateinit var question: Question
+        var mine = 0
         fun press(done: (Boolean) -> Unit) {
             // The request ended, or the user took the yes back.
-            if (active !== this || agreeing !== question) { unmark.run(); return done(false) }
+            // By now the circle can belong to the next question.
+            if (active !== this || agreeing !== question) { if (mine == circle) unmark.run(); return done(false) }
             // The user can tap in the middle of a sentence, and the rest of it can be a no.
             if (talking) { main.postDelayed({ press(done) }, 100); return }
             val before = talked
@@ -581,7 +584,7 @@ class SkydiveForeground : android.app.Service() {
                 main.post {
                     observe()
                     val there = again?.buttons?.firstOrNull()
-                    val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app &&
+                    val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app && there.sole &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
                     if (agreeing !== question || talked != before) return@post press(done)
                     unmark.run()
@@ -606,6 +609,7 @@ class SkydiveForeground : android.app.Service() {
         ask(Phrases.press(app, to, chat.typed, label), question,
             Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
         circled(button.spot, point[0].first, point[0].second)
+        mine = circle
         // The question is about this circle, so it stays as long as the card.
         main.removeCallbacks(unmark)
         return true
@@ -882,16 +886,15 @@ class SkydiveForeground : android.app.Service() {
         if (method == "press_key" || method == "type_text") controls?.dismissGreeting()
         try {
             when (method) {
-                "skydive_ink" -> {
-                    done(mark(p))
-                }
+                "skydive_ink" -> if (mark(p)) done(true) else refuse("Halo could not draw there", done)
                 // Some apps send when a line break is typed at the end, and nobody said yes to that.
                 "type_text" -> if (SkydiveEditor.apply(ax, window, p.getString("text").trimEnd('\n', '\r'))) done(true)
                     else refuse("no text field was ready for typing, or it is a password field, which is the user's", done)
-                "press_key" -> done(ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME))
+                "press_key" -> if (ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)) done(true)
+                    else refuse("Android refused to go back or home", done)
                 else -> gesture!!.apply(method, p, w, h) { ok -> if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
             }
-        } catch (_: Exception) { done(false) }
+        } catch (_: Exception) { refuse("something was wrong or missing in the call", done) }
     }
 
     fun end(reason: String? = null, timedOut: Boolean = false) {

@@ -203,7 +203,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The user said yes to [question] by touch. */
     fun approved(question: Question) {
         mark("approved by touch")
-        tapped()
+        // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
+        if (!question.presses || !spoke) tapped()
         turn { go(question) }
     }
 
@@ -446,7 +447,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
             "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
-            else -> "failed"
+            else -> "failed".since("Halo has no tool with that name")
         }
     }
 
@@ -546,6 +547,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             counting = null
             // Comparing took a while, and another button can stand there by now. A page that is still too long is not read once more.
             glance = withContext(Dispatchers.Default) { if (now.any { it.cut }) ax.again(glance!!, points!!) else ax.glance(points!!, height, params.optBoolean("critical")) }
+            // Another window too, on a split screen.
+            val ground = owner.window(seen.texts, params.getInt("x"), params.getInt("y"))
+            if (owner.window(glance.texts, params.getInt("x"), params.getInt("y")) != ground || glance.buttons.first()?.window.let { it != null && it != ground }) return "skipped".since("another window is in that place now")
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))

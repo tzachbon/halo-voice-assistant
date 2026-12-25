@@ -14,7 +14,9 @@ internal data class Button(val label: String, val spot: Rect,
     /** Whether the user can see or hear that name. Otherwise it is only what the app calls it inside, such as "compose send". */
     val shown: Boolean = true,
     /** The app that the window belongs to. On a split screen it is not always the focused one. */
-    val app: String? = null)
+    val app: String? = null,
+    /** False when another button lies in the same place. Then nobody knows which of the two a touch presses. */
+    val sole: Boolean = true)
 
 /** The text of one window. */
 internal class Texts(val id: Int, private val window: Rect, private val all: List<Pair<Rect, String>>,
@@ -97,7 +99,7 @@ internal object Critical {
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
     private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
-        "share now|apply now|authorize payment|authorise payment|move to trash|move to bin|move to recycle bin|want to delete|want to cancel|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
+        "share now|apply now|authorize payment|authorise payment|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
@@ -125,7 +127,6 @@ internal object Critical {
         val parts = texts.singleOrNull()?.split(ends)?.filter(String::isNotBlank).orEmpty()
         // "Are you sure? Delete" and "Haircut with Dana, Tap to book, 14:30" say it in one of their parts.
         if (parts.size > 1 && of(parts)) return true
-        if (parts.size > 1 && '?' in texts[0] && ", " in texts[0]) return false
         // A price or a number beside the name doesn't make it a row.
         fun amount(text: String) = pieces.findAll(text).map { it.value }.filter { it[0].isLetter() }.toList()
             .let { if (it.take(2).map(String::lowercase) == listOf("order", "total")) it.drop(1) else it }.all { it.lowercase() in amounts || currency(it) && (text.any(Char::isDigit) || it in codes) }
@@ -211,6 +212,7 @@ internal object Critical {
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
         return words[0] in verbs && (words[0] !in chatty || short || slider || amount || words.getOrNull(1) == "money") ||
+            words[0] == "reply" && "all" in words.take(3) ||
             // "Check out our menu" is something else.
             begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
@@ -222,7 +224,8 @@ internal object Critical {
 
     // Not "Resend", which sends an older message and not what is written now.
     private val sending = words("send reply שלח שלחי שליחה לשלוח השב השבה")
-    private val message = sending + belongs + words("message text reply chat prompt email mail now it הודעה את ההודעה תשובה עכשיו")
+    // "Send all" is more than the text that Halo reads to the user.
+    private val message = sending + (belongs - "all") + words("message text reply chat prompt email mail now it הודעה את ההודעה תשובה עכשיו")
     /** Whether this button sends what was written, and not "Send money". Halo asks before it presses one. */
     fun writes(label: String) = Names.words(label).let { it.firstOrNull() in sending && it.all(message::contains) } && label.none { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
 

@@ -23,8 +23,14 @@ internal object Consent {
     fun remembers(speech: String, note: String): Boolean {
         val said = Names.words(speech).joinToString(" ")
         val words = Names.words(note).joinToString(" ")
-        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" }
+        return words.isNotEmpty() && Regex(REMEMBER + Regex.escape(words) + REST).matches(said) && note.all { it.isLetterOrDigit() || it in " .,!?'’׳\"״:;()-" } &&
+            numbers(note).let { numbers(speech).take(it.size) == it }
+
     }
+
+    private val number = Regex("(?<![\\p{L}\\p{N}])(?:[-−+$€£₪]\\s?){0,2}\\d+(?:[.,:/-]\\d+)*(?:\\s?[%°$€£₪])?")
+    /** With their signs, because -50 is not 50 and 3-5 is not 3.5. */
+    private fun numbers(text: String) = number.findAll(text).map { it.value.filterNot(Char::isWhitespace).replace('−', '-') }.toList()
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }

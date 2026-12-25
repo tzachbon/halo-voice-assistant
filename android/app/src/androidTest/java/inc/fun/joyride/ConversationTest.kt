@@ -121,6 +121,7 @@ class ConversationTest {
         if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
         begun = true
         voiceBefore = look.getString("voice", null)
+        sendBefore = look.getStringSet("send_apps", null)?.toSet()
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
         enabled = shell("settings get secure enabled_accessibility_services")
@@ -192,6 +193,7 @@ class ConversationTest {
 
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private var voiceBefore: String? = null
+    private var sendBefore: Set<String>? = null
     private var begun = false
 
     @After fun end() {
@@ -199,7 +201,7 @@ class ConversationTest {
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
-        look.edit().putString("voice", voiceBefore).remove("send_apps").commit()
+        look.edit().putString("voice", voiceBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
@@ -762,6 +764,29 @@ class ConversationTest {
         }
     }
 
+    /** The same with the phone's own speech recognition, which has not said yet what it hears. */
+    @Test fun wordsAfterATapTakeAPressBack() {
+        for ((words, sent) in listOf("no wait, say twenty minutes" to false, "thanks" to true)) {
+            pressed.clear()
+            said.clear()
+            page()
+            next(tap("Send"))
+            say("send it")
+            shows()
+            waitFor("Halo to listen") { hearing != null }
+            driver.runOnMainSync { hearing!!.began() }
+            touch("Send")
+            gone()
+            SystemClock.sleep(3_000)
+            assertTrue("$pressed", pressed.isEmpty())
+            next("done" to "{}")
+            say(words)
+            if (sent) waitFor("the press") { pressed.toList() == listOf("Send") } else hears("Cancelled.")
+            settled()
+            assertEquals(if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
+        }
+    }
+
     /** Halo stopped on purpose, and can say so when the user asks. */
     @Test fun haloKnowsWhyItStopped() {
         page()
@@ -920,6 +945,25 @@ class ConversationTest {
         say("open it")
         waitFor("the handover") { handed("Pay now") }
         settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** A yes to Send must not press a Delete that lies on top of it. */
+    @Test fun aSendButtonUnderAnotherIsTheUsers() {
+        page()
+        driver.runOnMainSync {
+            for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                addView(Button(context).apply { text = "Send"; setOnClickListener { pressed.add("Send") } }, 400, 200)
+                addView(Button(context).apply { text = "Delete"; elevation = 20f; setOnClickListener { pressed.add("Delete") } }, android.widget.FrameLayout.LayoutParams(300, 160, android.view.Gravity.CENTER))
+            })
+        }
+        SystemClock.sleep(800)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the handover") { handed("Delete") }
+        settled()
+        assertTrue("$said", said.none { "Should I send it?" in it })
         assertTrue("$pressed", pressed.isEmpty())
     }
 

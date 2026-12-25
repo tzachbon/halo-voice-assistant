@@ -466,6 +466,7 @@ class SetupTest {
     /** Common messengers are on from the start. No browser and no mail app is, and the user's own choice stays. */
     @Test fun theUserChoosesWhereHaloMaySend() = withSetup(true, true, true) {
         val store = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+        val before = store.getStringSet("send_apps", null)?.toSet()
         store.edit().remove("send_apps").commit()
         assertTrue(Look(context).sendApps.containsAll(listOf("com.whatsapp", "org.telegram.messenger", "com.openai.chatgpt")))
         for (app in listOf("com.android.chrome", "org.mozilla.firefox", "com.google.android.gm", "com.paypal.android.p2pmobile", context.packageName)) assertFalse(app, app in Look(context).sendApps)
@@ -500,7 +501,7 @@ class SetupTest {
                 assertTrue(Look(context).sendApps.contains("com.whatsapp"))
                 assertEquals(1, (store.getStringSet("send_apps", null)!! - Look.MESSENGERS).size)
             }
-        } finally { store.edit().remove("send_apps").commit() }
+        } finally { store.edit().apply { if (before == null) remove("send_apps") else putStringSet("send_apps", before) }.commit() }
     }
 
     @Test fun settingsHoldEverythingAndGoBackHome() = withSetup(true, true, true) {

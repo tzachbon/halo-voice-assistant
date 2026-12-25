@@ -2,6 +2,8 @@ package inc.`fun`.joyride.skydive
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
@@ -61,7 +63,8 @@ internal class Look(private val context: Context) {
         set(value) = store.edit().putStringSet("send_apps", value).apply()
 
     /** Whether Halo may do that in [app]. One without an icon on the home screen is not in the list, so the user could not turn it off. */
-    fun sends(app: String?) = app != null && app in sendApps && context.packageManager.getLaunchIntentForPackage(app) != null
+    fun sends(app: String?) = app != null && app in sendApps &&
+        context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(app), PackageManager.ResolveInfoFlags.of(0)).isNotEmpty()
 
     /** Stays on ChatGPT until the user's server has an address and a model. */
     var brain: Provider
