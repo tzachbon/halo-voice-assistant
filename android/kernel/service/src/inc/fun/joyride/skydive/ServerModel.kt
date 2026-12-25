@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Display
 import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
+import inc.`fun`.joyride.CalendarActions
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.PhoneCommand
@@ -339,7 +340,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             if (over || said) return
             delay(SETTLE_MS)
             // Pausing a film works also where Android hides the screen.
-            next = picture(acted = true) ?: if (calls.all { it.name in QuickActions.NAMES }) null else return owner.tell(Phrases.cannotSee)
+            next = picture(acted = true) ?: if (calls.all { it.name in QuickActions.NAMES || it.name == "calendar_read" }) null else return owner.tell(Phrases.cannotSee)
             // A long task can outlast the conversation that is kept.
             text = "The screen now. The request was: $root" +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
@@ -413,6 +414,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The model goes on after a failure: it corrects a wrong call, or does the rest of the request.
                 if (!it.done) "failed".since(it.note) else if (it.note.isEmpty()) "done" else "done, ${it.note}"
             }
+            "calendar_read" -> calendar(call)
+            "calendar_add" -> if (!CalendarActions(owner).mayAdd) "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
+                else CalendarActions.event(call)?.let { owner.offerEvent(it); "stopped" }
+                    ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, and the end is not before the start")
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "change_setting" -> "said".also { run(command("set", "setting", "value")) }
             // Halo has already said why when nothing opened.
@@ -439,6 +444,21 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "type_text" -> input("type_text", seen, false) { put("text", a.getString("text")) }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
             else -> "failed"
+        }
+    }
+
+    private suspend fun calendar(call: ToolCall): String {
+        val calendar = CalendarActions(owner)
+        if (!calendar.mayRead) return "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
+        val from = CalendarActions.moment(call.text("from"))
+        val to = CalendarActions.moment(call.text("to"), endOfDay = true)
+        if (from == null || to == null) return "failed".since("from and to are like 2026-12-25 or 2026-12-25T13:00")
+        return try {
+            withContext(Dispatchers.IO) { calendar.read(from, to) }?.let { CalendarActions.text(it, from, to) } ?: "failed".since("from has to be before to, and at most a year")
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            // A broken calendar must not look like an empty one.
+            "failed".since("the phone's calendar gave an error: " + e.javaClass.simpleName)
         }
     }
 

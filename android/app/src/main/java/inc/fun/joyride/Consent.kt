@@ -60,6 +60,9 @@ internal object Consent {
     fun deletes(speech: String) = toDelete.matches(Names.words(speech).joinToString(" "))
 
     private val toKeep = agreement(KEEP)
+    private val toAdd = agreement("$KEEP|(?:add|schedule)$IT|(?:תוסיף|תוסיפי|הוסף|הוסיפי|להוסיף)(?: את זה)?")
+    /** Whether [speech] is only a yes to putting something in the calendar. */
+    fun adds(speech: String) = toAdd.matches(Names.words(speech).joinToString(" "))
     private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")
     /** The same for something that Halo offered to save, or with [change] to replace. */
     fun keeps(speech: String, change: Boolean = false) = (if (change) toChange else toKeep).matches(Names.words(speech).joinToString(" "))

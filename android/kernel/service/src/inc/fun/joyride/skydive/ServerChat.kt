@@ -181,6 +181,9 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("media", "Control what is playing. action: play, pause, next or previous", "action" to "string"),
             tool("volume", "Change the media volume. action: up, down, mute or set. percent: 0 to 100, only with set", "action" to "string", optional = mapOf("percent" to "integer")),
             tool("flashlight", "Turn the flashlight on or off", "on" to "boolean"),
+            tool("calendar_read", "Read the user's calendar for any days, past or future. from and to: such as 2026-12-25 for whole days, to included, or 2026-12-25T13:00", "from" to "string", "to" to "string"),
+            tool("calendar_add", "Add something to the user's calendar. Halo asks the user first, so don't ask, and use it last. start and end: such as 2026-12-25T13:00, or 2026-12-25 for whole days, end included. " +
+                "Without an end it takes an hour. place: only if the user said one", "title" to "string", "start" to "string", optional = mapOf("end" to "string", "place" to "string")),
             tool("call", "Call a contact or number", "who" to "string"),
             tool("sms", "Send a text message to a contact or number", "who" to "string", "message" to "string"),
             tool("whatsapp", "Write to a contact on WhatsApp. After the user says yes, Halo opens the chat with the message in it", "who" to "string", "message" to "string"),

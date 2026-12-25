@@ -11,6 +11,8 @@ import android.util.Log
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Toast
+import inc.`fun`.joyride.CalendarActions
+import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.HaloUser
 import inc.`fun`.joyride.MainActivity
@@ -431,6 +433,21 @@ class SkydiveForeground : android.app.Service() {
             done(false)
         }, Phrases.rememberTitle, "", clean, Phrases.save)
         return true
+    }
+
+    /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it on the card. */
+    internal fun offerEvent(event: CalendarEvent) {
+        if (active !== this) return
+        val at = shown(Phrases.moment(event))
+        ask(Phrases.offerEvent(event), Question(false, null, yes = Consent::adds) { done ->
+            contacts.execute {
+                val added = runCatching { CalendarActions(this).add(event) }.getOrDefault(false)
+                main.post {
+                    say(if (added) Phrases.eventAdded else Phrases.eventNotAdded)
+                    done(false)
+                }
+            }
+        }, Phrases.eventTitle, event.title, listOf(at, event.place).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
     }
 
     internal fun offerForgetting(words: String) {

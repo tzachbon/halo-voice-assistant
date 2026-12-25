@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.Names
 import java.lang.Character.UnicodeScript
 
@@ -152,6 +153,29 @@ internal object Phrases {
     val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
     val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
     val forgetTitle = Line("Delete from memory?", "למחוק מהזיכרון?")
+    private val hebrew = java.util.Locale.forLanguageTag("he")
+    /** When something in the calendar is, with the year only if it is not this one. */
+    fun moment(event: CalendarEvent, today: java.time.LocalDate = java.time.LocalDate.now()): Line {
+        fun day(at: java.time.LocalDateTime, language: java.util.Locale) =
+            java.time.format.DateTimeFormatter.ofPattern(if (language == hebrew) "EEEE, d בMMMM" else "EEEE, d MMMM", language).format(at) + if (at.year == today.year) "" else " ${at.year}"
+        fun time(at: java.time.LocalDateTime) = "%d:%02d".format(java.util.Locale.US, at.hour, at.minute)
+        val last = if (event.allDay) event.end.minusDays(1) else event.end
+        fun line(language: java.util.Locale, until: String, whole: String): String {
+            val more = if (last.toLocalDate() == event.start.toLocalDate()) "" else day(last, language)
+            return day(event.start, language) + if (event.allDay) (if (more.isEmpty()) "" else " $until $more") + ", $whole"
+                else ", ${time(event.start)} $until ${if (more.isEmpty()) "" else "$more, "}${time(event.end)}"
+        }
+        return Line(line(java.util.Locale.US, "to", "all day"), line(hebrew, "עד", "כל היום"))
+    }
+    fun offerEvent(event: CalendarEvent): Line = moment(event).let {
+        val at = if (event.place.isEmpty()) "" else ", at ${event.place}"
+        val there = if (event.place.isEmpty()) "" else ", במקום: ${event.place}"
+        Line("Should I add ${event.title} to your calendar: ${it.english}$at?", "להוסיף ליומן את ${event.title}: ${it.hebrew}$there?")
+    }
+    val eventTitle = Line("Add this to your calendar?", "להוסיף את זה ליומן?")
+    val add = Line("Add", "להוסיף")
+    val eventAdded = Line("It's in your calendar.", "זה ביומן.")
+    val eventNotAdded = Line("I couldn't add that to your calendar.", "לא הצלחתי להוסיף את זה ליומן.")
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")

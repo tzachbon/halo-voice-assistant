@@ -31,7 +31,7 @@ internal sealed interface Person {
 internal open class PhoneActions(private val context: Context) {
     companion object {
         val PERMISSIONS = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
-            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR)
+            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         private const val SENT = "dev.tzach.joyride.SMS_SENT"
 
         /** Prefer an exact name, then a name that starts with the words, then one that contains them. */
