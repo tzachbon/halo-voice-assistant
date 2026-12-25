@@ -11,12 +11,12 @@ internal class Unreported(private val now: () -> Long) {
         // One noise after another holds nothing up for longer than this after it was due.
         const val LONGEST_MS = 10_000L
     }
-    // When the last voice began, and when the last report came.
+    // When the last voice began or a sentence had its last sound, and when the last report came.
     private var began = -REPORT_MS
     private var heard = 0L
     /** How long something still has to wait that was [due] then. */
     fun left(due: Long) = maxOf(0L, minOf(began + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
-    fun begins() { began = now() }
+    fun begins(at: Long = now()) { began = maxOf(began, at) }
     /** The noises before it are over, so the next voice has its whole time again. */
     fun reported() { heard = now() }
 }

@@ -59,6 +59,8 @@ class SkydiveForeground : android.app.Service() {
         private const val UNHEARD_MS = 10_000L
         // Longer than most pages need. After that the model is hardly slower.
         private const val LOOK_MS = 500L
+        // A shorter silence belongs to the same sound.
+        private const val PAUSE_MS = 600L
     }
     private val main = Handler(Looper.getMainLooper())
     private val deadline = Runnable { end("Connection timed out") }
@@ -198,17 +200,20 @@ class SkydiveForeground : android.app.Service() {
     }
 
     private var voiced = 0L
+    // The same, and it stays after the voice ended.
+    private var sounded = 0L
     internal fun heard(bands: DoubleArray) {
         controls?.hear(bands)
         val now = SystemClock.uptimeMillis()
         if (bands.average() > .12) {
             // The microphone can be off in between.
-            if (now - voiced > 600) {
+            if (now - voiced > PAUSE_MS) {
                 Diary.note("voice begins")
                 if (peer?.talks == true) unreported.begins()
             }
             voiced = now
-        } else if (voiced != 0L && now - voiced > 600) {
+            sounded = now
+        } else if (voiced != 0L && now - voiced > PAUSE_MS) {
             Diary.note("voice ended ${now - voiced} ms ago")
             voiced = 0
         }
@@ -225,6 +230,12 @@ class SkydiveForeground : android.app.Service() {
     private var leaving = false
     private val waiting = Any()
     private val unreported = Unreported(SystemClock::uptimeMillis)
+    /** How long something that was [due] then has to wait. A sound around that time can be a "no" that came too soon after another sound, such as Halo's own voice, to have a beginning. */
+    private fun unheardFor(due: Long): Long {
+        // Not later, because music would hold everything up.
+        if (peer?.talks == true) unreported.begins(minOf(sounded, due + PAUSE_MS))
+        return unreported.left(due)
+    }
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
@@ -234,7 +245,7 @@ class SkydiveForeground : android.app.Service() {
             read(line, told)
         },
         { peer?.reading == true || speech?.speaking == true },
-        Phrases.notAnnounced, unreported::left)
+        Phrases.notAnnounced, ::unheardFor)
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
     private fun read(line: Line, told: (Boolean) -> Unit) {
@@ -283,8 +294,8 @@ class SkydiveForeground : android.app.Service() {
     internal fun rested() {
         main.removeCallbacks(unheard)
         talking = false
-        // The service heard the end of a sentence, and the microphone still hears a voice. That can be the next one.
-        if (SystemClock.uptimeMillis() - voiced < 200 && peer?.talks == true) unreported.begins()
+        // The last sound can belong to the next sentence already, such as "yes" and right after it "no". Too close together, that has no beginning.
+        if (peer?.talks == true) unreported.begins(sounded)
         spoken.talking(false)
     }
     internal fun cancelPending() { if (active === this && pending) cancel() }
@@ -485,7 +496,7 @@ class SkydiveForeground : android.app.Service() {
     // Whether Halo opened a WhatsApp chat with a message in this task, after a yes. It doesn't matter whether Halo may press Send there.
     private var written = false
     /** Whether a voice that nobody reported yet could take that yes back, for a tap that was [due] then. */
-    internal fun unsure(due: Long) = agreed.isNotEmpty() && unreported.left(due) > 0
+    internal fun unsure(due: Long) = agreed.isNotEmpty() && unheardFor(due) > 0
     // Whether WhatsApp came to the front since then.
     private var inChat = false
 
@@ -652,7 +663,7 @@ class SkydiveForeground : android.app.Service() {
             // By now the circle can belong to the next question.
             if (active !== this || agreeing !== question) { if (mine == circle) unmark.run(); return done(false) }
             // The user can tap in the middle of a sentence, and the rest of it can be a no.
-            if (talking || unreported.left(due) > 0) { main.postDelayed({ press(done) }, 100); return }
+            if (talking || unheardFor(due) > 0) { main.postDelayed({ press(done) }, 100); return }
             val before = talked
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
@@ -661,7 +672,7 @@ class SkydiveForeground : android.app.Service() {
                     val there = again?.buttons?.firstOrNull()
                     val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app && there.sole &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
-                    if (agreeing !== question || talked != before || unreported.left(due) > 0) return@post press(done)
+                    if (agreeing !== question || talked != before || unheardFor(due) > 0) return@post press(done)
                     unmark.run()
                     if (!same) {
                         Diary.note("agreed press skipped, because the screen changed")
@@ -682,7 +693,7 @@ class SkydiveForeground : android.app.Service() {
         why = "Halo asked the user first, and presses it itself after a yes"
         question = Question(false, Consent.names(to), "The user said yes, and Halo pressed that button. Don't press it again.", presses = true, act = ::press)
         ask(Phrases.press(app, to, chat.typed, label), question,
-            Phrases.pressTitle(label), listOf(app, to, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
+            Phrases.pressTitle(label), listOf(app, to.ifEmpty { shown(Phrases.noName) }, label).filter(String::isNotEmpty).joinToString(" \u00b7 "), chat.typed, if (Critical.writes(label)) Phrases.send else Phrases.press)
         circled(button.spot, point[0].first, point[0].second)
         mine = circle
         // The question is about this circle, so it stays as long as the card.
