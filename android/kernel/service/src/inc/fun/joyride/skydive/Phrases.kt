@@ -181,6 +181,12 @@ internal object Phrases {
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
+    /** How far a task is. Only numbers, because the voice can be another provider's. */
+    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int): Line {
+        val (english, hebrew) = if (working) "I'm still working on it." to "אני עדיין על זה." else "It's not finished yet." to "זה עוד לא גמור."
+        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (waiting) " I'm waiting for your answer." else "",
+            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (waiting) " צריך תשובה ממך." else "")
+    }
     val cancel = Line("Cancel", "ביטול")
     val keepGoing = Line("Keep going", "להמשיך")
     val stopHere = Line("Stop here", "לעצור כאן")

@@ -69,6 +69,10 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
             "what should I do here, try again, and any answer to a question from Halo, such as yes or keep going. Never say on your own that you can't see the screen or can't do something on the phone: hand it over and " +
             "wait for the answer. Never guess, and never say that something was done or sent until you are told so. " +
             "A change of task replaces the old one immediately. Hand over drawing requests and requests to return to an app. After an app launch failed, search for it means find the installed app, never search the web unless explicitly asked. " +
+            "When asked about progress, use Halo's latest task update. If details are missing, ask Halo for status without restarting the task. " +
+            "Never infer completion or say you know nothing while Halo is working. " +
+            "Hand over a long request whole: every part, app, name, condition and exception that the user mentioned, in their order, also what they said in the sentences before. " +
+            "Never shorten it. Wait until they finished explaining. When they add to it or correct it while Halo works, hand that over too. " +
             "When you hand something over, say no more than okay or one moment, never that you are doing it. " +
             "Halo itself decides when to ask before it calls, sends or presses Send, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. " +
             "When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. " +
@@ -105,6 +109,8 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
     }.also {
         it.simple = owner::simple
         it.asked = { owner.asked("?") }
+        it.observes = owner::observes
+        it.update = owner::update
     }
 
     private fun send(event: JSONObject) {

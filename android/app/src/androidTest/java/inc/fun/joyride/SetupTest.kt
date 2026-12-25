@@ -249,6 +249,29 @@ class SetupTest {
         }
     }
 
+    /** A build without the login never mentions it: not at the start, and not in Settings. */
+    @Test fun aBuildWithoutTheLoginLeavesItOut() = withSetup(false, false) {
+        assumeFalse(HaloUser(context).available)
+        setup.edit().remove("asked_user").remove("needs_user").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Next")
+            scenario.onActivity { it.button("Next").performClick() }
+            scenario.awaitText(context.getString(R.string.providers_first))
+            picture("no-login-providers")
+        }
+        setup.edit().putBoolean("finished", true).putBoolean("providers", true).commit()
+        account.edit().putString("session", "test-only").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val settings = context.getString(R.string.settings)
+            scenario.awaitText(settings)
+            scenario.onActivity { a -> a.controls().filterIsInstance<TextView>().single { it.text.toString() == settings }.performClick() }
+            scenario.awaitText(context.getString(R.string.providers))
+            scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == context.getString(R.string.halo_user) }) }
+            picture("no-login-settings")
+        }
+        assertTrue("Firebase was started", com.google.firebase.FirebaseApp.getApps(context).isEmpty())
+    }
+
     /** They signed out of ChatGPT before the update, which looks like a setup that was never finished. */
     @Test fun anUpdateAfterSigningOutLocksNobodyOut() = withSetup(true, false) {
         assumeTrue(HaloUser(context).available)
