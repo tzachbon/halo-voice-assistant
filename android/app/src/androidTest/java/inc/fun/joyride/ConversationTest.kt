@@ -1648,6 +1648,8 @@ class ConversationTest {
             watchReads()
         }
         SystemClock.sleep(800)
+        // The first reading of a long page can take a slow phone more than the 3 s that Halo gives it. After that, Android remembers most of it.
+        waitFor("a page that can be read in time") { SkydiveWindows.instance!!.texts().none { it.cut } }
     }
     private fun onMain(act: () -> Unit) { driver.runOnMainSync(act); SystemClock.sleep(500) }
     private fun typed(): List<String> {
@@ -2125,8 +2127,8 @@ class ConversationTest {
                     // After the press it would be a reading of the third step.
                     if (!moved || both || !host.isShown || pressed.toList() != listOf("Open")) return
                     both = true
-                    // It is the last thing of the page, so this reading can still end.
-                    main.postDelayed({ second.visibility = View.INVISIBLE }, 200)
+                    // Not every reading looks for the name, so it stays until the next one that does. Without the rule, the step would then press the other one.
+                    main.postDelayed({ second.visibility = View.INVISIBLE }, 1_000)
                 }
             }
         }
