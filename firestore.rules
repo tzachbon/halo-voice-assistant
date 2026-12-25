@@ -23,8 +23,12 @@ service cloud.firestore {
           && text(d.look.get('pointer', ''), 20) && text(d.look.get('glow', ''), 20)
           && text(d.look.get('speed', ''), 20) && text(d.look.get('close_button', ''), 20);
       }
-      allow get, delete: if owner();
-      allow create, update: if owner() && valid(request.resource.data);
+      // A deletion leaves this mark instead of nothing. A login of a deleted user still counts for up to an hour, so without
+      // the mark another phone could upload everything again. It stays for good, and whoever signs up again gets another uid.
+      function mark(d) { return d.keys().hasOnly(['deleted']) && d.deleted == true; }
+      allow get: if owner();
+      allow create: if owner() && (valid(request.resource.data) || mark(request.resource.data));
+      allow update: if owner() && (valid(request.resource.data) && !('deleted' in resource.data) || mark(request.resource.data));
     }
   }
 }

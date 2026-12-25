@@ -55,14 +55,19 @@ internal class CloudCopy(private val project: String, private val uid: String, p
     class Result(val outcome: Outcome, val copy: Synced? = null)
     class Refused(val status: Int) : IOException()
 
+    /** Runs when the user asked to be deleted and is still there, because that stopped halfway. */
+    var finish: () -> Unit = {}
+    private var deleted = false
     private val place = "projects/$project/databases/(default)/documents/users/$uid"
 
-    /** The document and when it last changed, or null when there is none. */
+    /** The document and when it last changed, or null when there is none or the user was [deleted]. */
     private fun get(): Pair<Synced, String>? {
         val (status, text) = post(":batchGet", JSONObject().put("documents", JSONArray().put(place)))
         if (status != 200) throw Refused(status)
         val found = JSONArray(text).let { all -> List(all.length(), all::getJSONObject) }.firstNotNullOfOrNull { it.optJSONObject("found") } ?: return null
-        return Synced.read(found.optJSONObject("fields") ?: JSONObject()) to found.getString("updateTime")
+        val fields = found.optJSONObject("fields") ?: JSONObject()
+        deleted = fields.has("deleted")
+        return if (deleted) null else Synced.read(fields) to found.getString("updateTime")
     }
 
     /** False when it changed since [seen]. */
@@ -81,6 +86,7 @@ internal class CloudCopy(private val project: String, private val uid: String, p
     fun sync(last: Synced?, phone: Synced): Result {
         repeat(2) {
             val cloud = get()
+            if (deleted) return Result(Outcome.GONE).also { finish() }
             // Deleted from another phone. Only a new login may start again. The database accepts an old one for up to an hour, so ask Firebase.
             if (cloud == null && (last != null || !renew())) return Result(Outcome.GONE)
             val both = Synced.merge(last, phone, cloud?.first ?: Synced.EMPTY)
@@ -93,8 +99,11 @@ internal class CloudCopy(private val project: String, private val uid: String, p
         return Result(Outcome.BUSY)
     }
 
-    /** Blocks. Also fine when there is nothing to delete. */
-    fun delete() { if (!commit(JSONObject().put("delete", place))) throw Refused(409) }
+    /** Blocks. Puts a mark in place of everything, which the rules keep. So no phone can upload it again. */
+    fun delete() {
+        val mark = JSONObject().put("deleted", JSONObject().put("booleanValue", true))
+        if (!commit(JSONObject().put("update", JSONObject().put("name", place).put("fields", mark)))) throw Refused(409)
+    }
 }
 
 /** What a sync needs from this phone. See [PhoneCopy]. */

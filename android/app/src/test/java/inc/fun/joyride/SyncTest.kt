@@ -127,6 +127,18 @@ class SyncTest {
         assertNull(store.saved)
     }
 
+    /** The copy was deleted and the login was not. Otherwise nobody could ever use that address again. */
+    @Test fun aDeletionThatStoppedHalfwayIsFinished() {
+        val store = Store(copy("Sam"))
+        var finished = 0
+        store.cloud.finish = { finished++ }
+        store.cloud.sync(null, copy("Sam"))
+        assertEquals(0, finished)
+        store.cloud.delete()
+        assertEquals(Outcome.GONE, store.cloud.sync(null, copy("Sam", "note")).outcome)
+        assertEquals(1, finished)
+    }
+
     @Test fun aNewLoginIsAskedForOnlyToStart() {
         val store = Store()
         store.cloud.sync(null, copy("Sam"))

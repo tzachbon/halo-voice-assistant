@@ -215,7 +215,10 @@ internal class HaloUser(private val context: Context) {
     }
 
     private fun cloud(uid: String, token: () -> String = { unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!! }) =
-        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, token()) }
+        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, token()) }.apply {
+            // Firebase allows it only right after a login. Until then this login ends, and the next one can do it.
+            finish = { runCatching { unwrapped { Tasks.await(current!!.delete()) } } }
+        }
 
     /** Gets a new login from Firebase. False when this user was deleted. */
     private fun renew(): Boolean = try {
@@ -268,8 +271,6 @@ internal class HaloUser(private val context: Context) {
         val copy = if (confirmed) await(user.getIdToken(true)).token!!.let { token -> cloud(user.uid) { token } } else null
         withContext(Dispatchers.IO) { copy?.delete() }
         await(user.delete())
-        // Another phone could have uploaded its copy just before the login was gone. This one is still accepted for a while.
-        withContext(Dispatchers.IO) { runCatching { copy?.delete() } }
         leave()
     }
 
