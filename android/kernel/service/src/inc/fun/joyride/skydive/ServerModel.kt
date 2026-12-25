@@ -255,7 +255,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val app = PhoneActions.appRequest(said, owner.missingApp)
         owner.missingApp = null
         val unfinished = paused
-        if (app == null) paused = ""
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // That picture shows the card.
@@ -277,22 +276,24 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && !halted && owner.dropped(said)
-        val agreed = question?.takeIf { !it.refused(said) && it.agreed(said) }
+        val cancelled = halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))
+        val refused = question?.refused(said) == true
+        val agreed = question?.takeIf { !refused && it.agreed(said) }
         if (agreed != null) arm(agreed)
         owner.rested()
-        // A second switch can cancel the local turn before it even starts.
-        if (app != null) {
-            if (halted) meanwhile += "\n- Halo already cancelled what it was about to do."
-            else if (line.isNotEmpty()) meanwhile += "\n- Halo told the user: $line"
+        // A correction can cancel this turn before the picture is ready. Keep results until chat.ask records them.
+        if (dropped || cancelled || refused || agreed != null || closing) paused = "" else {
+            if (halted) meanwhile += "Halo already cancelled what it was about to do.\n\n"
+            else if (line.isNotEmpty()) meanwhile += "Halo told the user: $line\n\n"
         }
         turn {
             if (dropped) {
                 first?.cancel()
                 // Something can be out already, such as a message, so this doesn't say "Cancelled".
                 owner.tell(Phrases.stopped)
-            } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+            } else if (cancelled) {
                 first?.cancel()
-            } else if (question != null && question.refused(said)) {
+            } else if (refused) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
             } else if (agreed != null) {
@@ -310,7 +311,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 first?.cancel()
                 moves++
                 run(PhoneCommand("open", app, ""))
-            } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+            } else work(text + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
         }
@@ -357,9 +358,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val done = if (meanwhile.isEmpty()) "" else "(This happened since your last turn, without you:$meanwhile)\n\n"
-            meanwhile = ""
+            val done = if (meanwhile.isEmpty()) "" else "${meanwhile}The user: "
             val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            meanwhile = ""
+            paused = ""
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)

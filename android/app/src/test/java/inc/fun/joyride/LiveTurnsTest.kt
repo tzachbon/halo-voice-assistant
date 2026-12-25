@@ -110,7 +110,7 @@ class LiveTurnsTest {
     @Test fun anEarlyDrawingRunsOnceUnlessTheUserChangesIt() {
         val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
             sent::add, { _, _ -> }, {}, { null }, {}) {}
-        for (words in listOf("Draw a horse.", "Okay, draw a horse.", "Could you please draw a horse?", "", "Draw a cat")) {
+        for (words in listOf("Draw a horse.", "Okay, draw a horse.", "Could you please draw a horse?", "Draw a horse, please.", "תצייר a horse בבקשה", "", "Draw a cat")) {
             work.clear()
             live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
             live.event(JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"draw a horse"}]}}"""))
@@ -118,6 +118,20 @@ class LiveTurnsTest {
             live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
             if (words == "Draw a cat") assertEquals(listOf("draw a horse" to "", words to words), work)
             else assertEquals(listOf("draw a horse" to ""), work)
+        }
+    }
+
+    @Test fun aDrawingReferenceKeepsTheVoiceModelsSubjectInEitherOrder() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        for (words in listOf("Draw it.", "Please draw that one", "תצייר אותה בבקשה", "צייר את זה")) for (early in listOf(true, false)) {
+            work.clear()
+            val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"draw","content":[{"text":"Draw a giraffe"}]}}""")
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            if (early) live.event(handoff)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            if (!early) live.event(handoff)
+            assertEquals(words, listOf("Draw a giraffe"), work.map { it.first })
         }
     }
 
