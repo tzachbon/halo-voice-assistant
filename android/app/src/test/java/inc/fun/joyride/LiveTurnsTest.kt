@@ -109,7 +109,9 @@ class LiveTurnsTest {
         handover("d1", "t1", "Go back")
         fire(5_000)
         handover("d2", "t1", "Go back and tell me the time")
-        assertEquals(listOf("Go back" to "", "Go back and tell me the time" to ""), work)
+        assertEquals(2, work.size)
+        // It must not go back twice.
+        assertTrue(work.last().first, work.last().first.startsWith("Go back and tell me the time") && "already began" in work.last().first)
     }
 
     /** The simple one still waits for its own sentence. */
@@ -244,6 +246,8 @@ class LiveTurnsTest {
         turn("turn.done", "t1", "copy the oven times and then write them in my notes")
         assertEquals(2, work.size)
         assertEquals("copy the oven times and then write them in my notes", work.last().second)
+        // The first part can be done by now, such as a timer that is running.
+        assertTrue(work.last().first, work.last().first.startsWith("copy the oven times and then write them in my notes") && "already began" in work.last().first && "Copy the oven times" in work.last().first)
         handover("d2", "t1", "Write them in the notes")
         assertEquals(2, work.size)
     }

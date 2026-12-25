@@ -27,7 +27,7 @@
 | AC20 | Halo can close by voice and by touch, never presses its own close button, and cannot use the settings that are only for the user | `ConsentTest`, `FirstSessionTest`, `SetupTest` |
 | AC23 | Halo never presses a button that posts, pays, deletes, orders, books, approves or installs. It presses one that sends a text only after a yes to that text on that page, and never on a page with an amount of money | `CriticalTest`, `ConversationTest` |
 | AC25 | Only a whole request to open an app, go home or go back runs without the model, once, and never as an answer to a question. What the user taught Halo comes first | `InstantTest`, `LiveTurnsTest`, `ConversationTest` |
-| AC26 | A task keeps all of its parts, what the user added and what Halo kept until it is done, stopped or replaced. A sentence starts it once. What Halo reads leaves out password fields, protected pages and hidden text, and is never logged | `LiveTurnsTest`, `ServerChatTest`, `ConversationTest` |
+| AC26 | A task keeps all of its parts, what the user added and what Halo kept until it is done, stopped or replaced. A sentence starts it once. A no by voice, touch or power button ends it. What Halo reads leaves out password fields and protected pages, needs Android 14, and is never logged. Halo tries to leave out hidden text | `ErrandTest`, `LiveTurnsTest`, `ServerChatTest`, `ConversationTest` |
 
 ## Android facts
 

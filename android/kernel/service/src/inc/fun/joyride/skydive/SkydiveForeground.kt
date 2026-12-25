@@ -380,7 +380,11 @@ class SkydiveForeground : android.app.Service() {
             when (how) {
                 Card.Answer.YES -> peer?.approved(question)
                 // The user is looking at the screen, and the question can still be on its way to its end.
-                Card.Answer.NO -> if (peer?.talks == true) controls?.announce(shown(Phrases.cancelled)) else say(Phrases.cancelled)
+                Card.Answer.NO -> {
+                    // At a goodbye nothing goes on.
+                    peer?.refused(question.takeUnless { leaving })
+                    if (peer?.talks == true) { told = shown(Phrases.cancelled); controls?.announce(told) } else say(Phrases.cancelled)
+                }
                 Card.Answer.LATE -> say(Phrases.noAnswer)
             }
         })
@@ -670,6 +674,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
+        if (card != null || pending) peer?.refused()
         if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 

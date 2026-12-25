@@ -90,12 +90,19 @@ class SkydiveWindows : AccessibilityService() {
                 type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && !SkydiveEditor.sensitive(type)
     }
     private var binding: Binding? = null
+    /** How often an app connected a field to the keyboard. */
+    internal var inputs = 0
+        private set
+    /** Whether text would go through such a connection now. */
+    internal val connected get() = inputMethod?.currentInputStarted == true
 
     internal fun clearBinding() { binding = null }
 
     override fun onCreateInputMethod() = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
+            // Compose and web pages only restart the connection for another field.
+            inputs++
             val active = SkydiveForeground.active ?: return
             val window = windows.firstOrNull { it.isFocused }
             binding = if (window != null && window.isActive && attribute.packageName != null)
@@ -215,14 +222,15 @@ class SkydiveWindows : AccessibilityService() {
     }
 
     /**
-     * The exact text of the focused window with the addresses of its links, from top to bottom. [shot] is that window, or the [whole] screen.
-     * Left out is what the user can't see there, such as white text on white, and with it everything on a page that Android protects.
+     * The exact text of the focused window with the addresses of its links, from top to bottom. [shot] is that window alone. It leaves out
+     * text on one plain colour, because nobody sees that, and says which text only describes something. ponytail: text that is hidden over a
+     * picture still comes along. Compare it with the text in the picture when that matters.
      * It can take [READ_MS], so it does not belong on the main thread. Never logged.
      */
-    internal fun page(shot: Bitmap, whole: Boolean): String {
+    internal fun page(shot: Bitmap): String {
         val end = SystemClock.uptimeMillis() + READ_MS
         val window = windows.firstOrNull { it.isFocused } ?: return ""
-        val frame = if (whole) getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds else Rect().also(window::getBoundsInScreen)
+        val frame = Rect().also(window::getBoundsInScreen)
         if (frame.isEmpty) return ""
         /** Whether there is more than one colour. */
         fun shows(spot: Rect): Boolean {
@@ -234,8 +242,6 @@ class SkydiveWindows : AccessibilityService() {
             val pixels = IntArray(width * height).also { shot.getPixels(it, 0, width, left, top, width, height) }
             return listOf(16, 8, 0).any { shift -> pixels.minOf { it shr shift and 255 } + 40 < pixels.maxOf { it shr shift and 255 } }
         }
-        // On a protected page only the colours of Halo's own dots are left, at the edge.
-        if (whole && !shows(Rect(frame).apply { inset(width() / 10, height() / 8) })) return ""
         val parts = mutableListOf<Part>()
         val open = ArrayDeque(listOfNotNull(window.root?.let { Part(it, null) }))
         while (open.isNotEmpty() && parts.size < NODES && SystemClock.uptimeMillis() < end) {
@@ -246,16 +252,20 @@ class SkydiveWindows : AccessibilityService() {
             else for (i in 0 until part.node.childCount) part.node.getChild(i)?.let { open.add(Part(it, part)) }
         }
         val used = mutableSetOf<Part>()
+        class Shown(val part: Part, val spot: Rect, val words: String, val drawn: Boolean, val link: String)
         val lines = parts.filterNot { it.secret || it.node.isShowingHintText }.mapNotNull { part ->
             val spot = Rect().also(part.node::getBoundsInScreen)
-            val text = (part.node.text?.takeIf(CharSequence::isNotBlank)?.let(::linked) ?: part.node.contentDescription?.toString()).orEmpty().trim()
+            val own = part.node.text?.takeIf(CharSequence::isNotBlank)?.let(::linked)?.trim()
+            val text = own ?: part.node.contentDescription?.toString().orEmpty().trim()
             if (text.isEmpty() || !shows(spot)) return@mapNotNull null
             // A link can have its words in another node.
             val link = part.around.firstOrNull { it.address != null }?.takeIf(used::add)?.address?.takeIf { it !in text }
-            spot to if (link == null) text else "$text <$link>"
-        }.sortedWith(compareBy({ it.first.top }, { it.first.left })).map { it.second }
-        // A row often repeats its own words as its name. The same words further down belong to something else.
-        val all = lines.filterIndexed { i, line -> i == 0 || line != lines[i - 1] }.joinToString("\n")
+            Shown(part, spot, text, own != null, if (link == null) "" else " <$link>")
+        }
+        // A row often repeats the words inside it as its name. The same words beside it belong to something else.
+        fun Shown.repeats(other: Shown) = this !== other && words == other.words && other.part in part.around
+        val all = lines.filter { one -> one.link.isNotEmpty() || lines.none(one::repeats) }.sortedWith(compareBy({ it.spot.top }, { it.spot.left }))
+            .joinToString("\n") { one -> (if (one.drawn || lines.any { it.drawn && it.repeats(one) }) one.words else "(described as: ${one.words})") + one.link }
         return if (all.length <= LONGEST && open.isEmpty()) all else all.take(LONGEST) + "\n(There is more on this page than Halo could read.)"
     }
 

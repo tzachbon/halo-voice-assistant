@@ -141,6 +141,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private var turn = ""
     // Whether that work began in the middle of a long sentence, so the rest of it is still missing.
     private var half = false
+    // What of this sentence began already.
+    private var partly = ""
     // Turns that Halo dealt with as a whole sentence. The voice model can hand them over again, also much later.
     private val dealt = mutableSetOf<String>()
     // A turn whose request began before its sentence ended, and that request.
@@ -238,6 +240,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 handled = false
                 started = false
                 half = false
+                partly = ""
                 greeted = true
                 // Without an ID, it stands only for the last turn.
                 dealt.remove("")
@@ -330,7 +333,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             current?.takeIf { it != held?.first }?.let(::drop)
             current = held?.first
             // What the voice model hands over can hold more than this sentence. An answer counts only in the user's own words.
-            return work(if (answer || alone) text else held?.second.orEmpty().ifEmpty { text }, text)
+            return work(if (answer || alone) text else if (rest) missing(text) else held?.second.orEmpty().ifEmpty { text }, text)
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text
@@ -366,8 +369,14 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (from == whose) said = ""
         current?.let(::drop)
         current = id
-        work(text.ifEmpty { words }, words)
+        val request = text.ifEmpty { words }
+        work(if (from == turn) missing(request) else request, words)
+        if (half && from == turn) partly += "\n- $request"
     }
+
+    /** A timer or a text of the first part must not run twice. */
+    private fun missing(request: String) = if (partly.isEmpty()) request else
+        "$request\n(Halo already began with the first part of this sentence:$partly\nDon't do that again, only what is still missing.)"
 
     private fun drop(id: String) = append(id, SILENT, "Halo already took care of this. Say nothing about it.")
 

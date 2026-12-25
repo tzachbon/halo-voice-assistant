@@ -38,6 +38,38 @@ class ServerChatTest {
         assertTrue("The screen then." in body && "Kept: one, two" in body)
     }
 
+    /** The text of a page is long and private, so it goes out once, like a picture. What was kept goes out until another task begins. */
+    @Test fun oldPagesAndWhatWasKeptLeaveTheConversation() {
+        val chat = chat()
+        val page = "Plum cake ".repeat(300)
+        chat.ask("Copy the oven times", null)
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "read_screen", "{}")}]}""")).forEach { chat.result(it, page) }
+        assertTrue(page in chat.ask("The screen now.", null).toString())
+        chat.read(answer("""{"content":null,"reasoning_content":"It says 35 minutes","tool_calls":[${call("b", "keep", """{"text":"Plum cake: 35 minutes"}""")},${call("c", "read_screen", "{}")}]}""")).forEach { chat.result(it, if (it.name == "keep") "done" else "Soup $page") }
+        val next = chat.ask("The screen now.", null).toString()
+        assertFalse("\"$page\"" in next)
+        assertTrue("Soup" in next && "Plum cake: 35 minutes" in next)
+        chat.another()
+        val other = chat.ask("What time is it", null).toString()
+        for (part in listOf("Plum cake", "Soup", "35 minutes")) assertFalse(part, part in other)
+        // Every call still has its result, or a server refuses the request.
+        assertTrue(listOf("a", "b", "c").all { "\"tool_call_id\":\"$it\"" in other })
+    }
+
+    /** Below that, Android does not say which page is protected. */
+    @Test fun pagesAreReadOnlyWhereAndroidTellsWhichAreProtected() {
+        assertNotNull(unreadable(33))
+        assertNull(unreadable(34))
+    }
+
+    @Test fun aQuestionIsKnownInEveryLanguage() {
+        for (text in listOf("Which one?", "\u05d0\u05d9\u05d6\u05d4?", "\u0623\u064a \u0648\u0627\u062d\u062f\u061f", "\u3069\u308c\u3067\u3059\u304b\uff1f"))
+            assertTrue(text, ToolCall("", "reply", JSONObject().put("text", text)).waits)
+        assertFalse(ToolCall("", "reply", JSONObject("{\"text\":\"Anything else?\",\"next\":\"done\"}")).waits)
+        assertFalse(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).waits)
+        assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"Tap Pay first.\",\"next\":\"wait\"}")).waits)
+    }
+
     /** Some models leave out what comes after a reply. The user still hears it. */
     @Test fun aReplyWithoutWhatComesNextIsAnAnswer() = assertTrue(ToolCall("", "reply", JSONObject("{\"text\":\"It is ten.\"}")).complete)
 
