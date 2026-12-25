@@ -15,7 +15,7 @@ settings:
     ENABLE_DEBUG_DYLIB: NO
     SUPPORTS_MACCATALYST: NO
     MARKETING_VERSION: '0.1.0'
-    CURRENT_PROJECT_VERSION: 31
+    CURRENT_PROJECT_VERSION: 32
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
 targets:
@@ -65,7 +65,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Halo.
         NSCameraUsageDescription: "The WebRTC library supports camera video. Halo shares only your screen and microphone during a session and does not request camera access."
-        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Halo session.
+        NSMicrophoneUsageDescription: Halo listens during a session. With ChatGPT, your voice goes to OpenAI. With your own server, this iPhone turns it into text.
+        NSSpeechRecognitionUsageDescription: With your own server, this iPhone turns your voice into text for Halo.
         UIBackgroundModes: [audio, screen-capture]
         NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]

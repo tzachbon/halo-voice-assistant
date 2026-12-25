@@ -13,6 +13,27 @@ swiftc -swift-version 5 -parse-as-library "$work/Never.swift" Tests/Halo/Words.s
 if "$work/never" "$cases" > "$work/log" 2>&1; then echo "The checks did not notice rules that never find anything" >&2; exit 1; fi
 echo "With broken rules: $(tail -1 "$work/log")"
 
+swiftc -swift-version 5 -parse-as-library iOS/App/Halo/{OwnServer,HaloMemory}.swift Tests/Halo/Own.swift -o "$work/own"
+"$work/own"
+{ printf 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n'; sed -n '/^final class StayPut/,/^}$/p' iOS/App/Halo/ServerLink.swift; } > "$work/StayPut.swift"
+swiftc -swift-version 5 -parse-as-library "$work/StayPut.swift" Tests/Halo/Redirect.swift -o "$work/redirect"
+python3 -c '
+import http.server, sys
+class Away(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(302 if self.path == "/start" else 200)
+        if self.path == "/start": self.send_header("Location", "/other")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+    def log_message(self, *_): pass
+server = http.server.HTTPServer(("127.0.0.1", 0), Away)
+print(server.server_port, flush=True)
+server.serve_forever()' > "$work/port" &
+away=$!
+trap 'kill $away 2>/dev/null; rm -rf "$work"' EXIT
+for _ in $(seq 100); do [ -s "$work/port" ] && break; sleep 0.1; done
+"$work/redirect" "$(cat "$work/port")"
+
 # The check before a touch, with made-up screens
 H=iOS/App/Halo
 { printf 'import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n'; sed -n '/^enum Gesture:/,/^}$/p' iOS/App/Channel.swift; } > "$work/Gesture.swift"

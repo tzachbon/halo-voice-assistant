@@ -107,19 +107,6 @@ struct SessionVault {
         try await exchange(grant,verifier:session.verifier,redirect:BrowserLogin.redirect)
     }
 
-    /// The owner's own OpenRouter account, for calls with Claude.
-    func routerLogin() async throws {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false; browserURL = nil }
-        let session = try BrowserLogin(.openRouter)
-        let code = try await session.wait { [weak self] in
-            self?.browserURL = RouterLogin.address(callback:session.callback,verifier:session.verifier)
-        }
-        browserURL = nil
-        try RouterVault.write(try await RouterLogin.key(code:code,verifier:session.verifier))
-    }
-
     private func exchange(_ auth:String, verifier:String, redirect:String) async throws {
         guard let result = try await post("/oauth/token", ["grant_type":"authorization_code","code":auth,
                     "redirect_uri":redirect,"client_id":client,"code_verifier":verifier],form:true),
@@ -177,7 +164,7 @@ struct SessionVault {
         let computer: [String:Any] = ["platform":"macos","reasoning_effort":"low","command_extensions":["hangup"],
             "drawing":["supported":["ink","annotations.clear"]],"previews":["label_text"],
             "timing":["sleep_mode":"relative","client_monotonic":true,"client_action_freshness":true]]
-        let instructions = PilotInstructions(width:width,height:height,folds:folds,earlier:earlier,aloud:SpeechChoice.aloud)
+        let instructions = PilotInstructions(width:width,height:height,folds:folds,earlier:earlier,aloud:SpeechChoice.aloud,memory:HaloMemory.saved().briefing)
         let session: [String:Any] = ["type":"skydive","computer":computer,"context":instructions.text]
         let body: [String:Any] = ["session":session,"transport":["type":"webrtc","dcid":0,"sdp":sdp]]
         request.httpBody = try JSONSerialization.data(withJSONObject:body)

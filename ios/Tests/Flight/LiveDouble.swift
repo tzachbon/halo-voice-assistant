@@ -48,11 +48,25 @@ enum SelfCheck {
 }
 
 /// No key and no network here.
-enum RouterVault { static func read() -> String? { nil } }
+enum ServerKey {
+    static func read(_ kind: OwnServer.Kind) -> String { "" }
+    static func write(_ key: String, _ kind: OwnServer.Kind) throws {}
+}
 enum RouterProbe {
     enum Outcome { case hit(seconds: Double), turned(pixels: Bool), missed, failed(String) }
-    static func run(_ setup: RouterSetup) async -> Outcome { .hit(seconds: 1.2) }
+    static func run(_ server: OwnServer, key: String) async -> Outcome { server.model == "blind" ? .missed : .hit(seconds: 1.2) }
 }
+enum ServerLink {
+    static func models(_ address: String, key: String) async throws -> [String] { ["example-model", "other-model"] }
+    static func speech(_ text: String, by server: OwnServer, key: String) async -> [Float]? { [0] }
+}
+/// The simulator never listens.
+enum PhoneEars {
+    static let slot = "halo.hears"
+    static func prepare() async throws {}
+    static func languages() async -> [Locale] { [Locale(identifier: "en-US"), Locale(identifier: "fr-FR")] }
+}
+struct GlideError: Error { let message: String }
 
 /// The button in Control Center is not part of this target.
 @MainActor enum ControlHost {
@@ -67,7 +81,8 @@ enum RouterProbe {
     @Published var phase: SoloPhase = .idle
     @Published var brain = Brain.skydive
     func use(_ next: Brain) { brain = next }
-    func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
+    func served() { brain = .own; signedIn = true }
+    func erase() { brain = .skydive; signedIn = false }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
     @Published var signingIn = false
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil

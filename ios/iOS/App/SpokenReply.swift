@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import AVFAudio
 import Foundation
 import NaturalLanguage
@@ -15,6 +16,7 @@ import NaturalLanguage
     private var turn: Task<Void, Never>?
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
+    private var pace: AVAudioUnitTimePitch?
     private static let sound = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
     /// When the better voice's last sound ends.
     private var until = 0.0
@@ -57,10 +59,12 @@ import NaturalLanguage
         engine?.stop()
         engine = nil
         player = nil
-        let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+        let engine = AVAudioEngine(), player = AVAudioPlayerNode(), pace = AVAudioUnitTimePitch()
         engine.attach(player)
+        engine.attach(pace)
         do {
-            try engine.connectNode(player, to: engine.mainMixerNode, format: Self.sound)
+            try engine.connectNode(player, to: pace, format: Self.sound)
+            try engine.connectNode(pace, to: engine.mainMixerNode, format: Self.sound)
             try engine.start()
             try player.playAudio()
         } catch {
@@ -69,6 +73,7 @@ import NaturalLanguage
         }
         self.engine = engine
         self.player = player
+        self.pace = pace
         BetterVoice.shared.warm()
     }
     /// The call is over.
@@ -99,12 +104,18 @@ import NaturalLanguage
         turn = Task { [weak self] in
             guard let self else { return }
             let start = now, language = Self.language(of: words)
-            let sound = systemSpeech ? nil : await BetterVoice.shared.sound(for: words, language: language)
+            var sound: [Float]?
+            if !systemSpeech {
+                // As on Android, the server reads English and this iPhone the rest.
+                if Brain.chosen.routed, language == "en" { sound = await ServerLink.speech(words, by: .saved(.speech), key: ServerKey.read(.speech)) }
+                if sound == nil { sound = await BetterVoice.shared.sound(for: words, language: language) }
+            }
             guard !Task.isCancelled else { return }
             let thought = now - start
             if let sound { play(sound) } else {
                 let utterance = AVSpeechUtterance(string: words)
                 utterance.voice = voice(for: language)
+                utterance.rate = min(AVSpeechUtteranceDefaultSpeechRate * SpeechChoice.speed.spoken, AVSpeechUtteranceMaximumSpeechRate)
                 synthesizer.speak(utterance)
             }
             voiced = text
@@ -145,7 +156,9 @@ import NaturalLanguage
         buffer.frameLength = buffer.frameCapacity
         sound.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: sound.count) }
         player.scheduleBuffer(buffer, completionHandler: nil)
-        until = max(until, now) + Double(sound.count) / Self.sound.sampleRate
+        let speed = SpeechChoice.speed.rate
+        pace?.rate = speed
+        until = max(until, now) + Double(sound.count) / Self.sound.sampleRate / Double(speed)
     }
 
     /// Such as "en". A few words aren't enough to tell, so those are the owner's.

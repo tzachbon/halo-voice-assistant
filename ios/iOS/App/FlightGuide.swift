@@ -9,8 +9,8 @@ struct FlightGuide: View {
     @ObservedObject var device: FlightModel
     let finish: () -> Void
     let test: () -> Void
-    /// Opens the page about OpenRouter, the other account that works.
-    let router: () -> Void
+    /// Opens the page for the user's own server, the other provider that works.
+    let server: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.scenePhase) private var scene
@@ -63,7 +63,7 @@ struct FlightGuide: View {
             return "Try a tap here, or finish setup and start talking to Halo."
         }
         if verified {
-            return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Halo."
+            return model.brain.routed ? "Connect your server to use Halo." : "Connect ChatGPT to use Halo."
         }
         return "You’re paired. If iOS asks to add a VPN, tap Allow. It only connects this iPhone to itself."
     }
@@ -75,7 +75,7 @@ struct FlightGuide: View {
         if !device.paired { return "Pairing stays on your iPhone. " + files }
         if offer { return "20.5 MB from GitHub or jsDelivr. Apple receives device details to approve setup." }
         if verified && !model.signedIn {
-            return "Independent app. Sign-in may say Codex."
+            return model.brain.routed ? "Your server needs a model that sees pictures and uses tools." : "Independent app. Sign-in may say Codex."
         }
         if complete { return "You’ll approve the mic and screen before each call." }
         return "It may disconnect another VPN. " + files
@@ -241,14 +241,14 @@ struct FlightGuide: View {
             button("Finish setup", "finish", action: finish)
         }
     }
-    /// Either account is enough.
+    /// Either provider is enough.
     @ViewBuilder private var accounts: some View {
         if model.brain.routed {
-            button("Connect OpenRouter", "connect", action: router)
-            other("Use ChatGPT instead") { model.signIn(.skydive) }
+            button("Connect your server", "connect", action: server)
+            other("Use ChatGPT instead") { model.use(.skydive); model.signIn() }
         } else {
             button("Connect ChatGPT", "connect") { model.signIn() }
-            other("Use OpenRouter instead", action: router)
+            other("Use your own server instead", action: server)
         }
     }
     private func other(_ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {

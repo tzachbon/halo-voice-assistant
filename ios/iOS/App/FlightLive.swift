@@ -89,7 +89,7 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
-    private var connected:Bool {brain.routed ? RouterVault.saved : account.signedIn}
+    private var connected:Bool {brain.routed ? OwnServer.saved(.answers).ready : account.signedIn}
     func use(_ next:Brain){
         guard phase == .idle,!signingIn,next != brain else {return}
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
@@ -112,7 +112,7 @@ import AVFAudio
                                front:{[weak self] in await self?.driver?.current(budget:600)?.pid})
         }
         #endif
-        return brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+        return brain.routed ? RouterCall(server:.saved(.answers)) : PhoneSession()
     }
     private var knownPhase="idle"
     init(){
@@ -190,30 +190,35 @@ import AVFAudio
         guard phase == .idle,!signingIn else {return}
         let before=brain
         if let next {use(next)}
-        guard !signedIn else {return}
+        guard !signedIn,!brain.routed else {return}
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
-            do { if brain.routed {try await account.routerLogin()} else {try await account.browserLogin()} }
+            do {try await account.browserLogin()}
             catch is CancellationError {Brain.chosen=before;brain=before}
             catch { explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:brain.account)) }
         }
     }
     func cancelSignIn(){auth?.cancel()}
-    /// Saves an OpenRouter key its owner copied and switches to it. Says what was wrong otherwise.
-    func connect(key:String) async -> String? {
+    /// The user saved a server, and it becomes the one in use.
+    func served(){
+        use(.own);signedIn=connected;dismissError()
+    }
+    /// Makes Halo like new. The pairing goes separately, because it also removes the VPN.
+    func erase(){
+        guard !signingIn,phase == .idle else {return}
         do {
-            guard try await RouterCatalog.accepts(key) else {return "OpenRouter didn’t accept that key."}
-            guard phase == .idle,!signingIn else {return "Finish the call first."}
-            try RouterVault.write(key)
+            for kind in OwnServer.Kind.allCases {try ServerKey.write("",kind)}
+            try account.logout()
+            try? FileManager.default.removeItem(at:HaloMemory.file)
+            if let own=Bundle.main.bundleIdentifier {UserDefaults.standard.removePersistentDomain(forName:own)}
+            brain = .skydive;signedIn=false;lastAnswer=nil;dismissError()
         }
-        catch {return (error as? GlideError)?.message ?? "Couldn’t reach OpenRouter. Check your connection."}
-        use(.mix);signedIn=connected;dismissError()
-        return nil
+        catch {explain(.account("Unlock your phone and try again."))}
     }
     func signOut(){
         guard !signingIn,phase == .idle else {return}
-        do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
+        do {try account.logout();signedIn=connected;lastAnswer=nil;dismissError()}
         catch {explain(.account("Unlock your phone and try again."))}
     }
 
@@ -557,9 +562,9 @@ import AVFAudio
     private func readable(_ e:Error)->FlightFault {
         if let fault=e as? FlightFault {return fault}
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
-        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "ChatGPT")}
+        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.account)}
         let code=e as NSError
-        return .service("Couldn’t reach \(brain.routed ? "OpenRouter" : "OpenAI").",by:brain.routed ? "OpenRouter" : "ChatGPT").traced("\(code.domain) \(code.code)")
+        return .service("Couldn’t reach \(brain.routed ? "your server" : "OpenAI").",by:brain.account).traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()

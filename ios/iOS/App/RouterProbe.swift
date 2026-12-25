@@ -1,19 +1,13 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 import UIKit
 
-extension RouterSetup {
-    /// The chosen model, counting the way its owner said.
-    var fitted: RouterModel {
-        var hands = hands
-        hands.pixels = tuning.pixels ?? hands.pixels
-        return hands
-    }
+extension OwnServer {
     /// A whole request, the same for a call and for the test below.
-    func body(_ messages: [[String: Any]], hands: RouterModel, folds: Bool) -> [String: Any] {
-        var body = options(for: hands)
-        let more = tuning.words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        body["messages"] = [["role": "system", "content": PhoneMove.manual(pixels: hands.pixels, folds: folds) + (more.isEmpty ? "" : "\nThe owner added: " + more)]] + messages
-        body["tools"] = PhoneMove.tools(pixels: hands.pixels, chains: hands.chains == true).map { tool -> [String: Any] in
+    func body(_ messages: [[String: Any]], plain: Bool = false, folds: Bool = false, memory: String = "") -> [String: Any] {
+        var body = options(plain: plain)
+        body["messages"] = [["role": "system", "content": PhoneMove.manual(pixels: pixels, folds: folds) + memory]] + messages
+        body["tools"] = PhoneMove.tools(pixels: pixels, chains: chains).map { tool -> [String: Any] in
             ["type": "function", "function": tool.filter { $0.key != "type" }]
         }
         return body
@@ -32,32 +26,26 @@ enum RouterProbe {
     }
     private static let target = (column: 2, row: 1), columns = 3, rows = 4
 
-    static func run(_ setup: RouterSetup) async -> Outcome {
-        guard let key = RouterVault.read() else { return .failed("Connect OpenRouter first.") }
-        guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: setup.tuning.side ?? 1024) else { return .missed }
-        let hands = setup.fitted, size = (Double(photo.width), Double(photo.height))
-        var body = setup.body([["role": "user", "content": [
-            ["type": "text", "text": "Tap the 6." + (hands.pixels ? " The screen now, \(photo.width) by \(photo.height) pixels:" : " The screen now:")],
+    static func run(_ server: OwnServer, key: String) async -> Outcome {
+        guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: 1024) else { return .missed }
+        let size = (Double(photo.width), Double(photo.height))
+        let ask: [[String: Any]] = [["role": "user", "content": [
+            ["type": "text", "text": "Tap the 6." + (server.pixels ? " The screen now, \(photo.width) by \(photo.height) pixels:" : " The screen now:")],
             ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
-        ] as [[String: Any]]]], hands: hands, folds: false)
-        body["stream"] = false
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!, timeoutInterval: 30)
-        request.httpMethod = "POST"
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        let http = URLSession(configuration: .ephemeral)
-        // So the time is the model's and not the first connection's.
-        _ = await RouterCatalog.credit()
-        let start = ContinuousClock.now
-        guard let (data, response) = try? await http.data(for: request) else { return .failed("No answer in time.") }
-        let spent = (ContinuousClock.now - start) / .seconds(1)
-        let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200, answer?["error"] == nil else {
-            // OpenRouter names the setting that didn't fit.
-            if let words = (answer?["error"] as? [String: Any])?["message"] as? String, !words.isEmpty { return .failed("OpenRouter says: " + words.prefix(200)) }
-            return .failed(RouterCall.Refusal(status: status == 200 ? 500 : status).fault.message)
+        ] as [[String: Any]]]]
+        var answer: [String: Any]?, spent = 0.0
+        for plain in [false, true] {
+            var body = server.body(ask, plain: plain)
+            body["stream"] = false
+            guard let request = try? ServerLink.request(server.address, "/chat/completions", key: key, body: body, timeout: 30) else { return .failed("Enter an https address first.") }
+            let start = ContinuousClock.now
+            guard let (data, response) = try? await ServerLink.http.data(for: request) else { return .failed("Your server didn’t answer.") }
+            spent = (ContinuousClock.now - start) / .seconds(1)
+            answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 200, answer?["error"] == nil, plain || (answer?["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String != "length" { break }
+            if !plain, [200, 400, 422].contains(status) { continue }
+            return .failed(RouterCall.Refusal(status: status == 200 ? 500 : status).fault.message + " HTTP \(status).")
         }
         let message = (answer?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
         guard let call = (message?["tool_calls"] as? [[String: Any]])?.first?["function"] as? [String: Any],
@@ -66,7 +54,7 @@ enum RouterProbe {
             guard case .tap(let x, let y) = PhoneMove.read(name, arguments, size: pixels ? size : (1000, 1000)) else { return false }
             return spot(target.column, target.row).contains(CGPoint(x: x, y: y))
         }
-        return right(hands.pixels) ? .hit(seconds: spent) : right(!hands.pixels) ? .turned(pixels: !hands.pixels) : .missed
+        return right(server.pixels) ? .hit(seconds: spent) : right(!server.pixels) ? .turned(pixels: !server.pixels) : .missed
     }
 
     /// Where a key is, as fractions of the screen. The six is off center, so

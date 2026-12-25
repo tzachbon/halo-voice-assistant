@@ -27,7 +27,7 @@ struct LiveView: View {
     private enum Panel: String, Identifiable {
         case settings = "Settings"
         case help = "How it works"
-        case router = "OpenRouter"
+        case server = "Connect your server"
         var id: String { rawValue }
     }
 
@@ -89,7 +89,7 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true }, server: { sheet = .server })
                 } else {
                     ScrollView {
                         VStack(spacing: 32) {
@@ -133,21 +133,19 @@ struct LiveView: View {
                 case .settings:
                     SettingsPage(
                         paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
-                        brain: model.brain, use: model.use,
+                        brain: model.brain, use: model.use, served: model.served,
                         go: { step in
                             afterSheet = step
                             sheet = nil
                         }, signOut: model.signOut, close: { sheet = nil })
                 case .help: HelpPage { sheet = nil }
-                case .router:
-                    RouterPage(connect: {
-                        afterSheet = .router
-                        sheet = nil
-                    }, paste: { key in
-                        let trouble = await model.connect(key: key)
-                        if trouble == nil { sheet = nil }
-                        return trouble
-                    }, close: { sheet = nil })
+                case .server:
+                    FlightPage(title: "Connect your server", id: "server.done", close: { sheet = nil }) {
+                        ServerForm(kind: .answers) {
+                            model.served()
+                            sheet = nil
+                        }
+                    }
                 }
             }
             .preferredColorScheme(.dark)
@@ -421,7 +419,9 @@ struct LiveView: View {
         } else if shouldCheck {
             primary("Check connection", icon: "checkmark.circle", id: "verify", perform: model.checkConnection)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") { model.signIn() }
+            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") {
+                if model.brain.routed { sheet = .server } else { model.signIn() }
+            }
         } else if micDenied {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
@@ -454,9 +454,9 @@ struct LiveView: View {
             } else if idle && shouldCheck {
                 Text("This check uses a local VPN, which may disconnect yours.")
             } else if idle && !model.signedIn {
-                Text("Independent app. Sign-in may say Codex.")
+                if !model.brain.routed { Text("Independent app. Sign-in may say Codex.") }
             } else if idle && !micDenied {
-                Text(model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
+                Text(model.brain.routed ? "Your server sees your screen and gets your words during a call."
                     : "OpenAI sees your screen and hears you during a call.")
             }
         }.font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).frame(maxWidth: 325)
@@ -486,8 +486,7 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
-        case .router: model.signIn(.mix)
+        case .signIn: if model.brain.routed { sheet = .server } else { model.signIn() }
         case .pair: setup.pair()
         case .guide:
             model.pairingChanged()
@@ -495,6 +494,13 @@ struct LiveView: View {
         case .check: model.checkConnection()
         case .test: showTest = true
         case .forget: setup.forget()
+        case .again:
+            model.pairingChanged()
+            completedSetup = false
+            welcomed = false
+        case .erase:
+            model.erase()
+            if setup.paired { setup.forget() }
         case nil: break
         }
     }
