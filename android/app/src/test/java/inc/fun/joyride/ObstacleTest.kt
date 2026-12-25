@@ -46,6 +46,16 @@ class ObstacleTest {
             assertTrue("$request $label", Obstacle.point(listOf(request), label, named = true))
     }
 
+    /** The message can come after something else. What stands before it still counts. */
+    @Test fun aMessageAfterSomethingElseIsOneToo() {
+        for ((request, label) in listOf("open Texto and text 1 to 2345" to "Send to 2345", "Open Texto and finish the text I started there: send 1 to 2345." to "Send to 2345", "Open Texto, text 1 to 2345. I already started it." to "Send to 2345", "open the chat and then please tell Dana I'm late" to "Send",
+            "תפתח את ההודעות ותשלח 1 ל2345" to "שליחה אל 2345", "text Dana: I'm late. Call me" to "Send"))
+            assertFalse("$request $label", Obstacle.point(listOf(request), label, named = true))
+        for ((request, label) in listOf("pay for it and text Dana" to "Confirm", "delete the photo, then text Dana" to "OK", "open the shop, tell Dana I'm there and buy it" to "Continue", "open Texto and send it" to "Send",
+            "open Texto and send it and go home" to "Send", "open the bank and send Dana 50 dollars" to "Send to Dana", "open the shop and tell me the price and pay" to "Confirm"))
+            assertTrue("$request $label", Obstacle.point(listOf(request), label, named = true))
+    }
+
     @Test fun onlyRealTriesCount() {
         obstacle.refuse("sms", "Send", 1)
         assertTrue(obstacle.blocked)

@@ -87,7 +87,7 @@ class BehindTest {
         yes()
         advance(2_000)
         answer("PHONE")
-        voice.begins()
+        voice.sounds()
         advance(Unreported.REPORT_MS - 1)
         assertEquals(listOf("Texting Dana"), log)
         advance(10_000)
