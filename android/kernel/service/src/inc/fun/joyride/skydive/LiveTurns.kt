@@ -308,14 +308,14 @@ internal class LiveTurns(private val asking: () -> Boolean,
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text
-        if (held != null) start(held.first, held.second) else if (open) unsettle()
+        if (held != null) start(held.first, held.second) else unsettle()
     }
 
     /** A later yes could be about something else than the open question, so that needs a tap now. */
     private fun unsettle() {
-        if (!asking()) return
-        last?.let { last = null; it.told(false) }
-        reading?.takeIf { it.open }?.let { finish(it, false) }
+        if (asking()) last?.let { last = null; it.told(false) }
+        // Also when it was about to open. Otherwise it would open after a "no", and the next yes would count for it.
+        reading?.takeIf { it.soon != null }?.let { finish(it, false) }
     }
 
     private fun start(id: String, text: String) {

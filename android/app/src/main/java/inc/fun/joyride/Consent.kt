@@ -106,15 +106,19 @@ internal object Consent {
     private val no = setOf("no", "nope", "not", "dont", "don", "never", "nevermind", "forget", "stop", "cancel", "wait",
         "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
     private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "her", "him", "them",
-        "yes", "yeah", "ok", "okay", "actually", "i", "said", "אמרתי", "save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
+        "yes", "yeah", "ok", "okay", "actually", "save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
     private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
     private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
         "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
 
+    private val again = Regex("^(?:$AGAIN) | (?:$AGAIN)$")
+    /** "I said no" is only a no. "No, I said send it" is not, so it stays as it is. */
+    private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again, "").split(' ')
+
     /** The same for a no. */
-    fun declines(speech: String) = Names.words(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
+    fun declines(speech: String) = once(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
 
     private val callOn = agreement(CALL)
     private val sendOn = agreement(SEND)
@@ -138,7 +142,7 @@ internal object Consent {
     fun objects(speech: String) = Names.words(speech).any(no::contains)
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
-    fun refuses(speech: String, call: Boolean) = Names.words(speech).let { said ->
+    fun refuses(speech: String, call: Boolean) = once(speech).let { said ->
         said.any(no::contains) && said.all { it in no || it in extra || it in (if (call) calling else sending) }
     }
 }

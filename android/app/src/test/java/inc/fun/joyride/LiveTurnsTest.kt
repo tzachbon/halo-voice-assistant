@@ -316,6 +316,24 @@ class LiveTurnsTest {
         assertEquals(listOf(false), told)
     }
 
+    /** Whatever they said while the question was about to open, a later yes must not count for it. */
+    @Test fun anAnswerJustBeforeTheQuestionOpensNeedsATap() {
+        for (answer in listOf("no, wait", "yes", "")) {
+            told.clear()
+            ask()
+            model("turn.created")
+            talk("A text to Dana Levi: I'm late. Should")
+            user(answer)
+            assertEquals(answer, listOf(false), told)
+            fire(1_000)
+            talk(" I send it?")
+            model("turn.done")
+            fire(3_000)
+            assertEquals(answer, listOf(false), told)
+            assertFalse(turns.busy)
+        }
+    }
+
     /** The voice stops in the middle of a word when the user talks over the rest of the question. */
     @Test fun aHalfWordDoesNotCloseTheQuestion() {
         ask()
