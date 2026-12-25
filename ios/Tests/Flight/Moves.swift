@@ -35,6 +35,7 @@ import Foundation
         precondition(PhoneMove.typing("عربي", layout: .selected("ar-t-k0-osx")) == [.text("عربي")])
         precondition(PhoneMove.typing("Привет", layout: .selected("ru-t-k0-osx")) == [.text("Привет")])
         precondition(PhoneMove.typing("hello", layout: .screen) == nil)
+        precondition(PhoneMove.critical(#"{"x":1,"critical":true}"#) && !PhoneMove.critical(#"{"x":1,"critical":"true"}"#) && !PhoneMove.critical("{"))
         precondition(!PhoneMove.tools(pixels: false, layout: .screen).contains { $0["name"] as? String == "type_text" })
         precondition(us.refusal("Şükrü ş").contains("US keyboard doesn't have Ş ş."))
         let prefix = String(repeating: "a", count: 119)

@@ -1,6 +1,6 @@
 # Halo for iPhone
 
-**Not ready to use.** This folder is the start of Halo for iPhone. For now it is [Mobile Dive](https://github.com/PallavAg/mobile-dive) by PallavAg under Halo's name. It can already control an iPhone by voice, but it has none of Halo's own safety checks yet: it doesn't look at the name of a button before it presses it. There is no download. Use [Halo for Android](../README.md) or [Mobile Dive itself](https://mobile-dive.web.app/).
+**Not ready to use.** This folder is the start of Halo for iPhone. For now it is [Mobile Dive](https://github.com/PallavAg/mobile-dive) by PallavAg under Halo's name. It can already control an iPhone by voice, and it looks at the name of a button before it presses it. That check is new and hasn't been measured on many apps yet, so keep it away from payments. There is no download. Use [Halo for Android](../README.md) or [Mobile Dive itself](https://mobile-dive.web.app/).
 
 | | Android | iPhone |
 |---|---|---|
@@ -8,7 +8,7 @@
 | Start | Power button | Control Center or Action button, then **Share Entire Screen** every time |
 | Tap, type, swipe, open apps | Yes | Yes |
 | Your own server | Yes, chosen separately for vision and voice | Yes, for both together |
-| Asks before Send, leaves Pay and Delete to you | Yes, by the button's name | **No.** Only the model decides |
+| Asks before Send, leaves Pay and Delete to you | Yes, by the button's name | Yes, by the button's name. New, and it leaves more to you than on Android |
 | Memory and workflows | Yes, also by voice | Yes, on their pages in Settings |
 | Calls and texts by contact | Yes | Not yet |
 

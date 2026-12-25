@@ -1,4 +1,5 @@
 // Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
+import CoreGraphics
 import Foundation
 
 /// Takes the shared microphone: 48 kHz mono Int16.
@@ -36,6 +37,12 @@ extension SoloAudio: VoiceInput {}
     var onError: ((FlightFault?) -> Void)? { get set }
     var onHangup: (() -> Void)? { get set }
     var onTrouble: ((String) -> Void)? { get set }
+    /// The model gets this picture now, and chooses the next step from it.
+    var onPicture: ((CGImage) -> Void)? { get set }
+    /// The model says that the step it asks for now sends, pays, deletes or the like.
+    var flagged: Bool { get }
+    /// Asks the owner. No step runs meanwhile, and no answer is a no.
+    func consent(_ request: OwnerAsk) async -> Bool
     /// Halo's voice is reading something out.
     var talking: (() -> Bool)? { get set }
 
@@ -57,6 +64,9 @@ extension PhoneCall {
     /// Only a call that listens to words has to know.
     var talking: (() -> Bool)? { get { nil } set {} }
     func resume(after previous: any PhoneCall) {}
+    var onPicture: ((CGImage) -> Void)? { get { nil } set {} }
+    var flagged: Bool { false }
+    func consent(_ request: OwnerAsk) async -> Bool { false }
 }
 extension PhoneSession: PhoneCall {
     var voice: any VoiceInput { input }

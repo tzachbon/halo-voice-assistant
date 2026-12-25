@@ -103,6 +103,8 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
         var said = [String](), sent = [Gesture](), faults = [FlightFault?](), asks = [OwnerAsk](), closed = 0
         /// How long the phone needs for a step, and what is in front of it meanwhile.
         var slow = 0.0
+        /// What Halo's check says about the next steps, and what the model called them
+        var stops = [String?](), flags = [Bool]()
         var line: Task<Error?, Never>!
         init(_ script: [ServerLink.Answer], connected: @escaping () throws -> Void = {}) async {
             ServerLink.script = script
@@ -112,6 +114,8 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
             call.clear = { true }
             // As FlightLive does it: the step is on its way, and only then it notices that the request is over.
             call.perform = { [unowned self] gesture in
+                flags.append(call.flagged)
+                if !stops.isEmpty, let why = stops.removeFirst() { throw TouchStop(why: why) }
                 sent.append(gesture)
                 if slow > 0 { try? await Task.sleep(for: .seconds(slow)) }
                 try Task.checkCancellation()
@@ -161,6 +165,45 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
         await until("the next answer") { test.said == ["OK"] }
         precondition(result("a", in: ServerLink.requests.last!).contains("answered in words") && test.closed == 1)
         await test.stop()
+
+        // What Halo's check stops goes back to the model with the reason, and the session goes on.
+        test = await Session([step("tap", #"{"x":50,"y":50,"critical":true}"#, id: "a"), step("tap", #"{"x":50,"y":90}"#, id: "b"), text("OK")])
+        test.stops = ["“Pay now” is the user's to press"]
+        test.hear("Buy the shoes")
+        await until("the answer") { test.said == ["OK"] }
+        precondition(result("a", in: ServerLink.requests[1]) == "failed. Halo did not do it: “Pay now” is the user's to press.", result("a", in: ServerLink.requests[1]))
+        precondition(test.sent.count == 1 && test.flags == [true, false] && test.faults.isEmpty)
+        await test.stop()
+
+        // A plain yes or no in words answers the question that is open.
+        for (words, note) in [("Yes, send it", "allows it"), ("No, don't", "says no")] {
+            test = await Session([step("confirm", #"{"question":"Share it?"}"#, id: "a"), text("OK")])
+            test.hear("Share it with Sam")
+            await until("a question") { test.asks.count == 1 }
+            try? await Task.sleep(for: .milliseconds(30))
+            test.hear(words)
+            await until("the next answer") { test.said == ["OK"] }
+            precondition(result("a", in: ServerLink.requests.last!).contains(note), words)
+            await test.stop()
+        }
+        // The message that Halo reads out can be "Yes". That is not the user's yes.
+        SpeechChoice.aloud = true
+        test = await Session([step("confirm", #"{"question":"Send this: Yes"}"#, id: "a"), text("OK")])
+        var reading = true
+        test.call.talking = { reading }
+        test.hear("Answer Sam")
+        await until("a question") { test.asks.count == 1 }
+        try? await Task.sleep(for: .milliseconds(200))
+        test.hear("Yes")
+        reading = false
+        try? await Task.sleep(for: .milliseconds(300))
+        precondition(test.closed == 0 && ServerLink.requests.count == 1, "Halo said yes to itself")
+        try? await Task.sleep(for: .milliseconds(200))
+        test.hear("Yes")
+        await until("the next answer") { test.said == ["OK"] }
+        precondition(result("a", in: ServerLink.requests.last!).contains("allows it"))
+        await test.stop()
+        SpeechChoice.aloud = false
 
         // Halo's own voice, with its last word heard wrong, doesn't close its question.
         SpeechChoice.aloud = true

@@ -66,6 +66,16 @@ import CoreText
             precondition(long.receipts["long"]?["status"] as? String==(cut ? "failed":"succeeded"))
             precondition(pieces.count==(cut ? 1:3))
         }
+        // A touch that Halo's check stops never reaches the phone, nor do the ones planned after it.
+        let halted=TestSession()
+        halted.frame=fixture;halted.stop="this button is the user's"
+        halted.present()
+        halted.perform={try await halted.deliver($0,id:halted.ticket)}
+        var steps=[SessionStep]()
+        halted.onStep={steps.append($0)}
+        try await halted.message(["type":"computer.commands","updates":[command("pay",click),command("next",click)]])
+        precondition(halted.driver!.attempts==0 && halted.receipts["pay"]?["status"] as? String=="failed" && halted.receipts["next"]?["status"] as? String=="failed")
+        precondition(steps.first == .review && halted.counters.keys.contains{$0.hasSuffix("-halo")},"\(steps) \(halted.counters)")
         // A move changes only the virtual cursor. If it fails, the next
         // click needs its own coordinates and a recent frame.
         for (stale, explicit, refresh) in [(false,true,false), (false,false,false),
@@ -473,6 +483,9 @@ final class TestDriver {
     var onAnswer:((String)->Void)?
     var rejected=0,taps=0,events=0,switches=0,latencies=[Int]()
     func check(_ id:UUID)throws {precondition(id==ticket)}
+    /// What Halo's check before a touch says. It has tests of its own.
+    var stop:String?
+    func allowed(_ command:Gesture,id:UUID,service:TestSession) async throws {if let stop {throw TouchStop(why:stop)}}
     /// The controls are being repaired. The screen still arrives.
     var repairing=false
     func mediaReady(_ id:UUID)->Bool {id==ticket && !ended}

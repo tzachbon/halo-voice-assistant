@@ -39,6 +39,8 @@ struct Echo {
 
     mutating func reply(_ text: String, at now: Double) { replies = replies.suffix(2) + [(Self.words(text), now)] }
     mutating func voice(at now: Double) { voiceAt = now }
+    /// Whether words that began then can't be Halo's own. A message that is read out can be "Yes".
+    func silent(since began: Double) -> Bool { began > voiceAt + 0.3 }
 
     /// What the user said, or nil when it was only Halo's own voice. `began` is
     /// when the first word was recognized, `loud` when the microphone last heard something. An answer often repeats the question's

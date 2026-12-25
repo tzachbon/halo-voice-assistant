@@ -56,11 +56,11 @@ broken() {
 # The whole call to the user's own server, with a scripted server and a made-up phone. $1 is the file to test
 call() {
   { printf 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n'; sed '/^import /d; /networkServiceType/d' "$1"; } > "$work/Router.swift"
-  sed '/^extension SoloAudio/d; /^extension PhoneSession/,$d' iOS/App/PhoneCall.swift > "$work/PhoneCall.swift"
+  sed '/^import CoreGraphics$/d; /^extension SoloAudio/d; /^extension PhoneSession/,$d' iOS/App/PhoneCall.swift > "$work/PhoneCall.swift"
   { echo 'import Foundation'; sed -n '/^extension OwnServer {/,/^}$/p' iOS/App/RouterProbe.swift; } > "$work/Body.swift"
   { printf '#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n'; sed '/^import CoreGraphics$/d' iOS/App/PhoneMove.swift; } > "$work/PhoneMove.swift"
   cp iOS/App/KeyboardLayouts.json "$work/"
-  swiftc -swift-version 5 -parse-as-library iOS/App/{LaunchName,TypingLayout,FlightPolicy,OwnerAsk}.swift $H/{OwnServer,HaloMemory,ServerAnswer,Hearing}.swift \
+  swiftc -swift-version 5 -parse-as-library iOS/App/{LaunchName,TypingLayout,FlightPolicy,OwnerAsk}.swift $H/{OwnServer,HaloMemory,ServerAnswer,Hearing,ButtonWords,YesNo}.swift \
     "$work"/{Gesture,PhoneCall,Body,PhoneMove,Router}.swift Tests/Halo/Call.swift -o "$work/call"; }
 call iOS/App/RouterCall.swift
 "$work/call"
@@ -76,11 +76,31 @@ mistaken 'an interrupted step that counts as not done' 's/if Task\.isCancelled, 
 mistaken 'steps that are forgotten after an interruption' 's/defer \{ write\(\) \}//'
 mistaken 'its own voice as an answer' 's/loud: microphone\.lastLoud/loud: .infinity/'
 mistaken 'thoughts that are read out' 's/if answer\.steps\.isEmpty, answer\.cut, !plain/if false/'
+mistaken 'a refusal without its reason' 's/stopped = stop\.why; //'
+mistaken 'its own voice as a yes' 's/ && echo\.silent\(since: heard\.began\)//'
 mistaken 'the wrong reason at the start' 's/catch \{ gone = true; throw error \}/catch { throw error }/'
 broken 'a guard that always presses' TapGuard 's/^(    static func judge\(.*-> Outcome\? \{)$/\1 if screen.width > 0 { return nil }/'
 broken 'a reading that always fits the picture' ScreenMatch 's/^(    static func check\(_ text.*-> Result \{)$/\1 if screen.width > 0 { return .fits }/'
 broken 'words that always agree' ScreenMatch 's/^(    static func agrees\(.*-> Bool \{)$/\1 if read.count >= 0 { return true }/'
 broken 'pictures that are always the same' ScreenMatch 's/^(    static func check\(_ seen: Gray.*-> Bool \{)$/\1 if seen.width > 0 { return true }/'
+
+# The whole check before a touch, against a made-up phone. $1 is the file to test
+touch_() { swiftc -swift-version 5 -parse-as-library iOS/App/LaunchName.swift "$work/Gesture.swift" $H/{ButtonWords,YesNo,ScreenReading,TapGuard,ScreenMatch}.swift "$1" Tests/Halo/Touch.swift -o "$work/touch"; }
+touch_ $H/TouchCheck.swift
+"$work/touch"
+# $1 names what is broken, $2 the change
+careless() {
+  sed -E "$2" $H/TouchCheck.swift > "$work/Broken.swift"
+  if cmp -s $H/TouchCheck.swift "$work/Broken.swift"; then echo "Nothing was broken: $1" >&2; exit 1; fi
+  touch_ "$work/Broken.swift"
+  if "$work/touch" > "$work/log" 2>&1; then echo "The checks before a touch did not notice: $1" >&2; exit 1; fi
+  echo "Noticed: $1"
+}
+careless 'a picture that is never compared' 's/case \.other: return .*/case .other: break/; s/case \.unknown\(let why\): return .*/case .unknown: break/'
+careless 'a screen that changed at the last moment' 's/ScreenSame\.check\(\$0, last,/ScreenSame.check($0, $0,/'
+careless 'an app that changed behind a slow reading' 's/guard let front = await eyes\.front\(\), front == now\.pid else \{.*/let front = now.pid/'
+careless 'an answer to another page' 's/agreed == nil \? await seen/true ? await seen/; s/agreed == nil \? seen/true ? seen/'
+careless 'a stop that is forgotten' 's/if let stop \{ return stop \}/_ = stop/'
 
 # The reading test, against a made-up phone. $1 is the file to test
 reading() { swiftc -swift-version 5 -D DEBUG -parse-as-library iOS/App/LaunchName.swift "$work/Gesture.swift" $H/{ButtonWords,ScreenReading,TapGuard,ScreenMatch}.swift "$1" Tests/Halo/Reading.swift -o "$work/reading"; }

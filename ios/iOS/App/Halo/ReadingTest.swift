@@ -106,7 +106,7 @@ import UserNotifications
             var text = ScreenText(places: []), marks = [ReadingMark]()
             if let picture { text = await ScreenText.read(picture, screen: screen, words: .all) ?? text }
             if let reading {
-                let app = kind == .settings ? "com.apple.Preferences" : nil, found = text
+                let app = kind == .settings ? "com.apple.Preferences" : "", found = text
                 marks = await Task.detached(priority: .utility) { ReadingMark.all(reading, found, quick: quick, screen: screen, app: app) }.value
                 numbers["elements"] = reading.elements.count
                 numbers["named"] = reading.elements.filter(\.named).count
@@ -175,7 +175,7 @@ import UserNotifications
                   let quick = await ScreenText.read(after, screen: screen, words: .near(CGPoint(x: screen.width / 2, y: screen.height / 2))), order == mine else { still = 0; continue }
             done = same
             let (noticed, pressed) = await Task.detached(priority: .utility) { () -> (Bool, Bool) in
-                let marks = ReadingMark.all(reading, text, quick: quick, screen: screen, app: nil)
+                let marks = ReadingMark.all(reading, text, quick: quick, screen: screen, app: "")
                 return (ScreenMatch.check(text, reading, touch: [], overall: quick, screen: screen) == .other, ReadingMark.fooled(text, reading, marks, quick: quick, screen: screen))
             }.value
             guard order == mine else { return }

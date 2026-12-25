@@ -188,6 +188,14 @@ final class FlightDriver:@unchecked Sendable {
             return id
         }
     }
+    /// The identifier of the app that a process belongs to.
+    func app(of pid:Int32)async->String? {
+        await run(on:labels) { [self] in
+            guard !stopped,pid>0,let device=link.device,let found=flight_app_of(names.list,device,pid) else {return nil}
+            defer {rr_string_free(found)}
+            return String(validatingCString:found)
+        }
+    }
     enum Delivery {case sent, changed, uncertain}
     // The only gesture allowed from inside Flight, before the live command
     // channel is armed. The caller has just verified sharing and owner focus.

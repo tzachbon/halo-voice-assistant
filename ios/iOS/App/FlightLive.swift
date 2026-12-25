@@ -82,6 +82,8 @@ import AVFAudio
     private var arriving=0.0
     private var tapped=0.0
     private var recovery=ControlRecovery()
+    /// Halo's check before a touch. What it saw belongs to one session.
+    private var touches:TouchCheck<CGImage>?
     private var recoveryCount=0
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
@@ -281,7 +283,7 @@ import AVFAudio
     }
     private func begin(test:Bool,prepare:Bool=false,fromControl:Bool=false,path initialPath:FlightPath?=nil){
         let id=UUID(),route=RecoveryTunnel(),control=FlightDriver(),path=initialPath ?? FlightPath()
-        ticket=id;tunnel=route;driver=control;link=path
+        ticket=id;tunnel=route;driver=control;link=path;touches=nil
         checking=test;checked=false;restoreData=false
         preparing=prepare;installedHere=false
         if test {readyForLogin=false}
@@ -679,6 +681,7 @@ import AVFAudio
         service.valid={ [weak self] in self?.mediaReady(id)==true }
         service.clear={ [weak self] in self?.ready(id)==true }
         service.talking={ [weak self] in self?.voice.talking==true }
+        service.onPicture={ [weak self] image in if self?.ticket==id {self?.touchCheck(id).saw(image)} }
         service.onAnswer={ [weak self] value in
             guard let self,self.ticket==id else {return}
             self.lastAnswer=value
@@ -919,6 +922,56 @@ import AVFAudio
         if now-lastAudit>3 {audit("live");lastAudit=now}
     }
 
+    private func touchCheck(_ id:UUID)->TouchCheck<CGImage> {
+        if let touches {return touches}
+        let screen=UIScreen.main.bounds.size
+        let made=TouchCheck<CGImage>(.init(
+            look:{[weak self] in
+                let reading=await self?.driver?.elements()
+                // The phone answers one question at a time, so a long reading keeps the monitor waiting.
+                if let self,self.ticket==id,reading?.answered == true {self.lastContext=self.now}
+                return reading
+            },
+            front:{[weak self] in
+                let front=await self?.driver?.current(budget:600)
+                return front?.valid == true ? front?.pid:nil
+            },
+            app:{[weak self] in await self?.driver?.app(of:$0)},
+            frame:{[weak self] in self?.capture?.latestFrame},gray:{ScreenSame.Gray($0)},
+            text:{await ScreenText.read($0,screen:screen,words:.near($1))},
+            view:{[weak self] in self?.revision ?? 0},
+            sleep:{try? await Task.sleep(for:.seconds($0))}),
+            screen:screen,rightToLeft:app.userInterfaceLayoutDirection == .rightToLeft)
+        touches=made
+        return made
+    }
+    /// Returns once this touch may go on, and throws the reason if it may not. A button that
+    /// sends waits here for the owner's yes, so that nothing else is touched meanwhile.
+    private func allowed(_ command:Gesture,id:UUID,service:any PhoneCall) async throws {
+        let touches=touchCheck(id),flagged=service.flagged
+        var stop=await touches.judge(command,flagged:flagged)
+        try check(id)
+        if case let .asked(draft)=stop {
+            let yes=await service.consent(OwnerAsk(whole:touches.question(draft)))
+            guard yes else {throw TouchStop(why:"the owner did not say yes, so leave it")}
+            try check(id)
+            // They may have answered in Halo, and the notification takes a moment to go.
+            let end=now+6
+            repeat {
+                try await Task.sleep(for:.milliseconds(250))
+                try check(id)
+                stop = ready(id) ? await touches.judge(command,flagged:flagged,agreed:draft):.failed("the app did not come back")
+                try check(id)
+                guard case .failed = stop else {break}
+            } while now<end
+        }
+        switch stop {
+        case nil:return
+        case let .left(why),let .failed(why):throw TouchStop(why:why)
+        case .asked,.sent:throw TouchStop(why:"this is not what the owner agreed to")
+        }
+    }
+
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
         guard ticket==id else {return false}
         // An app too busy to say it is in front holds up the taps. Leaving it is
@@ -928,7 +981,8 @@ import AVFAudio
               let frame=capture.latestFrame,let service=session,service.alive else {rejected+=1;return false}
         pending=true
         defer {if self.ticket==id {pending=false}}
-        let origin=now,view=revision
+        let origin=now
+        var view=revision
         guard ScreenFrame.hasContrast(frame) else {rejected+=1;return false}
         let requested:String?
         if case let .open(name)=command {
@@ -945,7 +999,11 @@ import AVFAudio
         // The monitor follows the foreground app beside this. A switch it saw
         // began a new revision, and this command belongs to the old one. Asking
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
-        let deadline=origin+(command.navigation ? 4.5:1.55)
+        if !command.navigation {
+            try await allowed(command,id:id,service:service)
+            view=revision
+        }
+        let deadline=command.navigation ? origin+4.5:now+1.55
         guard now<deadline,open(),revision==view,service.alive else {rejected+=1;return false}
         if command.navigation {arriving=deadline}
         let sent=await driver.issue(command,app:requested,before:deadline)

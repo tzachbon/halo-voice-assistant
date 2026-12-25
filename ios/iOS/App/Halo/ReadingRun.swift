@@ -116,7 +116,7 @@ enum TestScreen: String, CaseIterable, Identifiable, Sendable {
         var past = [(at: Double, gray: ScreenSame.Gray, reading: ScreenReading)]()
         var important = [[String]]()
         out.firstMS = settled.ms; out.firstComplete = settled.complete
-        let app = kind == .settings ? "com.apple.Preferences" : nil
+        let app = kind == .settings ? "com.apple.Preferences" : ""
         for round in 0..<Self.rounds {
             guard !Task.isCancelled, eyes.wanted() else { return .dropped }
             guard eyes.ready() else { return .changed(eyes.missing()) }

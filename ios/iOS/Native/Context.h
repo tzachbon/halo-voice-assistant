@@ -39,6 +39,8 @@ char *flight_resolve_application(FlightNames *, RRDevice *, const char *name);
 // that is what it was. Its identity stays here. Null, and no input, when it
 // can't tell.
 char *flight_bring_back(FlightNames *, RRDevice *, int32_t pid);
+// The identifier of the app that a process belongs to. NULL when it is unknown.
+char *flight_app_of(FlightNames *, RRDevice *, int32_t pid);
 #ifdef __cplusplus
 }
 #endif

@@ -15,6 +15,7 @@ enum TapGuard {
     static let unread = "Halo could not read the screen"
     static let password = "this is a password field"
     static let changed = "the page changed after the picture"
+    static let unfocused = "no field is ready to type in"
     private static let settings = "com.apple.Preferences"
     // ponytail: Safari's names, to be checked on the phone. Other browsers only lose Return in the address field.
     private static let addresses: Set<String> = ["URL", "TabBarItemTitle", "Address"]
@@ -45,12 +46,17 @@ enum TapGuard {
         // Without a known field, any password field on the page could be the one.
         return (focused.isEmpty ? now.elements : focused).contains(where: \.secure) ? .left(password) : nil
     }
-    private static func focus(_ reading: ScreenReading?) -> [String] {
-        (reading?.elements ?? []).filter { $0.focused && $0.field }.map { "\($0.type) \($0.id) \($0.label)" }
+    private static func title(_ field: ScreenElement) -> String { "\(field.type) \(field.id) \(field.label)" }
+    static func focus(_ reading: ScreenReading?) -> [String] {
+        (reading?.elements ?? []).filter { $0.focused && $0.field }.map(title)
+    }
+    /// The field that a tap there gets ready to type in, called as `focus` calls it
+    static func field(at p: CGPoint, _ now: ScreenReading, _ screen: CGSize) -> [String] {
+        now.reachable(at: p, screen: screen).map { now.elements[$0] }.filter { $0.field && $0.frame?.contains(p) ?? false }.map(title)
     }
     private static func typing(_ step: TouchRequest, _ now: ScreenReading) -> Outcome? {
         let field = focus(now)
-        if field.isEmpty { return .failed("no field is ready to type in") }
+        if field.isEmpty { return .failed(unfocused) }
         return focus(step.seen) == field ? nil : .failed(changed)
     }
     /// Return sends in a chat, and only starts a search or a new line elsewhere.
@@ -118,8 +124,9 @@ enum TapGuard {
     /// Keys that only take back a letter
     private static let erasing: Set<String> = ["delete", "מחק", "מחיקה", "למחוק"]
     private struct Button { let texts: [String]; let index: Int }
+    /// Without a name the app could be Settings.
     static func users(_ texts: [String], _ app: String?) -> Bool {
-        ButtonWords.of(texts) || app == settings && ButtonWords.grants(texts.first ?? "")
+        ButtonWords.of(texts) || (app == settings || app == nil) && ButtonWords.grants(texts.first ?? "")
     }
     /// The button that a touch at `p` means. A critical one counts also when another lies over it.
     private static func under(_ p: CGPoint, _ now: ScreenReading, _ reach: [Int], app: String?, margin: CGFloat = 10) -> Button? {
@@ -229,12 +236,16 @@ enum TapGuard {
             if users(called(i, now, reach), front.app) { return .left("this drag begins and ends on a button that is the user's") }
         }
         let across = to.x - from.x
-        let back = front.rightToLeft ? from.x > screen.width - 20 && across < 0 : from.x < 20 && across > 0
-        if !back, abs(across) > abs(to.y - from.y), abs(across) > screen.width / 2,
+        if !back(from, to, screen, front.rightToLeft), abs(across) > abs(to.y - from.y), abs(across) > screen.width / 2,
            reach.contains(where: { now.elements[$0].cell && now.elements[$0].frame.map { $0.contains(from) && $0.width >= screen.width * 0.8 } ?? false }) {
             return .left("a swipe across a row can delete it")
         }
         return step.flagged ? .left("this drag is the user's") : nil
+    }
+
+    /// The way back to the page before, from the edge of the screen
+    static func back(_ from: CGPoint, _ to: CGPoint, _ screen: CGSize, _ rightToLeft: Bool) -> Bool {
+        abs(to.x - from.x) > abs(to.y - from.y) && (rightToLeft ? from.x > screen.width - 20 && to.x < from.x : from.x < 20 && to.x > from.x)
     }
 
     // MARK: Changes since the picture
