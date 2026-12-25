@@ -543,8 +543,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val place = "${seen.epoch} ${params.getInt("x") / 32} ${params.getInt("y") / 32}"
             if (!same(seen, params.getInt("x"), params.getInt("y"), cut = true) && place != counting) return "skipped".since(MOVED).also { counting = place }
             counting = null
-            // Comparing took a while, and another button can stand there by now.
-            glance = withContext(Dispatchers.Default) { ax.again(glance!!, points!!) }
+            // Comparing took a while, and another button can stand there by now. A page that is still too long is not read once more.
+            glance = withContext(Dispatchers.Default) { if (now.any { it.cut }) ax.again(glance!!, points!!) else ax.glance(points!!, height, params.optBoolean("critical")) }
         } else {
             val was = params.getString("row")
             val row = owner.row(now, params.getInt("x"), params.getInt("y"))

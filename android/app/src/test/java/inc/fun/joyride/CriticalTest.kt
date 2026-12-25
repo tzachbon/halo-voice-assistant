@@ -13,6 +13,8 @@ class CriticalTest {
             // Such a word can stand anywhere in a short name.
             "Agree and pay", "Continue to pay", "Proceed to payment", "Go to checkout", "1-tap buy", "Withdraw", "Close account", "Yes, delete it", "Permanently delete",
             "Tap to call", "Dial", "Redial", "Install", "Download and install", "Approve", "Yes, remove it", "Continue and post", "Place my order", "Start video call", "Yes, reset", "Complete my purchase", "Ready? Go to checkout", "Done? Tap to pay", "Sure? Permanently delete",
+            "Log out & delete my account", "Log out and delete my account", "Leave & delete this group chat", "Clear cache & reset all settings", "Cancel trip & delete my booking",
+            "Make payment", "Make a payment", "Finish payment", "Complete booking", "Complete reservation", "Cancel reservation", "Cancel appointment",
             "Send $500 to Dana Levi from my checking account", "Send money to Dana Levi right now", "Send 500 to Dana Levi from my checking account",
             "Confirm and pay with Google Pay", "Agree and pay with Google Pay", "Review the terms and pay with your saved card", "Place order and pay with Google Pay", "Pay \u20aa89.00 to Wolt Enterprises Israel Ltd", "Delete all photos from this device"))
             assertTrue(label, Critical.of(label))
@@ -33,6 +35,16 @@ class CriticalTest {
         for (label in before) assertTrue(label, Critical.of(label))
     }
 
+    /** What stands before, behind or beside it doesn't change what a button does. A new exception for ordinary rows must not break this. */
+    @Test fun aButtonIsFoundInEveryWording() {
+        val before = listOf("", "Yes, ", "OK, ", "Tap to ", "Tap here to ", "Click to ", "Continue to ", "Proceed to ", "Agree and ", "Agree & ", "Save and ", "Verify and ", "Review and ", "I agree to the terms and ", "I agree, ", "Ready? ", "Are you sure? ")
+        val acts = listOf("Pay", "Pay now", "Buy now", "Order", "Order now", "Place your order", "Book", "Book now", "Delete", "Delete account", "Submit", "Confirm", "Check out", "Subscribe", "Transfer", "Call", "Send money", "Remove", "Install", "Approve", "Purchase", "Cancel order", "שלם", "מחק", "הזמן עכשיו", "בצע הזמנה")
+        val after = listOf("", " now", " ₪89", " ₪1,234.50", " 89 zł", " with Google Pay", " by card", " (2 items)", ", 14:30")
+        val beside = listOf<(String) -> List<String>>({ listOf(it) }, { listOf("Visa 1234", it) }, { listOf(it, "89.00") }, { listOf("Pizza Margherita", it, "49.90") }, { listOf("Haircut with Dana Levi, $it, 14:30") })
+        val missed = before.flatMap { b -> acts.flatMap { a -> after.flatMap { e -> beside.map { it(b + a + e) } } } }.filterNot(Critical::of)
+        assertTrue("${missed.size} of them, such as ${missed.take(20)}", missed.isEmpty())
+    }
+
     /** A question can stand in front of what the button does. */
     @Test fun aQuestionDoesNotHideAButton() {
         for (label in listOf("Are you sure? Delete", "Is that right? Confirm", "Did you finish? Submit", "Ready to order? Place order now", "Can't make it? Cancel booking", "האם למחוק? מחק", "Are you sure?\nDelete"))
@@ -42,7 +54,7 @@ class CriticalTest {
 
     /** What people write in a chat or a list says nothing about the row it stands in. */
     @Test fun aRowIsNoButtonBecauseOfItsText() {
-        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"), listOf("Dana", "please buy milk for ₪20", "09:14"), listOf("Mom", "did you pay ₪50?"), listOf("Dana", "Go and buy milk", "09:14"), listOf("Netflix", "Law and Order"), listOf("אמא", "לך לסופר וקנה חלב"), listOf("אמא", "הגיע בריא ושלם", "09:14"), listOf("Nad", "please buy milk", "09:14"), listOf("Dana", "I will send it", "12.30"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Amazon", "Your order was delivered", "Tue"))) assertFalse("$row", Critical.of(row))
+        for (row in listOf(listOf("Mom", "Did you pay?", "09:14"), listOf("Dana", "can you send it", "12:30"), listOf("Dad", "please buy milk"), listOf("Inbox", "3"), listOf("Dana", "Yes, call me", "09:14"), listOf("Total", "₪89"), listOf("Mom, Did you pay?, 09:14"), listOf("Family 2026", "please buy milk"), listOf("Dana", "please buy milk for ₪20", "09:14"), listOf("Mom", "did you pay ₪50?"), listOf("Dana", "Go and buy milk", "09:14"), listOf("Netflix", "Law and Order"), listOf("אמא", "לך לסופר וקנה חלב"), listOf("אמא", "הגיע בריא ושלם", "09:14"), listOf("Nad", "please buy milk", "09:14"), listOf("Dana", "I will send it", "12.30"), listOf("Amazon", "Your order was delivered", "Tue"))) assertFalse("$row", Critical.of(row))
         for (row in listOf(listOf("Pay", "₪89"), listOf("₪89", "Pay now"), listOf("Place", "order"), listOf("Send"), listOf("Agree and pay"), listOf("Agree and pay", "₪89"), listOf("₪10", "Tap to pay"),
             listOf("Yes, delete", "3 items"), listOf("Permanently delete", "3 items"), listOf("Agree and pay", "89 ש״ח"), listOf("Agree and pay", "89 NIS"), listOf("Agree and pay", "89 euros"), listOf("Agree and pay", "₪89 / month"), listOf("Agree and pay", "CHF 89 incl. VAT"),
             listOf("Agree and pay", "$9.99 per month"), listOf("Agree and pay", "$9.99/week"), listOf("Agree and pay", "89 ₪ לחודש"), listOf("Agree and pay", "AED 89"), listOf("Agree and pay", "Visa 1234"), listOf("Tap to pay", "Visa 1234"),
@@ -53,7 +65,8 @@ class CriticalTest {
             listOf("Your order", "Agree and pay ₪1,234.50"), listOf("Visa 1234", "Save and pay ₪1,234.50"), listOf("Visa 1234", "Agree and pay ₪89.90 / month"), listOf("Your order", "Agree and pay with Google Pay"), listOf("Visa 1234", "Save and pay 89 Kč"),
             listOf("Dana Levi", "Tap to call"), listOf("Your cart", "Tap to order"),
             // A chat can look the same. Then the user opens it.
-            listOf("Dana, please buy milk, 09:14"), listOf("Adobe", "Sign and send"), listOf("Your order", "Yes, place your order"), listOf("Your order", "Yes, order now"), listOf("Your order", "כן, הזמן עכשיו"), listOf("Your order", "Agree and order by card"), listOf("Your order", "Yes, go to checkout with Google Pay"), listOf("Visa 1234", "Are you sure? Delete"), listOf("Visa 1234", "Continue to subscribe"), listOf("Your order", "Agree & place order"), listOf("Your order", "I agree to the terms and place your order"), listOf("Mom", "Go and pay now", "09:14"), listOf("Mom", "Go and pay rent", "09:14"), listOf("Dad", "dinner and pay later", "09:14"),
+            listOf("Dana, please buy milk, 09:14"), listOf("Unread, Amazon, Order shipped, 09:14"), listOf("Adobe", "Sign and send"), listOf("Order Received"), listOf("Your parcel", "Order Received"), listOf("Order Received", "₪89"),
+            listOf("Your files", "Permanently delete"), listOf("Your files", "OK, delete"), listOf("Your order", "OK, pay"), listOf("Your order", "I agree, pay now"), listOf("Your trip", "Request to book"), listOf("Your order", "Yes, place your order"), listOf("Your order", "Yes, order now"), listOf("Your order", "כן, הזמן עכשיו"), listOf("Your order", "Agree and order by card"), listOf("Your order", "Yes, go to checkout with Google Pay"), listOf("Visa 1234", "Are you sure? Delete"), listOf("Visa 1234", "Continue to subscribe"), listOf("Your order", "Agree & place order"), listOf("Your order", "I agree to the terms and place your order"), listOf("Mom", "Go and pay now", "09:14"), listOf("Mom", "Go and pay rent", "09:14"), listOf("Dad", "dinner and pay later", "09:14"),
             listOf("Haircut with Dana Levi, Tap to book, 14:30"), listOf("2 items in your cart, Go to checkout, ₪89"), listOf("Premium plan for one year, Subscribe"), listOf("Your cart from Wolt, Tap to pay"), listOf("Premium plan for one year\nSubscribe"),
             listOf("Visa 1234", "Save and pay ₪89 with Google Pay"), listOf("Visa 1234", "Save and pay by card"), listOf("ההזמנה שלך", "שמור ושלם באשראי"), listOf("Your order", "I agree to the terms and pay"), listOf("Your order", "Review and book"),
             listOf("Premium", "Agree and subscribe"), listOf("Your order", "המשך והזמן"), listOf("Your order", "Continue to order"), listOf("Your order", "Yes, order"), listOf("Your order", "Click to pay"), listOf("Your order", "Tap here to pay"), listOf("Your order", "הקש לתשלום"),
@@ -68,7 +81,8 @@ class CriticalTest {
         // A very long text must not keep the phone busy.
         val began = System.nanoTime()
         Critical.of("book " + "word ".repeat(20_000))
-        assertTrue(System.nanoTime() - began < 1_000_000_000)
+        for (text in listOf("yes ", "yes? ", "yes, ", "and ", "I agree, ")) Critical.of(listOf("Dana", text.repeat(12_000)))
+        assertTrue(System.nanoTime() - began < 5_000_000_000)
     }
 
     /** Only in Android's settings, where they give an app access. */

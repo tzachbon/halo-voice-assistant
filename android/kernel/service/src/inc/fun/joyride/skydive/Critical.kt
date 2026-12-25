@@ -74,7 +74,7 @@ internal object Critical {
     private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
-        "order" to "history details status number summary id tracking of by total updates update shipped delivered confirmed confirmation received placed",
+        "order" to "history details status number summary id tracking of by total updates",
         "book" to "club clubs store shop review reviews of title series cover list lists",
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
         "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
@@ -93,7 +93,7 @@ internal object Critical {
     // These are also "the time", "which" and "the device", so they only count at the start.
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
-    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|" +
+    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
         "share now|apply now|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
         "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
@@ -131,15 +131,20 @@ internal object Critical {
     }
 
     // What can stand in front of what a button does: "Continue to order", "Agree and subscribe" or "Tap here to pay".
-    private val opening = words("agree confirm accept continue review proceed finish save verify sign tap click press go אישור אשר המשך סיים סיום שמור")
+    private val opening = words("agree confirm accept continue review proceed finish save verify sign tap click press go request אישור אשר המשך סיים סיום שמור")
+
+    private val leading = words("yes ok okay sure permanently כן אוקיי אוקי")
 
     /** Whether [text] begins with something critical, also after a question or such an opening. */
     private fun begins(text: String): Boolean {
-        val parts = text.split('?').filter(String::isNotBlank)
-        if (parts.size > 1 && parts.any(::begins) || of(text, anywhere = false)) return true
+        fun any(vararg between: String) = text.split(*between).filter(String::isNotBlank).let { it.size > 1 && it.any(::begins) }
+        if (any("?") || of(text, anywhere = false)) return true
         val all = Names.words(text.replace("&", " and ")).let { if (it.firstOrNull() == "i" && it.getOrNull(1) in opening) it.drop(1) else it }
-        // "Yes, order now", and not "Yes, call me".
-        if (all.firstOrNull() == "yes" || all.firstOrNull() == "כן") return all.getOrNull(2) != "me" && begins(all.drop(1).joinToString(" "))
+        // "Yes, order now" or "Permanently delete", and not "Yes, call me".
+        val rest = all.dropWhile(leading::contains)
+        if (rest.size < all.size) return rest.isNotEmpty() && rest.getOrNull(1) != "me" && begins(rest.joinToString(" "))
+        // "I agree, pay now".
+        if (any(", ", "\n")) return true
         if (all.firstOrNull() !in opening) return false
         // "Go and buy milk" is what someone wrote.
         return (1 until minOf(all.size, 2 * LONGEST)).any { i ->
@@ -181,7 +186,8 @@ internal object Critical {
         val words = if (slider) all.drop(1).dropWhile(ways::contains) else if (all.size > 1 && all[0] in touching) all.drop(1).dropWhile(fillers::contains)
             else if (anywhere || bare.firstOrNull() in plain || bare.size == 1 && bare[0] in loose) bare else all
         if (words.isEmpty()) return false
-        val short = words.size <= LONGEST
+        // "Log out & delete my account" says two things.
+        val short = words.count { it != "and" } <= LONGEST
         // "Place my order" is "place order".
         val begin = words.take(LONGEST).filterIndexed { i, word -> i == 0 || word !in belongs }.joinToString(" ")
         fun does(i: Int) = loose[words[i]]?.contains(words.getOrNull(i + 1)) == false

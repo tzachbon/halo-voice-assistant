@@ -652,6 +652,8 @@ class ConversationTest {
         waitFor("the first request") { asked.isNotEmpty() }
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         assertTrue(slow > 0)
+        // Not a second try with a new picture.
+        assertEquals(1, asked.size)
         assertTrue("$said", said.any { "Nine minutes late" in it && "Should I send it?" in it })
         assertTrue("$pressed", pressed.isEmpty())
     }
