@@ -263,7 +263,9 @@ class ServerChatTest {
     /** On a locked phone, a new tool is refused until someone adds it here on purpose. */
     @Test fun whatSeesOrTouchesTheScreenIsRefusedWithoutOne() {
         val all = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
-        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp"), all - ServerChat.BLIND_TOOLS)
+        // The last ones need no screen, but nobody has tried them on a locked phone yet.
+        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp",
+            "set_alarm", "set_timer", "media", "volume", "flashlight", "calendar_read", "calendar_add"), all - ServerChat.BLIND_TOOLS)
         assertEquals("These are no tools any more", emptySet<String>(), ServerChat.BLIND_TOOLS - all)
         assertEquals(setOf("reply", "done", "close"), ServerChat.HARMLESS)
     }
