@@ -17,7 +17,8 @@ class DetourTest {
 
     @Test fun openMapsSwitchesAtOnce() { for (said in plain) assertEquals(said, Detour.NOW, of(said)) }
 
-    @Test fun whatTheUserTaughtIsForTheSorter() { for (said in plain) assertEquals(said, Detour.SORT, of(said, taught = true)) }
+    /** The model knows the notes, and it gets this once what runs is done. */
+    @Test fun whatTheUserTaughtWaits() { for (said in plain) assertEquals(said, Detour.WAIT, of(said, taught = true)) }
 
     @Test fun itCanBeAnAnswer() { for (said in plain) for (taught in both) assertEquals(said, Detour.ANSWER, of(said, asked = true, taught = taught)) }
 
@@ -25,7 +26,7 @@ class DetourTest {
     @Test fun itClosesACard() {
         for (said in plain) for (works in both) for (asked in both) {
             assertEquals(said, Detour.NOW, of(said, works = works, card = true, asked = asked))
-            assertEquals(said, Detour.SORT, of(said, works = works, card = true, asked = asked, taught = true))
+            assertEquals(said, Detour.WAIT, of(said, works = works, card = true, asked = asked, taught = true))
         }
     }
 
@@ -59,12 +60,13 @@ class DetourTest {
     private var question = false
     private var opens = true
     private var round = 0
+    private val running = Job(Request(Turn("old", 0, false, null, null), Lane.PHONE, "draw a house"))
     private var limits = listOf<() -> Unit>()
     private val detours = Detours({ works }, { card }, { called }, { question }, { _, done -> log.add("notes"); notes = done; { notes = null } },
         { log.add("open"); opens }, { log.add("end"); works = false })
-    private val sorter = Sorter({ _, done -> log.add("sorter"); asked.add(done); {} }, { _, run -> limits = limits + run }, 5_000, { 0L }, { round }, { false }, {}, detours::look)
+    private val sorter = Sorter({ _, done -> log.add("sorter"); asked.add(done); {} }, { _, run -> limits = limits + run }, 5_000, { 0L }, { round }, { works && it === running }, {}, detours::look)
     private var count = 0
-    private fun says(said: String): Turn = Turn("t${++count}", round, false, null, null, sorter.newest) { log.add("left") }.also { turn ->
+    private fun says(said: String): Turn = Turn("t${++count}", round, false, null, running, sorter.newest) { log.add("left") }.also { turn ->
         sorter.sort(Request(turn, null, said), emptyList()) { if (!detours.take(it)) log.add("${it.lane}: ${it.said}") }
     }
 
@@ -77,14 +79,15 @@ class DetourTest {
         assertEquals(listOf("notes", "open", "end", "left"), log)
     }
 
-    /** "Maps means Waze". The task goes on, and the sentence takes the way of every other one. */
+    /** "Maps means Waze". It is a request of its own and never a correction, so nobody asks the sorter, who could say that it is one. */
     @Test fun aNoteAboutItKeepsTheTask() {
-        says("open Maps")
-        notes!!(true)
-        assertEquals(listOf("notes", "sorter"), log)
-        asked.single()("PHONE")
-        assertEquals(listOf("notes", "sorter", "PHONE: open Maps", "left"), log)
-        assertTrue(works)
+        for (handed in both) {
+            log.clear()
+            says("open Maps").handed = handed
+            notes!!(true)
+            assertEquals(listOf("notes", "PHONE: open Maps", "left"), log)
+            assertTrue(works)
+        }
     }
 
     @Test fun theTaskGoesOnWhenMapsDoesNotOpen() {
@@ -97,7 +100,7 @@ class DetourTest {
 
     /** All of these can happen while the notes are being read. */
     @Test fun whatHappensMeanwhileCounts() {
-        for ((name, change) in listOf<Pair<String, () -> Unit>>("the task ends" to { works = false }, "a call" to { called = true }, "a question" to { question = true })) {
+        for ((name, change) in listOf<Pair<String, () -> Unit>>("a call" to { called = true }, "a question" to { question = true })) {
             log.clear(); asked.clear()
             works = true; called = false; question = false
             says("open Maps")
@@ -106,6 +109,18 @@ class DetourTest {
             assertEquals(name, listOf("notes", "sorter"), log)
             asked.single()("PHONE")
             assertEquals(name, "PHONE: open Maps", log[2])
+        }
+    }
+
+    /** Then nothing is left that it could change. */
+    @Test fun aTaskThatEndsMeanwhileIsNotCorrected() {
+        for (taught in both) {
+            log.clear()
+            works = true
+            says("open Maps")
+            works = false
+            notes!!(taught)
+            assertEquals(listOf("notes", "PHONE: open Maps", "left"), log)
         }
     }
 
@@ -133,9 +148,8 @@ class DetourTest {
             works = true
             says("open Maps")
             notes!!(Instant.read("open Maps")!!.taught("Maps", listOf("Vegan", note)))
-            assertEquals(note, if (about) listOf("notes", "sorter") else listOf("notes", "open", "end", "left"), log)
+            assertEquals(note, if (about) listOf("notes", "PHONE: open Maps", "left") else listOf("notes", "open", "end", "left"), log)
             assertEquals(note, about, works)
-            if (about) asked.single()("PHONE")
         }
     }
 
@@ -174,12 +188,16 @@ class DetourTest {
         assertTrue(works)
     }
 
-    /** Reading them takes too long. Then it is like a sentence that nobody could sort. */
+    /** Reading them takes too long. Then there can be something in them, so it waits, also when the voice model asked for it. */
     @Test fun notesThatNobodyCanReadHoldNothingForever() {
-        val turn = says("open Maps")
-        limits.forEach { it() }
-        assertEquals(listOf("notes", "left"), log)
-        assertTrue(works)
-        assertFalse(turn.maps)
+        for (handed in both) {
+            log.clear()
+            val turn = says("open Maps")
+            turn.handed = handed
+            limits.last()()
+            assertEquals(listOf("notes", "PHONE: open Maps", "left"), log)
+            assertTrue(works)
+            assertFalse(turn.maps)
+        }
     }
 }

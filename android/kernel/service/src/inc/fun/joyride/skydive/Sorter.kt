@@ -18,7 +18,7 @@ internal class Sorter(
     private val note: (String) -> Unit,
     /**
      * Comes before the model, and leaves the sentence to it with null. It is null itself when the sentence is nothing for it. The returned
-     * function ends it.
+     * function ends it. When it takes too long, the sentence is a request of its own.
      */
     private val look: (Request, (String?) -> Unit) -> (() -> Unit)? = { _, _ -> null },
     /** Runs for a sentence that is only part of the talk. */
@@ -37,6 +37,8 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         val turn get() = request.turn
         var asked = false
         var stop: () -> Unit = {}
+        // What it is when the time is over.
+        var late: Lane? = null
         // The user went on before the voice model asked for this, so from then on only the sorter's word starts it.
         var over = false
         val awaited get() = turn.handed && !over
@@ -58,7 +60,7 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         if (request.turn.old(round())) return request.turn.leave()
         val mine = Waiting(request, before, now(), start)
         queue.add(mine)
-        later(limit) { if (mine in queue) { mine.stop(); decide(mine, null) } }
+        later(limit) { if (mine in queue) { mine.stop(); decide(mine, mine.late?.name) } }
         next()
     }
 
@@ -71,10 +73,11 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
             known = true
             if (mine in queue) if (word == null) ask(mine) else decide(mine, word)
         }
-        if (!known) if (stop == null) ask(mine) else mine.stop = stop
+        if (!known) if (stop == null) ask(mine) else { mine.stop = stop; mine.late = Lane.PHONE }
     }
 
     private fun ask(mine: Waiting) {
+        mine.late = null
         val job = mine.turn.about?.takeIf(runs)
         // In the order that was tested.
         mine.stop = ask("Phone job running now: ${job?.words?.replace('\n', ' ') ?: "none"}\nThe user says: ${mine.request.said}" +

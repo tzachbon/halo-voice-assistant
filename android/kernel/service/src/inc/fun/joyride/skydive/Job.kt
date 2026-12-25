@@ -138,9 +138,7 @@ internal enum class Detour {
     USUAL,
     /** Maps opens now, and what runs ends. */
     NOW,
-    /** Only the sorter and the model can tell. What runs goes on until then. */
-    SORT,
-    /** "Then open Maps" waits for its turn. */
+    /** A request of its own, also for the model. "Then open Maps", or the user taught Halo something about it. What runs goes on. */
     WAIT,
     /** It can be the answer to something, or takes the place of a call or text, as any words do. */
     ANSWER;
@@ -167,7 +165,7 @@ internal enum class Detour {
             // Nobody answers a question with "then". Under a card, all words but a yes take its place.
             now(said) != words(said) -> if (card) ANSWER else WAIT
             asked && !card -> ANSWER
-            taught -> SORT
+            taught -> WAIT
             else -> NOW
         }
     }
@@ -184,11 +182,15 @@ internal class Detours(
     private val end: () -> Unit) {
     private fun way(request: Request, taught: Boolean) = Detour.of(request.said, works(), card() || request.turn.closed, called(), request.turn.asked || asked(), taught)
 
-    /** For the [Sorter]. What runs goes on meanwhile, and it can end or ask something, so this decides once more at the end. */
+    /**
+     * For the [Sorter]. What runs goes on meanwhile, and it can end or ask something, so this decides once more at the end. All of a
+     * sentence that asks for Maps is never a correction, so the sorter's model only hears it when it can answer something.
+     */
     fun look(request: Request, done: (String?) -> Unit): (() -> Unit)? = when (way(request, taught = false)) {
         Detour.NOW -> taught(request.said) { taught ->
-            request.turn.maps = way(request, taught) == Detour.NOW
-            done(if (request.turn.maps) Lane.PHONE.name else null)
+            val way = way(request, taught)
+            request.turn.maps = way == Detour.NOW
+            done(if (way == Detour.ANSWER) null else Lane.PHONE.name)
         }
         Detour.WAIT -> {
             // It answers nothing, so it takes no place either.

@@ -2872,8 +2872,10 @@ class ConversationTest {
                 next("reply" to """{"text":"All of them are open."}""")
                 user("open all of them")
                 waitFor("the request") { asked.size == 1 }
+                // Nobody may ask the sorter, because it could take this for a correction.
+                sorts = { "CHANGE" }
                 waits("open Maps")
-                assertTrue(note, sorted("open Maps"))
+                assertFalse(note, sorted("open Maps"))
                 assertTrue(note, SkydiveForeground.active!!.working)
                 held.countDown()
                 waitFor("the tap, $note") { pressed.toList() == listOf("Open") }
