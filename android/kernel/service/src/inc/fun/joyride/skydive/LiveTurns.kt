@@ -175,6 +175,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
     var observes: (String) -> Boolean = { false }
     /** How far that is. */
     var update: () -> String = { "" }
+    /** The user began the turn with this ID. */
+    var begins: (String) -> Unit = {}
+    /** What is dealt with next comes from these turns. A handover that names none has an empty ID here. */
+    var about: (List<String>) -> Unit = {}
     // Turns that only asked this. The voice model can answer it from the last update, or hand it over, also much later.
     private val looks = mutableSetOf<String>()
     // Whether [waiting] is a request that waits for the end of its sentence. It usually arrives a second before that, and the user can go on with "and tell me the time".
