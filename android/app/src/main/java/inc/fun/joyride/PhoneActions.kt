@@ -45,7 +45,7 @@ internal open class PhoneActions(private val context: Context) {
         }
 
         /** The only one of these app [names] that [wish] can mean. Never one of two. */
-        fun only(wish: Instant, names: Collection<String>) = names.filter { Instant.same(wish.app, it) || Instant.same(wish.whole, it) }.singleOrNull()
+        fun only(wish: Instant, names: Collection<String>) = names.filter { name -> wish.names.any { Instant.same(it, name) } }.singleOrNull()
 
         /** Never guess between two people. */
         fun pick(words: String, rows: List<PhoneRow>): Person {

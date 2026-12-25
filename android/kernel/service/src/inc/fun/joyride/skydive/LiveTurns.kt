@@ -438,7 +438,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val one = Instant.read(a)
         val two = Instant.read(b)
         // "Notes For Me" can be another app than "Notes". Taking a repeat for something new only costs time.
-        fun mine(wish: Instant) = " for me" in wish.whole
+        fun mine(wish: Instant) = " for me" in wish.names.last()
         return Names.words(a) == Names.words(b) || one != null && one.verb == two?.verb && (one.verb != "open" || Instant.same(one.app, two.app) && mine(one) == mine(two))
     }
 
