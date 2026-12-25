@@ -62,6 +62,36 @@ internal object Diary {
     fun recent(most: Int = 60): List<String> = runCatching { problems(File(folder ?: return emptyList(), "halo-log.txt").readLines(), most) }.getOrDefault(emptyList())
     fun problems(lines: List<String>, most: Int) = lines.filterNot { noise.matches(it.split(' ', limit = 3).getOrElse(2) { "" }) }.takeLast(most)
 
+    // Copy only timing events we recognize. Never export arbitrary log lines, even from an older version.
+    private val timing = Regex("""\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (?:session [\d.]+ (?:chatgpt|self) (?:chatgpt|self)|connected in \d+ ms|""" +
+        """voice begins|voice ended \d+ ms ago|speech ended|text ready|asking(?: without a picture)?|answered(?: [a-z_]+){1,40}|""" +
+        """command open|app (?:opened|unavailable)|request interrupted|(?:click|drag|draw|type_text|press_key) (?:done|refused) in \d+ ms|""" +
+        """drew \d+(?: of \d+)?|nothing changed|no picture|main thread stalled \d+ ms|server request failed: [A-Za-z]+(?: \d+)?|Session ended · \d+ pictures)""")
+
+    fun lastSession(lines: List<String>): String {
+        val start = lines.indexOfLast { it.drop(19).startsWith("session ") }
+        if (start < 0 || !timing.matches(lines[start])) return ""
+        val recent = lines.drop(start + 1).filter { line ->
+            timing.matches(line) && (!line.drop(19).startsWith("answered ") ||
+                line.substringAfter("answered ").split(' ').all { ServerChat.known(it) == it })
+        }.takeLast(200)
+        return (listOf(lines[start]) + recent).joinToString("\n")
+    }
+
+    /** Queue behind the final events of the session, also when Settings opened in a new process. */
+    fun lastSession(context: Context, done: (String?) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val text = runCatching {
+                val dir = checkNotNull(app.getExternalFilesDir(null))
+                fun read(name: String) = File(dir, name).let { if (it.exists()) it.readLines() else emptyList() }
+                val current = read("halo-log.txt")
+                lastSession(current).ifEmpty { lastSession(read("halo-log-old.txt") + current) }
+            }.getOrNull()
+            main.post { done(text) }
+        }
+    }
+
     private val beat = object : Runnable {
         override fun run() {
             val late = SystemClock.uptimeMillis() - expected

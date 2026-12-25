@@ -17,6 +17,16 @@ class AboutHaloTest {
         }
     }
 
+    @Test fun copyingKeepsOnlyTheLastSessionsTimingEvents() {
+        val header = "session 0.13.4 chatgpt chatgpt"
+        val time = "12-25 18:33:33.598 "
+        val events = listOf(header, "text ready", "asking", "answered draw done", "draw done in 187 ms", "drew 3", "app unavailable")
+        val lines = listOf("session 0.13.3 self self", "command open") + events + listOf("live turn.delta", "unexpected private text", "command open Dana")
+        assertEquals(events.joinToString("\n") { time + it }, Diary.lastSession(lines.map { time + it }))
+        assertEquals("", Diary.lastSession(listOf(time + "asking")))
+        assertEquals(201, Diary.lastSession(listOf(time + header) + List(250) { time + "asking" }).lines().size)
+    }
+
     @Test fun onlyWhatExplainsAProblemIsKeptFromTheLog() {
         val lines = listOf("live turn.delta", "live link disconnected", "voice begins", "voice ended 633 ms ago", "asking", "answered tap type_text", "click done in 74 ms", "type_text refused in 10 ms",
             "type_text failed, because no text field was ready", "live voice refused: 429", "speaking", "Session ended \u00b7 3 pictures").map { "12-24 18:33:33.598 $it" }

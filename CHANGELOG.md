@@ -4,6 +4,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 
 ## 0.13.4
 
+- New: After ending a session, tap **Settings > On this phone > Copy last session log** to share recent timings without your words or screen contents.
+- Fixed: Halo opens Google Maps even when Android calls it Maps or מפות. After an app fails to open, “search for it” checks the phone again.
+- Faster: a new request can start while the old connection closes. Halo also draws strokes faster.
+
 - Safer: Halo finds buttons and fields that an app puts as classic Android views into a page made with Jetpack Compose, such as Google's pay button. Before, only the model could notice them.
 - Safer: when an app doesn't say which of two overlapping buttons is on top, as with Flutter, Halo leaves Send to you.
 - Safer: Halo presses Send only when no other button can lie on top of it, whatever that button is called.
