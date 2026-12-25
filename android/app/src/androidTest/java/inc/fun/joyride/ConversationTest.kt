@@ -145,7 +145,8 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() }, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
+                init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
+                    owner::yesToCard, owner::remind, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -645,6 +646,70 @@ class ConversationTest {
         hears("Cancelled.")
         settled()
         assertTrue(acts.isEmpty())
+    }
+
+    /** The microphone hears a voice. The service tells much later that the user talks. */
+    private fun voice() = SkydiveForeground.active!!.run {
+        heard(DoubleArray(5))
+        heard(DoubleArray(5) { 1.0 })
+    }
+
+    @Test fun liveANoThatIsReportedLateStillStopsIt() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        // The text would go out about 2.7 seconds after the line began.
+        SystemClock.sleep(1_500)
+        assertTrue("$acts", acts.isEmpty())
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_400)
+        user("no, wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** A door that slams is no answer. */
+    @Test fun liveANoiseOnlyDelaysAText() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync(::voice)
+        SystemClock.sleep(2_000)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    @Test fun liveANoThatIsReportedLateTakesAPressBack() {
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        driver.runOnMainSync {
+            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+            voice()
+        }
+        SystemClock.sleep(2_400)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The same for the Send button of WhatsApp. A noise costs time and no second question. */
+    @Test fun liveANoiseOnlyDelaysAWhatsappYes() {
+        whatsapp("Dana Levi") { driver.runOnMainSync(::voice) }
+        next("done" to "{}")
+        SystemClock.sleep(2_000)
+        assertTrue("$pressed", pressed.isEmpty())
+        waitFor("the message to be sent") { pressed.toList() == listOf("Send") }
+        assertNull(card())
     }
 
     /** It names someone, so it is more than a no, and it still stops the call first. */
@@ -2898,6 +2963,11 @@ class ConversationTest {
         hears(Phrases.needsTap.english)
         slowly = false
         SystemClock.sleep(1_500)
+        // Saying it again starts nothing new either.
+        said.clear()
+        user("yes, send it to Dana")
+        model("d3", "The user confirmed")
+        hears(Phrases.needsTap.english)
         assertTrue(acts.isEmpty())
         assertEquals(1, asked.size)
         shows()

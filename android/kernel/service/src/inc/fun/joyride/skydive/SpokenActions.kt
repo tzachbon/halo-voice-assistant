@@ -1,5 +1,26 @@
 package inc.`fun`.joyride.skydive
 
+/**
+ * GPT-Live says up to 2.4 seconds late that the user talks, and the microphone knows it at once. So nothing goes out until the service
+ * had time to report a voice, because it can be a "no, wait". A report ends no wait, because nobody knows which voice it is about.
+ * ponytail: a "no" that begins during another sound, such as music, or right after it has no beginning of its own, so it counts only once it is reported.
+ */
+internal class Unreported(private val now: () -> Long) {
+    companion object {
+        const val REPORT_MS = 3_000L
+        // One noise after another holds nothing up for longer than this after it was due.
+        const val LONGEST_MS = 10_000L
+    }
+    // When the last voice began, and when the last report came.
+    private var began = -REPORT_MS
+    private var heard = 0L
+    /** How long something still has to wait that was [due] then. */
+    fun left(due: Long) = maxOf(0L, minOf(began + REPORT_MS, maxOf(due, heard) + LONGEST_MS) - now())
+    fun begins() { began = now() }
+    /** The noises before it are over, so the next voice has its whole time again. */
+    fun reported() { heard = now() }
+}
+
 /** Calls and messages run one at a time, with time left to cancel. A call has to be read aloud first. A text also runs when that went wrong, because the user said yes to it. */
 internal class SpokenActions(
     private val now: () -> Long,
@@ -9,14 +30,16 @@ internal class SpokenActions(
     private val speak: (Line, (Boolean) -> Unit) -> Unit,
     private val speaking: () -> Boolean,
     /** Said instead of running an action that could not be read aloud. */
-    private val refusal: Line
+    private val refusal: Line,
+    /** How long something that was due at that time has to wait for the words of a voice that nobody has reported yet. */
+    private val unknown: (Long) -> Long = { 0L }
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) { var due: Long? = null }
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -135,7 +158,10 @@ internal class SpokenActions(
 
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
+        val since = next.due ?: now().also { next.due = it }
         if (talking) { due = next; return }
+        val wait = unknown(since)
+        if (wait > 0) return at(now() + wait) { run(next) }
         ran[next.key] = now()
         queue.removeFirst()
         next.action()

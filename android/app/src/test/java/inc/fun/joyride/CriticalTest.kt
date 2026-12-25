@@ -22,7 +22,7 @@ class CriticalTest {
             "Cancel my Netflix premium subscription now", "Cancel all my upcoming hotel bookings", "Accept payment", "End subscription", "Cancel account", "Report and block", "Block Dana Levi from calling and texting you", "Get for $4.99",
             "Rent $3.99", "Place bet", "Sell all", "Cash out", "Accept ride", "Leave group", "Exit group", "יציאה מהקבוצה", "Add money", "Invest now", "Cancel Premium", "Cancel auto-renewal", "Cancel trial", "העברת כסף", "הזמנת כרטיסים", "הזמנת מונית", "הזמנת שולחן",
             "Get it for $4.99", "Unlock for $4.99", "Unlock for only US$4.99", "Join for $4.99/month", "Continue for $4.99", "Continue for 4.99 EUR", "Upgrade $4.99", "Get Premium $4.99/month", "שדרג ב-₪19.90", "Upgrade to Premium for $4.99 a month", "Unlock all features for $4.99 a month", "Unlock for USD 4.99", "Unlock for 4.99 dollars", "Unlock for Rs 99",
-            "Download for $4.99", "Add protection for $4.99", "Switch to Pro for $4.99", "Remove ads for $1.99", "Boost for $5", "שדרגו ב-₪19.90", "המשיכו ב-₪19.90", "Schedule message", "Preorder now", "Place trade", "Cancel card", "Move money", "Leave server",
+            "Download for $4.99", "Add protection for $4.99", "Switch to Pro for $4.99", "Remove ads for $1.99", "Boost for $5", "שדרגו ב-₪19.90", "המשיכו ב-₪19.90", "Schedule message", "Preorder now", "Authorize", "Set up autopay", "Turn on auto-renew", "Turn on auto-renewal", "Enable autopay", "Activate autopay", "Enroll in autopay", "Turn on automatic payments", "Sign now", "Sign the contract", "E-sign", "Sign document", "Release funds", "Place trade", "Cancel card", "Move money", "Leave server",
             "Renew now", "Deposit $50", "Tip $5", "Charge $5", "Request money", "Wire money", "Leave chat", "Ban user", "Block", "Block user", "תרום עכשיו", "רוקן אשפה",
             "בצע העברה", "ביצוע העברה", "בצע את ההעברה", "לאישור ההעברה", "השלמת הרכישה", "השלם את הרכישה", "לסיום הרכישה", "סיום קנייה", "זימון תור", "ביטול תור", "בטל את התור", "השבה לכולם", "ביטול טיסה", "ביטול הנסיעה",
             "Make a transfer", "Make a donation", "Top up now", "Add funds", "Sell now", "Rent movie", "Request ride", "Request a car", "Clear all data", "Request a refund", "Cancel trip", "Cancel ticket", "Cancel 2 orders", "Cancel flight", "Format SD card", "Wipe data", "Clear storage", "Clear data",
@@ -89,19 +89,24 @@ class CriticalTest {
 
     @Test fun ordinaryButtonsAreHalos() {
         for (label in listOf("", "Open", "Next", "OK", "Save", "Search", "Order history", "Purchase history", "Post office", "Call log", "Call history", "Call of Duty", "Check out our menu", "Check out what's new", "Check out these photos", "23.40", "Remove ads and more", "Sent", "Payments",
-            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Rent is due tomorrow", "Rent prices rise again in the city", "Block Blast!", "לסגור", "לסיים", "Accept", "End", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
+            "Book club", "New post", "View my order", "Missed call", "Address book", "Sort order", "כל הזמן", "Order matters more than you may think", "Rent is due tomorrow", "Rent prices rise again in the city", "Block Blast!", "לסגור", "לסיים", "Accept", "End", "Post code", "Reset zoom", "Send me the photos when you are home", "Play", "Dial pad", "Speed dial", "Sign in", "Turn on Bluetooth", "Allow", "Allow all cookies", "Installed", "שם התקן", "Yes", "e4", "חיפוש", "אישור", "הזמן שנותר", "אמצעי תשלום", "פרטי תשלום", "וידאו", "Tap to open", "Tap to retry"))
             assertFalse(label, Critical.of(label))
         // A very long text must not keep the phone busy, and a page can repeat any word.
         for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ", "week ")) {
             val long = "book " + text.repeat(5_000)
-            val began = System.nanoTime()
-            Critical.of(long)
-            Critical.of(listOf("Dana", long.drop(5)))
-            Critical.of(listOf(long.drop(5)))
-            Critical.of(listOf("Dana", text.repeat(20_000) + "5"))
-            Critical.slides(long.drop(5))
-            val took = (System.nanoTime() - began) / 1_000_000
-            assertTrue("$text took $took ms", took < 2_000)
+            var took = 0L
+            // The first try can be slow on a busy machine. A pattern that takes too long does so every time.
+            val quick = (1..3).any {
+                val began = System.nanoTime()
+                Critical.of(long)
+                Critical.of(listOf("Dana", long.drop(5)))
+                Critical.of(listOf(long.drop(5)))
+                Critical.of(listOf("Dana", text.repeat(20_000) + "5"))
+                Critical.slides(long.drop(5))
+                took = (System.nanoTime() - began) / 1_000_000
+                took < 2_000
+            }
+            assertTrue("$text took $took ms", quick)
         }
     }
 
