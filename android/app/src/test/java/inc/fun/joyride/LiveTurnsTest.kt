@@ -129,7 +129,7 @@ class LiveTurnsTest {
     private val question = "A text to Dana Levi: I'm late. Should I send it?"
     private fun ask() {
         card = { Consent.agrees(it, false, listOf("Dana Levi")) }
-        turns.read(question) { told.add(it) }
+        turns.read(question, message = true) { told.add(it) }
     }
 
     /** Before the user has spoken, the service says only what it is ordered to say. */
@@ -506,6 +506,38 @@ class LiveTurnsTest {
         val all = told.size
         talk("Anything else?")
         assertEquals(all, told.size)
+    }
+
+    /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */
+    @Test fun aHarmlessWordAfterNewsIsTold() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        talk(" right")
+        fire(1_000)
+        assertTrue(told.isEmpty())
+        talk(" now")
+        fire(1_000)
+        assertEquals(listOf(true), told)
+        talk(".")
+        assertEquals(listOf(true), told)
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        talk(" now.")
+        assertEquals(listOf(true, true, true), told)
+    }
+
+    /** What the user wants to remember can sound like the end of the question about a message. All of it still has to be heard. */
+    @Test fun onlyAMessageCanBeAnsweredEarly() {
+        for (line in listOf(Phrases.offerMemory("Should I send it").english, Phrases.offerMemory("אמא שאלה לשלוח").hebrew, Phrases.offerForgetting("Should I send it").english)) {
+            told.clear()
+            turns.read(line) { told.add(it) }
+            talk(if ("Should I send it" in line) line.replace(" Should I send it", "") else line.removeSuffix(" לשלוח?") + "?")
+            model("turn.done")
+            fire(1_000)
+            fire(3_000)
+            assertEquals(line, listOf(false), told)
+        }
     }
 
     /** All of "?" can stay unsaid, so the user would say yes to something they never heard. */

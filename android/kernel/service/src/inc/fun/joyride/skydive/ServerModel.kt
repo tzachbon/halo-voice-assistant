@@ -191,8 +191,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
     /** Whether it has a voice of its own, so the phone's voice says nothing. */
     val talks get() = live
-    /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. */
-    fun read(line: String, told: ((Boolean) -> Unit)?) = live && ears.read(line, told)
+    /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. [message]: it asks whether to send one. */
+    fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = live && ears.read(line, message, told)
     val reading get() = ears.reading
     /** What is being read is not needed any more. */
     fun cut() = ears.cut()
@@ -213,11 +213,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** From the yes on, "no, wait" can take it back. The turn starts a moment later, and those words can come before it. */
-    private fun arm(question: Question) { owner.agreeing = question.takeIf { it.presses } }
+    private fun arm(question: Question) { owner.agreeing = question }
 
     private suspend fun go(question: Question) {
         // Taken back before it began.
-        if (question.presses && owner.agreeing !== question) return
+        if (owner.agreeing !== question) return
+        // A call or text is announced now, and that can be cancelled by itself.
+        if (!question.presses) owner.agreeing = null
         // Unless it still hears the end of a sentence.
         if (question.presses && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
         // Whether the time ran out before the touch. After it, Halo says itself what came of it.

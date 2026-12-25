@@ -220,14 +220,14 @@ class SkydiveForeground : android.app.Service() {
         { line, told ->
             this.told = shown(line)
             controls?.announce(shown(line))
-            read(line, told)
+            read(line, told = told)
         },
         { peer?.reading == true || speech?.speaking == true },
         Phrases.notAnnounced, unreported::left)
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
-    private fun read(line: Line, told: (Boolean) -> Unit) {
-        if (peer?.read(shown(line), told) != true) speech?.say(line, told) ?: told(false)
+    private fun read(line: Line, message: Boolean = false, told: (Boolean) -> Unit) {
+        if (peer?.read(shown(line), message, told) != true) speech?.say(line, told) ?: told(false)
     }
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
@@ -242,7 +242,7 @@ class SkydiveForeground : android.app.Service() {
     internal val asking get() = confirmation.waiting
     /** Whether a call or message was announced and can still be cancelled. */
     internal val pending get() = spoken.pending || agreeing != null
-    /** The question whose button Halo is about to press. Words that come now can still take the yes back. */
+    /** The question that the user just said yes to, until Halo has pressed its button or announced the call or text. Words that come now can still take the yes back. */
     internal var agreeing: Question? = null
     /** Whether that is a call. */
     internal val calling get() = (spoken.next as? PhoneCommand)?.verb == "call"
@@ -396,7 +396,7 @@ class SkydiveForeground : android.app.Service() {
         spoken.result {
             // The user went on while this waited for its turn.
             if (asked.current) reading = line
-            if (asked.current) read(line) { read ->
+            if (asked.current) read(line, message = yes == Phrases.send) { read ->
                 // A yes can count before the last words, and a tap then still cuts those.
                 if (reading === line && !(read && peer?.reading == true)) reading = null
                 // Also when only a tap counts, such as after a mute.
@@ -510,10 +510,11 @@ class SkydiveForeground : android.app.Service() {
         val button = now.buttons.first()
         val kind = now.buttons.any { it != null && (!it.known || Critical.users(it.texts, it.app)) }
         if (now.buttons.any { it?.known == false }) why = "the app answered too slowly for Halo to tell what that button does, so it is left to the user"
-        if (method == "pinch") return kind
-        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
         // "Reply" opens a field or sends what is in it.
-        val sends = Critical.writes(label) && now.chat?.typed?.isBlank() != true
+        val written = now.chat?.typed?.isBlank() != true
+        if (method == "pinch") return kind || written && now.buttons.any { it != null && Critical.writes(it.label) }
+        val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()
+        val sends = Critical.writes(label) && written
         val texts = now.texts
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
@@ -688,7 +689,7 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
-    private fun utter(line: Line) { if (peer?.read(shown(line), null) != true) speech?.say(line) }
+    private fun utter(line: Line) { if (peer?.read(shown(line), false, null) != true) speech?.say(line) }
 
     private fun say(line: Line) {
         told = shown(line)

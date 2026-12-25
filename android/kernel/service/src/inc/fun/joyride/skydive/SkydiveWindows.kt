@@ -260,7 +260,8 @@ class SkydiveWindows : AccessibilityService() {
             critical.add(Button(texts.joinToString(" "), Rect().also(other.node::getBoundsInScreen), window.id, texts = texts, shown = shown, app = app))
             if (other !== found) beside = true
         }
-        if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical[0]).copy(sole = false)
+        // Nor Reply before Send. An empty field makes Reply harmless, and Send can still send a picture.
+        if (beside) return (critical.firstOrNull { !Critical.writes(it.label) } ?: critical.firstOrNull { Critical.users(it.texts, app) } ?: critical[0]).copy(sole = false)
         val button = found?.node ?: labelled ?: return null
         if (button.isEditable) return null
         button.getBoundsInScreen(at)
