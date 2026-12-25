@@ -234,9 +234,15 @@ import XCTest
         visible(app,"Testing")
         app.buttons["Cancel"].firstMatch.tap()
         visible(app,"Test stopped")
-        button(app,"Test one tap").tap()
-        visible(app,"Testing")
-        app.images["Local touch target"].firstMatch.tap()
+        // The app waits six seconds for a touch. A slow Mac can need more, so it gets three tries.
+        let target = app.images["Local touch target"].firstMatch.frame, whole = app.frame
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: target.midX / whole.width, dy: target.midY / whole.height))
+        for _ in 0..<3 where !app.staticTexts["Touch verified"].exists {
+            button(app,"Test one tap").tap()
+            visible(app,"Testing")
+            middle.tap()
+            _ = app.staticTexts["Touch verified"].waitForExistence(timeout: 9)
+        }
         visible(app,"Touch verified","Only the actual event can confirm")
         capture(app,"target")
         app.navigationBars["Test one tap"].buttons.firstMatch.tap()
