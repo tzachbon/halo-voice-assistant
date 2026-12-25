@@ -34,7 +34,9 @@ import org.junit.Test
 import org.junit.rules.TestName
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Whole conversations with My server in a real session: the overlay, screenshots, questions and timing are Halo's own.
@@ -88,6 +90,7 @@ class ConversationTest {
 
     /** What WhatsApp shows once Halo opened a chat there. The page of these tests plays that part. */
     @Volatile private var chat: () -> Unit = {}
+    @Volatile private var mapsAvailable = true
     private inner class TestPhone(context: Context) : PhoneActions(context) {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true),
             PhoneRow(3, "\u05e9\u05d9\u05e8\u05d4", "0503333333", false, true))
@@ -96,6 +99,11 @@ class ConversationTest {
             val query = from.lastPathSegment.orEmpty()
             return if (!from.toString().contains("/filter/")) people
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
+        }
+        override fun open(words: String): String? {
+            if (words != "Google Maps") return super.open(words)
+            acts.add("open $words")
+            return "Maps".takeIf { mapsAvailable }
         }
         override fun call(number: String) = acts.add("call $number")
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
@@ -108,7 +116,7 @@ class ConversationTest {
     @Volatile private var tooOften = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
-        override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+        override fun send(body: JSONObject, wanted: ServerChat.Request): JSONObject {
             val messages = body.getJSONArray("messages")
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
@@ -146,7 +154,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, owner::silent) }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::silent) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -604,6 +612,53 @@ class ConversationTest {
         hears("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun liveMapsDrawingReturnAndLocalSearch() {
+        user("Enter Google Maps")
+        hears("Opening Maps")
+        next("reply" to """{"text":"A horse."}""")
+        user("Draw a horse")
+        hears("A horse.")
+        assertTrue(asked.single().startsWith("Halo told the user: Opening Maps") && "Draw a horse" in asked.single())
+        mapsAvailable = false
+        user("Return to Google Maps")
+        hears(Phrases.noApp("Google Maps").english)
+        mapsAvailable = true
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("early", "Search the web for Google Maps")
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Search for it"}}""")) }
+        model("late", "Search the web for Google Maps")
+        waitFor("the local retry") { acts.size == 3 }
+        assertEquals(List(3) { "open Google Maps" }, acts.toList())
+        assertEquals(1, asked.size)
+        next("reply" to """{"text":"Online."}""")
+        user("Search for it online")
+        model("web", "Search online")
+        hears("Online.")
+        assertEquals(2, asked.size)
+    }
+
+    @Test fun liveSwitchingToDrawingDoesNotWaitForTheOldConnection() {
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        answers.add {
+            release.await(25, TimeUnit.SECONDS)
+            finished.countDown()
+            answer("open_app" to """{"name":"Google Maps"}""")
+        }
+        try {
+            user("describe this")
+            model("d1", "Describe this screen")
+            waitFor("the slow request") { asked.size == 1 }
+            next("reply" to """{"text":"Drawing now."}""")
+            user("Draw a horse")
+            hears("Drawing now.")
+            assertEquals(1L, finished.count)
+        } finally { release.countDown() }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        driver.waitForIdleSync()
+        assertTrue(acts.isEmpty())
     }
 
     @Test fun liveANewRequestReplacesTheOldOne() {

@@ -736,8 +736,14 @@ class SkydiveForeground : android.app.Service() {
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     private var busy = false
     internal fun working(on: Boolean) { busy = on; controls?.working(on) }
-    /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, or a no while it still works. */
-    internal fun urgent(speech: String) = Consent.closes(speech) || busy && Consent.objects(speech)
+    internal var missingApp: String? = null
+    /** Use the actual transcript even when the voice model would answer on its own or search online. */
+    internal fun urgent(speech: String): Boolean {
+        if (PhoneActions.appRequest(speech, missingApp) != null) return true
+        missingApp = null
+        return Consent.closes(speech) || busy && Consent.objects(speech) || drawing.containsMatchIn(speech)
+    }
+    private val drawing = Regex("^(?:(?:please|now|instead|actually|can you|could you|בבקשה|עכשיו)\\s+)*(?:draw|ת?ציירי?)\\s+", RegexOption.IGNORE_CASE)
     /** Whether [speech] only takes back what Halo is still working on. */
     internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))
 
@@ -758,7 +764,10 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
             "open" -> {
-                val app = actions.open(target) ?: return tell(Phrases.noApp(target))
+                val app = actions.open(target)
+                Diary.note(if (app == null) "app unavailable" else "app opened")
+                missingApp = target.takeIf { app == null }
+                if (app == null) return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
                 return tell(Phrases.opening(app), opened = true)

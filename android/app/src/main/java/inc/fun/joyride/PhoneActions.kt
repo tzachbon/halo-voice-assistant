@@ -34,6 +34,36 @@ internal open class PhoneActions(private val context: Context) {
             Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR)
         private const val SENT = "dev.tzach.joyride.SMS_SENT"
 
+        // The launcher calls Google Maps "Maps", "מפות" or another local name.
+        private val maps = Regex("(?:google |גוגל )?(?:maps|מפות|מפס|מאפס)|googlemaps|מפות גוגל|מפות של גוגל|com google android apps maps")
+        private val appWords = Regex("^(?:the |אפליקציית |האפליקציה )| (?:app|application)$")
+        private fun mapName(words: String) = Names.words(words).joinToString(" ").replace(appWords, "").takeIf(maps::matches)
+        private val enter = Regex("(?:(?:please|now|can you|could you|בבקשה|עכשיו) )*(?:(?:open|launch|enter|go to|go back to|return to|take me back to|switch to|back to) |(?:ת?פתחי?|ת?חזור|תחזרי|ת?עבור|תעברי|כנס|תיכנס) (?:את |ל|אל )?)(.+?)(?: please| בבקשה)?")
+        private val retry = Regex("(?:please |בבקשה )?(?:search for it|search for the app|find it|look for it|try again|חפש אותה|תחפש אותה|תחפשי אותה|חפש את זה|תחפש את זה|תחפש אותו|נסה שוב)(?: please| on my phone| on the phone| בטלפון| בבקשה)?")
+
+        /** Only a whole request. "Search for it online" and directions in Maps still go to the model. */
+        fun appRequest(speech: String, missing: String?): String? {
+            val words = Names.words(speech).joinToString(" ")
+            if (missing != null && retry.matches(words)) return missing
+            val name = enter.matchEntire(words)?.groupValues?.get(1) ?: return null
+            return when (mapName(name)) {
+                null -> null
+                "maps", "מפות" -> "Maps"
+                else -> "Google Maps"
+            }
+        }
+
+        /** An explicit product name must never launch a similarly named app. */
+        fun launcher(words: String, packages: List<String>, names: () -> List<String>): Int? {
+            val map = mapName(words)
+            if (map != null) {
+                packages.indexOf("com.google.android.apps.maps").takeIf { it >= 0 }?.let { return it }
+                if (map != "maps" && map != "מפות") return null
+                return names().indexOfFirst { it.equals(map, true) }.takeIf { it >= 0 }
+            }
+            return bestMatch(words, names())
+        }
+
         /** Prefer an exact name, then a name that starts with the words, then one that contains them. */
         fun bestMatch(words: String, names: List<String>): Int? {
             val query = Memory.clean(words)
@@ -143,16 +173,15 @@ internal open class PhoneActions(private val context: Context) {
     }
 
     /** The name of the opened app. */
-    fun open(words: String): String? {
+    open fun open(words: String): String? {
         // Apps are listed in the phone's language, but the model asks for this one in English.
         if (words.equals("settings", ignoreCase = true)) return "Settings".takeIf { start(Intent(Settings.ACTION_SETTINGS)) }
         val apps = apps()
-        val names = apps.map(::label)
-        val index = bestMatch(words, names) ?: return null
+        val index = launcher(words, apps.map { it.activityInfo.packageName }) { apps.map(::label) } ?: return null
         val app = apps[index].activityInfo
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(app.packageName, app.name).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        return names[index].takeIf { start(intent) }
+        return label(apps[index]).takeIf { start(intent) }
     }
 
     open fun call(number: String) = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))

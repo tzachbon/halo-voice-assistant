@@ -11,6 +11,7 @@ import inc.`fun`.joyride.AboutHalo
 import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
@@ -249,6 +250,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
+        val app = PhoneActions.appRequest(said, owner.missingApp)
+        owner.missingApp = null
         val unfinished = paused
         paused = ""
         heard = said
@@ -296,6 +299,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
+            } else if (app != null) {
+                first?.cancel()
+                moves++
+                run(PhoneCommand("open", app, ""))
             } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
@@ -305,6 +312,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun turn(body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
+        if (last?.isActive == true) mark("request interrupted")
         // Before anything else runs, so a contact that is still being looked up is not called any more.
         last?.cancel()
         task = scope.launch {
@@ -399,9 +407,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** Stopping the session or waiting too long also ends the transfer. */
     private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(ANSWER_MS) {
-        val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
+        // A blocking read can outlive disconnect. Only this turn may consume its answer.
+        val request = ServerChat.Request { isActive }
+        val answer = scope.async(Dispatchers.IO) { chat.send(body, request) }
         try { answer.await() } catch (e: CancellationException) {
-            withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
+            answer.cancel()
+            scope.launch(NonCancellable + Dispatchers.IO) { runCatching { request.connection?.disconnect() } }
             throw e
         }
     } ?: throw IOException()

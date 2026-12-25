@@ -13,7 +13,8 @@ class ServerChatTest {
 
     @Test fun onlyTheNewestPictureIsSentAndTheKeyIsNotInTheBody() {
         val chat = chat()
-        chat.ask("Open the clock", "OLD")
+        val first = chat.ask("Open the clock", "OLD")
+        val sent = first.toString()
         val calls = chat.read(answer("""{"content":null,"tool_calls":[${call("a", "tap", """{"x":1,"y":2}""")},${call("b", "tap", "broken")}]}"""))
         assertEquals(listOf("tap", "tap"), calls.map { it.name })
         assertEquals(2, calls[0].arguments.getInt("y"))
@@ -21,6 +22,7 @@ class ServerChatTest {
         chat.result(calls[0], "done")
         chat.result(calls[1], "failed")
         val request = chat.ask("The screen now.", "NEW")
+        assertEquals(sent, first.toString())
         assertFalse(request.getBoolean("stream"))
         val body = request.toString()
         assertFalse(body.contains("OLD"))

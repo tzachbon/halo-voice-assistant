@@ -30,17 +30,18 @@ internal open class ServerChat(private val address: String, private val key: Str
 
     /** The request to send for [text] and the screen as a base64 JPEG. */
     fun ask(text: String, picture: String?): JSONObject {
-        for (i in 0 until messages.length()) (messages.getJSONObject(i).opt("content") as? JSONArray)?.let { parts ->
-            if (parts.length() > 1) parts.remove(1)
-        }
         // ponytail: a long session forgets its oldest turns. Summarize them if people miss that.
         while (messages.length() > MOST || (messages.length() > 1 && messages.getJSONObject(1).optString("role") != "user")) messages.remove(1)
         val parts = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        fun user(content: JSONArray) = JSONObject().put("role", "user").put("content", content)
+        // An interrupted request can still be writing its body. Keep only text in history and give each send its own array.
+        val outgoing = JSONArray(List(messages.length()) { messages.get(it) })
+        messages.put(user(JSONArray().put(parts.get(0))))
         if (picture != null) parts.put(JSONObject().put("type", "image_url")
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
-        messages.put(JSONObject().put("role", "user").put("content", parts))
+        outgoing.put(user(parts))
         // Some servers stream unless they are told not to, and Halo reads one whole answer.
-        return JSONObject().put("model", model).put("stream", false).put("messages", messages).put("tools", TOOLS).put("tool_choice", "auto").apply {
+        return JSONObject().put("model", model).put("stream", false).put("messages", outgoing).put("tools", TOOLS).put("tool_choice", "auto").apply {
             if (!plain) for ((name, value) in EXTRAS) put(name, value)
         }
     }
@@ -81,29 +82,31 @@ internal open class ServerChat(private val address: String, private val key: Str
         if (call.id.isNotEmpty()) messages.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", outcome))
     }
 
-    @Volatile protected var active: HttpsURLConnection? = null
-    /** Ends a running [send] from another thread. */
-    fun abort() { active?.disconnect() }
+    class Request(private val wanted: () -> Boolean) {
+        @Volatile var connection: HttpsURLConnection? = null
+        operator fun invoke() = wanted()
+    }
 
     // Some models refuse a request that has these.
     @Volatile private var plain = false
 
     /** Blocks. Sends nothing once [wanted] is false. Android keeps the connection open between requests. */
-    open fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+    open fun send(body: JSONObject, wanted: Request): JSONObject {
         try {
             val answer = post(body, wanted)
             // A thinking model can use up the limit before it answers.
             if (plain || answer.optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason") != "length") return answer
         } catch (e: Refused) { if (e.status !in listOf(400, 422) || plain) throw e }
+        if (!wanted()) throw IOException()
         plain = true
         EXTRAS.keys.forEach(body::remove)
         return post(body, wanted)
     }
 
-    private fun post(body: JSONObject, wanted: () -> Boolean): JSONObject {
+    private fun post(body: JSONObject, wanted: Request): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL("$address/chat/completions").openConnection() as HttpsURLConnection
-        active = request
+        wanted.connection = request
         // A redirect could carry the key and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000
@@ -169,7 +172,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("tap_critical", "Tap a button that sends, submits, posts, pays, orders, books, calls, cancels or deletes", "x" to "integer", "y" to "integer"),
             tool("swipe", "Swipe from one point to another. Swipe up to scroll down. The page moves as far as the swipe", "x1" to "integer", "y1" to "integer", "x2" to "integer", "y2" to "integer"),
             tool("draw", "Draw on a canvas with one finger. strokes: all the lines of the drawing at once, each a list of points the finger follows without lifting. " +
-                "Use many points close together for curves. Never use it to press or scroll", "strokes" to "array").apply {
+                "Use points at corners and along curves, just the ends for straight lines. Include done in the same turn when this completes the drawing. Never use it to press or scroll", "strokes" to "array").apply {
                 fun list(of: JSONObject) = JSONObject().put("type", "array").put("items", of)
                 getJSONObject("function").getJSONObject("parameters").getJSONObject("properties")
                     .put("strokes", list(list(JSONObject().put("type", "array").put("description", "x, y").put("items", JSONObject().put("type", "integer")))))
@@ -179,7 +182,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("type_text", "Type into the focused field", "text" to "string"),
             tool("go_back", "Android Back"),
             tool("go_home", "Go to the home screen"),
-            tool("open_app", "Open an app by name", "name" to "string"),
+            tool("open_app", "Find and launch an installed app by name, including Google Maps. Use this again to return to an app. After a failed launch, search for it means on the phone unless the user asks for the web.", "name" to "string"),
             tool("call", "Call a contact or number", "who" to "string"),
             tool("sms", "Send a text message to a contact or number", "who" to "string", "message" to "string"),
             tool("whatsapp", "Write to a contact on WhatsApp. After the user says yes, Halo opens the chat with the message in it", "who" to "string", "message" to "string"),

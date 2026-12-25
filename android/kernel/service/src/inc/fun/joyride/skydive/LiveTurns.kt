@@ -20,6 +20,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private val card: () -> ((String) -> Boolean)?,
     /** Says once more that the card needs a tap. */
     private val remind: () -> Unit,
+    private val waitingForApp: () -> Boolean = { false },
     /** Runs when a line from [read] is over. */
     private val idle: () -> Unit) {
     companion object {
@@ -231,10 +232,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     private fun heardModel(kind: String, text: String) {
         // The voice's next sentence is not about news that the user already heard. It can be the news, when the voice took long to begin.
-        if (kind == "turn.created" && reading == null) last?.takeIf { !it.question }?.let {
-            if (it.open) last = null else it.said = ""
-            return
-        }
+        if (kind == "turn.created" && reading == null) last?.takeIf { !it.question }?.let { if (it.open) last = null else it.said = "" }
         val mine = reading ?: return last?.let {
             it.said += text
             val holds = it.holds(kind != "text")
@@ -315,7 +313,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 when {
                     handled -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
-                    asking() || pending() || talking && card() != null -> { waiting?.let { drop(it.first) }; waiting = id to text }
+                    asking() || pending() || talking && (card() != null || waitingForApp()) -> { waiting?.let { drop(it.first) }; waiting = id to text }
                     else -> start(id, text)
                 }
             }
@@ -337,6 +335,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (answer || closes(text)) {
             handled = true
             said = ""
+            current?.let(::drop)
             current = held?.first
             // The rest of the question that they just answered.
             val rest = reading?.takeIf { it.open }

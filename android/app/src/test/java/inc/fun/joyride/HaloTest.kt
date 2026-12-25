@@ -35,6 +35,26 @@ class HaloTest {
         assertNull(PhoneActions.bestMatch(" ", apps))
     }
 
+    @Test fun googleMapsUsesThePackageEvenWhenTheLauncherIsLocalized() {
+        val packages = listOf("other.maps", "com.google.android.apps.maps")
+        for (name in listOf("Google Maps", "the Google Maps app", "Maps", "מפות", "גוגל מפות", "גוגל מאפס", packages.last())) {
+            assertEquals(name, 1, PhoneActions.launcher(name, packages) { error("No need to read every app label") })
+        }
+        assertNull(PhoneActions.launcher("Google Maps", packages.take(1)) { listOf("Google Maps Guide") })
+        assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Maps") })
+        assertEquals(0, PhoneActions.launcher("Maps Go", packages) { listOf("Maps Go", "מפות") })
+    }
+
+    @Test fun appSearchFollowsOnlyTheMissingApp() {
+        for (request in listOf("Enter Google Maps", "Return to Google Maps.", "Go back to the Google Maps app", "תחזור לגוגל מפות"))
+            assertEquals(request, "Google Maps", PhoneActions.appRequest(request, null))
+        assertEquals("Clock", PhoneActions.appRequest("search for it", "Clock"))
+        assertEquals("Google Maps", PhoneActions.appRequest("תחפש אותה בטלפון", "Google Maps"))
+        assertNull(PhoneActions.appRequest("search for it", null))
+        for (request in listOf("search for it online", "open Maps and go home", "don't open Maps", "draw a horse", "go back to Maps tomorrow"))
+            assertNull(request, PhoneActions.appRequest(request, "Clock"))
+    }
+
     @Test fun memoryReplacesRepeatsAndStaysSmall() {
         assertEquals(listOf("B", "a b"), Memory.remember(listOf("A B", "B"), " a \n b "))
         assertNull(Memory.remember(emptyList(), " "))
