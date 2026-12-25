@@ -9,14 +9,19 @@ internal class SpokenActions(
     private val speak: (Line, (Boolean) -> Unit) -> Unit,
     private val speaking: () -> Boolean,
     /** Said instead of running an action that could not be read aloud. */
-    private val refusal: Line
+    private val refusal: Line,
+    /** The last check before an action runs, for a user whose words can still be on their way. It learns whether the action is still wanted. */
+    private val pass: ((wanted: () -> Boolean, done: (Boolean) -> Unit) -> Unit)? = null
 ) {
     companion object {
         const val CANCEL_MS = 2_500L
         private const val REPEAT_MS = 10_000L
     }
 
-    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit)
+    private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) {
+        var passing = false
+        var passed = false
+    }
 
     private val queue = ArrayDeque<Waiting>()
     private val ran = mutableMapOf<Any, Long>()
@@ -63,10 +68,10 @@ internal class SpokenActions(
     }
 
     /** Takes the place of the dropped action, so the next announcement waits for it. */
-    private fun refuse() {
-        val notice = Waiting(Any(), refusal) {}
+    private fun refuse(line: Line = refusal) {
+        val notice = Waiting(Any(), line) {}
         queue[0] = notice
-        speak(refusal) {
+        speak(line) {
             if (queue.firstOrNull() === notice) {
                 queue.removeFirst()
                 proceed()
@@ -136,6 +141,16 @@ internal class SpokenActions(
     private fun run(next: Waiting) {
         if (queue.firstOrNull() !== next) return
         if (talking) { due = next; return }
+        if (pass != null && !next.passed) {
+            // It stays the first in the queue, so a no still finds it there.
+            if (next.passing) return
+            next.passing = true
+            return pass({ queue.firstOrNull() === next }) { ok ->
+                next.passing = false
+                next.passed = ok
+                if (queue.firstOrNull() === next) if (ok) run(next) else refuse(Phrases.watchSilent)
+            }
+        }
         ran[next.key] = now()
         queue.removeFirst()
         next.action()

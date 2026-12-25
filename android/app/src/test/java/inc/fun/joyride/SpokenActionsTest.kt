@@ -240,4 +240,55 @@ class SpokenActionsTest {
         actions.add("a", line("a")) { log.add("did a") }
         assertEquals("say a", log.last())
     }
+
+    /** The last check for a user whose words can still be on their way. */
+    private var checks = listOf<Pair<() -> Boolean, (Boolean) -> Unit>>()
+    private val careful = SpokenActions({ now }, { time, run -> queue = queue + (time to run) }, { queue = emptyList() },
+        { line, done -> log.add("say ${line.english}"); told = done }, { speaking }, Line("refused", "refused")) { wanted, done -> checks = checks + (wanted to done) }
+    private fun announced() {
+        careful.add("a", line("one")) { log.add("did one") }
+        read()
+        advance(SpokenActions.CANCEL_MS)
+    }
+
+    @Test fun theLastCheckComesAfterTheTimeToCancel() {
+        announced()
+        advance(60_000)
+        assertEquals(listOf("say one"), log)
+        val (wanted, done) = checks.single()
+        assertTrue(wanted())
+        done(true)
+        assertEquals(listOf("say one", "did one"), log)
+    }
+
+    @Test fun aNoDuringTheLastCheckCancels() {
+        announced()
+        val (wanted, done) = checks.single()
+        assertTrue(careful.pending)
+        assertTrue(careful.cancel())
+        assertFalse(wanted())
+        done(true)
+        advance(60_000)
+        assertEquals(listOf("say one"), log)
+    }
+
+    @Test fun withoutTheLastCheckNothingRunsAndTheUserHearsIt() {
+        announced()
+        checks.single().second(false)
+        assertEquals(listOf("say one", "say " + Phrases.watchSilent.english), log)
+        read()
+        advance(60_000)
+        assertFalse(careful.pending)
+        assertFalse("did one" in log)
+    }
+
+    /** What was checked can wait again while the user talks, and then it isn't checked by an old answer. */
+    @Test fun talkingDuringTheLastCheckIsHeardOut() {
+        announced()
+        careful.talking(true)
+        checks.single().second(true)
+        assertEquals(listOf("say one"), log)
+        careful.talking(false)
+        assertEquals("did one", log.last())
+    }
 }

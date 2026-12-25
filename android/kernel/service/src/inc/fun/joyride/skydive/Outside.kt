@@ -33,7 +33,9 @@ internal class Outside(
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,
     val plan: ((Boolean) -> ChatCredentials, String) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions,
-    val whatsapp: String = "com.whatsapp"
+    val whatsapp: String = "com.whatsapp",
+    /** Trades what a call with GPT-Live needs to know, with the user's sign-in. Null for the real service. */
+    val trade: ((String) -> String)? = null
 ) {
     companion object { var now = Outside() }
 }

@@ -95,7 +95,7 @@ class ConversationTest {
             return if (!from.toString().contains("/filter/")) people
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
         }
-        override fun call(number: String) = acts.add("call $number")
+        override fun call(number: String, locked: Boolean) = acts.add("call $number")
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
             acts.add("sms $number $text")

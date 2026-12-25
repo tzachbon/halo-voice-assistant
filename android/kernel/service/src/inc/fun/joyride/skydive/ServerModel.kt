@@ -70,7 +70,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             try {
                 check(ax.canCapture)
                 chat = withContext(Dispatchers.IO) {
-                    val briefing = Briefing.collect(owner)
+                    val briefing = if (owner.trusted) Briefing.collect(owner) else ServerChat.STRANGER
                     if (plan) Outside.now.plan(ChatLogin(owner)::access, briefing) else Outside.now.chat(settings.address, settings.key(), settings.model, briefing)
                 }
                 ears.open()
@@ -340,7 +340,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            val body = chat.ask("$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: if (!owner.trusted) "" else if (owner.screenless) ServerChat.LOCKED else ServerChat.HIDDEN), seen?.data)
+            if (!owner.trusted) body.put("tools", ServerChat.FEW)
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
@@ -368,9 +369,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             if (over || said) return
             delay(SETTLE_MS)
-            next = picture(acted = true) ?: return owner.tell(Phrases.cannotSee)
+            next = picture(acted = true) ?: if (owner.screenless || !owner.trusted) null else return owner.tell(Phrases.cannotSee)
             // A long task can outlast the conversation that is kept.
-            text = "The screen now. The request was: $root" +
+            text = (if (next == null) "The request was: $root" else "The screen now. The request was: $root") +
                 if (workflow.isEmpty()) "" else "\nYou are following the workflow $workflow. Load it again if you no longer see its steps."
             // Marks and workflows do not count as moves, and a typed word changes little.
             if (seen != null && seen.moves != moves && calls.none { it.name == "type_text" } && idle(seen, next!!)) {
@@ -412,6 +413,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun act(call: ToolCall, seen: Picture?): String {
         val a = call.arguments
         if (!call.complete) return "failed".since("something was missing in the call")
+        // A model can name a tool that it was not given.
+        if (!owner.trusted && call.name !in ServerChat.HARMLESS) return "failed".since("the watch has no PIN, so Halo can only answer general questions")
+        if (owner.screenless && call.name !in ServerChat.BLIND_TOOLS) return "stopped".also { owner.tell(Phrases.unlockFirst) }
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
             "reply" -> "finished".also { owner.answer(call.text("text")) }
@@ -420,9 +424,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // Halo asks about it or waits before it runs, so nothing that follows can count on it.
             "call", "sms", "whatsapp" -> {
                 owner.observe()
-                if (seen == null) return "stopped".also { owner.tell(Phrases.cannotSee) }
+                if (seen == null && !owner.screenless) return "stopped".also { owner.tell(Phrases.cannotSee) }
                 // The next picture lets the model ask again.
-                if (outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
+                if (seen != null && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 run(command(call.name, "who", if (call.name == "call") "" else "message"), heard)
                 "stopped"
             }
@@ -539,6 +543,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun input(method: String, seen: Picture?, aimed: Boolean, moving: Boolean = true, fill: JSONObject.() -> Unit): String {
         if (seen == null) return "failed".since(BLIND)
         val params = try { JSONObject().put("input_window", seen.epoch).put("panel", seen.panels).apply(fill) } catch (_: org.json.JSONException) { return "failed".since("something was missing in the call") }
+        if (method == "click") owner.hearOut()
         // Only a tap can follow something else. After a swipe, or for one, the page may be somewhere else.
         if (aimed && seen.moves != moves && (method != "click" || !same(seen, params.getInt("x"), params.getInt("y")))) return "skipped".since(MOVED)
         // Walking through a long page takes a while, so it is not done on the main thread.
@@ -588,6 +593,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** After Halo [acted], an app can still be opening, which is worth waiting for. */
     private suspend fun picture(acted: Boolean = false): Picture? {
+        if (owner.screenless || !owner.trusted) return null
         val end = SystemClock.uptimeMillis() + OPENING_MS
         var left = 3
         var opening = false

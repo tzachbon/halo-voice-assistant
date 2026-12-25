@@ -19,6 +19,7 @@ android {
     sourceSets.named("main") {
         java.directories.add("../kernel/service/src")
         kotlin.directories.add("../kernel/service/src")
+        kotlin.directories.add("../kernel/link/src")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
