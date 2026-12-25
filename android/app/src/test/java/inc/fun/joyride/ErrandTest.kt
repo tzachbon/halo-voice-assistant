@@ -493,6 +493,39 @@ class ErrandTest {
         }
     }
 
+    /** The text to Dana failed, and a note about her was saved. That finishes the part about the note, and never the text or a call. */
+    @Test fun aSavedNoteAboutSomeoneIsNotTheirText() {
+        for (use in listOf<() -> Unit>({ errand.proved() }, { errand.adding("Lunch with Dana")(true) })) {
+            errand.begin("text Dana, call Dana and remember that she is vegetarian", more = false)
+            errand.plan(listOf("text Dana", "call Dana", "remember that Dana is vegetarian", "set a timer"))
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            errand.sending()(false)
+            // A timer is no note.
+            after("set_timer", "done")
+            assertNotNull(errand.mark(3, "done", blind = true))
+            use()
+            assertNotNull(errand.mark(1, "done", blind = true))
+            assertNotNull(errand.mark(2, "done", blind = true))
+            assertNull(errand.mark(3, "done", blind = true))
+            assertNull(errand.mark(4, "done", blind = true))
+            assertEquals(2 to 4, errand.done)
+        }
+    }
+
+    /** The user adds a text while one part is left. The text goes out, and that part is still to do. */
+    @Test fun anAddedTextDoesNotFinishTheLastPart() {
+        errand.begin("copy the bread and turn on dark mode", more = false)
+        errand.plan(listOf("the bread", "turn on dark mode"))
+        works()
+        assertNull(errand.mark(1, "done"))
+        errand.begin(errand.words + "\nThen the user said: and text Dana", more = true)
+        errand.said("and text Dana")
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        assertTrue(errand.sending()(true))
+        assertEquals(1 to 2, errand.done)
+        assertTrue(errand.known, "2. turn on dark mode (now)" in errand.known)
+    }
+
     /** The user went on with something else, or ended it, before Android said what came of the text. */
     @Test fun aLateResultChangesNoOtherTask() {
         for (next in listOf({ errand.begin("open the clock", more = false) }, { errand.close() })) {
