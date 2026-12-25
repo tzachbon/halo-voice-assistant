@@ -151,6 +151,8 @@ class ConversationTest {
         if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
         begun = true
         voiceBefore = look.getString("voice", null)
+        languageBefore = languages.getString("language", null)
+        languages.edit().remove("language").commit()
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         for (permission in PhoneActions.PERMISSIONS + "android.permission.RECORD_AUDIO" + "android.permission.POST_NOTIFICATIONS")
             shell("pm grant ${context.packageName} $permission")
@@ -224,6 +226,9 @@ class ConversationTest {
 
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private var voiceBefore: String? = null
+    // Halo goes on in the language of the last conversation, and that could be another test's.
+    private val languages get() = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+    private var languageBefore: String? = null
     private var sendBefore: Set<String>? = null
     private var begun = false
 
@@ -232,6 +237,7 @@ class ConversationTest {
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
+        languages.edit().putString("language", languageBefore).commit()
         look.edit().putString("voice", voiceBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
