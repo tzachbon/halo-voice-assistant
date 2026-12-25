@@ -108,6 +108,8 @@ internal object Phrases {
     val goOn = Line("Should I go on?", "להמשיך?")
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
+    /** Without the name, because anyone can hear it on a locked phone. */
+    val textFailed = Line("Your text wasn't sent.", "ההודעה לא נשלחה.")
     val watchSilent = Line("Your watch didn't answer, so I didn't do it.", "השעון לא ענה, אז זה לא בוצע.")
     val unlockFirst = Line("Unlock your phone and ask me again.", "צריך לפתוח את הטלפון ולבקש ממני שוב.")
     val cannotSee = Line("I can't use this screen, so I stopped here.", "אין לי גישה למסך הזה, אז עצרתי כאן.")

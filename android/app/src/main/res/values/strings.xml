@@ -51,7 +51,7 @@
     <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen, and text and links from it. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo.</string>
     <string name="sharing_talk">%1$s answers your questions. It gets them as text, with what you and Halo said in the session, which can mention contacts and what is on your screen, your name and what you asked Halo to remember, and your time, battery, alarm and upcoming calendar events. It gets no pictures. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. Only ChatGPT can search the web for an answer, not your own server. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
     <string name="sharing_talk_too">It also answers your questions. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. Only ChatGPT can search the web for an answer, not your own server. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
-    <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. The microphone stays open until the session ends, so a longer talk uses more of your ChatGPT plan and battery. It answers small talk and simple questions itself. A small ChatGPT model also gets each sentence of yours as text, with the request Halo works on or does next and the two lines before it, to sort out what is work for Halo.</string>
+    <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. The microphone stays open until the session ends, also behind a locked screen unless you turn that off in Settings. So a longer talk uses more of your ChatGPT plan and battery. It answers small talk and simple questions itself. A small ChatGPT model also gets each sentence of yours as text, with the request Halo works on or does next and the two lines before it, to sort out what is work for Halo.</string>
     <string name="needs_screenshots">Halo Controls can’t take screenshots right now. Turn Halo Controls off and on, then try again.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
     <string name="server_model">Model name</string>
@@ -69,6 +69,8 @@
     <string name="voice_server_invalid">Enter an https address, a model name and a voice.</string>
     <string name="server_voice">Voice, such as af_heart</string>
     <string name="server_key_optional">API key, if the server needs one</string>
+    <string name="talk_locked">Keep talking when the screen locks</string>
+    <string name="talk_locked_help">The microphone stays open. Anyone near the phone can talk with Halo.</string>
     <string name="setting_button">Close button</string>
     <string name="settings_session">This session</string>
     <string name="settings_look">Look</string>
@@ -123,7 +125,7 @@
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots, reads text and links, and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
-    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, and Halo’s settings and log when you ask about Halo. The microphone stays open until the session ends, so a longer talk uses more of your ChatGPT plan and battery. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. ChatGPT can also search the web for an answer. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
+    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, and Halo’s settings and log when you ask about Halo. The microphone stays open until the session ends, also behind a locked screen unless you turn that off in Settings. So a longer talk uses more of your ChatGPT plan and battery. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. ChatGPT can also search the web for an answer. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>
@@ -140,10 +142,12 @@
     <string name="return_to_finish">Return to Halo to finish signing in. You can close this tab.</string>
     <string name="login_cancelled">Sign-in didn’t complete. Return to Halo to try again.</string>
     <string name="pill_timeout">Halo stopped after 10 quiet minutes</string>
+    <string name="pill_locked">Halo stopped after 2 quiet minutes</string>
     <string name="pill_longest">Halo stopped after 2 hours</string>
     <string name="welcome_title">Hey %1$s, I\'m Halo</string>
     <string name="welcome_title_no_name">Hey, I\'m Halo</string>
     <string name="welcome_detail">Hold the power button and talk. I can open apps, call people, send messages, use your screen, and remember what you tell me.</string>
+    <string name="session_locked">It can hear you. Unlock your phone for anything else than talking.</string>
     <string name="session_help">It can hear you and use your screen.</string>
     <string name="mute">Mute</string>
     <string name="unmute">Unmute</string>

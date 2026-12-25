@@ -29,7 +29,7 @@ internal class LiveTurns(
     /** The voice model waits for something, but the sentence had no words. */
     private val again: () -> Unit,
     private val send: (JSONObject) -> Unit,
-    private val later: (Long, () -> Unit) -> Unit,
+    private val timer: (Long, () -> Unit) -> Unit,
     /** Whether the user talks now. */
     private val talks: (Boolean) -> Unit,
     /** Whether some words are a yes to the card that is on the screen, or null when there is none that this sentence can be about. */
@@ -183,6 +183,64 @@ internal class LiveTurns(
                 else all.last().append(next)
             }
             return all.map { it.toString() }
+        }
+    }
+
+    private fun later(ms: Long, run: () -> Unit) = timer(ms) { if (!left) run() }
+
+    // Another voice session takes the place of this one. From then on, only the end of what is being said still counts.
+    private var left = false
+    private var after: (() -> Unit)? = null
+    // The last thing that it may say is said, and its sound can still be playing.
+    private var ended = false
+    /** Whether nobody may hear it any more. */
+    val silenced get() = left && after == null
+
+    /**
+     * The phone was locked, so a new voice session takes over that knows only what was really said. What this one is saying goes on to its
+     * end, and [then] runs. A line that it has not begun is never heard, and nothing more comes of anything that it reports.
+     */
+    fun leave(then: () -> Unit) {
+        if (left) return
+        val hidden = quiet
+        left = true
+        held.clear()
+        reading = null
+        last = null
+        word = null
+        due = null
+        unfinished?.let {
+            it.words = ""
+            said.close(Said.Who.YOU, it.turn.id, it.heard.toString())
+            it.turn.leave()
+        }
+        after = then
+        val mine = talk
+        if (mine == null || hidden || mine.unheard || mine.words.isBlank()) finish() else still(mine)
+    }
+    private fun still(mine: Talk) {
+        val length = mine.words.length
+        timer(STILL_MS) { if (mine.words.length == length) finish() }
+    }
+    /** What it was saying is over, or its connection is. Only for one that takes its [leave]. */
+    fun finish() {
+        val then = after ?: return
+        after = null
+        talk?.let(::lose)
+        then()
+    }
+    private fun ending(event: JSONObject) {
+        val turn = event.optJSONObject("turn")
+        when (event.optString("type")) {
+            "output_transcript.added" -> if (ended) finish() else talk?.let { it.words.append(event.words); still(it) }
+            // The next line, and nobody may hear that one.
+            "turn.created" -> if (turn?.optString("role") != "user") {
+                // Its first words come before its ID.
+                val mine = talk?.takeIf { it.id.isEmpty() }
+                if (mine == null) finish() else mine.id = turn?.optString("id").orEmpty()
+            }
+            // Its last words can still be playing.
+            "turn.done" -> if (turn?.optString("role") != "user") { ended = true; timer(TAIL_MS) { finish() } }
         }
     }
 
@@ -371,10 +429,12 @@ internal class LiveTurns(
     }
 
     fun event(event: JSONObject) {
+        if (left) return if (after != null) ending(event) else Unit
         when (event.optString("type")) {
             "input_transcript.added" -> if (word == null && unfinished == null) {
                 val mine = StringBuilder(event.words).also { word = it }
                 begins()
+                if (left) return
                 talks(true)
                 later(LOST_MS) { if (word === mine) { word = null; if (goOn(mine.toString())) expect(); talks(false) } }
             } else unfinished?.let { it.heard.append(event.words); wait(it) } ?: word?.append(event.words)
@@ -383,6 +443,8 @@ internal class LiveTurns(
                 if (id.isNotEmpty() && id == now?.turn?.id) return
                 val lost = unfinished
                 if (word == null) begins()
+                // Halo noticed only now that the phone is locked.
+                if (left) return
                 now = Sentence(stamp(id))
                 greeted = true
                 if (word == null) talks(true)

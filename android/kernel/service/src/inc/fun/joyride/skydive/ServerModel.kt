@@ -71,9 +71,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val live = Look(owner).voice == Provider.CHATGPT
     private val plan = Look(owner).brain == Provider.CHATGPT
     private val mind = Look(owner).talk == Provider.CHATGPT
-    private val ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
+    private var ears = if (live) Outside.now.live(owner, this) else Outside.now.ears(owner, this)
     private lateinit var chat: ServerChat
-    private lateinit var talkChat: ServerChat
+    // The open one knows what Halo knows at its first question.
+    private val chats = Lock.Chats(::briefing) { briefing -> withContext(Dispatchers.IO) { chat(mind, briefing(), Role.TALK) } }
+    // Where the question goes that is being answered.
+    private lateinit var asked: ServerChat
     // When both of them learned the facts about the day.
     private var collected = Outside.now.clock()
     private fun time() = Briefing.later(collected, Outside.now.clock())
@@ -99,8 +102,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 withContext(Dispatchers.IO) {
                     collected = Outside.now.clock()
                     chat = chat(plan, if (owner.trusted) Briefing.collect(owner) else ServerChat.STRANGER, Role.PHONE)
-                    talkChat = chat(mind, if (owner.trusted) Briefing.collect(owner, workflows = false) else ServerChat.STRANGER, Role.TALK)
                 }
+                chats.of(locked = false)
                 ears.open()
                 owner.connected()
             } catch (e: Exception) {
@@ -163,7 +166,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val current = job ?: last?.takeIf { owner.carding || owner.pending } ?: listOf(last, paused).firstOrNull { it?.errand?.open == true }
         val waiting = next.job
         val about = if (owner.carding || owner.pending || asking) current ?: waiting else waiting ?: current
-        return Turn(id, owner.round, locked = !owner.trusted, owner.open, about, sorter.newest, if (live) owner.hold() else ({})).also {
+        return Turn(id, owner.round, locked = Lock.anyone(owner.away, owner.bornAway, owner.wrist != null, owner.trusted), owner.open, about, sorter.newest, if (live) owner.hold() else ({})).also {
             it.away = owner.away || owner.bornAway
             it.card = owner.shownCard
             it.other = if (about === current) waiting else current
@@ -262,7 +265,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     val talks get() = live
     /** Reads one of Halo's own lines in that voice. [told] learns whether the user heard it as it is. False when the phone has to. */
     fun read(line: String, told: ((Boolean) -> Unit)?) = live && ears.read(line, told)
-    val reading get() = ears.reading
+    val reading get() = moving || ears.reading
     /** Whether it still reads a question. */
     val asks get() = ears.asks
     /** What is being read is not needed any more. */
@@ -276,6 +279,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
     /** The user said yes to [question] by touch. */
     fun approved(question: Question) {
+        if (owner.bars(question.job?.request?.turn)) return
         mark("approved by touch")
         // The phone can still be hearing the end of a sentence, such as "no, wait". The press waits for it.
         if (!question.presses || !spoke) tapped()
@@ -297,7 +301,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         var late = false
         val shows = try {
             // Taken back before it began.
-            if (job != null && old(job.request) || question.presses && owner.agreeing !== question) return
+            if (owner.bars(job?.request?.turn) || question.presses && owner.agreeing !== question) return
             this.job = job
             // Unless it still hears the end of a sentence.
             if (question.presses && wanted && !ears.steady && !spoke) ears.listen(language(), switching)
@@ -382,16 +386,80 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // An older sentence takes back nothing that the user agreed to after it.
     private val behind = Behind({ owner.delivering }) { ms, run -> scope.launch { delay(ms); run() } }
 
-    private val quotes = Quotes(owner.said, ::time)
+    private val quotes = Quotes(owner.said, time = ::time)
+    private var talkQuotes = Quotes(owner.said, time = ::time)
+    private var lockedQuotes = Quotes(owner.said, locked = true, ::time)
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
-    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, Quotes(owner.said, ::time)::before, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
-        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true) }, { request -> place(request, null) }) {
+    private val talk = Talk(scope, ::chatFor, { send(it, asked, Role.TALK.limit) }, { owner.round }, { (if (it.turn.locked) lockedQuotes else talkQuotes).before(it) }, owner::outside,
+        { words, day -> chats.recalled = true; (Outside.now.talks ?: Talks.of(owner)::find)(words, day) },
+        { text, sources -> owner.kept?.answered(); owner.answer(text, sources, talk = true, personal = chats.recalled) }, { request -> place(request, null) }) {
         mark("question failed: " + it.javaClass.simpleName + (refusal(it)?.let { " $it" } ?: ""))
         owner.aside(Phrases.questionFailed(mind, refusal(it)))
     }
 
     /** Whether the conversation side works on a question. */
     val answering get() = talk.busy
+
+    /** A question from a locked phone stays there, also when its answer comes after the unlock. */
+    private suspend fun chatFor(request: Request) = chats.of(locked = request.turn.locked && owner.wrist == null).also { asked = it }
+    private fun briefing() = if (owner.trusted) Briefing.collect(owner, workflows = false).also { owner.said.facts = Briefing.facts(owner) } else ServerChat.STRANGER
+
+    // The voice is changing, so nothing can be said or heard until the new one is there.
+    private var moving = false
+    private var move: kotlinx.coroutines.Job? = null
+    // Voices that are still saying their last line.
+    private val leaving = mutableSetOf<Ears>()
+
+    /**
+     * The phone was locked. Everything on the phone side ends without a word, and a new voice takes over that knows only what was said and is
+     * not personal. Questions that nobody answered yet are asked again, from a locked phone. Without a new voice, the session ends.
+     */
+    fun lock() {
+        val open = talk.open + sorter.open
+        forgetEarly()
+        spoke = false
+        halt(stopped = true)
+        forget()
+        over()
+        last = null
+        paused = null
+        chats.lock()
+        lockedQuotes = Quotes(owner.said, locked = true, ::time)
+        talkQuotes = Quotes(owner.said, time = ::time)
+        move?.cancel()
+        moving = true
+        val old = ears.also(leaving::add)
+        val next = Outside.now.live(owner, this).also { ears = it }
+        val quiet = CompletableDeferred<Unit>()
+        // At once, so that whatever ends it also closes the old voice.
+        move = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var there = false
+            try {
+                // The line that is being said goes on to its end, but not forever.
+                withTimeoutOrNull(Outside.now.handover) { quiet.await() }
+                there = withTimeoutOrNull(Outside.now.handover) { next.open(owner.said.recent()); true } == true
+            } catch (e: Exception) {
+                // Another lock came in between, or the session is over.
+                ensureActive()
+                mark("no voice after the lock: " + e.javaClass.simpleName)
+            } finally {
+                old.close()
+                leaving.remove(old)
+            }
+            if (!there) return@launch owner.end("Halo's voice didn't start again after the lock")
+            moving = false
+            mark("a new voice after the lock")
+            if (open.isNotEmpty()) next.note(LiveTurns.HAS)
+            if (wanted) next.listen(language(), switching)
+            owner.silent()
+        }
+        old.leave { quiet.complete(Unit) }
+        for (each in open) {
+            // The new voice waits for nothing, so Halo has to say something about each.
+            val turn = Turn(each.turn.id, owner.round, locked = true, null, null).also { it.away = true; it.handed = true }
+            if (each.lane == Lane.ASK) talk.ask(Request(turn, Lane.ASK, each.said)) else sort(Request(turn, null, each.said), null)
+        }
+    }
 
     /** Each sentence gets a new chat, so nothing but [text] goes out. */
     private fun sorting(text: String, done: (String?) -> Unit): () -> Unit = scope.launch {
@@ -422,7 +490,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     private fun sort(request: Request, known: Known?) {
         behind.ended(request.turn)
-        sorter.sort(request, owner.said.before(request.turn.id, 2).map { it.toString() }) { begin(it, known) }
+        sorter.sort(request, owner.said.before(request.turn.id, 2).filterNot { request.turn.locked && it.personal }.map { it.toString() }) { begin(it, known) }
     }
 
     /** What Halo does for a sentence once it knows where it belongs. [known] is there when the sentence was already checked against a question or a call. */
@@ -443,6 +511,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Lets work begin at once, wait for its turn, or change what waits. */
     private fun place(request: Request, known: Known?) {
         val turn = request.turn
+        // Anyone can have said it. It also stays undone after the unlock.
+        if (turn.locked && owner.wrist == null) {
+            owner.news(Phrases.unlockFirst) { old(request) }
+            return turn.leave()
+        }
         if (behind.older(turn)) return if (behind.waits) full(request) else behind.start(request) { place(request, known) }
         if (old(request)) return hear(request, known)
         // What the conversation side hands over takes the place of a card too, because nobody can tell whether the user still wants that.
@@ -875,6 +948,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (!call.complete) return "failed".since("something was missing in the call")
         // A model can name a tool that it was not given.
         if (!owner.trusted && call.name !in ServerChat.HARMLESS) return "failed".since("the watch has no PIN, so Halo can only answer general questions")
+        if (!Lock.allows(call.name, job.request.turn)) return "failed".since("the phone was locked when the user said this")
         if (blind(job) && call.name !in ServerChat.BLIND_TOOLS) return "stopped".also { owner.tell(Phrases.unlockFirst) }
         fun command(verb: String, target: String, text: String = "") = PhoneCommand(verb, call.text(target), call.text(text))
         return when (call.name) {
@@ -1139,5 +1213,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         wanted = false
         scope.cancel()
         ears.close()
+        for (each in leaving.toList()) each.close()
     }
 }

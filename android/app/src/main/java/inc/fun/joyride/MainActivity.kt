@@ -819,7 +819,13 @@ class MainActivity : ComponentActivity() {
                     // Dismissing the dialog also closes its speech engine.
                     dialog = VoicePicker.show(this)
                 },
-                Setting(R.string.setting_speed, { look.speed.label }, shown = { look.voice == Provider.SELF }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } }),
+                Setting(R.string.setting_speed, { look.speed.label }, shown = { look.voice == Provider.SELF }) { choose(R.string.setting_speed, Speed.entries, look.speed) { look.speed = it } },
+                // Only the user decides who may talk with Halo.
+                Setting(R.string.talk_locked, { getString(if (look.talkLocked) R.string.on else R.string.off) }, personal = true, shown = { look.voice == Provider.CHATGPT }) {
+                    dialog = AlertDialog.Builder(this).setTitle(R.string.talk_locked).setMessage(R.string.talk_locked_help)
+                        .setPositiveButton(R.string.on) { _, _ -> look.talkLocked = true }
+                        .setNegativeButton(R.string.off) { _, _ -> look.talkLocked = false }.show()
+                }),
             R.string.settings_look to listOf(
                 Setting(R.string.setting_pointer, { look.pointer.label }) { choose(R.string.setting_pointer, Pointer.entries, look.pointer) { look.pointer = it } },
                 Setting(R.string.setting_glow, { look.glow.label }) { choose(R.string.setting_glow, Glow.entries, look.glow) { look.glow = it } },

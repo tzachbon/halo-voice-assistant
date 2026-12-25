@@ -32,6 +32,7 @@
 | AC28 | The side that answers questions gets no picture, and hands over only the user's own words. It alone can search the web, and only with ChatGPT. Once something from outside was read, also the exact text of a page on the screen or an old talk, no call goes out and no memory is saved without a yes | `TalkTest`, `PlanChatTest`, `SaidTest`, `ConversationTest` |
 | AC29 | A session that was a talk is kept as text on the phone, only as it was really spoken, and nothing of it is written again after it was deleted. An old talk is found by its words or day, never the one that is running. The log has no word of a talk. The user can read, delete and turn off talks, and Halo can't | `TalksTest`, `TalkTest`, `ConversationTest`, `SetupTest` |
 | AC30 | With ChatGPT's voice, a second request waits for the first one, and a third is refused aloud. A correction changes the one it is about, and what it replaced never acts again. A stop ends both. The two never share kept text, refused buttons, words or a yes | `JobTest`, `SorterTest`, `ConversationTest` |
+| AC31 | A talk ends after 10 quiet minutes, after 2 on a locked phone, and after 2 hours. With ChatGPT's voice and the switch on it goes on behind the lock, where nothing is touched, called, sent, saved or looked up, nothing from before the lock happens, and no request has anything personal in it. Without a new voice within 10 seconds it ends | `LockTest`, `TalkLimitTest`, `QuietTest`, `ConversationTest` |
 
 ## Android facts
 

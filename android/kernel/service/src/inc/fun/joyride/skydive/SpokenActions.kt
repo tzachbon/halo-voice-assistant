@@ -280,6 +280,18 @@ internal class SpokenActions(
         further = null
     }
 
+    /** The phone was locked. Nothing that was announced or waits may run or be said any more, and no word from before counts. */
+    fun clear() {
+        cancel()
+        drop()
+        held.clear()
+        answer = null
+        further = null
+        telling = false
+        sentences.clear()
+        last = null
+    }
+
     /** Call this when the speaker falls silent, or when a card closed. */
     fun idle() {
         if (speaking()) return

@@ -1617,4 +1617,85 @@ class LiveTurnsTest {
         for (part in listOf("take the time it needs", "facts that can have changed", "every question about Halo itself", "never make one up", "calls, sends or presses Send", "read exactly those words", "Never say that it is done"))
             assertTrue(part, part in prompt)
     }
+
+    // The phone was locked, and another voice takes over.
+
+    private var over = 0
+    private fun speaks(id: String, vararg words: String) {
+        turns.event(JSONObject().put("type", "turn.created").put("turn", JSONObject().put("id", id).put("role", "assistant")))
+        for (each in words) says(each)
+    }
+    private fun says(words: String) = turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", words)))
+    private fun stops(id: String) = turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", id).put("role", "assistant")))
+
+    @Test fun aLineThatIsBeingSaidIsFinishedAfterTheLock() {
+        speaks("a1", "Rome is")
+        turns.leave { over++ }
+        assertFalse(turns.silenced)
+        says(" warm.")
+        stops("a1")
+        assertEquals(0, over)
+        fire(1_000)
+        assertEquals(1, over)
+        assertTrue(turns.silenced)
+        assertEquals(listOf("Halo: Rome is warm."), lines)
+        fire(5_000)
+        assertEquals(1, over)
+    }
+
+    /** It can be about the screen. */
+    @Test fun aLineThatWasSentButNotBegunIsNeverHeard() {
+        turns.read("You have two messages.")
+        turns.leave { over++ }
+        assertEquals(1, over)
+        assertTrue(turns.silenced)
+        speaks("a1", "You have two messages.")
+        stops("a1")
+        assertEquals(emptyList<String>(), lines)
+        assertEquals(1, over)
+    }
+
+    @Test fun theLineAfterTheOneThatIsBeingSaidIsNotHeard() {
+        for (words in listOf(true, false)) {
+            val from = over
+            val id = "a$words"
+            val mine = another()
+            fun event(type: String, turn: String) = mine.event(JSONObject().put("type", type).put("turn", JSONObject().put("id", turn).put("role", "assistant")))
+            fun words(text: String) = mine.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
+            event("turn.created", id)
+            words("Rome is warm.")
+            mine.leave { over++ }
+            event("turn.done", id)
+            assertFalse(mine.silenced)
+            // Its words can come before its name.
+            if (words) words("You have two messages.") else event("turn.created", "next")
+            assertTrue(mine.silenced)
+            assertEquals(from + 1, over)
+        }
+        assertFalse(lines.any { "messages" in it })
+    }
+    private fun another() = LiveTurns({ Turn(it, 0, false, null, null) }, { null }, { false }, { false }, {}, {}, {}, { false }, said, {}, {}, { ms, run -> timers.add(ms to run) }, {}, { null }, {}) {}
+
+    /** The end of a line can get lost, and the new voice must not wait for it. */
+    @Test fun aLineWithoutAnEndHoldsNothingUp() {
+        speaks("a1", "Rome is")
+        turns.leave { over++ }
+        assertEquals(0, over)
+        fire(5_000)
+        assertEquals(1, over)
+        assertEquals(listOf("Halo: Rome is"), lines)
+    }
+
+    /** A yes, a request or a handover that the old voice still reports. */
+    @Test fun nothingComesOfWhatTheOldVoiceReports() {
+        begins()
+        turns.leave { over++ }
+        assertTrue(holding.isEmpty())
+        ends("yes")
+        model("d1", "Call Dana")
+        user("call Dana")
+        for (ms in listOf(1_000L, 3_000L, 5_000L, 10_000L)) fire(ms)
+        assertTrue("$work", requests.isEmpty())
+        assertTrue(sent.isEmpty())
+    }
 }

@@ -13,8 +13,8 @@ internal interface Ears : AutoCloseable {
 
     /** True when it hears the user also while Halo works or talks. */
     val steady get() = false
-    /** Runs before the session starts. */
-    suspend fun open() {}
+    /** Runs before the session starts. A voice of its own learns what was said [before]. */
+    suspend fun open(before: List<Said.Line> = emptyList()) {}
     /** Only for one that also talks. See [ServerModel]. */
     fun read(line: String, told: ((Boolean) -> Unit)?) = false
     /** Whether its voice talks now, or is about to. */
@@ -22,6 +22,8 @@ internal interface Ears : AutoCloseable {
     /** Whether it still reads a line that the user needs to its end, such as a question that can be answered already. */
     val asks get() = false
     fun cut() {}
+    /** Another one takes its place. It hears nothing more, and what it is saying goes on to its end. [then] runs after that. */
+    fun leave(then: () -> Unit) = then()
     /** Something it should know but not say. */
     fun note(text: String) {}
 }
@@ -39,6 +41,8 @@ internal class Outside(
     val sorting: Long = Role.SORT.limit,
     /** How long a talk stays open while nobody speaks and nothing runs, in milliseconds. True when there is no screen that shows that Halo still listens. */
     val quiet: (Boolean) -> Long = { if (it) Quiet.AWAY_MS else 600_000L },
+    /** How long the voice may take to start again when the phone is locked, in milliseconds. */
+    val handover: Long = 10_000L,
     /** How long one can last in any case. */
     val longest: () -> Long = { Quiet.LONGEST_MS },
     /** What time it is. */

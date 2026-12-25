@@ -112,8 +112,21 @@ class TalkTest {
         assertEquals(listOf("said Warm."), log)
     }
 
+    /** At a lock, these are asked again. */
+    @Test fun itKnowsWhichQuestionsHaveNoAnswer() {
+        assertTrue(talk.open.isEmpty())
+        talk.ask(question("one"))
+        talk.ask(question("two"))
+        assertEquals(listOf("one", "two"), talk.open.map { it.said })
+        sent[0](answer("First."))
+        assertEquals(listOf("two"), talk.open.map { it.said })
+        talk.stop()
+        assertTrue(talk.open.isEmpty())
+    }
+
     @Test fun aLockedQuestionNeverReachesThePhoneOrOldTalks() {
         talk.ask(question("What did we say about Rome?", locked = true))
+        assertFalse("tools" in sent[0].body.toString())
         sent[0](answer("", pastTalks, usePhone))
         assertTrue("$log", log.isEmpty())
         assertEquals(2, sent[1].results.size)

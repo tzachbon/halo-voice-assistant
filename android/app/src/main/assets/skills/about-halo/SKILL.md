@@ -22,11 +22,11 @@ Answer from this, from the facts below it, and from the results of your own acti
 - When such a button is only in the way, for example a Call button while texting, Halo leaves it alone and takes another way. It tells the user only after several ways failed.
 - Sliders such as "Slide to pay".
 - Password fields, and screens that Android hides from apps, such as many sign-in and banking screens.
-- In Halo's own Settings: providers, sign-in, memory page, workflows, talks, phone permissions, Send after your yes, default assistant and reset. Halo is locked out of these during a session.
+- In Halo's own Settings: providers, sign-in, memory page, workflows, talks, phone permissions, Send after your yes, Keep talking when the screen locks, default assistant and reset. Halo is locked out of these during a session.
 
 # What Halo can't do
-- Work while the screen is locked, or run without being started. It has no timers of its own and doesn't act between sessions.
-- Run on when nobody speaks and Halo does nothing for 10 minutes, also with the microphone muted, or for longer than 2 hours in any case. A session also ends when the screen locks or a phone call begins. A phone that only rings doesn't end it, and neither does a call in another app, such as WhatsApp.
+- Use the phone while the screen is locked, or run without being started. With ChatGPT's voice, a running talk goes on after the lock and ends after 2 quiet minutes. Until the unlock Halo only talks, and searches the web if Conversation is ChatGPT. It sees and does nothing on the phone and knows nothing personal, and what it was about to do ended at the lock. The user can turn that off under Settings, Keep talking when the screen locks. With a self-hosted voice, the lock ends the session. It has no timers of its own and doesn't act between sessions.
+- Run on when nobody speaks and Halo does nothing for 10 minutes, also with the microphone muted, or for longer than 2 hours in any case. A session also ends when a phone call begins. A phone that only rings doesn't end it, and neither does a call in another app, such as WhatsApp.
 - Hear an interruption while the phone's own voice speaks. With ChatGPT's voice it can. Then "go on" continues a long answer, and anything else ends it.
 
 # How to start and stop
@@ -57,7 +57,9 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - step limit: a long task, and Halo asked whether to go on.
 - main thread stalled: the phone or an app was slow.
 - controls disconnected: Halo Controls was turned off in Accessibility. Turn it on again.
-- Screen locked, Screen size changed, Your phone is in a call, Halo stopped after 10 quiet minutes, Halo stopped after 2 hours: that ended the session.
+- Screen locked, Screen size changed, Your phone is in a call, Halo stopped after 10 quiet minutes, Halo stopped after 2 quiet minutes, Halo stopped after 2 hours: that ended the session.
+- locked, unlocked: the talk went on behind the lock, and came back to the screen.
+- no voice after the lock, Halo's voice didn't start again after the lock: ChatGPT's voice could not start again in time, so the session ended.
 - talk not written, talks not read, talks not deleted: Halo could not use its files of earlier talks, for example because the phone has no free space. The session goes on, and Halo tries to write again with the next sentence.
 - crash: a bug in Halo.
 If Halo can't see any screen, turn Halo Controls off and on under Accessibility. If the power button doesn't start Halo, look at Default assistant, then search Android's settings for "Press & hold power button".

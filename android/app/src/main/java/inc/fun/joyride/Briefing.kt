@@ -40,6 +40,10 @@ internal object Briefing {
             events(context)) + if (workflows) Skills(context).briefing() else ""
     }
 
+    /** What in it belongs to the user alone. An answer about the rest has one of these words in it. */
+    fun facts(context: Context) = Memory(context).run { listOf(name) + notes } + events(context).orEmpty().map { it.title } +
+        listOf("alarm", "battery", "calendar", "appointment", "meeting", "\u05de\u05e2\u05d5\u05e8\u05e8", "\u05e1\u05d5\u05dc\u05dc\u05d4", "\u05d4\u05e1\u05d5\u05dc\u05dc\u05d4", "\u05d9\u05d5\u05de\u05df", "\u05e4\u05d2\u05d9\u05e9\u05d4")
+
     /** Null without calendar access, so an empty day is not confused with an unknown one. */
     private fun events(context: Context): List<Event>? {
         if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return null

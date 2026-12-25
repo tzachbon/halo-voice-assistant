@@ -99,6 +99,11 @@ internal class Look(private val context: Context) {
         get() = store.getBoolean("keep_talks", true)
         set(value) = store.edit().putBoolean("keep_talks", value).apply()
 
+    /** Whether a talk with ChatGPT's voice goes on when the screen locks. */
+    var talkLocked: Boolean
+        get() = store.getBoolean("talk_locked", true)
+        set(value) = store.edit().putBoolean("talk_locked", value).apply()
+
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f
 
