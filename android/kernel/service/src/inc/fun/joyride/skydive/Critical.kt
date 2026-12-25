@@ -69,10 +69,10 @@ internal object Critical {
     private fun words(text: String) = text.split(' ').toSet()
     // ponytail: English and Hebrew only. A model flags other languages itself. Add words here when more are needed.
     // A message can begin with these: "Send me the photos when you are home".
-    private val chatty = words("send resend publish tweet שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסום לפרסם")
+    private val chatty = words("send resend publish tweet שלח שלחי שלחו שליחה שליחת לשלוח פרסם פרסמי פרסמו פרסום לפרסם")
     // Anywhere in a short label, such as "Agree and pay", or at the start of a long one.
     private val verbs = chatty + words("repost retweet pay buy donate checkout delete erase uninstall submit unsubscribe confirm reserve withdraw deactivate approve install " +
-        "שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך התקנה להתקין התקיני")
+        "הגישו העבירו התקינו רכשו שלם שלמי שלמו לשלם לתשלום קנה קני קנו לקנות לקנייה רכוש לרכישה רכישה מחק מחקי מחקו מחיקה מחיקת למחוק הגש הגשה להגיש העבר משיכה למשוך התקנה להתקין התקיני")
     private val plain = verbs - chatty
     // The same in a short label, such as "Yes, remove it", except where the word is a noun as in "Order history" or "New post".
     private val loose = mapOf(
@@ -80,7 +80,7 @@ internal object Critical {
         "book" to "club clubs store shop review reviews of title series cover list lists",
         "post" to "office code codes history malone", "purchase" to "history", "transfer" to "history", "remove" to "ads", "reset" to "zoom view filter filters",
         "discard" to "", "subscribe" to "", "dial" to "pad tone tones", "redial" to "", "call" to "log logs history settings forwarding waiting recording recordings details list of",
-        "הזמן" to "שלי שלך שנותר הנותר עבר שעבר", "הזמיני" to "", "הסר" to "", "הסרה" to "", "הסרת" to "", "להסיר" to "", "איפוס" to "", "אשר" to "", "אשרי" to "", "שריין" to "",
+        "הזמן" to "שלי שלך שנותר הנותר עבר שעבר", "הזמיני" to "", "הזמינו" to "", "התקשרו" to "", "חייגו" to "", "הסירו" to "", "אשרו" to "", "שריינו" to "", "לקופה" to "", "הסר" to "", "הסרה" to "", "הסרת" to "", "להסיר" to "", "איפוס" to "", "אשר" to "", "אשרי" to "", "שריין" to "",
         "התקשר" to "", "התקשרי" to "", "להתקשר" to "", "לחייג" to "", "תשלום" to "", "חייג" to "", "חייגי" to "", "התקן" to "usb bluetooth"
     ).mapValues { (_, nouns) -> words(nouns) - "" }
     // Such as "Total ₪89", "89 ש״ח" or "3 items".
@@ -95,18 +95,20 @@ internal object Critical {
     private val looking = words("our what whats how these new more some")
     // These are also "the time", "which" and "the device", so they only count at the start.
     // "Start your 7-day free trial" and "Proceed to secure payment".
-    private val between = words("day days week month secure items item files photos selected")
+    private val between = words("day days week month secure item items file files photo photos video videos message messages conversation conversations chat chats email emails selected")
+    // With "the": "אישור ההזמנה".
+    private val known = words("ההזמנה התשלום המנוי החשבון התור ההעברה")
     private val doubtful = words("הזמן אשר התקן")
     // More can follow these, such as "Place order with Visa".
-    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
+    private val phrases = ("check out now|check out with|place order|place bid|proceed to payment|continue to payment|go to payment|complete purchase|finish purchase|finish order|finalize order|finalise order|finalize purchase|finalise purchase|make purchase|make call|place call|complete order|complete payment|complete booking|complete reservation|make payment|finish payment|submit payment|cancel reservation|cancel appointment|" +
         "share now|apply now|authorize payment|authorise payment|move to trash|move to bin|move to recycle bin|השב לכולם|השיבי לכולם|want to delete|want to cancel|start free trial|cancel membership|empty trash|empty bin|factory reset|voice call|video call|audio call|close account|cancel subscription|cancel order|cancel booking|" +
-        "להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
+        "מעבר לקופה|בטל הזמנה|בטלי הזמנה|בטלו הזמנה|בטל מנוי|בטלי מנוי|בטלו מנוי|בצעי הזמנה|בצעו הזמנה|בצעי תשלום|בצעו תשלום|השלימי הזמנה|השלימו הזמנה|לאישור הזמנה|קבעי תור|קבעו תור|להזמין|להזמנה|לסיום הזמנה|סיום הזמנה|לביצוע הזמנה|בצע הזמנה|ביצוע הזמנה|השלם הזמנה|השלמת הזמנה|בצע תשלום|ביצוע תשלום|השלמת תשלום|אישור הזמנה|אישור תשלום|אישור העברה|קבע תור|קביעת תור|" +
         "סגירת חשבון|ביטול מנוי|ביטול הזמנה|שיחה קולית|שיחת וידאו").split('|')
 
     private val sliding = words("slide swipe drag החלק החליקי החליקו גרור גררו")
     private val touching = words("tap click press הקש הקישי לחץ לחצי")
     // "Slide 1 of 5: Order now" is a banner that is swiped to the next one.
-    private val page = Regex("^\\W*\\w+ \\d+ (?:of|/|מתוך) ?\\d")
+    private val page = Regex("^\\W*\\w+ \\d+ ?(?:of|/|מתוך) ?\\d")
     private val fillers = words("here to כאן כדי")
     private val ways = words("to the right left up down כדי ימינה שמאלה למעלה למטה")
     /** A slider that does something critical. Halo never moves one, because the slide itself is the user's yes. */
@@ -154,7 +156,7 @@ internal object Critical {
         // "Yes, order now" or "Permanently delete", and not "Yes, call me".
         // All at once, because a page can repeat such a word thousands of times.
         val rest = if (all.firstOrNull() in sliding) all.dropWhile { it in sliding || it in ways || it in leading } else all.dropWhile(leading::contains)
-        if (rest.size < all.size && all[0] in sliding && any(ends)) return true
+        if (rest.size < all.size && (all[0] in sliding || all[0] == "i" || all[0] == "lets") && any(ends)) return true
         if (rest.size < all.size) return rest.isNotEmpty() && rest.getOrNull(1) != "me" && begins(rest.joinToString(" "))
         // "I agree, pay now".
         if (any(ends)) return true
@@ -207,7 +209,7 @@ internal object Critical {
         // "Log out & delete my account" says two things.
         val short = words.count { it != "and" } <= LONGEST
         // "Place my order" is "place order".
-        val begin = words.take(2 * LONGEST).filterIndexed { i, word -> i == 0 || word !in belongs && word !in between }.take(LONGEST).joinToString(" ")
+        val begin = words.take(2 * LONGEST).filterIndexed { i, word -> i == 0 || word !in belongs && word !in between }.take(LONGEST).joinToString(" ") { if (it in known) it.drop(1) else it }
         fun does(i: Int) = loose[words[i]]?.contains(words.getOrNull(i + 1)) == false
         val amount = label.any { it.isDigit() || Character.getType(it) == Character.CURRENCY_SYMBOL.toInt() }
         // A message can begin with "Send me the photos", and a slider can't.
@@ -217,8 +219,8 @@ internal object Critical {
             begin == "check out" || begin.startsWith("check out ") && short && words[2] !in looking || phrases.any { begin == it || begin.startsWith("$it ") } ||
             // A longer one is a headline, unless it goes on like a button: "Book a table for two at eight" or "Order now ₪89 and get it by tomorrow".
             does(0) && (short || amount || words[0] in always || words[1] in belongs) ||
-            anywhere && words[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||
-            anywhere && short && words[0] !in asking && (words.any(verbs::contains) ||
+            anywhere && all[0] !in asking && (1 until words.size).any { i -> words[i] in joined && words[i - 1] == "and" } ||
+            anywhere && short && all[0] !in asking && (words.any(verbs::contains) ||
                 (1 until words.size).any { i -> does(i) && words[i] !in doubtful && words[i - 1] !in naming })
     }
 

@@ -695,6 +695,11 @@ class ConversationTest {
         say("send it")
         waitFor("the handover") { handed("Send") }
         settled()
+        // Halo can say why, instead of "always".
+        next("about_halo" to "{}")
+        next("done" to "{}")
+        say("why did you stop")
+        waitFor("the reason") { "an amount of money is on that page" in results }
         assertNull(card())
         assertTrue("$pressed", pressed.isEmpty())
     }
