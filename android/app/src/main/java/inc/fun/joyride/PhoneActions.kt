@@ -87,6 +87,9 @@ internal open class PhoneActions(private val context: Context) {
             }
         }
 
+        /** The only one of these app [names] that [wish] can mean. Never one of two. */
+        fun only(wish: Instant, names: Collection<String>) = names.filter { name -> wish.names.any { Instant.same(it, name) } }.singleOrNull()
+
         /** Never guess between two people. */
         fun pick(words: String, rows: List<PhoneRow>): Person {
             val people = rows.filter { it.name.equals(words, true) }.ifEmpty { rows }.groupBy { it.contact }
@@ -148,12 +151,23 @@ internal open class PhoneActions(private val context: Context) {
     private fun apps() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
         PackageManager.ResolveInfoFlags.of(0))
     private fun label(app: ResolveInfo) = labels.getOrPut("${app.activityInfo.packageName}/${app.activityInfo.name}") {
-        app.loadLabel(context.packageManager).toString()
+        Memory.clean(app.loadLabel(context.packageManager).toString())
     }
+
+    /** The name of the only app that [wish] can mean. Null as well until [prepare] has read all names, because nothing may wait for that. */
+    fun named(wish: Instant): String? = if (prepared) only(wish, labels.values) else null
+    @Volatile private var prepared = false
+
+    /** Whether [name] is still the only app that [wish] can mean. Not for the main thread. */
+    fun still(wish: Instant, name: String) = only(wish, apps().map(::label)) == name
+
+    /** Whether [app] is the home screen. */
+    fun home(app: String?) = app != null && app == context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        PackageManager.ResolveInfoFlags.of(0))?.activityInfo?.packageName
 
     /** Reads the names of the apps and works out how every contact sounds, on another thread. Contacts are read again for each request. */
     fun prepare() {
-        runCatching { apps().forEach(::label) }
+        runCatching { apps().forEach(::label) }.onSuccess { prepared = true }
         if (allowed(Manifest.permission.READ_CONTACTS)) runCatching { phones(Phone.CONTENT_URI).forEach { Names.learn(it.name) } }
     }
 

@@ -68,7 +68,8 @@ class HaloTest {
         assertNull(PhoneActions.appRequest("תנסה שוב באינטרנט", "Google Maps"))
         assertNull(PhoneActions.appRequest("תוכל לחפש אותה באינטרנט?", "Google Maps"))
         assertNull(PhoneActions.appRequest("search for it", null))
-        for (request in listOf("search for it online", "open Maps and go home", "don't open Maps", "draw a horse", "go back to Maps tomorrow"))
+        // "Then" waits for what Halo does now, and that is not this request.
+        for (request in listOf("then open Maps", "and then return to Google Maps", "search for it online", "open Maps and go home", "don't open Maps", "draw a horse", "go back to Maps tomorrow"))
             assertNull(request, PhoneActions.appRequest(request, "Clock"))
     }
 

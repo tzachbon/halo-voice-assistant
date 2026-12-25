@@ -102,6 +102,9 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText) {
         update()
         owner.silent()
+    }.also {
+        it.simple = owner::simple
+        it.asked = { owner.asked("?") }
     }
 
     private fun send(event: JSONObject) {

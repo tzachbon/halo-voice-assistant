@@ -12,6 +12,8 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Toast
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.Instant.Companion.taught
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.Memory
 import inc.`fun`.joyride.Names
@@ -54,6 +56,8 @@ class SkydiveForeground : android.app.Service() {
         private const val LONGEST_MS = 600_000L
         private const val BANNER_MS = 6_500L
         private const val UNHEARD_MS = 10_000L
+        // Longer than most pages need. After that the model is hardly slower.
+        private const val LOOK_MS = 500L
     }
     private val main = Handler(Looper.getMainLooper())
     private val deadline = Runnable { end("Connection timed out") }
@@ -696,6 +700,7 @@ class SkydiveForeground : android.app.Service() {
 
     private fun say(line: Line) {
         told = shown(line)
+        asked(told)
         spoken.result {
             confirmation.close()
             utter(line)
@@ -730,6 +735,7 @@ class SkydiveForeground : android.app.Service() {
     /** An answer in the model's own words. */
     internal fun answer(text: String) {
         if (active !== this || text.isBlank()) return
+        asked(text)
         spoken.reply(text) { if (peer?.speak(text) != true) speech?.reply(text) }
         controls?.announce(text)
     }
@@ -743,10 +749,72 @@ class SkydiveForeground : android.app.Service() {
     private var missedAt = -1
     /** Use the actual transcript even when the voice model would answer on its own or search online. */
     internal fun urgent(speech: String): Boolean {
-        if (PhoneActions.appRequest(speech, missingApp) != null) return true
+        if (switches(speech)) return true
         // An early handoff may already have failed during this very sentence.
         if (missedAt != talked) missingApp = null
         return Consent.closes(speech) || busy && Consent.objects(speech) || PhoneActions.draws(speech)
+    }
+
+    private var asksUntil = 0L
+    // What [talked] was at that question.
+    private var askedAt = 0
+    /** Whether Halo's last words held a question, so what comes next can be the answer, also when it sounds like a request. */
+    private val asks get() = SystemClock.uptimeMillis() < asksUntil
+    /** Halo said [text]. Nobody answers a question much later. What it says after that, such as "Sent.", does not take the question back. */
+    internal fun asked(text: String) {
+        if ('?' !in text) return
+        asksUntil = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
+        askedAt = talked
+    }
+    /** The user said something. With [late], it can be a request from before the question, and that is no answer. */
+    internal fun answered(late: Boolean) { if (!late || talked != askedAt) asksUntil = 0L }
+
+    /**
+     * Whether [speech] asks for Google Maps, or for the app that was missing, and Halo may switch at once, also while it works. After
+     * "What should the message say?" it can be the answer. A card only takes a yes or a no, so it can't be that.
+     */
+    internal fun switches(speech: String) = PhoneActions.appRequest(speech, missingApp) != null && !(asks && !asking && card == null)
+    /** Whether Halo can do this without the model, once it knows that nothing follows. */
+    internal fun simple(speech: String) = instant(speech) != null || switches(speech)
+    /** Whether the user taught Halo something about Maps or about opening apps, such as "maps means Waze". Not for the main thread. */
+    internal fun mapsTaught() = taught(Instant("open", "Google Maps"), "Maps")
+    private fun taught(wish: Instant, app: String) = Skills(this).all().let { all -> wish.taught(app, Memory(this).notes, all.flatMap { listOf(it.title, it.description) }) }
+
+    /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
+    internal fun instant(speech: String): Instant? {
+        if (active !== this || busy || asks || asking || pending || card != null) return null
+        return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it) != null }
+    }
+
+    /** The app that [wish] means. */
+    internal fun named(wish: Instant) = actions.named(wish).orEmpty()
+    /** Whether the page in front can have a button that is called like an app. */
+    internal val paged get() = !actions.home(ax.target()?.app)
+
+    /**
+     * Whether only the model can tell what [wish] means: the user taught Halo something about it, or the page in front, if it is a [page],
+     * has its own "Settings". Not for the main thread.
+     */
+    internal fun unclear(wish: Instant, app: String, page: Boolean): Boolean =
+        taught(wish, app) ||
+            wish.verb == "open" && !actions.still(wish, app) ||
+            page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
+
+    /** The window in front, or null on a screen that Halo leaves to the user, such as a password. */
+    internal val front get() = observe().let { target?.run { id to app } }
+
+    /** The user asked for this key in their own words, so it needs no picture first. False when Halo may not, or when [seen] is not in front any more. */
+    internal fun press(key: String, seen: Pair<Int, String>?): Boolean {
+        if (active !== this) return false
+        // Halo's own panel lies over the app, so that is what the user wants to leave.
+        if (key == "back" && controls?.settings(false) == true) return true.also { moved() }
+        val now = front ?: return false
+        // Another app would go back instead, or only the keyboard would close.
+        if (key == "back" && (now != seen || target?.keyboard != null)) return false
+        controls?.work()
+        unmark.run()
+        controls?.dismissGreeting()
+        return ax.performGlobalAction(if (key == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)
     }
     /** Whether [speech] only takes back what Halo is still working on. */
     internal fun dropped(speech: String) = busy && !spoken.pending && (Consent.refuses(speech, true) || Consent.refuses(speech, false))

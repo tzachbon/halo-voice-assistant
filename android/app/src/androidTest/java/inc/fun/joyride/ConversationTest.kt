@@ -116,6 +116,8 @@ class ConversationTest {
     }
 
     @Volatile private var tooOften = false
+    /** On a screen that Halo may not see, the model gets no picture. */
+    @Volatile private var blind = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
         override fun send(body: JSONObject, wanted: ServerChat.Request): JSONObject {
@@ -123,7 +125,7 @@ class ConversationTest {
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
             asked.add(last.getJSONObject(0).getString("text"))
-            assertEquals("A request without a picture", 2, last.length())
+            if (!blind) assertEquals("A request without a picture", 2, last.length())
             // Any other error here would end the whole run, and not only this test.
             return (answers.poll() ?: run { tooOften = true; throw java.io.IOException() })()
         }
@@ -156,7 +158,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent) }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") } } }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -482,10 +484,10 @@ class ConversationTest {
 
     @Test fun serverProblemsAreSaidAloud() {
         answers.add { throw ServerChat.Refused(401) }
-        say("open the clock")
+        say("what is on the screen")
         hears(Phrases.serverRefused.english)
         answers.add { throw IOException() }
-        say("open the clock")
+        say("what is on the screen")
         hears(Phrases.serverFailed.english)
         // It still works afterwards.
         next("reply" to """{"text":"It is ten."}""")
@@ -522,6 +524,351 @@ class ConversationTest {
         say("what time is it")
         hears("It is ten.")
         assertFalse(asked.last(), "play the game" in asked.last())
+    }
+
+    private val front get() = SkydiveWindows.instance?.target()?.app
+    private val clock get() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+        android.content.pm.PackageManager.ResolveInfoFlags.of(0)).single { it.loadLabel(context.packageManager).toString() == "Clock" }.activityInfo.packageName
+    /** Halo reads the names of all apps after it starts, and until then the model opens them. */
+    private fun named() = waitFor("the names of the apps") { SkydiveForeground.active?.instant("open the clock") != null }
+
+    /** No model is asked, and it can still follow what happened. */
+    @Test fun aSimpleRequestRunsAtOnce() {
+        named()
+        val home = front
+        say("Open the clock, please")
+        hears("Opening Clock")
+        waitFor("the clock") { front == clock }
+        say("תחזור למסך הבית")
+        waitFor("the home screen") { front == home }
+        assertTrue("$asked", asked.isEmpty())
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        assertTrue(asked.single(), "Open the clock, please" in asked.single())
+    }
+
+    /** "Open the clock" can mean what the page itself shows. */
+    @Test fun aPageThatShowsTheSameNameIsForTheModel() {
+        named()
+        page()
+        driver.runOnMainSync { page.all().filterIsInstance<Button>().first().text = "Clock" }
+        SystemClock.sleep(500)
+        next("reply" to """{"text":"Which one?"}""")
+        say("open the clock")
+        hears("Which one?")
+        assertEquals(context.packageName, front)
+    }
+
+    /** With a question open, nothing runs without the model. */
+    @Test fun aSimpleRequestAfterAQuestionIsForTheModel() {
+        named()
+        textDana()
+        next("reply" to """{"text":"Okay."}""")
+        say("go home")
+        hears("Okay.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun goingBackRunsAtOnce() {
+        named()
+        val home = front
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        // A window that is still opening changes once more.
+        SystemClock.sleep(1_500)
+        say("go back")
+        waitFor("the home screen") { front == home }
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** "Sent." is still news for the model, whether Halo did the next request at once or not. It hears it once. */
+    @Test fun theModelLearnsWhatHaloSaidBeforeAnInstantCommand() {
+        val before = Memory(context).notes
+        try {
+            for ((i, note) in listOf("Vegan", "Home is where the couch is").withIndex()) {
+                Memory(context).notes = listOf(note)
+                said.clear()
+                // The same text again within ten seconds is a repeat.
+                next("sms" to """{"who":"Dana","message":"I'm late $i"}""")
+                say("text Dana I'm late $i")
+                hears("A text to Dana Levi: I'm late $i. Should I send it?")
+                say("yes")
+                hears("Sent.")
+                settled()
+                asked.clear()
+                next("reply" to """{"text":"Okay $i."}""")
+                say("go home")
+                if (i == 0) {
+                    settled()
+                    assertTrue("$asked", asked.isEmpty())
+                    say("what time is it")
+                }
+                hears("Okay $i.")
+                val request = asked.single()
+                assertTrue(request, "go home" in request && request.split("Halo told the user: Sent.").size == 2)
+            }
+        } finally { Memory(context).notes = before }
+    }
+
+    /** Halo asked whether to keep going, and the card for that is gone. "Go home" can be the answer. */
+    @Test fun aSimpleRequestAfterTheStepLimitIsForTheModel() {
+        named()
+        waitFor("Halo to listen") { hearing != null }
+        // Forty real steps take more than a minute, and other tests do them.
+        driver.runOnMainSync { hearing!!.javaClass.getDeclaredField("paused").run { isAccessible = true; set(hearing, "play the game") } }
+        next("reply" to """{"text":"Okay."}""")
+        say("go home")
+        hears("Okay.")
+        assertTrue(asked.single(), "go home" in asked.single() && "play the game" in asked.single())
+    }
+
+    /** Halo opens Maps at once, but not when the user taught it something else. */
+    @Test fun aNoteAboutMapsWins() {
+        val before = Memory(context).notes
+        try {
+            for ((i, note) in listOf("Maps means Waze", "Ask me before you open any app").withIndex()) {
+                Memory(context).notes = listOf(note)
+                next("reply" to """{"text":"Okay $i."}""")
+                say("open Google Maps")
+                hears("Okay $i.")
+                assertTrue(asked.last(), "open Google Maps" in asked.last())
+            }
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+            Memory(context).notes = listOf("Vegan")
+            say("open Google Maps")
+            waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+            assertEquals(2, asked.size)
+        } finally { Memory(context).notes = before }
+    }
+
+    /** It can be the text of the message. */
+    @Test fun openingMapsCanAnswerAQuestion() {
+        next("reply" to """{"text":"What should the message say?"}""")
+        say("text Dana")
+        hears("What should the message say?")
+        next("reply" to """{"text":"Okay."}""")
+        say("open Google Maps")
+        hears("Okay.")
+        assertTrue(asked.last(), "open Google Maps" in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** The voice asked it in its own words, and it knows what the answer is about. */
+    @Test fun liveOpeningMapsCanAnswerTheVoicesQuestion() {
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("reply" to """{"text":"Okay."}""")
+        user("open Google Maps")
+        model("d1", "Write to Dana: open Google Maps")
+        hears("Okay.")
+        assertTrue(asked.single(), "Write to Dana" in asked.single())
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** A card takes a yes or a no, and this is neither. */
+    @Test fun openingMapsLeavesACardAndSendsNothing() {
+        textDana()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        say("return to Google Maps")
+        waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+        settled()
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** Halo is still busy with something else, and the voice hands the request over before the sentence ends. */
+    @Test fun liveMapsInterruptsATaskOnce() {
+        answers.add {
+            SystemClock.sleep(3_000)
+            answer("reply" to """{"text":"The old answer."}""")
+        }
+        user("draw a horse")
+        waitFor("the first request") { asked.size == 1 }
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("d1", "Open Google Maps")
+        SystemClock.sleep(500)
+        assertTrue("$acts", acts.isEmpty())
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"open Google Maps"}}""")) }
+        waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+        SystemClock.sleep(4_000)
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(1, asked.size)
+        assertFalse("$said", "The old answer." in said)
+    }
+
+    /** What was announced is cancelled, and the model decides about the new request. */
+    @Test fun aSimpleRequestDuringAnAnnouncementIsForTheModel() {
+        named()
+        val home = front
+        textDana()
+        say("yes")
+        hears("Texting Dana Levi: I'm late")
+        next("reply" to """{"text":"Okay."}""")
+        say("open the clock")
+        hears("Okay.")
+        next("call" to """{"who":"Dana"}""")
+        say("call Dana")
+        hears("Calling Dana Levi")
+        next("reply" to """{"text":"All right."}""")
+        say("open the clock")
+        hears("All right.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue("$asked", asked.count { "open the clock" in it && "already cancelled" in it } == 2)
+        assertEquals(home, front)
+    }
+
+    /** Halo leaves such a screen to the user, so it doesn't leave it at once either. */
+    @Test fun goingAwayFromAPasswordIsForTheModel() {
+        named()
+        page()
+        blind = true
+        driver.runOnMainSync {
+            page.all().filterIsInstance<EditText>().single().run {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                requestFocus()
+            }
+        }
+        waitFor("a screen that is the user's") { SkydiveWindows.instance?.target() == null }
+        for (request in listOf("go home", "go back")) {
+            next("reply" to """{"text":"Not $request."}""")
+            say(request)
+            hears("Not $request.")
+            assertTrue(asked.last(), request in asked.last())
+            driver.runOnMainSync { assertTrue("Halo left the page", page.hasWindowFocus()) }
+        }
+        assertEquals(2, asked.size)
+    }
+
+    @Test fun moreThanASimpleRequestIsForTheModel() {
+        named()
+        val home = front
+        for ((i, text) in listOf("open the clock and tell me the time", "don't open the clock").withIndex()) {
+            next("reply" to """{"text":"Answer $i."}""")
+            say(text)
+            hears("Answer $i.")
+            assertTrue(asked.last(), text in asked.last())
+        }
+        assertEquals(2, asked.size)
+        assertEquals(home, front)
+    }
+
+    /** On an ordinary page as well, where Halo reads the page first. */
+    @Test fun aSimpleRequestRunsAtOnceFromAnotherApp() {
+        named()
+        page()
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    @Test fun whatTheUserTaughtIsForTheModel() {
+        named()
+        val home = front
+        val before = Memory(context).notes
+        try {
+            Memory(context).notes = listOf("When I say clock, I mean the kitchen timer")
+            next("reply" to """{"text":"The kitchen timer."}""")
+            say("open the clock, please")
+            hears("The kitchen timer.")
+            assertEquals(home, front)
+        } finally { Memory(context).notes = before }
+    }
+
+    /** What sounds like a request can be the text of the message. */
+    @Test fun anAnswerToHalosQuestionIsForTheModel() {
+        named()
+        val home = front
+        next("reply" to """{"text":"What should the message say?"}""")
+        say("text Dana")
+        hears("What should the message say?")
+        next("reply" to """{"text":"Okay."}""")
+        say("open the clock")
+        hears("Okay.")
+        assertEquals(home, front)
+        assertEquals(2, asked.size)
+    }
+
+    /** The request from before the question arrives only after it, so the question is still open. */
+    @Test fun liveALateRequestAnswersNoQuestion() {
+        named()
+        val home = front
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("done" to "{}")
+        model("d1", "Text Dana")
+        waitFor("the first request") { asked.size == 1 }
+        settled()
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d2", "Write to Dana: open the clock")
+        hears("Okay.")
+        assertEquals(home, front)
+        assertEquals(2, asked.size)
+    }
+
+    /** What Halo is doing can need it, so the model decides what becomes of the request before. */
+    @Test fun liveASimpleRequestDuringATaskIsForTheModel() {
+        named()
+        val home = front
+        answers.add {
+            SystemClock.sleep(2_000)
+            answer("reply" to """{"text":"The old answer."}""")
+        }
+        user("what is on the screen")
+        model("d1", "Describe the screen")
+        waitFor("the first request") { asked.size == 1 }
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d2", "Open the Clock app")
+        hears("Okay.")
+        assertEquals(2, asked.size)
+        assertEquals(home, front)
+    }
+
+    /** The voice model can ask something in its own words, and what sounds like a request can be the answer. */
+    @Test fun liveAnAnswerToTheVoicesOwnQuestionIsForTheModel() {
+        named()
+        val home = front
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("reply" to """{"text":"Okay."}""")
+        user("open the clock")
+        model("d1", "Write to Dana: open the clock")
+        hears("Okay.")
+        assertEquals(home, front)
+        assertEquals(1, asked.size)
+    }
+
+    /** The voice model hands a request over before the sentence is finished, and the user can still go on. */
+    @Test fun liveAnUnfinishedSentenceRunsNothing() {
+        named()
+        val home = front
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("d1", "Open the Clock app")
+        SystemClock.sleep(1_500)
+        assertEquals(home, front)
+        assertTrue("$said $asked", said.isEmpty() && asked.isEmpty())
+        driver.runOnMainSync { turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "open the clock"))) }
+        waitFor("the clock") { front == clock }
+        settled()
+        assertEquals("$said", 1, said.count { it == "Opening Clock" })
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** The voice model hands the same request over a moment later. */
+    @Test fun liveASimpleRequestRunsOnce() {
+        named()
+        user("open the clock")
+        model("d1", "Open the Clock app")
+        waitFor("the clock") { front == clock }
+        settled()
+        assertEquals("$said", 1, said.count { it == "Opening Clock" })
+        assertTrue("$asked", asked.isEmpty())
     }
 
     private fun user(text: String) {
@@ -1251,6 +1598,158 @@ class ConversationTest {
             settled()
             assertEquals(if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
         }
+    }
+
+    /** Nothing is pressed or armed any more, the model got the words, and the next "go home" runs at once. */
+    private fun tookThePressBack(home: String?) {
+        hears("Cancelled.")
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "go home" in asked.last() && "already cancelled" in asked.last())
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertNull(SkydiveForeground.active!!.agreeing)
+        assertFalse(SkydiveForeground.active!!.pending)
+        assertEquals(context.packageName, front)
+        said.clear()
+        if (live) user("go home") else say("go home")
+        waitFor("the home screen") { front == home }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+        assertEquals(2, asked.size)
+    }
+
+    /** Going home would leave the page that the user said yes to, so it takes the yes back. The model decides, because Halo was not idle. */
+    @Test fun goingHomeTakesAPressBack() {
+        val home = front
+        page()
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go home")
+        tookThePressBack(home)
+    }
+
+    /** The same for a text that was not announced yet. Going home never runs around the yes, and leaves nothing armed. */
+    @Test fun goingHomeRightAfterAYesTakesATextBack() {
+        val home = front
+        textDana()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go home")
+        hears("Cancelled.")
+        waitFor("the request") { asked.size == 2 }
+        assertTrue(asked.last(), "go home" in asked.last() && "already cancelled" in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNull(SkydiveForeground.active!!.agreeing)
+        assertFalse(SkydiveForeground.active!!.pending)
+        assertEquals(home, front)
+    }
+
+    /** Says yes to the open question, and [words] before Halo has pressed anything. */
+    private fun yesThen(words: String) {
+        waitFor("Halo to listen") { hearing != null }
+        next("done" to "{}")
+        driver.runOnMainSync {
+            val events = hearing!!
+            hearing = null
+            events.ended()
+            events.heard("yes, send it")
+            assertNotNull("The yes armed nothing", SkydiveForeground.active!!.agreeing)
+            events.ended()
+            events.heard(words)
+        }
+    }
+
+    /** With the card open and with a press on its way, going back is for the model, and nothing is pressed. */
+    @Test fun goingBackFromTheSendCardIsForTheModel() {
+        named()
+        page()
+        fun untouched(requests: Int) {
+            waitFor("the request") { asked.size == requests }
+            assertTrue(asked.last(), "go back" in asked.last())
+            gone()
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+            assertNull(SkydiveForeground.active!!.agreeing)
+            assertEquals(context.packageName, front)
+            assertEquals(requests, asked.size)
+        }
+        next(tap("Send"))
+        say("send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        say("go back")
+        untouched(2)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        yesThen("go back")
+        hears("Cancelled.")
+        untouched(4)
+    }
+
+    /** Halo's own settings lie over the app, so going back closes them first. */
+    @Test fun goingBackClosesHalosPanelFirst() {
+        fun panel(): Boolean {
+            var open = false
+            driver.runOnMainSync { open = WindowInspector.getGlobalWindowViews().any { view -> view.isAttachedToWindow && view.all().any { it is inc.`fun`.joyride.art.SettingsPanel } } }
+            return open
+        }
+        named()
+        val home = front
+        say("open the clock")
+        waitFor("the clock") { front == clock }
+        SystemClock.sleep(1_500)
+        next("change_setting" to """{"setting":"panel","value":"open"}""")
+        say("open your settings")
+        waitFor("the panel") { panel() }
+        say("go back")
+        waitFor("no panel") { !panel() }
+        settled()
+        assertEquals(clock, front)
+        say("go back")
+        waitFor("the home screen") { front == home }
+        assertEquals(1, asked.size)
+    }
+
+    /** Android would only close the keyboard, and Halo would think that it went back. */
+    @Test fun goingBackWithTheKeyboardOpenIsForTheModel() {
+        named()
+        page()
+        val field = Rect()
+        driver.runOnMainSync { page.all().filterIsInstance<EditText>().single().getGlobalVisibleRect(field) }
+        shell("input tap ${field.centerX()} ${field.centerY()}")
+        val end = SystemClock.uptimeMillis() + 8_000
+        while (SkydiveWindows.instance?.target()?.keyboard == null && SystemClock.uptimeMillis() < end) SystemClock.sleep(100)
+        assumeTrue("No keyboard on this phone", SkydiveWindows.instance?.target()?.keyboard != null)
+        next("done" to "{}")
+        say("go back")
+        waitFor("the request") { asked.size == 1 }
+        settled()
+        assertNotNull("The keyboard was closed", SkydiveWindows.instance?.target()?.keyboard)
+        assertEquals(context.packageName, front)
+    }
+
+    /** The voice model hands "go home" over while the user still says it, and they tapped Send in the middle of that. */
+    @Test fun liveGoingHomeTakesAPressBack() {
+        val home = front
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        turn("turn.created")
+        touch("Send")
+        gone()
+        model("d2", "Go to the home screen")
+        SystemClock.sleep(3_000)
+        assertNotNull("The yes armed nothing", SkydiveForeground.active!!.agreeing)
+        assertTrue("$pressed", pressed.isEmpty())
+        next("done" to "{}")
+        turn("turn.done", "go home")
+        tookThePressBack(home)
     }
 
     /** The phone's own speech recognition ended with the tap, and listens again while the press waits. */

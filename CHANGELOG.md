@@ -2,6 +2,10 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.13.6
+
+- New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
+
 ## 0.13.4
 
 - New: After ending a session, tap **Settings > On this phone > Copy last session log** to share recent timings without your words or screen contents.
