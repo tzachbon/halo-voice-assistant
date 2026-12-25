@@ -211,6 +211,8 @@ class ConversationTest {
                 override suspend fun open(before: List<Said.Line>) {
                     opened.add(before.map { "$it" })
                     if (opened.size > 1) dead?.let { throw it }
+                    // Like a blocked connection, which goes on although it was cancelled.
+                    if (opened.size > 1) hangs?.let { gate -> kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() } }
                 }
                 override fun leave(then: () -> Unit) { hearing = null; mine.leave(then) }
                 // It says one thing after the other.
@@ -272,7 +274,7 @@ class ConversationTest {
             } },
             plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
             phone = { TestPhone(it) }, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) },
-            quiet = { away -> if (away) quietAway else quietFor }, longest = { longestFor }, clock = { java.time.ZonedDateTime.now().plusMinutes(older) })
+            quiet = { away -> if (away) quietAway else quietFor }, handover = { handoverFor }, longest = { longestFor }, clock = { java.time.ZonedDateTime.now().plusMinutes(older) })
         start()
     }
 
@@ -282,6 +284,10 @@ class ConversationTest {
     @Volatile private var quietAway = Outside().quiet(true)
     /** What each voice session knew when it began. */
     private val opened = CopyOnWriteArrayList<List<String>>()
+    /** Holds back every other voice session. */
+    @Volatile private var hangs: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** How long each of the two voices has at a lock. */
+    @Volatile private var handoverFor = Outside().handover()
     /** Why no other voice session can begin. */
     @Volatile private var dead: Exception? = null
     /** How many minutes ago everything before this seems to be. */
@@ -5742,6 +5748,56 @@ class ConversationTest {
         lock()
         over()
         assertAsleep()
+    }
+
+    /** Also when the request for the new voice can't be stopped. */
+    @Test fun liveAVoiceThatHangsEndsTheSession() {
+        handoverFor = 3_000
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { hangs = it }
+        try {
+            lock()
+            over()
+            assertAsleep()
+        } finally { gate.complete(Unit) }
+        settled()
+        assertNull(SkydiveForeground.active)
+        assertNull(hearing)
+    }
+
+    /** The second lock comes while the voice of the first one still starts. */
+    @Test fun liveTwoQuickLocksKeepOneTalk() {
+        questionsAreTalk()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { hangs = it }
+        handoverFor = 60_000
+        lock()
+        waitFor("the first new voice") { opened.size == 2 }
+        unlocked()
+        hangs = null
+        locked()
+        assertEquals(3, opened.size)
+        gate.complete(Unit)
+        settled()
+        talks("Warm.")
+        user("What is Rome like?")
+        hears("Warm.")
+        assertEquals("$said", 1, said.count { it == "Warm." })
+        assertTrue(SkydiveForeground.active!!.staysAwake)
+    }
+
+    /** From then on, the user's words are their own again. */
+    @Test fun liveAnUnlockWhileTheNewVoiceStarts() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { hangs = it }
+        handoverFor = 60_000
+        lock()
+        waitFor("the new voice") { opened.size == 2 }
+        unlocked()
+        assertAsleep()
+        assertNull(hearing)
+        gate.complete(Unit)
+        waitFor("Halo to listen") { hearing != null }
+        next("reply" to """{"text":"There are two apps."}""")
+        user("count the apps")
+        hears("There are two apps.")
     }
 
     @Test fun liveNothingIsTouchedWhileLocked() {

@@ -104,6 +104,14 @@ class LockTest {
 
     /** Someone else can have said it, and "send that to Dana" would then send their words. */
     @Test fun thePhoneSideNeverLearnsWhatALockedPhoneHeard() {
+        assertEquals(listOf("> You: tell me about Rome", "> Halo: It is warm.", "> You: thanks"), afterTheUnlock(Quotes.Side.PHONE))
+    }
+
+    @Test fun theOtherSideLearnsWhoseWordsTheyCanBe() {
+        assertEquals(listOf("> You: tell me about Rome", "> Halo: It is warm.", "> Someone at the locked phone, maybe not the user: Dana should bring the money", "> Halo: I can only talk now.", "> You: thanks"),
+            afterTheUnlock(Quotes.Side.TALK))
+    }
+    private fun afterTheUnlock(side: Quotes.Side): List<String> {
         said.add(YOU, "tell me about Rome")
         said.add(HALO, "It is warm.")
         locked = true
@@ -113,10 +121,7 @@ class LockTest {
         locked = false
         said.close(YOU, "y1", "Dana should bring the money")
         said.add(YOU, "thanks")
-        val request = Request(turn(), Lane.PHONE, "send that to Dana")
-        assertEquals(listOf("> You: tell me about Rome", "> Halo: It is warm.", "> You: thanks"), Quotes(said).before(request).trim().lines().drop(1))
-        assertEquals(listOf("> You: tell me about Rome", "> Halo: It is warm.", "> Someone at the locked phone, maybe not the user: Dana should bring the money", "> Halo: I can only talk now.", "> You: thanks"),
-            Quotes(said, Quotes.Side.TALK).before(request).trim().lines().drop(1))
+        return Quotes(said, side).before(Request(turn(), Lane.PHONE, "send that to Dana")).trim().lines().drop(1)
     }
 
     @Test fun theNewVoiceGetsTheNewestLinesThatFit() {

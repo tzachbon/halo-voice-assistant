@@ -36,7 +36,7 @@ internal object Lock {
     fun crosses(line: Said.Line) = line.locked || line.who == Said.Who.YOU
 
     /** What the new voice has to know, without saying it. */
-    const val VOICE = "The phone was just locked, so anyone near it could be talking. You see what the user said before that, but not what was answered, and you don't know it any more. " +
+    const val VOICE = "The phone was locked a moment ago, so this is a new session. You see what the user said before that, but not what was answered, and you don't know it any more. " +
         "Don't answer those old sentences now. Wait until someone speaks."
 
     /** For the side that answers questions, in the place of all that it knows about the user. */
@@ -53,5 +53,43 @@ internal object Lock {
             open = null
             shut = null
         }
+    }
+}
+
+/**
+ * Puts a new voice in the place of the old one. The old one may finish its line, and then the new one has to start, each within [limit]. These
+ * are timers of their own, because a request can go on although it was cancelled. Without a new voice, [end] runs.
+ */
+internal class Handover(private val later: (Long, () -> Unit) -> Unit, private val limit: () -> Long, private val end: () -> Unit) {
+    private var latest: Any? = null
+    private val old = mutableListOf<() -> Unit>()
+
+    /** [leave] learns what to run once the old voice is quiet, and [start] begins the new one. The old one is closed when the new one is there, or when its time is over. */
+    fun begin(leave: (() -> Unit) -> Unit, close: () -> Unit, start: () -> Unit) {
+        val mine = Any().also { latest = it }
+        var begun = false
+        fun quiet() {
+            // Another lock can have come in between.
+            if (begun || latest !== mine) return
+            begun = true
+            later(limit()) { if (latest === mine) failed() }
+            start()
+        }
+        old.add(close)
+        later(limit()) {
+            if (old.remove(close)) close()
+            quiet()
+        }
+        leave(::quiet)
+    }
+    /** The new voice can be heard. */
+    fun there() {
+        latest = null
+        old.toList().also { old.clear() }.forEach { it() }
+    }
+    fun failed() {
+        if (latest == null) return
+        latest = null
+        end()
     }
 }

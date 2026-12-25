@@ -41,8 +41,8 @@ internal class Outside(
     val sorting: Long = Role.SORT.limit,
     /** How long a talk stays open while nobody speaks and nothing runs, in milliseconds. True when there is no screen that shows that Halo still listens. */
     val quiet: (Boolean) -> Long = { if (it) Quiet.AWAY_MS else 600_000L },
-    /** How long the voice may take to start again when the phone is locked, in milliseconds. */
-    val handover: Long = 10_000L,
+    /** At a lock, how long the old voice may go on with its line, and then how long the new one may take to start, in milliseconds. */
+    val handover: () -> Long = { 10_000L },
     /** How long one can last in any case. */
     val longest: () -> Long = { Quiet.LONGEST_MS },
     /** What time it is. */

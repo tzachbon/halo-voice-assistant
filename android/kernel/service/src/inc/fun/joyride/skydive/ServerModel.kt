@@ -409,6 +409,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     // The voice is changing, so nothing can be said or heard until the new one is there.
     private var moving = false
     private var move: kotlinx.coroutines.Job? = null
+    private val handover = Handover({ ms, run -> scope.launch { delay(ms); run() } }, { Outside.now.handover() }) { owner.end("Halo's voice didn't start again after the lock") }
     // Voices that are still saying their last line.
     private val leaving = mutableSetOf<Ears>()
 
@@ -432,31 +433,25 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         moving = true
         val old = ears.also(leaving::add)
         val next = Outside.now.live(owner, this).also { ears = it }
-        val quiet = CompletableDeferred<Unit>()
-        // At once, so that whatever ends it also closes the old voice.
-        move = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var there = false
-            try {
-                // The line that is being said goes on to its end, but not forever.
-                withTimeoutOrNull(Outside.now.handover) { quiet.await() }
-                there = withTimeoutOrNull(Outside.now.handover) { next.open(owner.said.recent()); true } == true
-            } catch (e: Exception) {
-                // Another lock came in between, or the session is over.
+        handover.begin(old::leave, { old.close(); leaving.remove(old) }) {
+            move = scope.launch {
+                try { next.open(owner.said.recent()) } catch (e: Exception) {
+                    // Another lock came in between, or the session is over.
+                    ensureActive()
+                    mark("no voice after the lock: " + e.javaClass.simpleName)
+                    return@launch handover.failed()
+                }
+                // It can have connected after another lock already.
                 ensureActive()
-                mark("no voice after the lock: " + e.javaClass.simpleName)
-            } finally {
-                old.close()
-                leaving.remove(old)
+                handover.there()
+                moving = false
+                mark("a new voice after the lock")
+                next.note(Lock.VOICE)
+                if (open.isNotEmpty()) next.note(LiveTurns.HAS)
+                if (wanted) next.listen(language(), switching)
+                owner.silent()
             }
-            if (!there) return@launch owner.end("Halo's voice didn't start again after the lock")
-            moving = false
-            mark("a new voice after the lock")
-            next.note(Lock.VOICE)
-            if (open.isNotEmpty()) next.note(LiveTurns.HAS)
-            if (wanted) next.listen(language(), switching)
-            owner.silent()
         }
-        old.leave { quiet.complete(Unit) }
         for (each in open) {
             // The new voice waits for nothing, so Halo has to say something about each.
             val turn = Turn(each.turn.id, owner.round, locked = true, null, null).also { it.away = true; it.handed = true }
