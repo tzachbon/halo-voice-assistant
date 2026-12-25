@@ -6,6 +6,7 @@ internal data class Spot(val left: Int, val top: Int, val right: Int, val bottom
     val y get() = (top + bottom) / 2
     val area get() = (right - left).toLong() * (bottom - top)
     fun contains(x: Int, y: Int) = x in left until right && y in top until bottom
+    fun meets(other: Spot) = maxOf(left, other.left) < minOf(right, other.right) && maxOf(top, other.top) < minOf(bottom, other.bottom)
     fun contains(other: Spot) = left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
 }
 

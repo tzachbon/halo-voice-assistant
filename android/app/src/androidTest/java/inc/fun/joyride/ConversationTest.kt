@@ -2018,6 +2018,23 @@ class ConversationTest {
         }
     }
 
+    /** As Google's Contacts does with its names. */
+    @Test fun aFieldInABoxThatSaysItIsHiddenGetsTheText() {
+        fill {
+            for (name in listOf("First", "Last")) addView(object : android.widget.FrameLayout(context) {
+                override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(info)
+                    info.isVisibleToUser = false
+                }
+            }.apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                addView(LinearLayout(context).apply { field(name) })
+            })
+        }
+        assertEquals("done", plan { listOf(item("field \"First\"", ""","text":"zebra"""", "type"), find("Last", ""","text":"quokka"""", "type")) })
+        assertEquals(listOf("zebra", "quokka"), typed())
+    }
+
     /** As the address bar of a browser does. */
     @Test fun aFieldThatHidesTheButtonsBesideItGetsTheText() {
         fill {

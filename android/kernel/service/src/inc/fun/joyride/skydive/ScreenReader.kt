@@ -16,16 +16,18 @@ import kotlinx.coroutines.*
 /** Reads the focused window into a [ScreenList]. */
 internal object ScreenReader {
     private const val TRIES = 3
-    // Longer than the 333 ms that Android wants between two pictures of a window.
-    private const val ANSWER_MS = 500L
+    // Android takes up to half a second when nothing else runs, and longer on a slow phone.
+    private const val ANSWER_MS = 1_000L
 
     private class Part(val node: AccessibilityNodeInfo, val inside: Part?) {
-        val seen: Boolean = node.isVisibleToUser && inside?.seen != false
+        val seen: Boolean = node.isVisibleToUser
         val secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
         /** Whether there is a password field in it. */
         var holds = false
         val spot = Rect().also(node::getBoundsInScreen).run { Spot(left, top, right, bottom) }
         val around get() = generateSequence(this) { it.inside }
+        /** An app can put a field that is seen into a box that says it isn't, as Google's Contacts does. What is scrolled away lies outside. */
+        val open get() = seen || around.drop(1).firstOrNull { it.seen }?.spot?.meets(spot) == true
         /** Whether its text is no typed one. A box with a password field can repeat what stands in it. */
         val plain get() = !holds && around.none { it.node.isEditable }
         /** What shares a button with a password field stays on the phone. */
@@ -55,7 +57,7 @@ internal object ScreenReader {
             parts.add(part)
             if (part.secret) part.around.forEach { it.holds = true }
             // The name of a button also comes from what is scrolled away in it, so a password there matters too.
-            val inside = !part.secret && (part.seen || part.around.any { it.seen && it.node.isClickable })
+            val inside = !part.secret && (part.open || part.around.any { it.seen && it.node.isClickable })
             if (inside) repeat(node.childCount) { waiting.add(part) }
             inside
         }) return null
