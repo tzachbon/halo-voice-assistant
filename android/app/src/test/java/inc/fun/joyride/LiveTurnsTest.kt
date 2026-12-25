@@ -2,6 +2,7 @@ package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.PhoneActions
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -602,6 +603,56 @@ class LiveTurnsTest {
         assertEquals(listOf("bye" to "bye"), work)
     }
 
+    @Test fun anEarlyDrawingRunsOnceUnlessTheUserChangesIt() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        for (words in listOf("Draw a horse.", "Okay, draw a horse.", "Could you please draw a horse?", "Draw a horse, please.", "תצייר a horse בבקשה", "", "Draw a cat")) {
+            work.clear()
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            live.event(JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"draw a horse"}]}}"""))
+            assertEquals(listOf("draw a horse" to ""), work)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            if (words == "Draw a cat") assertEquals(listOf("draw a horse" to "", words to words), work)
+            else assertEquals(listOf("draw a horse" to ""), work)
+        }
+    }
+
+    @Test fun aDrawingReferenceKeepsTheVoiceModelsSubjectInEitherOrder() {
+        val live = LiveTurns({ false }, { false }, { PhoneActions.draws(it) }, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}) {}
+        for (words in listOf("Draw it.", "Please draw that one", "Draw a picture of it", "Draw me one", "Draw two of them",
+            "תצייר אותה בבקשה", "צייר את זה", "צייר לי אותה", "צייר לי את זה")) for (early in listOf(true, false)) {
+            work.clear()
+            val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"draw","content":[{"text":"Draw a giraffe"}]}}""")
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            if (early) live.event(handoff)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            if (!early) live.event(handoff)
+            assertEquals(words, listOf("Draw a giraffe"), work.map { it.first })
+        }
+    }
+
+    @Test fun anUnheardAppRetryAsksAgainWithoutSearchingTheWeb() {
+        val live = LiveTurns({ false }, { false }, Consent::closes, { request, own -> work.add(request to own) },
+            sent::add, { _, _ -> }, {}, { null }, {}, waitingForApp = { true }) {}
+        for (early in listOf(true, false)) {
+            sent.clear()
+            live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            val handoff = JSONObject("""{"type":"delegation.created","item":{"id":"early","content":[{"text":"Search the web for Maps"}]}}""")
+            if (early) live.event(handoff)
+            live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":""}}"""))
+            val prompt = sent.single()
+            assertEquals("speakable", prompt.getString("channel"))
+            if (early) assertEquals("early", prompt.getString("delegation_item_id"))
+            else assertEquals("session.context.append", prompt.getString("type"))
+            assertTrue("repeat" in prompt.getJSONArray("content").getJSONObject(0).getString("text"))
+            handoff.getJSONObject("item").put("id", "late")
+            live.event(handoff)
+            assertTrue(work.isEmpty())
+            assertEquals("commentary", sent.last().getString("channel"))
+        }
+    }
+
     @Test fun answersGoToTheRequestTheyBelongTo() {
         user("what time is it")
         model("d1", "Tell the time")
@@ -989,6 +1040,80 @@ class LiveTurnsTest {
         assertEquals(listOf(false), told)
     }
 
+    /** An announcement in other words can take longer than Halo waits for one that never comes. The time to cancel begins after its last word. */
+    @Test fun aLineInOtherWordsIsHeardToItsEnd() {
+        val line = "Texting Dana"
+        turns.read(line) { told.add(it) }
+        talk("I'm now sending your message to Dana")
+        fire(8_000L + line.length * 100L)
+        assertEquals(listOf(false), told)
+        talk(" and it says")
+        talk(" that you are late.")
+        assertEquals(listOf(false, false, false), told)
+        model("turn.done")
+        // The real one can still come.
+        model("turn.created")
+        talk("Texting Dana")
+        assertTrue(told.last())
+    }
+
+    @Test fun aCallCanFollowAnotherSentenceWithoutALeadingSpace() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("One moment.")
+        model("turn.done")
+        model("turn.created")
+        talk("Calling Dana")
+        model("turn.done")
+        assertEquals(listOf(true), told)
+    }
+
+    @Test fun aQuestionAfterAnotherSentenceStillNeedsTheWholeMessage() {
+        for (words in listOf(question, question.replace("I'm late.", ""), question.replace("Dana Levi", "Robert"))) {
+            told.clear()
+            ask()
+            talk("One moment.")
+            model("turn.done")
+            model("turn.created")
+            talk(words)
+            model("turn.done")
+            assertTrue(told.isEmpty())
+            fire(LiveTurns.TAIL_MS)
+            fire(3_000)
+            assertEquals(words, listOf(words == question), told)
+        }
+    }
+
+    @Test fun okayDoesNotLoseALateAnnouncement() {
+        val live = LiveTurns({ false }, { true }, Consent::closes, { _, _ -> }, {}, { ms, run -> timers.add(ms to run) },
+            {}, { null }, {}) {}
+        val line = "Texting Dana"
+        live.read(line) { told.add(it) }
+        fire(8_000L + line.length * 100L)
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"okay"}}"""))
+        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+        live.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"Texting Dana"}}"""))
+        assertEquals(listOf(false, false, true), told)
+    }
+
+    /** The voice can take longer than Halo waits to begin with it. */
+    @Test fun newsThatBeginsLateIsStillHeard() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("One moment.")
+        model("turn.done")
+        fire(3_000)
+        assertEquals(listOf(false), told)
+        model("turn.created")
+        talk("Texting")
+        talk(" Dana")
+        // The time to cancel begins again with the sentence and with each word of it.
+        assertEquals(listOf(false, false, false, true), told)
+        model("turn.done")
+        model("turn.created")
+        talk("Anything else?")
+        assertEquals(4, told.size)
+    }
+
     /** The line was over, and then the voice went on. Every further word counts, because the time to cancel begins after the last one. */
     @Test fun everyWordAfterNewsIsTold() {
         turns.read("Texting Dana") { told.add(it) }
@@ -1000,8 +1125,39 @@ class LiveTurnsTest {
         assertEquals(listOf(true, false, false), told)
         model("turn.done")
         val all = told.size
+        model("turn.created")
         talk("Anything else?")
         assertEquals(all, told.size)
+    }
+
+    /** The voice ended its sentence at once, and what it says next is not about the call any more. */
+    @Test fun aNewSentenceAfterNewsChangesNothing() {
+        turns.read("Calling Dana") { told.add(it) }
+        talk("Calling Dana")
+        model("turn.done")
+        assertEquals(listOf(true), told)
+        model("turn.created")
+        talk("One moment.")
+        assertEquals(listOf(true), told)
+    }
+
+    /** Its last words can also arrive after its end. */
+    @Test fun wordsAfterTheEndOfNewsStillCount() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        model("turn.done")
+        talk(" that you are late.")
+        assertEquals(listOf(true, false), told)
+        // Also when the end came a while after them.
+        told.clear()
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        model("turn.done")
+        assertEquals(listOf(true), told.take(1))
+        val all = told.size
+        talk(" that you are late.")
+        assertEquals(all + 1, told.size)
     }
 
     /** A harmless "now" is part of the news too, so the time to cancel begins after it. A call still goes on then. */
@@ -1038,15 +1194,15 @@ class LiveTurnsTest {
 
     /** All of "?" can stay unsaid, so the user would say yes to something they never heard. */
     @Test fun aMessageWithoutWordsHasToBeSeen() {
-        for (text in listOf("?", "...", "!!", "\u200f?")) assertTrue(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
-        for (text in listOf("", "Why?", "5", "מה?")) assertFalse(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        for (text in listOf("?", "...", "!!", "\u200f?", "Dinner\n?", "?\nDinner")) assertTrue(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        for (text in listOf("", "Why?", "5", "מה?", "Dinner\n\nAt eight?")) assertFalse(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
         assertTrue(LiveTurns.seen("Remember \ud83d\udc4d?", ""))
     }
 
     /** An arrow drawn as a letter stands above the title. Nobody says it, so the question would name no one. */
     @Test fun aTitleHasWordsOrNeedsATap() {
-        for (text in listOf("", "\u2039", "\ue5c4", "\uf104", "...")) assertFalse(text, LiveTurns.titles(text))
-        for (text in listOf("Dana", "דנה", "42", "\u2764", "\u2190")) assertTrue(text, LiveTurns.titles(text))
+        for (text in listOf("", "\u2039", "\ue5c4", "\uf104", "...", "\u2190", "\u2b05\ufe0f", "\u2715", "\u2630", "\u22ee", "\u25c0\ufe0e", "\u2794", "\ud83d\udd19")) assertFalse(text, LiveTurns.titles(text))
+        for (text in listOf("Dana", "דנה", "42", "\u2764", "\u2764\ufe0f", "\ud83d\udc4d", "\u2192 Dana")) assertTrue(text, LiveTurns.titles(text))
     }
 
     /** A yes would be about the last thing that was said. */

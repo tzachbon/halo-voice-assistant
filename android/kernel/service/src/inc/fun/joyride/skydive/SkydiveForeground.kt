@@ -128,6 +128,8 @@ class SkydiveForeground : android.app.Service() {
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
+            val version = packageManager.getPackageInfo(packageName, 0).versionName
+            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name}".lowercase() }}")
             screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
             controls = SkydiveOverlays(ax, BANNER_MS, ::interruptInput) { end() }
             gesture = SkydiveGesture(ax, screen, controls!!)
@@ -137,8 +139,6 @@ class SkydiveForeground : android.app.Service() {
             // Comparing names is slow the first time, so do it before the user asks for someone.
             Thread(actions::prepare).start()
             val server = ServerSettings(this)
-            val version = packageManager.getPackageInfo(packageName, 0).versionName
-            Diary.note("session $version ${Look(this).run { "${brain.name} ${voice.name}".lowercase() }}")
             peer = ServerModel(this, ax, server) { voiceSettings.language }.also { it.start() }
             main.postDelayed(deadline, CONNECT_MS)
             main.postDelayed({ end(getString(R.string.pill_timeout), timedOut = true) },
@@ -235,6 +235,7 @@ class SkydiveForeground : android.app.Service() {
     }
     /** The model's voice has finished a line. */
     internal fun silent() { if (active === this) spoken.idle() }
+    internal fun announcementText() = spoken.announcementText()
 
     private fun shown(line: Line) = line.words(voiceSettings.language).text
 
@@ -287,10 +288,10 @@ class SkydiveForeground : android.app.Service() {
         leaving = false
         // A new request can be about another message.
         agreed = ""
-        yesAt = talked
         spoken.stay()
         closeCard()
-        return confirmation.take()
+        // The rest of a sentence that they tapped in is no yes of its own.
+        return confirmation.take().also { if (it != null || yesAt >= 0) yesAt = talked }
     }
 
     /** Ends the session after what is being read. A call or text that waits runs first with [keep], and is cancelled aloud without. */
@@ -742,8 +743,13 @@ class SkydiveForeground : android.app.Service() {
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     private var busy = false
     internal fun working(on: Boolean) { busy = on; controls?.working(on) }
-    /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, or a no while it still works. */
-    internal fun urgent(speech: String) = Consent.closes(speech) || busy && Consent.objects(speech)
+    internal var missingApp: String? = null
+    /** Use the actual transcript even when the voice model would answer on its own or search online. */
+    internal fun urgent(speech: String): Boolean {
+        if (switches(speech)) return true
+        missingApp = null
+        return Consent.closes(speech) || busy && Consent.objects(speech) || PhoneActions.draws(speech)
+    }
 
     private var asksUntil = 0L
     // What [talked] was at that question.
@@ -758,6 +764,17 @@ class SkydiveForeground : android.app.Service() {
     }
     /** The user said something. With [late], it can be a request from before the question, and that is no answer. */
     internal fun answered(late: Boolean) { if (!late || talked != askedAt) asksUntil = 0L }
+
+    /**
+     * Whether [speech] asks for Google Maps, or for the app that was missing, and Halo may switch at once, also while it works. After
+     * "What should the message say?" it can be the answer. A card only takes a yes or a no, so it can't be that.
+     */
+    internal fun switches(speech: String) = PhoneActions.appRequest(speech, missingApp) != null && !(asks && !asking && card == null)
+    /** Whether Halo can do this without the model, once it knows that nothing follows. */
+    internal fun simple(speech: String) = instant(speech) != null || switches(speech)
+    /** Whether the user taught Halo something about Maps or about opening apps, such as "maps means Waze". Not for the main thread. */
+    internal fun mapsTaught() = taught(Instant("open", "Google Maps"), "Maps")
+    private fun taught(wish: Instant, app: String) = Skills(this).all().let { all -> wish.taught(app, Memory(this).notes, all.flatMap { listOf(it.title, it.description) }) }
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works or asks something, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
@@ -775,7 +792,7 @@ class SkydiveForeground : android.app.Service() {
      * has its own "Settings". Not for the main thread.
      */
     internal fun unclear(wish: Instant, app: String, page: Boolean): Boolean =
-        Skills(this).all().let { all -> wish.taught(app, Memory(this).notes, all.flatMap { listOf(it.title, it.description) }) } ||
+        taught(wish, app) ||
             wish.verb == "open" && !actions.still(wish, app) ||
             page && ax.texts(SystemClock.uptimeMillis() + LOOK_MS).any { it.cut || it.any { text -> Instant.shows(text, app) } }
 
@@ -815,7 +832,10 @@ class SkydiveForeground : android.app.Service() {
         when (command.verb) {
             "set" -> return tell(Look(this).change(target.lowercase(), command.text, ::panel))
             "open" -> {
-                val app = actions.open(target) ?: return tell(Phrases.noApp(target))
+                val app = actions.open(target)
+                Diary.note(if (app == null) "app unavailable" else "app opened")
+                missingApp = target.takeIf { app == null }
+                if (app == null) return tell(Phrases.noApp(target))
                 // The panel would cover the app.
                 panel(false)
                 return tell(Phrases.opening(app), opened = true)

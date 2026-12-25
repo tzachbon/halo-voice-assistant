@@ -729,6 +729,18 @@ class MainActivity : ComponentActivity() {
 
     private fun stopFirst() = Toast.makeText(this, R.string.stop_first, Toast.LENGTH_LONG).show()
 
+    private fun copySession() = Diary.lastSession(this) { text ->
+        if (isDestroyed || isFinishing || page != Page.SETTINGS || !hasWindowFocus()) return@lastSession
+        if (live) return@lastSession stopFirst()
+        if (text.isNullOrEmpty()) {
+            Toast.makeText(this, if (text == null) R.string.log_failed else R.string.log_empty, Toast.LENGTH_LONG).show()
+        } else runCatching {
+            val clip = ClipData.newPlainText(getString(R.string.copy_log), text)
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            getSystemService(ClipboardManager::class.java)!!.setPrimaryClip(clip)
+        }.onFailure { Toast.makeText(this, R.string.log_failed, Toast.LENGTH_LONG).show() }
+    }
+
     private fun settingsPage(): SettingsPage {
         val voices = VoiceSettings(this)
         fun microphone() = SkydiveForeground.active?.muted
@@ -774,7 +786,8 @@ class MainActivity : ComponentActivity() {
                     if (isAssistant) openAssistantSettings() else show(Page.ASSISTANT)
                 },
                 Setting(R.string.add_widget) { addWidget() },
-                Setting(R.string.add_tile) { addTile() }),
+                Setting(R.string.add_tile) { addTile() },
+                Setting(R.string.copy_log, personal = true) { copySession() }),
             R.string.settings_account to listOf(
                 Setting(R.string.switch_account, personal = true, shown = { login.signedIn }) {
                     show(Page.HOME)

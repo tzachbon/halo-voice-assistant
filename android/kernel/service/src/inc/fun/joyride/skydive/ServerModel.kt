@@ -12,6 +12,7 @@ import inc.`fun`.joyride.Briefing
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
@@ -108,6 +109,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var failures = 0
     // What Halo was doing when it asked whether to keep going. It counts for the next thing the user says.
     private var paused = ""
+    // Results such as "Sent." still belong in the next model request after a local command.
+    private var meanwhile = ""
 
     private fun mark(what: String) = Diary.note(what)
 
@@ -250,8 +253,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = owner.told
         owner.told = ""
+        // It can answer a question of Halo's, and only that question's own model knows.
+        val app = if (owner.switches(said)) PhoneActions.appRequest(said, owner.missingApp) else null
+        // What the user taught Halo was already heeded when the app didn't open.
+        val retry = app != null && PhoneActions.appRequest(said, null) == null
+        owner.missingApp = null
         val unfinished = paused
-        paused = ""
         heard = said
         Voices.spoken(language(), said)?.let(owner::follow)
         // Before the card closes, because the answer can be about that.
@@ -277,17 +284,24 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // At once, because the call or text would not wait until the last request has ended.
         if (halted) owner.cancelPending()
         val dropped = question == null && !halted && owner.dropped(said)
-        val agreed = question?.takeIf { !it.refused(said) && it.agreed(said) }
+        val cancelled = halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))
+        val refused = question?.refused(said) == true
+        val agreed = question?.takeIf { !refused && it.agreed(said) }
         if (agreed != null) arm(agreed)
         owner.rested()
+        // A correction can cancel this turn before the picture is ready. Keep results until chat.ask records them.
+        if (dropped || cancelled || refused || agreed != null || closing) paused = "" else {
+            if (halted) meanwhile += "Halo already cancelled what it was about to do.\n\n"
+            else if (line.isNotEmpty()) meanwhile += "Halo told the user: $line\n\n"
+        }
         turn {
             if (dropped) {
                 first?.cancel()
                 // Something can be out already, such as a message, so this doesn't say "Cancelled".
                 owner.tell(Phrases.stopped)
-            } else if (halted && !closing && (Consent.refuses(said, true) || Consent.refuses(said, false))) {
+            } else if (cancelled) {
                 first?.cancel()
-            } else if (question != null && question.refused(said)) {
+            } else if (refused) {
                 first?.cancel()
                 owner.tell(Phrases.cancelled)
             } else if (agreed != null) {
@@ -301,19 +315,20 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (question != null) owner.tell(Phrases.cancelled)
                 // After "thanks, bye" a text the user agreed to is still sent. "Stop" and "close" cancel it.
                 owner.leave(keep = Consent.parts(said))
-            } else if (instant != null && alone(instant, line)) {
+            } else if (app != null && (retry || !withContext(Dispatchers.Default) { owner.mapsTaught() })) {
                 first?.cancel()
-            } else work((if (halted) "Halo already cancelled what it was about to do.\n\nThe user: $text" else if (line.isEmpty()) text else "Halo told the user: $line\n\nThe user: $text") + if (unfinished.isEmpty()) "" else
+                moves++
+                run(PhoneCommand("open", app, ""))
+            } else if (instant != null && alone(instant)) {
+                first?.cancel()
+            } else work(text + if (unfinished.isEmpty()) "" else
                 "\n\n(Halo paused this task to ask whether to keep going. Continue it if the user wants that, in any words: $unfinished)", first,
                 if (unfinished.isEmpty()) text else "$unfinished The user then said: $text")
         }
     }
 
-    // What the user asked for and Halo did at once, and what Halo said before that, so the model can still follow "do that again" and knows that a text went out.
-    private var meanwhile = ""
-
-    /** Does [wish] without the model. False when the model has to decide after all, and then it still has to learn [line], the last thing that Halo said. */
-    private suspend fun alone(wish: Instant, line: String): Boolean {
+    /** Does [wish] without the model. False when the model has to decide after all. */
+    private suspend fun alone(wish: Instant): Boolean {
         val said = heard
         val app = if (wish.verb == "open") owner.named(wish) else ""
         val page = wish.verb == "open" && owner.paged
@@ -323,14 +338,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Halo has already said why when no app opened.
         val ran = if (wish.verb == "open") run(PhoneCommand("open", app, "")) else owner.press(wish.verb, seen)
         if (!ran && wish.verb != "open") return false
-        if (line.isNotEmpty()) meanwhile += "\n- Halo told the user: $line"
-        if (ran) meanwhile += "\n- Halo did what the user asked: $said"
+        if (ran) meanwhile += "Halo did what the user asked: $said\n\n"
         return true
     }
 
     private fun turn(body: suspend () -> Unit) {
         // Someone who can interrupt can also ask for something else before the last request is done.
         val last = task
+        if (last?.isActive == true) mark("request interrupted")
         // Before anything else runs, so a contact that is still being looked up is not called any more.
         last?.cancel()
         task = scope.launch {
@@ -368,9 +383,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         repeat(STEPS) {
             val seen = next
             mark(if (seen == null) "asking without a picture" else "asking")
-            val done = if (meanwhile.isEmpty()) "" else "(This happened since your last turn, without you:$meanwhile)\n\n"
-            meanwhile = ""
+            val done = if (meanwhile.isEmpty()) "" else "${meanwhile}The user: "
             val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: ServerChat.HIDDEN), seen?.data)
+            meanwhile = ""
+            paused = ""
             val calls = chat.read(send(body))
             mark("answered " + calls.joinToString(" ") { ServerChat.known(it.name) })
             if (calls.isEmpty()) return owner.tell(if (plan) Phrases.planFailed(null) else Phrases.serverFailed)
@@ -427,9 +443,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
 
     /** Stopping the session or waiting too long also ends the transfer. */
     private suspend fun send(body: JSONObject): JSONObject = withTimeoutOrNull(ANSWER_MS) {
-        val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
+        // A blocking read can outlive disconnect. Only this turn may consume its answer.
+        val request = ServerChat.Request { isActive }
+        val answer = scope.async(Dispatchers.IO) { chat.send(body, request) }
         try { answer.await() } catch (e: CancellationException) {
-            withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
+            answer.cancel()
+            scope.launch(NonCancellable + Dispatchers.IO) { runCatching { request.connection?.disconnect() } }
             throw e
         }
     } ?: throw IOException()

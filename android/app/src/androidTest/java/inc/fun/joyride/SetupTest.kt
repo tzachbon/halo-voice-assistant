@@ -225,7 +225,7 @@ class SetupTest {
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
                 assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.send_apps, R.string.default_assistant,
-                    R.string.switch_account, R.string.sign_out, R.string.reset),
+                    R.string.copy_log, R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }
         }
@@ -521,7 +521,7 @@ class SetupTest {
             }
             scenario.onActivity { a ->
                 for (title in (if (Look(context).voice == Provider.SELF) listOf(context.getString(R.string.phone_voice), "Speaking speed") else emptyList()) + listOf("Pointer", "Glow", "Close button", "Providers", "Memory", "Workflows", "Calls, texts and calendar",
-                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Switch account or workspace", "Sign out", "Reset Halo"))
+                    "Default assistant", "Add Widget to Home", "Add to Quick Settings", "Copy last session log", "Switch account or workspace", "Sign out", "Reset Halo"))
                     assertTrue(title, a.row(title).run { isShown && height >= a.dp(56) })
                 // Outside a session there is no microphone to mute.
                 assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == "Microphone" })

@@ -53,6 +53,7 @@ internal class SpokenActions(
 
     private class Waiting(val key: Any, val line: Line, val agreed: Boolean = false, val action: () -> Unit) {
         var due: Long? = null
+        var audioUntil = 0L
         // Changes with every new time to run, so an older one is over.
         var turn = 0
     }
@@ -89,6 +90,9 @@ internal class SpokenActions(
         if (queue.size == 1) announce()
     }
 
+    /** The reading deadline or turn.done can arrive while the last words are still playing. */
+    fun announcementText() { queue.firstOrNull()?.audioUntil = now() + LiveTurns.TAIL_MS }
+
     private fun announce() {
         deferred = telling && speaking()
         if (deferred) return
@@ -97,7 +101,13 @@ internal class SpokenActions(
         speak(next.line) { read ->
             if (queue.firstOrNull() === next) {
                 // More words can follow what sounded like all of it. The time to cancel begins after the last ones.
-                if (read || next.agreed) { next.due = null; if (due === next) due = null; soon(next, CANCEL_MS) } else refuse()
+                if (read || next.agreed) {
+                    next.due = null
+                    if (due === next) due = null
+                    // Further callbacks arrive with the transcript, ahead of its sound.
+                    val audio = if (next.turn > 0) LiveTurns.TAIL_MS else (next.audioUntil - now()).coerceAtLeast(0L)
+                    soon(next, CANCEL_MS + audio)
+                } else refuse()
             }
         }
     }

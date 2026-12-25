@@ -71,6 +71,9 @@
     <string name="settings_look">Look</string>
     <string name="settings_answers">Answers</string>
     <string name="settings_phone">On this phone</string>
+    <string name="copy_log">Copy last session log</string>
+    <string name="log_empty">No session log yet. Start a session first.</string>
+    <string name="log_failed">Couldn’t copy the session log. Try again.</string>
     <string name="settings_account">Account</string>
     <string name="microphone">Microphone</string>
     <string name="on">On</string>

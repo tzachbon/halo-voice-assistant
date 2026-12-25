@@ -17,6 +17,23 @@ class AboutHaloTest {
         }
     }
 
+    @Test fun copyingKeepsOnlyTheLastSessionsTimingEvents() {
+        val header = "session 0.13.4 chatgpt chatgpt"
+        val time = "12-25 18:33:33.598 "
+        val events = listOf(header, "text ready", "asking", "answered draw done", "draw done in 187 ms", "drew 3", "app unavailable",
+            "live voice refused: 429", "speech recognition failed: 7", "no picture: app without content", "Connection timed out · 3 pictures", "Connection lost · 4 pictures",
+            "pinch done in 133 ms", "pinch refused in 1 ms", "Max session length hit · 24 pictures", "Could not start. Check Halo Controls and try again. · 0 pictures",
+            "Could not start. Check Settings → Providers. · 0 pictures", "ChatGPT didn't accept your sign-in. Open Settings → Switch account. · 0 pictures",
+            "Your ChatGPT plan has no voice time left right now. · 0 pictures",
+            "The ChatGPT voice didn't start (error 503). Try again, or choose another voice under Settings → Providers. · 0 pictures")
+        val lines = listOf("session 0.13.3 self self", "command open") + events + listOf("live turn.delta", "unexpected private text", "command open Dana",
+            "no picture: private text", "private reason · 2 pictures", "live voice refused: private", "Could not start. Check private text. · 0 pictures",
+            "The ChatGPT voice didn't start (error private). Try again, or choose another voice under Settings → Providers. · 0 pictures")
+        assertEquals(events.joinToString("\n") { time + it }, Diary.lastSession(lines.map { time + it }))
+        assertEquals("", Diary.lastSession(listOf(time + "asking")))
+        assertEquals(201, Diary.lastSession(listOf(time + header) + List(250) { time + "asking" }).lines().size)
+    }
+
     @Test fun onlyWhatExplainsAProblemIsKeptFromTheLog() {
         val lines = listOf("live turn.delta", "live link disconnected", "voice begins", "voice ended 633 ms ago", "asking", "answered tap type_text", "click done in 74 ms", "type_text refused in 10 ms",
             "type_text failed, because no text field was ready", "live voice refused: 429", "speaking", "Session ended \u00b7 3 pictures").map { "12-24 18:33:33.598 $it" }

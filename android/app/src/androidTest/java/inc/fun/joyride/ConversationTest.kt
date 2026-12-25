@@ -34,7 +34,9 @@ import org.junit.Test
 import org.junit.rules.TestName
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Whole conversations with My server in a real session: the overlay, screenshots, questions and timing are Halo's own.
@@ -88,6 +90,7 @@ class ConversationTest {
 
     /** What WhatsApp shows once Halo opened a chat there. The page of these tests plays that part. */
     @Volatile private var chat: () -> Unit = {}
+    @Volatile private var mapsAvailable = true
     private inner class TestPhone(context: Context) : PhoneActions(context) {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true),
             PhoneRow(3, "\u05e9\u05d9\u05e8\u05d4", "0503333333", false, true))
@@ -96,6 +99,11 @@ class ConversationTest {
             val query = from.lastPathSegment.orEmpty()
             return if (!from.toString().contains("/filter/")) people
                 else people.filter { row -> row.name.split(' ').any { it.startsWith(query, true) } || row.name.equals(query, true) }
+        }
+        override fun open(words: String): String? {
+            if (words != "Google Maps") return super.open(words)
+            acts.add("open $words")
+            return "Maps".takeIf { mapsAvailable }
         }
         override fun call(number: String) = acts.add("call $number")
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
@@ -110,7 +118,7 @@ class ConversationTest {
     @Volatile private var blind = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
-        override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+        override fun send(body: JSONObject, wanted: ServerChat.Request): JSONObject {
             val messages = body.getJSONArray("messages")
             val last = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
             results = List(messages.length(), messages::getJSONObject).filter { it.getString("role") == "tool" }.joinToString("\n") { it.getString("content") }
@@ -148,7 +156,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") } } }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
                 override fun cancel() { hearing = null }
@@ -395,11 +403,22 @@ class ConversationTest {
         hears(Phrases.tooManySteps.english)
         assertEquals(40, asked.size)
         assertTrue(asked.last(), "play the game" in asked.last())
+        say("Return to Google Maps")
+        hears("Opening Maps")
+        assertEquals(40, asked.size)
         next("reply" to """{"text":"Checkmate."}""")
-        // No fixed words are needed, and the task is still known.
-        say("yeah, sure")
+        // Replace a drawing before it starts. The paused game must survive both switches.
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync {
+            val events = hearing!!
+            hearing = null
+            events.heard("Draw a cat")
+            events.heard("yeah, sure, keep playing")
+        }
         hears("Checkmate.")
-        assertTrue(asked.last(), "yeah, sure" in asked.last() && "play the game" in asked.last())
+        assertEquals(41, asked.size)
+        assertFalse(asked.last(), "Draw a cat" in asked.last())
+        assertTrue(asked.last(), "yeah, sure, keep playing" in asked.last() && "play the game" in asked.last())
         // It counts for one answer only.
         next("reply" to """{"text":"It is ten."}""")
         say("what time is it")
@@ -503,6 +522,82 @@ class ConversationTest {
         say("go home")
         hears("Okay.")
         assertTrue(asked.single(), "go home" in asked.single() && "play the game" in asked.single())
+    }
+
+    /** Halo opens Maps at once, but not when the user taught it something else. */
+    @Test fun aNoteAboutMapsWins() {
+        val before = Memory(context).notes
+        try {
+            for ((i, note) in listOf("Maps means Waze", "Ask me before you open any app").withIndex()) {
+                Memory(context).notes = listOf(note)
+                next("reply" to """{"text":"Okay $i."}""")
+                say("open Google Maps")
+                hears("Okay $i.")
+                assertTrue(asked.last(), "open Google Maps" in asked.last())
+            }
+            settled()
+            assertTrue("$acts", acts.isEmpty())
+            Memory(context).notes = listOf("Vegan")
+            say("open Google Maps")
+            waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+            assertEquals(2, asked.size)
+        } finally { Memory(context).notes = before }
+    }
+
+    /** It can be the text of the message. */
+    @Test fun openingMapsCanAnswerAQuestion() {
+        next("reply" to """{"text":"What should the message say?"}""")
+        say("text Dana")
+        hears("What should the message say?")
+        next("reply" to """{"text":"Okay."}""")
+        say("open Google Maps")
+        hears("Okay.")
+        assertTrue(asked.last(), "open Google Maps" in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** The voice asked it in its own words, and it knows what the answer is about. */
+    @Test fun liveOpeningMapsCanAnswerTheVoicesQuestion() {
+        user("text Dana")
+        driver.runOnMainSync { talk("turn.created"); talk("What should I write to Dana?"); talk("turn.done") }
+        next("reply" to """{"text":"Okay."}""")
+        user("open Google Maps")
+        model("d1", "Write to Dana: open Google Maps")
+        hears("Okay.")
+        assertTrue(asked.single(), "Write to Dana" in asked.single())
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** A card takes a yes or a no, and this is neither. */
+    @Test fun openingMapsLeavesACardAndSendsNothing() {
+        textDana()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        say("return to Google Maps")
+        waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+        settled()
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(1, asked.size)
+    }
+
+    /** Halo is still busy with something else, and the voice hands the request over before the sentence ends. */
+    @Test fun liveMapsInterruptsATaskOnce() {
+        answers.add {
+            SystemClock.sleep(3_000)
+            answer("reply" to """{"text":"The old answer."}""")
+        }
+        user("draw a horse")
+        waitFor("the first request") { asked.size == 1 }
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("d1", "Open Google Maps")
+        SystemClock.sleep(500)
+        assertTrue("$acts", acts.isEmpty())
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"open Google Maps"}}""")) }
+        waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+        SystemClock.sleep(4_000)
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertEquals(1, asked.size)
+        assertFalse("$said", "The old answer." in said)
     }
 
     /** What was announced is cancelled, and the model decides about the new request. */
@@ -744,7 +839,7 @@ class ConversationTest {
         liveTextDana()
         user("yes")
         hears("Texting Dana Levi")
-        // The text would go out about 2.7 seconds after the line began.
+        // The text would go out about 3.7 seconds after the line began.
         SystemClock.sleep(1_500)
         assertTrue("$acts", acts.isEmpty())
         driver.runOnMainSync(::voice)
@@ -776,7 +871,7 @@ class ConversationTest {
         SystemClock.sleep(1_500)
         driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
         // Without that, it would be gone by now.
-        SystemClock.sleep(1_800)
+        SystemClock.sleep(2_600)
         assertTrue("$acts", acts.isEmpty())
         hears("Sent.")
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
@@ -875,6 +970,96 @@ class ConversationTest {
         hears("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun liveReturningToMapsKeepsThePreviousResultOnce() {
+        liveTextDana()
+        user("yes")
+        hears("Sent.")
+        user("Return to Google Maps")
+        hears("Opening Maps")
+        assertEquals(1, asked.size)
+        next("reply" to """{"text":"A horse."}""")
+        user("Draw a horse")
+        hears("A horse.")
+        val request = asked.last()
+        assertEquals(request, 2, request.split("Halo told the user: Sent.").size)
+        assertTrue(request, "Opening Maps" in request && "Draw a horse" in request)
+        next("reply" to """{"text":"A cat."}""")
+        user("Draw a cat")
+        hears("A cat.")
+        assertFalse(asked.last(), "Sent." in asked.last())
+        assertEquals(listOf("sms 0501111111 I'm late", "open Google Maps"), acts.toList())
+    }
+
+    @Test fun liveSwitchingAgainBeforeMapsStartsKeepsTheResult() = switchBeforeStarting("Return to Google Maps")
+
+    @Test fun liveCorrectingADrawingBeforeItStartsKeepsTheResult() = switchBeforeStarting("Draw a cat")
+
+    private fun switchBeforeStarting(first: String) {
+        liveTextDana()
+        user("yes")
+        hears("Sent.")
+        next("reply" to """{"text":"A horse."}""")
+        // Deliver both transcripts before the main thread can launch the first turn.
+        driver.runOnMainSync {
+            for (words in listOf(first, "Draw a horse")) {
+                turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+                turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+            }
+        }
+        hears("A horse.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertEquals(2, asked.size)
+        assertEquals(asked.last(), 2, asked.last().split("Halo told the user: Sent.").size)
+        assertTrue(asked.last(), "Draw a horse" in asked.last() && first !in asked.last())
+    }
+
+    @Test fun liveMapsDrawingReturnAndLocalSearch() {
+        user("Enter Google Maps")
+        hears("Opening Maps")
+        next("reply" to """{"text":"A horse."}""")
+        user("Draw a horse")
+        hears("A horse.")
+        assertTrue(asked.single().startsWith("Halo told the user: Opening Maps") && "Draw a horse" in asked.single())
+        mapsAvailable = false
+        user("Return to Google Maps")
+        hears(Phrases.noApp("Google Maps").english)
+        mapsAvailable = true
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        model("early", "Search the web for Google Maps")
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Can you search for it?"}}""")) }
+        model("late", "Search the web for Google Maps")
+        waitFor("the local retry") { acts.size == 3 }
+        assertEquals(List(3) { "open Google Maps" }, acts.toList())
+        assertEquals(1, asked.size)
+        next("reply" to """{"text":"Online."}""")
+        user("Search for it online")
+        model("web", "Search online")
+        hears("Online.")
+        assertEquals(2, asked.size)
+    }
+
+    @Test fun liveSwitchingToDrawingDoesNotWaitForTheOldConnection() {
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        answers.add {
+            release.await(25, TimeUnit.SECONDS)
+            finished.countDown()
+            answer("open_app" to """{"name":"Google Maps"}""")
+        }
+        try {
+            user("describe this")
+            model("d1", "Describe this screen")
+            waitFor("the slow request") { asked.size == 1 }
+            next("reply" to """{"text":"Drawing now."}""")
+            user("Okay, draw a horse.")
+            hears("Drawing now.")
+            assertEquals(1L, finished.count)
+        } finally { release.countDown() }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        driver.waitForIdleSync()
+        assertTrue(acts.isEmpty())
     }
 
     @Test fun liveANewRequestReplacesTheOldOne() {
@@ -1035,6 +1220,46 @@ class ConversationTest {
         assertTrue("$said", said.none { "\u2039" in it || "\u2190" in it })
         say("no")
         hears("Cancelled.")
+    }
+
+    /** "online" stands below a name that is only an emoji. A voice can't say that name, so a spoken yes doesn't count. */
+    @Test fun aNameThatIsAnEmojiNeedsATap() {
+        page()
+        driver.runOnMainSync {
+            page.setPadding(40, 100, 200, 0)
+            for ((i, text) in listOf("\u2190", "\u2764\ufe0f", "online").withIndex()) page.addView(android.widget.TextView(page.context).apply { this.text = text; textSize = 10f }, i)
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        hears(Phrases.needsTap.english)
+        assertTrue("$said", said.any { "\u2764\ufe0f online: Ten minutes late. Should I send it?" in it })
+        assertFalse(SkydiveForeground.active!!.asking)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Jetpack Compose doesn't cut off an Android view that is half scrolled out of a list, so its text would begin above the title. */
+    @Test fun aMessageThatIsHalfScrolledAwayIsNoName() {
+        page()
+        driver.runOnMainSync {
+            page.setPadding(40, 100, 200, 0)
+            page.addView(android.widget.TextView(page.context).apply { text = "Dana Levi"; textSize = 10f }, 0)
+            page.addView(android.widget.FrameLayout(page.context).apply {
+                tells { }
+                addView(android.widget.FrameLayout(context).apply {
+                    tells { it.isVisibleToUser = false; it.setBoundsInScreen(Rect(0, 0, 600, 400)) }
+                    addView(android.widget.TextView(context).apply { text = "See you at the station"; tells { it.setBoundsInScreen(Rect(0, 0, 600, 400)) } })
+                })
+            }, 1)
+        }
+        SystemClock.sleep(500)
+        next(tap("Send"))
+        say("send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Dana Levi: Ten minutes late. Should I send it?" in it })
+        say("no")
+        hears("Cancelled.")
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     /** Android also knows currencies that nobody uses any more. The Java on a computer doesn't, so this needs a device. */
@@ -1560,12 +1785,7 @@ class ConversationTest {
 
     /** What a view is called inside the app, as Android tells it to Halo. */
     private fun View.called(id: String) {
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.viewIdResourceName = "com.example:id/$id"
-            }
-        }
+        tells { it.viewIdResourceName = "com.example:id/$id" }
     }
 
     /** The user agrees to everything that is typed, so only the address of the browser itself is left out. */
@@ -1647,6 +1867,110 @@ class ConversationTest {
         waitFor("the handover") { handed("Delete") }
         settled()
         assertTrue("$said", said.none { "Should I send it?" in it })
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** A yes to Send must not press what lies on top of it, also when Halo has no word for that one. Below it, another button changes nothing. */
+    @Test fun aSendButtonCountsOnlyOnTop() {
+        for (top in listOf("Kaufen", "Send")) {
+            pressed.clear()
+            said.clear()
+            page()
+            driver.runOnMainSync {
+                for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+                page.addView(android.widget.FrameLayout(page.context).apply {
+                    // Android gives buttons their own elevation, so the last one is on top.
+                    for (name in listOf("Send", "Kaufen").sortedBy { it == top }) addView(Button(context).apply { text = name; setOnClickListener { pressed.add(name) } },
+                        android.widget.FrameLayout.LayoutParams(if (name == "Send") 300 else 400, if (name == "Send") 160 else 200, android.view.Gravity.CENTER))
+                }, 400, 200)
+            }
+            SystemClock.sleep(800)
+            next(at("Send").let { (x, y) -> "tap" to """{"x":$x,"y":$y,"critical":true}""" })
+            say("send it")
+            if (top == "Send") {
+                waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+                next("done" to "{}")
+                say("yes")
+                waitFor("the press") { pressed.toList() == listOf("Send") }
+            } else waitFor("the handover") { handed("Send") }
+            settled()
+            assertNull(card())
+            assertEquals(if (top == "Send") listOf("Send") else emptyList<String>(), pressed.toList())
+        }
+    }
+
+    /** Changes what this view tells Halo about itself. */
+    private fun View.tells(change: (android.view.accessibility.AccessibilityNodeInfo) -> Unit) {
+        // Otherwise Android leaves out a box without a function.
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                change(info)
+            }
+        }
+    }
+
+    /** Jetpack Compose tells what is on top only by the order of its parts, and web pages and Flutter don't tell it at all. */
+    @Test fun aSendButtonCountsOnlyWhereTheOrderIsKnown() {
+        for ((compose, last) in listOf(true to "Send", true to "Kaufen", false to "Send")) {
+            pressed.clear()
+            said.clear()
+            page()
+            driver.runOnMainSync {
+                for (old in page.all().filterIsInstance<Button>().toList()) page.removeView(old)
+                page.addView(android.widget.FrameLayout(page.context).apply {
+                    if (compose) tells { it.availableExtraData = listOf("androidx.compose.ui.semantics.id") }
+                    // Android hands over what is further to the left first.
+                    for ((name, width) in listOf("Send" to 300, "Kaufen" to 400).sortedBy { it.first == if (compose) last else "Kaufen" }) addView(Button(context).apply {
+                        text = name
+                        setOnClickListener { pressed.add(name) }
+                        tells { it.drawingOrder = 0 }
+                    }, android.widget.FrameLayout.LayoutParams(width, width / 2).apply { leftMargin = if (name == last) 40 else 0 })
+                }, 460, 200)
+            }
+            SystemClock.sleep(800)
+            next(at("Send").let { (x, y) -> "tap" to """{"x":$x,"y":$y,"critical":true}""" })
+            say("send it")
+            val sent = compose && last == "Send"
+            if (sent) {
+                waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+                next("done" to "{}")
+                say("yes")
+                waitFor("the press") { pressed.toList() == listOf("Send") }
+            } else waitFor("the handover") { handed("Send") }
+            settled()
+            assertNull(card())
+            assertEquals("$compose $last", if (sent) listOf("Send") else emptyList<String>(), pressed.toList())
+        }
+    }
+
+    /** Jetpack Compose says that the box around an Android view can't be seen, such as the one around Google's pay button. */
+    @Test fun whatStandsInAnUnseenBoxCounts() {
+        page("")
+        driver.runOnMainSync {
+            for (old in page.all().filter { it is Button || it is EditText }.toList()) page.removeView(old)
+            page.addView(LinearLayout(page.context).apply {
+                orientation = LinearLayout.VERTICAL
+                tells { it.isVisibleToUser = false }
+                addView(Button(context).apply { text = "Pay now"; setOnClickListener { pressed.add("Pay now") } })
+                addView(EditText(context).apply { setText("Ten minutes late") })
+            })
+            page.addView(Button(page.context).apply { text = "Reply"; setOnClickListener { pressed.add("Reply") } })
+        }
+        SystemClock.sleep(800)
+        next(tap("Pay now"))
+        say("open that")
+        waitFor("the handover") { handed("Pay now") }
+        settled()
+        said.clear()
+        next(tap("Reply"))
+        say("reply to it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        assertTrue("$said", said.any { "Ten minutes late" in it })
+        say("no")
+        hears("Cancelled.")
+        settled()
         assertTrue("$pressed", pressed.isEmpty())
     }
 
@@ -2286,6 +2610,22 @@ class ConversationTest {
             touch("Send")
             gone()
             turn("turn.done", "so anyway")
+        })
+        waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** Halo can hear the end of that sentence before it has begun to open the chat. */
+    @Test fun liveThanksRightAfterATapIsNoWhatsappYes() {
+        whatsapp("Dana Levi", yes = {
+            shows()
+            turn("turn.created")
+            val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+            driver.runOnMainSync {
+                assertTrue(send.performClick())
+                turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "thanks")))
+            }
         })
         waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
         settled()
