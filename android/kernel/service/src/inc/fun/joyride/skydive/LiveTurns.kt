@@ -69,8 +69,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
         /** Whether the user has to see the question [line] about [text], because a voice can leave some of it out. All of "?" can stay unsaid. */
         fun seen(line: String, text: String) = silent(line) || text.isNotBlank() && Names.words(text).isEmpty()
 
+        // Buttons that an app draws as text: back, close and menu.
+        private val drawn = Regex("[\\x{2190}-\\x{21FF}\\x{27F0}-\\x{27FF}\\x{2900}-\\x{297F}\\x{2B00}-\\x{2B11}\\x{D7}\\x{2715}\\x{2716}\\x{2630}\\x{2261}\\x{22EE}\\x{22EF}\\x{FE0E}\\x{FE0F}\\s]+")
         /** Whether [text] can be the name of a chat: a voice says something for it, or the question about it needs a tap. */
-        fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text)
+        fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text) && !drawn.matches(text)
 
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
