@@ -5,6 +5,10 @@ package inc.`fun`.joyride
  * Only a sentence that is nothing else counts. The model gets all others, because a wrong guess is worse than a slow answer.
  */
 internal data class Instant(val verb: String, val app: String = "") {
+    /** Every name that this can mean, because an app can be called "Notes For Me": "notes", "notes for me" and "notes for me please". */
+    var names = listOf(app)
+        private set
+
     companion object {
         private const val BEFORE = "(?:(?:hey|hi|ok|okay|halo|please|now|can you|could you|היי|הלו|היילו|אוקיי|אוקי|בבקשה|עכשיו|אתה יכול|את יכולה|תוכל|תוכלי) )*"
         private const val AFTER = "(?: (?:please|now|for me|thanks|thank you|בבקשה|עכשיו|תודה))*"
@@ -17,7 +21,7 @@ internal data class Instant(val verb: String, val app: String = "") {
         private val home = only(HOME)
         private val back = only(BACK)
         // Without "now", because that can belong to the name, such as "Weather Now".
-        private val open = only("(?:(?:open up|open|launch)|(?:תפתח|תפתחי|פתח|פתחי|לפתוח)(?: לי)?) (?:את )?(.+?)", "(?: (?:please|for me|thanks|thank you|בבקשה|תודה))*")
+        private val open = only("(?:(?:open up|open|launch)|(?:תפתח|תפתחי|פתח|פתחי|לפתוח)(?: לי)?) (?:את )?(.+?)", "((?: (?:please|for me|thanks|thank you|בבקשה|תודה))*)")
 
         // ponytail: the everyday apps in the two languages Halo speaks, as they sound. Add a row when another one is missed.
         // Not "Google Calendar" for "Calendar", because that can be another company's.
@@ -43,7 +47,9 @@ internal data class Instant(val verb: String, val app: String = "") {
             return when {
                 home.matches(said) -> Instant("home")
                 back.matches(said) -> Instant("back")
-                else -> open.matchEntire(said)?.let { Instant("open", it.groupValues[1]) }
+                else -> open.matchEntire(said)?.let { found -> Instant("open", found.groupValues[1]).also { wish ->
+                    wish.names = found.groups[2]!!.value.trim().split(' ').filter(String::isNotEmpty).runningFold(wish.app) { name, word -> "$name $word" }
+                } }
             }
         }
 

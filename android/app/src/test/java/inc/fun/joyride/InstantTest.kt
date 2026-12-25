@@ -22,6 +22,18 @@ class InstantTest {
             assertFalse("$heard, $label", Instant.same(heard, label))
     }
 
+    @Test fun twoAppsWithOneNameAreForTheModel() {
+        fun only(speech: String, vararg names: String) = PhoneActions.only(Instant.read(speech)!!, names.toList())
+        assertEquals("Clock", only("open the clock", "Clock", "Clockify", "Maps"))
+        for (names in listOf(arrayOf("Clock", "Clock"), arrayOf("Clock", "שעון"), arrayOf("Maps"))) assertNull(names.joinToString(), only("open the clock", *names))
+        // What sounds like a polite end can belong to the name.
+        assertNull(only("open Notes For Me", "Notes", "Notes For Me"))
+        assertEquals("Notes For Me", only("open Notes For Me", "Notes For Me", "Maps"))
+        assertEquals("Notes", only("open notes for me, please", "Notes", "Maps"))
+        assertNull(only("open notes for me, please", "Notes", "Notes For Me"))
+        assertEquals("Notes For Me", only("open notes for me, please", "Notes For Me", "Maps"))
+    }
+
     /** The model picks the app when the name can be another one. */
     @Test fun aNameIsNotCutShort() {
         for ((heard, label) in listOf("google calendar" to "Calendar", "google photos" to "Photos", "google maps" to "Maps", "גוגל מפות" to "Maps")) assertFalse(heard, Instant.same(heard, label))

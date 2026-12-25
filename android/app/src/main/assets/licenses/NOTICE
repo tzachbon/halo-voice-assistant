@@ -29,3 +29,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The voice on the phone runs with sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx),
+under the Apache License 2.0. The text of that license is in
+android/app/src/main/assets/licenses/nos-setup.txt. It contains ONNX Runtime,
+Copyright (c) Microsoft Corporation, under the MIT License, with the same terms as above.
+
+The models are not part of Halo, and Halo hosts no copy. When the user chooses that
+voice, the phone downloads them from Hugging Face, and Halo does not change them:
+- Parakeet TDT-CTC 110M by NVIDIA (https://huggingface.co/nvidia/parakeet-tdt_ctc-110m),
+  CC BY 4.0, converted to 8-bit ONNX by the sherpa-onnx project
+- zipformer2-66m-streaming-he by Yakov Kolani, mirrored by ivrit.ai
+  (https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he), CC BY 4.0
+- Whisper tiny, Copyright (c) 2022 OpenAI, MIT License, converted to 8-bit ONNX by the
+  sherpa-onnx project
+- Silero VAD, Copyright (c) 2020-present Silero Team, MIT License
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

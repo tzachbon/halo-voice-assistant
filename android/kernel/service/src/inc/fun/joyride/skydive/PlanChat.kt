@@ -14,16 +14,16 @@ import javax.net.ssl.HttpsURLConnection
  */
 internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials, briefing: String, role: Role = Role.PHONE) :
     ServerChat("", "", role.model, briefing, role) {
-    override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+    override fun send(body: JSONObject, wanted: Call): JSONObject {
         val request = request(body, role).toString().toByteArray()
         return try { post(request, login(false), wanted) }
-        catch (e: Refused) { if (e.status == 401) post(request, login(true), wanted) else throw e }
+        catch (e: Refused) { if (e.status == 401 && wanted()) post(request, login(true), wanted) else throw e }
     }
 
-    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: Call): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL(ADDRESS).openConnection() as HttpsURLConnection
-        active = request
+        wanted.connection = request
         // A redirect could carry the sign-in and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000
@@ -45,7 +45,7 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
             request.errorStream?.use { it.readNBytes(LIMIT) }
             throw Refused(status)
         }
-        return request.inputStream.bufferedReader().use { answer(it.lineSequence()) }
+        return request.inputStream.bufferedReader().use { answer(it.lineSequence(), wanted::offer) }
     }
 
     companion object {
@@ -88,8 +88,8 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
                 .put("reasoning", JSONObject().put("effort", side.effort))
         }
 
-        /** The finished answer from a stream of events, in the chat completions format. */
-        fun answer(lines: Sequence<String>): JSONObject {
+        /** The finished answer from a stream of events, in the chat completions format. [first] gets the first action as soon as it is complete. */
+        fun answer(lines: Sequence<String>, first: (JSONObject) -> Unit = {}): JSONObject {
             val text = StringBuilder()
             val calls = JSONArray()
             var size = 0
@@ -107,8 +107,12 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
                         when (item.optString("type")) {
                             // Why it will not do something is an answer too.
                             "message" -> { if (text.isNotEmpty()) text.append("\n"); item.getJSONArray("content").objects().forEach { text.append(it.optString("text").ifEmpty { it.optString("refusal") }) } }
-                            "function_call" -> calls.put(JSONObject().put("id", item.getString("call_id")).put("type", "function")
-                                .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}"))))
+                            "function_call" -> {
+                                val call = JSONObject().put("id", item.getString("call_id")).put("type", "function")
+                                    .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}")))
+                                if (calls.length() == 0) first(call)
+                                calls.put(call)
+                            }
                         }
                     }
                     "response.completed" -> {

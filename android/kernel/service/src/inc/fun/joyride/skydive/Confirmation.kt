@@ -15,6 +15,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     var job: Job? = null
     /** Whether it is about something of Halo's own, such as a note or a workflow. */
     val own get() = names == null && !presses
+    /** False when the user agreed, and the phone then did not do it. */
+    var worked = true
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
     /** The last check before [act]. A yes that began before this question, or under another one, is none. */
     fun agreed(request: Request) = request.turn.answers(this) && agreed(request.said)
@@ -50,6 +52,9 @@ internal class Confirmation(private val now: () -> Long) {
     /** What the next thing the user says can answer. */
     val question get() = open?.takeIf { now() - since < ANSWER_MS }
     val waiting get() = question != null
+
+    /** Whether [speech] would be a yes to the open question. It stays open. */
+    fun agrees(speech: String) = waiting && open?.agreed(speech) == true
 
     /** The user said something, so this question is over either way. */
     fun take(): Question? = question.also { drop() }

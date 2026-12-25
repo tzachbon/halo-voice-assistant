@@ -18,7 +18,7 @@ internal enum class Lane {
  * What was true when the user began to speak: [round] grows with every stop, [question] was open, and [job] was running.
  * Words count only for what the user knew when they said them.
  */
-internal class Turn(val id: String, val round: Int, val locked: Boolean, val question: Any?, val job: Job?,
+internal class Turn(val id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
     /** The sentence that was still being sorted then. */
     private val before: Turn? = null,
     /** From here on, these words hold back no call and no text any more. Only the first time counts. */
@@ -27,6 +27,10 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     var handed = false
     /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
     var doubted = false
+    /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
+    var away = false
+    /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
+    var number = 0
     /** What Halo began to do for these words. */
     var became: Job? = null
 
@@ -35,6 +39,10 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
 
     /** Whether Halo was stopped since then. [now] is the round that counts now. Whatever is old does nothing. */
     fun old(now: Int) = round != now
+    /** The sentence that the user is already saying, when the words of this one come late. */
+    var after: Turn? = null
+    /** The user began to say this only after the stop that [now] comes from. */
+    fun goesOn(now: Int) { round = now }
 
     /** Whether these words can answer the question that is [open] now. A yes that began under one card can't answer the next one. */
     fun answers(open: Any?) = open != null && open === question
@@ -47,7 +55,10 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
 internal class Request(val turn: Turn, val lane: Lane?, val said: String, val moved: Boolean = false, val late: Boolean = false)
 
 /** What Halo does for a [request]. [words] is all that the user asked for, also when this only goes on with an earlier request. */
-internal class Job(val request: Request, val words: String = request.said)
+internal class Job(val request: Request, val words: String = request.said) {
+    /** Whether it has no phone screen to work with. A yes counts for the screen that was there then. */
+    var away = request.turn.away
+}
 
 /**
  * Keeps a sentence that the user finished before a yes from taking back what they agreed to after it. Sorting can take seconds, so its work
@@ -102,7 +113,11 @@ internal class Asking(private val now: () -> Long) {
         until = now() + Confirmation.ANSWER_MS + text.length * 100L
         at = talked
     }
+    /** The user answered it with a tap. */
+    fun over() { until = 0L }
     fun began() { talked++ }
+    /** How many sentences the user began. */
+    val count get() = talked
     /** With a voice that hears the user all the time, they can have begun before the question. Then their words are no answer to it. */
     private fun heard(live: Boolean) = !live || talked != at
     /** The user said something. */

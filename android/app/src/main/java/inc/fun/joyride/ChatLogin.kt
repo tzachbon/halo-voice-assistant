@@ -18,6 +18,8 @@ class ChatLogin(context: Context) {
         private val renewing = Any()
         // Never held during a request, so signing out does not wait.
         private val writing = Any()
+        // Goes up with every sign-out, so a sign-in that began before one can't undo it.
+        private var signOuts = 0
     }
 
     private val returnMessage = context.getString(R.string.return_to_finish)
@@ -30,6 +32,7 @@ class ChatLogin(context: Context) {
     val signedIn get() = store.contains("session")
 
     fun signOut() = synchronized(writing) {
+        signOuts++
         store.edit().clear().apply()
         vault.clear()
     }
@@ -43,6 +46,7 @@ class ChatLogin(context: Context) {
         openBrowser: suspend (Uri, cancel: () -> Unit) -> Boolean,
         awaitReturn: suspend () -> Unit
     ) {
+        val began = synchronized(writing) { signOuts }
         val state = random()
         val verifier = random()
         val challenge = encode(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
@@ -65,7 +69,7 @@ class ChatLogin(context: Context) {
         // Close the listener first and hold the one-time code only in memory.
         awaitReturn()
         exchange(mapOf("grant_type" to "authorization_code", "code" to code,
-            "redirect_uri" to callback, "code_verifier" to verifier))
+            "redirect_uri" to callback, "code_verifier" to verifier), began = began)
     }
 
     private suspend fun receiveCode(
@@ -140,7 +144,7 @@ class ChatLogin(context: Context) {
         }
     }
 
-    private fun exchange(fields: Map<String, String>, refreshing: ChatCredentials? = null, replacing: String? = null): ChatCredentials {
+    private fun exchange(fields: Map<String, String>, refreshing: ChatCredentials? = null, replacing: String? = null, began: Int? = null): ChatCredentials {
         val request = URL("$issuer/oauth/token").openConnection() as HttpsURLConnection
         try {
             request.instanceFollowRedirects = false
@@ -161,6 +165,7 @@ class ChatLogin(context: Context) {
                 .put("expires", System.currentTimeMillis() + result.optLong("expires_in", 3600) * 1000)
             synchronized(writing) {
                 // The user signed out or switched accounts meanwhile, and a late answer must not undo that.
+                if (began != null && began != signOuts) throw Denied()
                 if (replacing != null && store.getString("session", "") != replacing) throw ExchangeFailed(401)
                 check(store.edit().putString("session", vault.seal(auth.toString())).commit())
             }
