@@ -1409,6 +1409,24 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** Any of those noises could be a "no" that nobody reported yet, so after ten seconds the press is off. */
+    @Test fun liveNoiseAfterNoiseCancelsAPress() {
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        user("yes")
+        val end = SystemClock.uptimeMillis() + 20_000
+        while (Phrases.tooNoisy.english !in said && SystemClock.uptimeMillis() < end) {
+            driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { 1.0 }) }
+            SystemClock.sleep(800)
+        }
+        hears(Phrases.tooNoisy.english)
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** The same for the Send button of WhatsApp. A noise costs time and no second question. */
     @Test fun liveANoiseOnlyDelaysAWhatsappYes() {
         whatsapp("Dana Levi") { driver.runOnMainSync(::voice) }
