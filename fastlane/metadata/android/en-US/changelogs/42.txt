@@ -1,0 +1,1 @@
+- New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
