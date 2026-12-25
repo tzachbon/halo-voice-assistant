@@ -372,13 +372,16 @@ class SkydiveForeground : android.app.Service() {
         { line, told ->
             this.told = shown(line)
             // Then it doesn't run, so it is still to do.
-            if (line == Phrases.notAnnounced || line == Phrases.watchSilent) peer?.unheard()
+            if (line == Phrases.notAnnounced || line == Phrases.watchSilent || line == Phrases.tooNoisy) peer?.unheard()
             caption(shown(line))
             read(line, told = told)
         },
         { peer?.reading == true || speech?.speaking == true },
         Phrases.notAnnounced, unreported::left, unreported::lost,
-        { due, wanted, done -> wrist?.barrier?.pass(due, wanted, done) ?: done(true) })
+        { due, wanted, done -> wrist?.let { hearOut(it, due, wanted, done) } ?: done(true) })
+
+    /** Every last check with the [watch] goes through here. A voice that nobody can report in time ends it. */
+    private fun hearOut(watch: Wrist, due: Long, wanted: () -> Boolean, done: (Boolean) -> Unit) = watch.barrier.pass(due, { wanted() && !unreported.lost(due) }, done)
 
     /** Shows what Halo says, on the phone and on the watch. */
     private fun caption(text: String) {
@@ -699,9 +702,11 @@ class SkydiveForeground : android.app.Service() {
 
     /** Hears out the watch before a press that the user already agreed to, so a late "no" still counts. The look at the screen comes after this. */
     internal suspend fun hearOut(due: Long = SystemClock.uptimeMillis()) {
-        val watch = wrist ?: return
         if (agreed.isEmpty()) return
-        val ok = suspendCancellableCoroutine { done -> watch.barrier.pass(due, { active === this && done.isActive }) { if (done.isActive) done.resume(it) } }
+        // Also without a watch. Then Halo asks about that button again.
+        if (unreported.lost(due)) { agreed = ""; return }
+        val watch = wrist ?: return
+        val ok = suspendCancellableCoroutine { done -> hearOut(watch, due, { active === this && done.isActive }) { if (done.isActive) done.resume(it) } }
         // Then Halo asks about that button instead.
         if (!ok) agreed = ""
     }
@@ -917,13 +922,14 @@ class SkydiveForeground : android.app.Service() {
             if (due == 0L) due = SystemClock.uptimeMillis()
             if (active !== this@SkydiveForeground || agreeing !== question) return then(false)
             // The user can tap in the middle of a sentence, and the rest of it can be a no.
+            if (!talking && unreported.lost(due)) { agreeing = null; say(Phrases.tooNoisy); return then(false) }
             if (talking || unreported.left(due) > 0) { passed = -1; main.postDelayed({ wait(then) }, 100); return }
             // Then the words that are still on their way from the watch.
             val watch = wrist
             if (watch == null || passed == talked) return then(true)
             val heard = talked
-            watch.barrier.pass(due, { active === this@SkydiveForeground && agreeing === question }) { ok ->
-                if (ok) passed = heard else if (agreeing === question) {
+            hearOut(watch, due, { active === this@SkydiveForeground && agreeing === question }) { ok ->
+                if (ok) passed = heard else if (agreeing === question && !unreported.lost(due)) {
                     agreeing = null
                     question.late?.let { say(it) }
                 }
