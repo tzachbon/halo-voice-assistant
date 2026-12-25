@@ -18,7 +18,7 @@ swiftc -swift-version 5 -parse-as-library iOS/App/Halo/{OwnServer,HaloMemory}.sw
 { printf 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n'; sed -n '/^final class StayPut/,/^}$/p' iOS/App/Halo/ServerLink.swift; } > "$work/StayPut.swift"
 swiftc -swift-version 5 -parse-as-library "$work/StayPut.swift" Tests/Halo/Redirect.swift -o "$work/redirect"
 python3 -c '
-import http.server, sys
+import http.server, socketserver
 class Away(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(302 if self.path == "/start" else 200)
@@ -26,8 +26,9 @@ class Away(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
     def log_message(self, *_): pass
-server = http.server.HTTPServer(("127.0.0.1", 0), Away)
-print(server.server_port, flush=True)
+# HTTPServer looks up the name of this computer first, which can take half a minute.
+server = socketserver.TCPServer(("127.0.0.1", 0), Away)
+print(server.server_address[1], flush=True)
 server.serve_forever()' > "$work/port" &
 away=$!
 trap 'kill $away 2>/dev/null; rm -rf "$work"' EXIT
