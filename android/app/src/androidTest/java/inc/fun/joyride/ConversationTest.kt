@@ -283,6 +283,11 @@ class ConversationTest {
             say(words)
             waitFor("the request for a tap") { Phrases.needsTap.english in said || Phrases.needsTap.hebrew in said }
             assertNotNull(words, card())
+            // From here only a tap counts, also after a clear yes.
+            said.clear()
+            say("כן")
+            waitFor("another request for a tap") { Phrases.needsTap.english in said || Phrases.needsTap.hebrew in said }
+            assertNotNull(words, card())
             settled()
             assertTrue(words, acts.isEmpty())
             // The question is over, so this is a new request.
@@ -317,6 +322,17 @@ class ConversationTest {
             settled()
             assertEquals(listOf("Send"), pressed.toList())
         }
+    }
+    /** "No, thanks" can lose its "no". */
+    @Test fun ownAHebrewThanksCancelsTheText() {
+        textDana()
+        say("yes")
+        hears("Texting Dana Levi: I'm late")
+        next("done" to "{}")
+        say("תודה")
+        waitFor("the end of the text") { Phrases.cancelled.english in said || Phrases.cancelled.hebrew in said }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
     }
     /** "No, bye" can lose its "no". */
     @Test fun ownAHebrewGoodbyeCancelsTheText() {

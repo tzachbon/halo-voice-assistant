@@ -35,6 +35,11 @@ class PhoneVoiceTest {
             assertTrue(words, Consent.certain(words))
             assertTrue(words, Consent.agrees(words, false, listOf("Dana")))
         }
+        // "No, thanks" can lose its "no", and a text that was just announced would go out.
+        for (words in listOf("תודה", "תודה רבה")) {
+            assertTrue(words, Consent.lets(words, "", false))
+            assertFalse(words, Consent.certain(words))
+        }
         // These keep the card, so the user can tap it.
         assertTrue(Consent.unsure("כן, תשלחה"))
         assertFalse(Consent.unsure("כן"))

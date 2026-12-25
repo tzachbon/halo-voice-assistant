@@ -262,7 +262,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // The card stays, and from here only a tap counts.
             mark("not a clear yes")
             spoke = true
+            // The first time, that also says that Halo needs a tap.
+            val again = !owner.asking
             missed()
+            if (again) owner.remind()
             if (listens) ears.listen(language(), switching)
             return
         }
