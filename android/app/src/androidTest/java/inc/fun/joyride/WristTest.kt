@@ -133,6 +133,11 @@ class WristTest {
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) { acts.add("sms $number $text"); sent(true) }
     }
 
+    /** Only writes down what would open the clock app. */
+    private fun TestActions(context: Context) = QuickActions(object : android.content.ContextWrapper(context) {
+        override fun startActivity(intent: android.content.Intent) { acts.add("${intent.action}") }
+    })
+
     /** What someone says that asks for nothing. Everything else here is for the phone side. */
     private val chatter = setOf("great", "thanks")
     /** The sorter has no word for this one, so only its handover starts it. */
@@ -170,7 +175,7 @@ class WristTest {
         ServerSettings(context).run { save("https://example.invalid/v1", "test", null); enabled = true }
         Look(context).voice = Provider.CHATGPT
         Memory(context).run { name = "Zelda"; remember("allergic to walnuts") }
-        Outside.now = Outside(plan = { _, briefing, role -> fake(briefing, role) }, chat = { _, _, _, briefing, role -> fake(briefing, role) }, phone = { TestPhone(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
+        Outside.now = Outside(plan = { _, briefing, role -> fake(briefing, role) }, chat = { _, _, _, briefing, role -> fake(briefing, role) }, phone = { TestPhone(it) }, quick = { TestActions(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         // The page of these tests plays a messaging app.
         Look(context).sendApps = setOf(context.packageName)
@@ -395,6 +400,90 @@ class WristTest {
         }
         assertTrue("$acts", acts.isEmpty())
         assertNull(watch.card)
+    }
+
+    /** None of these needs the screen. The model learns what Android did, also when that phone has no flashlight. */
+    @Test fun aLockedPhoneControlsSoundAndLight() {
+        open()
+        val sound = context.getSystemService(AudioManager::class.java)!!
+        val before = sound.getStreamVolume(AudioManager.STREAM_MUSIC)
+        fun ask(i: Int, tool: Pair<String, String>, outcome: String) {
+            next(tool)
+            next("reply" to """{"text":"Did $i."}""")
+            watch.user("do it")
+            watch.hands("d$i", "Do it")
+            says("Did $i.")
+            assertTrue(asked.last(), outcome in asked.last())
+        }
+        try {
+            assertTrue(shut)
+            ask(1, "media" to """{"action":"pause"}""", "done, Halo sent pause")
+            ask(2, "volume" to """{"action":"set","percent":100}""", "the media volume is 100 percent now")
+            assertEquals(sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC), sound.getStreamVolume(AudioManager.STREAM_MUSIC))
+            val cameras = context.getSystemService(android.hardware.camera2.CameraManager::class.java)!!
+            val light = cameras.cameraIdList.any { cameras.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            ask(3, "flashlight" to """{"on":true}""", if (light) Phrases.flashlight(true).english else Phrases.noFlashlight.english)
+            if (light) ask(4, "flashlight" to """{"on":false}""", Phrases.flashlight(false).english)
+            assertTrue("The phone was unlocked", shut)
+        } finally { sound.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0) }
+        assertFalse(pictures.any { it })
+    }
+
+    /** The clock app would open behind the lock, where nobody sees whether it took the alarm. */
+    @Test fun aLockedPhoneSetsNoAlarmAndNoTimer() {
+        open()
+        for ((i, tool) in listOf("set_alarm" to """{"hour":7,"minute":0}""", "set_timer" to """{"seconds":60}""").withIndex()) {
+            val before = watch.lines.count { it == Phrases.unlockFirst.english }
+            next(tool)
+            watch.user("wake me")
+            watch.hands("d$i", "Wake me")
+            waitFor("${tool.first} to be refused") { watch.lines.count { it == Phrases.unlockFirst.english } > before }
+        }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun aLockedPhoneReadsTheCalendarAndAddsAfterAYesOnTheWatch() {
+        assumeTrue(TestCalendar.none(context))
+        TestCalendar(context).use { calendar ->
+            val at = java.time.LocalDateTime.parse("2027-03-14T09:00")
+            CalendarActions(context).run { assertTrue(add(CalendarEvent("Dentist", at, at.plusHours(1), false), place()!!)) }
+            open()
+            next("calendar_read" to """{"from":"2027-03-14","to":"2027-03-14"}""")
+            next("reply" to """{"text":"The dentist at nine."}""")
+            watch.user("what do I have on 14 March")
+            watch.hands("d1", "What is in the calendar on 14 March")
+            says("The dentist at nine.")
+            assertTrue(asked.last(), "09:00 to 10:00: Dentist" in asked.last())
+            next("calendar_add" to """{"title":"Lunch with Dana","start":"2027-03-14T13:00"}""")
+            next("done" to "{}")
+            watch.user("add lunch with Dana that day at one")
+            watch.hands("d2", "Add lunch with Dana on 14 March at 13:00")
+            waitFor("the question on the watch") { watch.card != null }
+            assertTrue("${watch.card}", "Lunch with Dana" in watch.card.toString() && "Calendar: Halo test" in watch.card.toString())
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            assertEquals(listOf("Dentist"), calendar.titles())
+            watch.user("yes, add it")
+            says(Phrases.eventAdded.english)
+            assertEquals(listOf("Dentist", "Lunch with Dana"), calendar.titles().sorted())
+            assertTrue("The phone was unlocked", shut)
+        }
+    }
+
+    /** Someone logs out on the phone, and Halo clears it. The watch has to hear why, and Android must not end the app. */
+    @Test fun noSessionStartsWhileThePhoneIsCleared() {
+        val cleared = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val over = CountDownLatch(1)
+        driver.runOnMainSync { HaloUser.hold({ cleared.await() }) { over.countDown() } }
+        try {
+            watch.start()
+            waitFor("a refusal") { watch.ended?.getString("reason") == "Open Halo on your phone first." }
+            SystemClock.sleep(1_000)
+            assertNull(SkydiveForeground.active)
+        } finally {
+            cleared.complete(Unit)
+            assertTrue(over.await(10, TimeUnit.SECONDS))
+        }
     }
 
     /** The user unlocks the phone while the model still thinks. They did not ask for anything on it. */
