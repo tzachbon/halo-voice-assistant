@@ -108,6 +108,8 @@ struct GlideError: Error { let message: String }
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
+        // An earlier test with a paired iPhone has been past the first pages. A new user hasn't.
+        if !args.contains("--test-paired") { UserDefaults.standard.removeObject(forKey: "halo.welcomed") }
         // Setup left unfinished by an earlier test starts a check by itself.
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
