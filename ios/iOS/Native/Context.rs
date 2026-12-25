@@ -76,7 +76,7 @@ async fn elements(state:&mut State,budget:Duration)->Status<String> {
             Ok(screen)=>{if !ax.is_closed() {state.ax=Some(ax);}break screen}
             Err(why) if reused && guard::lost(&why)=>{}
             // SpringBoard may have restarted. Its process is looked up again next time.
-            Err(_)=>{state.board=0;return Err("elements")}
+            Err(why)=>{state.board=0;return Err(guard::reason(&why))}
         }
     };
     if state.way.as_ref().is_some_and(|way|way.stop.raised()) {return Err("stopped")}

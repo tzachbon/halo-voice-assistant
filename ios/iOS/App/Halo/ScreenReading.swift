@@ -74,11 +74,11 @@ struct ScreenReading: Decodable, Sendable {
     func reachable(at p: CGPoint, screen: CGSize) -> [Int] {
         let over = elements.indices.filter { elements[$0].over }
         func full(_ i: Int) -> Bool { elements[i].frame.map { $0.width * $0.height > screen.width * screen.height * 0.9 } ?? false }
-        // A window without a name that fills the screen is only what a banner stands in. With a button further down it is a panel.
-        let panel = over.contains { i in elements[i].pressable && (elements[i].frame.map { $0.maxY > screen.height * 0.3 } ?? false) }
-        let real = panel ? over : over.filter { elements[$0].named || elements[$0].pressable || !full($0) }
+        // A window without a name that fills the screen is only what a banner or a small floating window stands in.
+        let real = over.filter { elements[$0].named || elements[$0].pressable || !full($0) }
         if real.contains(where: { elements[$0].alert || full($0) || elements[$0].frame?.contains(p) ?? false }) { return over }
-        return elements.indices.filter { !elements[$0].over }
+        // Nobody knows for sure what such a window lets through, so both count.
+        return Array(elements.indices)
     }
     func parents(of i: Int) -> Set<Int> {
         var all = Set<Int>(), next = elements[i].parent

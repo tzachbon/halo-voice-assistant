@@ -6,68 +6,84 @@ struct ScreenText: Sendable { let places: [(frame: CGRect, words: String?)] }
 /// Whether a picture and a reading show the same screen. iOS sometimes keeps naming the app that was there before, and then only the picture knows.
 enum ScreenMatch {
     enum Result: Equatable { case fits, other, unknown(String) }
-    /// How much of the text that iOS names has to be in the picture. T1a sets these on the phone.
-    static let share = 0.6, few = 4
-    private static func latin(_ text: String) -> Bool { text.unicodeScalars.contains { $0.properties.isAlphabetic && $0.value < 0x250 } }
+    /// How many texts have to say what iOS names there, and which part of all that can be compared. T1a checks these on the phone.
+    static let few = 4, share = 0.6
+    private static func letters(_ words: [String]) -> [String] { words.filter { $0.contains(where: \.isLetter) } }
+    /// Whether Apple can read all of it
+    private static func latin(_ text: String) -> Bool { text.unicodeScalars.allSatisfy { !$0.properties.isAlphabetic || $0.value < 0x250 } }
+    /// Whether what was read is part of a name. Short words such as "you" are in every app, so they only count when there is nothing else.
+    static func agrees(_ read: String, _ name: String) -> Bool {
+        let all = letters(ButtonWords.words(read)), long = all.filter { $0.count > 3 }, words = long.isEmpty ? all : long, names = ButtonWords.words(name)
+        let same = words.filter { w in names.contains { $0 == w || min($0.count, w.count) > 3 && ($0.hasPrefix(w) || w.hasPrefix($0)) } }
+        return !same.isEmpty && same.count * 2 >= words.count
+    }
 
-    /// `touch` is empty for typing, and for a picture that only goes to the model. `drag`: the points are where a finger moves, and presses nothing.
+    /// `touch` is empty for a picture that only goes to the model. For typing it is the middle of the field. `drag`: the points are where a finger moves, and presses nothing.
     static func check(_ text: ScreenText, _ reading: ScreenReading, touch: [CGPoint], drag: Bool = false, screen: CGSize) -> Result {
-        let whole = CGRect(origin: .zero, size: screen), room = screen.width * screen.height
-        let named = reading.elements.filter { e in
-            guard e.placed, let f = e.frame, e.named || !(e.value ?? "").isEmpty else { return false }
-            return f.width * f.height < room * 0.6
-        }
+        let room = screen.width * screen.height, whole = CGRect(origin: .zero, size: screen)
+        let named = reading.elements.filter { e in e.placed && !e.key && (e.named || e.field) && e.frame!.width * e.frame!.height < room * 0.6 && whole.intersects(e.frame!) }
+        func name(_ e: ScreenElement) -> String { e.label + " " + (e.value ?? "") }
         func holds(_ frame: CGRect, _ place: CGRect) -> Bool { frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: place.midX, y: place.midY)) || place.contains(CGPoint(x: frame.midX, y: frame.midY)) }
-        // A button can have a name and show only a picture, so plain texts are what has to be there.
-        let plain = named.filter { e in e.type == 48 && !e.key && e.frame!.width >= 8 && e.frame!.height >= 8 && whole.insetBy(dx: 0, dy: 60).contains(e.frame!) }
-        let found = plain.filter { e in text.places.contains { holds(e.frame!, $0.frame) } }.count
-        // Many apps name whole rows and have few plain texts. Then the place itself has to show what iOS names there.
-        let sparse = plain.count < few
-        if !sparse, Double(found) < Double(plain.count) * share { return .other }
+        func around(_ place: CGRect) -> [ScreenElement] { named.filter { holds($0.frame!, place) } }
+
+        // 1. Is this the screen that iOS names? The words all over it say so.
+        var compared = 0, agreed = 0
+        for place in text.places {
+            guard let words = place.words, !letters(ButtonWords.words(words)).isEmpty else { continue }
+            // An empty field shows a hint that has no name.
+            let there = around(place.frame).filter { $0.named || !($0.value ?? "").isEmpty }
+            if there.isEmpty { continue }
+            let same = there.contains { agrees(words, name($0)) }
+            // Apple makes up Latin words from Hebrew ones, so there a difference says nothing.
+            if !same, there.contains(where: { !latin(name($0)) }) { continue }
+            compared += 1
+            if same { agreed += 1 }
+        }
+        if compared >= few, Double(agreed) < Double(compared) * share { return .other }
+        var sure = agreed >= few
+        if !sure {
+            // ponytail: Apple reads no Hebrew, so there only the places count. Another Hebrew list behind a stale name looks the same.
+            // To be settled in T4 with what T1a measures.
+            let foreign = named.filter { $0.named && !latin($0.label) && ($0.pressable || $0.type == 48) }
+            let backed = foreign.filter { e in text.places.contains { holds(e.frame!, $0.frame) } }.count
+            sure = backed >= few && Double(backed) >= Double(foreign.count) * share && agreed * 2 >= compared
+        }
+        if touch.isEmpty { return sure ? .fits : .unknown(unconfirmed) }
+
+        // 2. Is the thing at the point the one that iOS names?
         for p in touch {
             let at = text.places.first { $0.frame.insetBy(dx: -4, dy: -4).contains(p) }
             if drag {
                 if let words = at?.words, ButtonWords.slides(words) { return .unknown("this slide is the user's") }
                 continue
             }
-            // What Apple reads there says the most, whatever iOS names.
-            if let words = at?.words, ButtonWords.of(words) || ButtonWords.grants(words) {
-                let read = ButtonWords.words(words)
-                guard named.contains(where: { e in
-                    e.frame!.insetBy(dx: -4, dy: -4).contains(p) && (ButtonWords.words(e.label) == read || e.cell && TapGuard.pieces(e.label).contains { ButtonWords.words($0) == read })
-                }) else { return .unknown("iOS names something else there") }
+            if let at {
+                let there = around(at.frame)
+                if there.isEmpty { return .unknown("iOS doesn't name what is written there") }
+                if let words = at.words {
+                    if ButtonWords.of(words) || ButtonWords.grants(words) {
+                        let read = ButtonWords.words(words)
+                        guard there.contains(where: { e in ButtonWords.words(e.label) == read || e.cell && TapGuard.pieces(e.label).contains { ButtonWords.words($0) == read } }) else { return .unknown("iOS names something else there") }
+                    } else if !letters(ButtonWords.words(words)).isEmpty {
+                        let hint = sure && there.contains { $0.field && $0.frame!.contains(p) }
+                        guard hint || there.contains(where: { agrees(words, name($0)) }) else { return .unknown("iOS names something else there") }
+                        continue
+                    }
+                } else if !there.contains(where: { !latin(name($0)) || $0.field && sure }) {
+                    // Apple can read what iOS names, and did not find it there.
+                    return .unknown("iOS names something else there")
+                }
             }
-            guard sparse else {
-                // A card with one name for all of it doesn't say what each text on it does. A row of a list does.
-                if let at, !named.contains(where: { e in holds(e.frame!, at.frame) && (e.type == 48 || e.frame!.height <= max(at.frame.height * 4, e.cell ? 160 : 70)) }) { return .unknown("iOS doesn't name what is written there") }
-                continue
-            }
-            let targets = named.filter { ($0.pressable || $0.field) && !$0.key && $0.frame!.contains(p) }
-            guard let target = targets.min(by: { $0.frame!.width * $0.frame!.height < $1.frame!.width * $1.frame!.height }) else {
-                // Nothing is named there. Ordinary words are enough, as in a game.
-                if at?.words == nil { return .unknown("nothing on this screen confirms what iOS names") }
-                continue
-            }
-            let inside = text.places.filter { target.frame!.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-            // ponytail: a button that shows only a picture, as in a camera, is the user's here. T1a counts what that costs.
-            guard !inside.isEmpty else { return .unknown("nothing on this screen confirms what iOS names") }
-            let name = target.label + " " + (target.value ?? ""), wanted = ButtonWords.words(name)
-            let read = inside.compactMap(\.words).flatMap(ButtonWords.words).filter { $0.contains(where: \.isLetter) }
-            if !read.isEmpty {
-                guard read.contains(where: { word in wanted.contains { $0 == word || word.count > 3 && ($0.hasPrefix(word) || word.hasPrefix($0) && $0.count > 3) } }) else { return .unknown("iOS names something else there") }
-            } else if latin(name) {
-                // Apple can read this script, and did not find it.
-                return .unknown("nothing on this screen confirms what iOS names")
-            } else {
-                // ponytail: nobody can read Hebrew here, so only the places count. Another Hebrew list behind a stale name looks the same.
-                // To be settled in T4 with what T1a measures.
-                let things = named.filter { ($0.pressable || $0.type == 48) && !$0.key && whole.contains($0.frame!) }
-                let backed = things.filter { e in text.places.contains { holds(e.frame!, $0.frame) } }.count
-                guard backed >= few, Double(backed) >= Double(things.count) * share else { return .unknown("nothing on this screen confirms what iOS names") }
-            }
+            if sure { continue }
+            // Nothing else confirms the reading, as in a camera or a game. Then the button has to show its own name.
+            // ponytail: one that shows only a picture is the user's here. T1a counts what that costs.
+            let targets = named.filter { ($0.pressable || $0.field) && $0.frame!.contains(p) }
+            guard let target = targets.min(by: { $0.frame!.width * $0.frame!.height < $1.frame!.width * $1.frame!.height }),
+                  text.places.contains(where: { t in t.words.map { agrees($0, name(target)) } ?? false && target.frame!.contains(CGPoint(x: t.frame.midX, y: t.frame.midY)) }) else { return .unknown(unconfirmed) }
         }
         return .fits
     }
+    private static let unconfirmed = "nothing on this screen confirms what iOS names"
 }
 
 /// Whether the screen is still the one in the model's picture. Needs nothing from iOS, so it also notices another app behind a stale name.

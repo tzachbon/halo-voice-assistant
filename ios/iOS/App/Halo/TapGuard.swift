@@ -49,7 +49,9 @@ enum TapGuard {
         (reading?.elements ?? []).filter { $0.focused && $0.field }.map { "\($0.type) \($0.id) \($0.label)" }
     }
     private static func typing(_ step: TouchRequest, _ now: ScreenReading) -> Outcome? {
-        step.seen != nil && focus(step.seen) == focus(now) ? nil : .failed(changed)
+        let field = focus(now)
+        if field.isEmpty { return .failed("no field is ready to type in") }
+        return focus(step.seen) == field ? nil : .failed(changed)
     }
     /// Return sends in a chat, and only starts a search or a new line elsewhere.
     private static func enter(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, named: String?) -> Outcome? {
@@ -82,12 +84,14 @@ enum TapGuard {
            let lost = now.elements.first(where: { $0.pressable && $0.frame == nil && (users([$0.label], front.app) || ButtonWords.writes($0.label)) }) {
             return .left("“\(lost.label)” is on this page, and iOS doesn't say where")
         }
-        if let keys = keyboard(now), keys.contains(p), !reach.contains(where: { now.elements[$0].pressable && !now.elements[$0].key && now.elements[$0].frame?.contains(p) ?? false }) {
+        let corner = corner(now)?.contains(p) ?? false
+        let other = reach.filter { now.elements[$0].pressable && !now.elements[$0].key && now.elements[$0].frame?.contains(p) ?? false }
+        // Return is a key in some keyboards and a plain button in others.
+        if let keys = keyboard(now), keys.contains(p), other.isEmpty || corner && !other.contains(where: { users(names($0, now), front.app) }) {
             // Between two keys the finger can mean either of them.
             let near = reach.filter { now.elements[$0].key && now.elements[$0].frame?.insetBy(dx: -6, dy: -6).contains(p) ?? false }.map { now.elements[$0].label }.filter { !erasing.contains($0.lowercased()) }
             let named = near.first(where: ButtonWords.of)
             if let named, !ButtonWords.writes(named) { return .left("“\(named)” is the user's to press") }
-            let corner = p.x > keys.minX + keys.width * 0.72 && p.y > keys.minY + keys.height * 0.74
             if corner || named != nil {
                 if let stop = secret(now) { return stop }
                 if let stop = enter(step, now, front, screen, named: named) { return stop }
@@ -133,7 +137,7 @@ enum TapGuard {
         let all = hit.filter { !around.contains($0) }.map { Button(texts: called($0, now, reach), index: $0) }
         if let critical = all.first(where: { users($0.texts, app) }) { return critical }
         // "Pay now" right under the finger counts, whatever the button around it is called. In a row of a list it is what someone wrote.
-        if !now.elements[first].cell, let text = there.first(where: { !now.elements[$0].pressable && now.elements[$0].type == 48 }), users([now.elements[text].label], app) {
+        if !now.elements[first].cell, let text = there.first(where: { !now.elements[$0].pressable && area($0) <= area(first) }), users([now.elements[text].label], app) {
             return Button(texts: [now.elements[text].label], index: text)
         }
         return all.first { $0.index == first }
@@ -141,7 +145,7 @@ enum TapGuard {
     /// The names of a button. When it has none of its own, the texts that lie on it count too.
     private static func called(_ i: Int, _ now: ScreenReading, _ reach: [Int]) -> [String] {
         let e = now.elements[i], own = names(i, now)
-        guard !e.named, !e.cell, now.texts(in: i).isEmpty, let f = e.frame else { return own }
+        guard !e.named, now.texts(in: i).isEmpty, let f = e.frame else { return own }
         let on = reach.filter { j in
             let t = now.elements[j]
             return t.named && !t.pressable && !t.field && t.frame.map { f.contains(CGPoint(x: $0.midX, y: $0.midY)) && $0.width * $0.height <= f.width * f.height } ?? false
@@ -177,6 +181,13 @@ enum TapGuard {
             last = c
         }
         return out.split(separator: " ").filter { !["btn", "button", "icon", "image", "img", "ic"].contains($0.lowercased()) }.joined(separator: " ")
+    }
+    /// Where Return is: on the right, below the key that deletes. Keyboards differ in height, so a share of it would miss.
+    static func corner(_ now: ScreenReading) -> CGRect? {
+        guard let keys = keyboard(now) else { return nil }
+        let top = now.elements.first { $0.key && erasing.contains($0.label.lowercased()) && $0.placed }?.frame?.maxY ?? keys.minY + keys.height * 0.7
+        // On a keypad for numbers, the key that deletes is the last one.
+        return top > keys.maxY - 20 ? nil : CGRect(x: keys.minX + keys.width * 0.72, y: top, width: keys.width * 0.28, height: keys.maxY - top)
     }
     static func keyboard(_ now: ScreenReading) -> CGRect? {
         let keys = now.elements.filter(\.key).compactMap(\.frame).filter { $0.width > 0 && $0.height > 0 }

@@ -4,15 +4,23 @@ import Foundation
 import Vision
 
 extension ScreenText {
-    enum Words { case none, near(CGPoint), all }
-    /// Finds text in a picture. The places need no language, so they include Hebrew. Words are only read where `words` says, because that is slow.
+    /// `near`: quickly on the whole screen, and carefully around the point, as before a touch. `all`: carefully everywhere, which is slow.
+    enum Words { case near(CGPoint), all }
+    /// Finds text in a picture. The places need no language, so they include Hebrew.
     /// Runs on the processor, because iOS takes the graphics chip away from an app that isn't in front.
     static func read(_ image: CGImage, screen: CGSize, words: Words) async -> ScreenText? {
         await Task.detached(priority: .userInitiated) {
             let find = VNDetectTextRectanglesRequest(), say = VNRecognizeTextRequest()
             say.recognitionLevel = .accurate
             say.usesLanguageCorrection = false
-            for request in [find, say] as [VNRequest] { onProcessor(request) }
+            // Apple's default leaves out text that is smaller than 1/32 of the picture, and most text on a phone is.
+            if case .near = words { say.minimumTextHeight = 0.05 } else { say.minimumTextHeight = 0.008 }
+            // All words on the screen, quickly. They tell whether iOS names the right app.
+            let skim = VNRecognizeTextRequest()
+            skim.recognitionLevel = .fast
+            skim.usesLanguageCorrection = false
+            skim.minimumTextHeight = 0.008
+            for request in [find, say, skim] as [VNRequest] { onProcessor(request) }
             guard (try? VNImageRequestHandler(cgImage: image).perform([find])) != nil else { return nil }
             let whole = CGRect(origin: .zero, size: screen)
             var part = whole
@@ -22,16 +30,20 @@ extension ScreenText {
                 CGRect(x: part.minX + box.minX * part.width, y: part.minY + (1 - box.maxY) * part.height, width: box.width * part.width, height: box.height * part.height)
             }
             var places = (find.results ?? []).map { (frame: place($0.boundingBox, in: whole), words: String?.none) }
-            if case .none = words { return ScreenText(places: places) }
+            func add(_ request: VNRecognizeTextRequest, in part: CGRect, sure: Float) {
+                for found in request.results ?? [] {
+                    guard let best = found.topCandidates(1).first else { continue }
+                    let frame = place(found.boundingBox, in: part)
+                    places.removeAll { frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+                    places.append((frame, best.confidence >= sure ? best.string : nil))
+                }
+            }
+            if case .near = words, (try? VNImageRequestHandler(cgImage: image).perform([skim])) != nil { add(skim, in: whole, sure: 0.5) }
+            // Around the point only the careful look counts.
+            for i in places.indices where part.contains(CGPoint(x: places[i].frame.midX, y: places[i].frame.midY)) { places[i].words = nil }
             let scale = CGFloat(image.width) / screen.width, down = CGFloat(image.height) / screen.height
             let cut = CGRect(x: part.minX * scale, y: part.minY * down, width: part.width * scale, height: part.height * down)
-            guard let piece = image.cropping(to: cut), (try? VNImageRequestHandler(cgImage: piece).perform([say])) != nil else { return ScreenText(places: places) }
-            for found in say.results ?? [] {
-                guard let best = found.topCandidates(1).first else { continue }
-                let frame = place(found.boundingBox, in: part)
-                places.removeAll { frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-                places.append((frame, best.confidence >= 0.9 ? best.string : nil))
-            }
+            if let piece = image.cropping(to: cut), (try? VNImageRequestHandler(cgImage: piece).perform([say])) != nil { add(say, in: part, sure: 0.9) }
             return ScreenText(places: places)
         }.value
     }

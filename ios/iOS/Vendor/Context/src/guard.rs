@@ -139,7 +139,7 @@ impl Screen {
         let mut spots = Vec::with_capacity(self.app.len() + self.over.len());
         for (e, frame) in self.app.iter().zip(places) {
             if frame.is_none() && matters(e) && !(home && e.pid() != self.pid) {
-                gaps.push("unplaced");
+                gaps.push("unplaced-app");
             }
             spots.push(spot(e, frame, e.parent, false));
         }
@@ -153,7 +153,7 @@ impl Screen {
             // What another process draws in an alert or banner has a host too, and there Halo doesn't guess.
             let frame = solid(e.frame).filter(|_| e.pid() == self.over[0].pid());
             if frame.is_none() && matters(e) {
-                gaps.push("unplaced");
+                gaps.push("unplaced-over");
             }
             at[i] = Some(spots.len());
             let parent = e.parent.and_then(|p| at[p]);
@@ -228,6 +228,16 @@ fn spot(e: &Element, frame: Option<Frame>, parent: Option<usize>, over: bool) ->
         secure,
         value,
         over,
+    }
+}
+
+/// Why there was no reading, in a fixed word
+pub fn reason(e: &AxError) -> &'static str {
+    match e {
+        AxError::Timeout(_) => "timeout",
+        AxError::Closed | AxError::Io(_) => "closed",
+        AxError::Archive(_) => "archive",
+        AxError::Protocol(_) => "refused",
     }
 }
 
@@ -473,13 +483,13 @@ mod tests {
         let big = Thing { frame: Some((0.0, 0.0, 900.0, 40.0)), ..key(50) };
         for things in [vec![app(), key(1)], vec![app(), host(50, 1), big]] {
             let (spots, gaps) = look(things).await.spots(&HashSet::new(), false);
-            assert_eq!((found(&spots, "return").frame, gaps), (None, vec!["unplaced"]));
+            assert_eq!((found(&spots, "return").frame, gaps), (None, vec!["unplaced-app"]));
         }
         // One process in two views: the second element could be in either.
         let two = vec![app(), host(50, 1), key(1), Thing { frame: Some((0.0, 100.0, 400.0, 300.0)), ..host(51, 1) },
             Thing { id: 61, label: "Pay", ..key(1) }];
         let (spots, gaps) = look(two).await.spots(&HashSet::new(), false);
-        assert_eq!((found(&spots, "Pay").frame, gaps), (None, vec!["unplaced"]));
+        assert_eq!((found(&spots, "Pay").frame, gaps), (None, vec!["unplaced-app"]));
     }
 
     #[tokio::test]
@@ -489,7 +499,7 @@ mod tests {
         assert_eq!(screen.strangers(), HashSet::from([WEB]));
         let (spots, gaps) = screen.spots(&HashSet::from([WEB]), false);
         assert_eq!((found(&spots, "Buy now").frame, gaps.len()), (Some((20.0, 300.0, 100.0, 30.0)), 0));
-        assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced"]);
+        assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced-app"]);
     }
 
     #[tokio::test]
@@ -501,7 +511,7 @@ mod tests {
         assert!(screen.over.is_empty() && screen.home(BOARD) && !screen.home(APP));
         let (spots, gaps) = screen.spots(&HashSet::new(), true);
         assert_eq!((found(&spots, "Play").frame, found(&spots, "Clock").frame.is_some(), gaps.len()), (None, true, 0));
-        assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced"]);
+        assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced-app"]);
     }
 
     #[tokio::test]
@@ -517,7 +527,7 @@ mod tests {
         for (kind, traits) in [(50, 0), (49, 0), (1, trait_bit::SECURE)] {
             let lost = Thing { frame: None, traits, ..thing(3, 1, "", kind, (0.0, 0.0, 0.0, 0.0)) };
             let screen = look(vec![app(), thing(2, 1, "Milk", 48, (0.0, 0.0, 10.0, 10.0)), lost]).await;
-            assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced"], "{kind}");
+            assert_eq!(screen.spots(&HashSet::new(), false).1, ["unplaced-app"], "{kind}");
         }
     }
 
@@ -543,7 +553,7 @@ mod tests {
         let allow = found(&spots, "Allow Paste");
         assert!(allow.over && gaps.is_empty() && !found(&spots, "Milk").over, "{gaps:?}");
         assert_eq!(spots[allow.parent.unwrap()].kind, 7);
-        assert_eq!(look(alert(None)).await.spots(&HashSet::new(), false).1, ["unplaced"]);
+        assert_eq!(look(alert(None)).await.spots(&HashSet::new(), false).1, ["unplaced-over"]);
     }
 
     #[tokio::test]

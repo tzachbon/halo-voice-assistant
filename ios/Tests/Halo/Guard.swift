@@ -157,7 +157,20 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("an arrow with the id button", judge(at(360, 520), page([el("", 9, 340, 500, 50, 44) { $0.id = "button" }, arrow.elements[2]]), flagged: true), asked)
         check("the delete key", judge(at(350, 700), chat(more: keys() + [el("delete", 20, 330, 680, 60, 44)])), pressed)
         let panel = page([el("Open", 9, 20, 700, 360, 50), el("", 4, 0, 0, 400, 800, parent: nil) { $0.over = true }, el("Join", 9, 60, 400, 280, 50, parent: 2) { $0.over = true }])
-        check("behind a panel of the system", judge(at(200, 720), panel), { _ in !panel.reachable(at: CGPoint(x: 200, y: 720), screen: screen).contains(1) })
+        check("the panel itself", judge(at(200, 420), panel), pressed)
+
+        // Found by the third review
+        for name in ["Pay now", "Delete account"] {
+            let floating = page([el(name, 9, 20, 700, 360, 50), el("", 4, 0, 0, 400, 800, parent: nil) { $0.over = true }, el("Pause", 9, 250, 400, 120, 80, parent: 2) { $0.over = true }])
+            check("\(name) beside a floating window", judge(at(200, 720), floating), left)
+        }
+        let tall = "qwertyuiop".enumerated().map { el(String($0.element), 20, Double($0.offset) * 40, 480, 38, 44) } + [el("delete", 20, 340, 590, 58, 44), el("space", 20, 100, 650, 180, 44), el("globe", 20, 10, 750, 50, 44), el("dictate", 20, 340, 750, 50, 44)]
+        check("return with a row of keys below it", judge(at(350, 672), chat(more: tall + [el("return", 20, 300, 650, 95, 44)])), asked)
+        check("return as a plain button", judge(at(350, 672), chat(more: tall + [el("return", 9, 300, 650, 95, 44)])), asked)
+        check("a letter on that keyboard", judge(at(20, 500), chat(more: tall + [el("return", 9, 300, 650, 95, 44)])), pressed)
+        check("typing without a field", judge(.text("hi"), page([el("Wi-Fi", 9, 0, 80, 400, 60)])), failed)
+        check("pay now on a nameless row", judge(at(300, 330), page([row, el("Pay now", 48, 20, 315, 200, 20)])), left)
+        check("pay now that is no text, in another button", judge(at(200, 725), page([el("Summer shoes", 9, 20, 500, 360, 250), el("Pay now", 1, 150, 712, 100, 26, parent: 1)])), left)
 
         try pictures()
         // As the phone sends it
@@ -206,14 +219,14 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
             if case .unknown = ScreenMatch.check(texts(page([el(name, 48, 180, 700, 40, 40)])), camera, touch: [CGPoint(x: 185, y: 705)], screen: screen) {}
             else if ScreenMatch.check(texts(page([el(name, 48, 20, 300, 40, 40)])), camera, touch: [CGPoint(x: 30, y: 310)], screen: screen) == .fits { expect("\(name) without a name", true, false) }
         }
-        expect("ordinary words", ScreenMatch.check(ScreenText(places: [(CGRect(x: 20, y: 300, width: 80, height: 30), "Level 4")]), camera, touch: [CGPoint(x: 30, y: 310)], screen: screen) == .fits, true)
+        expect("ordinary words that iOS doesn't name", ScreenMatch.check(ScreenText(places: [(CGRect(x: 20, y: 300, width: 80, height: 30), "Level 4")]), camera, touch: [CGPoint(x: 30, y: 310)], screen: screen) == .fits, false)
         expect("unnamed words in an app that iOS names well", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 250, y: 300, width: 80, height: 30), "Level 4")]), list, touch: [CGPoint(x: 280, y: 310)], screen: screen) == .fits, false)
         for name in ["Pay", "שלם"] {
             let card = page((0..<6).map { el("Row \($0)", 48, 20, 100 + Double($0) * 40, 200, 20) } + [el("Your order", 9, 10, 400, 380, 350)])
             let there = ScreenText(places: texts(page(Array(card.elements[1...6]))).places + [(CGRect(x: 170, y: 690, width: 60, height: 22), name == "Pay" ? name : nil)])
             expect("\(name) in a card that is named as a whole", ScreenMatch.check(there, card, touch: [CGPoint(x: 200, y: 700)], screen: screen) == .fits, false)
         }
-        expect("a long text of many lines", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 20, y: 640, width: 300, height: 18), nil)]), page(Array(list.elements.dropFirst()) + [el("A long story", 48, 10, 630, 380, 60)]), touch: [CGPoint(x: 100, y: 648)], screen: screen) == .fits, true)
+        expect("a long text of many lines", ScreenMatch.check(ScreenText(places: texts(list).places + [(CGRect(x: 20, y: 640, width: 300, height: 18), "long story about")]), page(Array(list.elements.dropFirst()) + [el("A long story", 48, 10, 630, 380, 60)]), touch: [CGPoint(x: 100, y: 648)], screen: screen) == .fits, true)
         // Screens that iOS describes without plain texts. The reading is right, so their buttons are Halo's.
         func seen(_ r: ScreenReading, _ labels: [(String, CGRect)], readable: Bool) -> ScreenText { ScreenText(places: labels.map { ($0.1, readable ? $0.0 : nil) }) }
         func share(_ what: String, _ r: ScreenReading, _ t: ScreenText) {
@@ -242,8 +255,51 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         // The same kind of reading while another app is there
         let settings = page(["Wi-Fi", "Bluetooth", "General", "Sounds", "Camera", "Battery", "Privacy", "Wallet", "Apps", "Siri"].enumerated().map { el($0.element, 9, 0, 80 + Double($0.offset) * 60, 400, 60) })
         for word in ["Continue", "Pay", "שלם", ""] {
-            let other = (0..<8).map { (frame: CGRect(x: 120, y: 95 + Double($0) * 60, width: 150, height: 20), words: String?.some("Item \($0)")) } + (word.isEmpty ? [] : [(CGRect(x: 180, y: 630, width: 60, height: 22), word == "שלם" ? nil : word)])
+            let other = (0..<8).map { (frame: CGRect(x: 120, y: 95 + Double($0) * 60, width: 150, height: 20), words: String?.some("Product \($0)")) } + (word.isEmpty ? [] : [(CGRect(x: 180, y: 630, width: 60, height: 22), word == "שלם" ? nil : word)])
             expect("settings, but it shows \(word.isEmpty ? "an arrow" : word)", ScreenMatch.check(ScreenText(places: other), settings, touch: [CGPoint(x: 200, y: 640)], screen: screen) == .fits, false)
+        }
+        // An English list is named, with many plain texts, and another app is there
+        let mail = page(["Dana Levi", "Meeting tomorrow", "Your invoice", "Photos from Sunday", "Weekly report", "Flight details"].enumerated().map { el($0.element, 48, 20, 100 + Double($0.offset) * 90, 300, 40) } + [el("Compose", 9, 330, 710, 50, 50), el("Back", 9, 10, 60, 40, 30)])
+        let mailText = seen(mail, mail.elements.filter { $0.type == 48 }.map { ($0.label, $0.frame!) }, readable: true)
+        func goesOn(_ t: ScreenText, _ r: ScreenReading, _ x: Double, _ y: Double) -> Bool { ScreenMatch.check(t, r, touch: [CGPoint(x: x, y: y)], screen: screen) == .fits }
+        expect("a button with only a picture in the right app", goesOn(mailText, mail, 355, 735) && goesOn(mailText, mail, 30, 75), true)
+        for word in ["Accept", "Join now", "Leave group", "Share my location", "Yes", "Pay", "שלם", ""] {
+            var other = ScreenText(places: [])
+            for i in 0..<6 where word.isEmpty || i != 1 {
+                other = ScreenText(places: other.places + [(CGRect(x: 30, y: 105 + Double(i) * 90, width: 250, height: 20), "Article paragraph \(i) about gardens")])
+            }
+            if !word.isEmpty { other = ScreenText(places: other.places + [(CGRect(x: 100, y: 205, width: 120, height: 22), word == "שלם" ? nil : word)]) }
+            expect("mail is named, but it shows \(word.isEmpty ? "an arrow" : word)", word.isEmpty ? goesOn(other, mail, 355, 735) : goesOn(other, mail, 160, 216), false)
+        }
+        // Two lists of messages share the common words
+        let inbox = page(["Dana Levi, are you free for lunch the day after", "Bank, the statement for you is ready", "Gym, you can book the class", "Shop, the parcel for you is on its way", "School, the trip for you and me", "Noa, can you call the plumber"].enumerated().map { el($0.element, 75, 0, 100 + Double($0.offset) * 100, 400, 100) })
+        let chats = ["did you see the game", "you forgot the keys", "the train for you leaves", "what are you doing", "the pictures are great", "you can bring the cake"].enumerated().map { (frame: CGRect(x: 70, y: 140 + Double($0.offset) * 100, width: 250, height: 18), words: String?.some($0.element)) }
+        for i in 0..<6 { expect("inbox row \(i), but it shows a chat list", goesOn(ScreenText(places: chats), inbox, 195, 149 + Double(i) * 100), false) }
+        // Everyday things that are not the text itself
+        let hint = ScreenText(places: mailText.places + [(CGRect(x: 30, y: 660, width: 120, height: 20), "Message")])
+        expect("an empty field, on its hint", goesOn(hint, page(Array(mail.elements.dropFirst()) + [el("", 52, 20, 650, 280, 40) { $0.value = "" }]), 60, 670), true)
+        let mixed = page(["הודעות WhatsApp", "קובץ PDF", "שיתוף מסך", "התראות", "פרטיות", "אחסון"].enumerated().map { el($0.element, 9, 0, 80 + Double($0.offset) * 60, 400, 60) })
+        var mixedText = ScreenText(places: [])
+        for i in 0..<6 {
+            let y = 100 + Double(i) * 60
+            mixedText = ScreenText(places: mixedText.places + [(CGRect(x: 280, y: y, width: 90, height: 20), nil)])
+            if i < 2 { mixedText = ScreenText(places: mixedText.places + [(CGRect(x: 200, y: y, width: 60, height: 20), i == 0 ? "WhatsApp" : "PDF")]) }
+        }
+        // Words that Apple made up from Hebrew letters elsewhere on the screen
+        let madeUp = ScreenText(places: mixedText.places.enumerated().map { ($0.element.frame, $0.offset > 5 ? "nvwn 'nx" : $0.element.words) })
+        expect("a Hebrew row, with made-up words elsewhere", goesOn(madeUp, mixed, 320, 110), true)
+        for i in 0..<6 { expect("Hebrew row \(i) with an English word", goesOn(mixedText, mixed, 230, 110 + Double(i) * 60) && goesOn(mixedText, mixed, 320, 110 + Double(i) * 60), true) }
+        var cards = [ScreenElement](), titles = ScreenText(places: [])
+        for i in 0..<4 {
+            let x = Double(i % 2) * 195, y = Double(i / 2) * 300
+            cards.append(el("Running shoes model \(i), ₪250, four stars", 9, 10 + x, 100 + y, 185, 280))
+            titles = ScreenText(places: titles.places + [(CGRect(x: 20 + x, y: 330 + y, width: 150, height: 18), "Running shoes model \(i)")])
+        }
+        let shop = page(cards)
+        for i in 0..<4 {
+            let x = 90 + Double(i % 2) * 195, y = Double(i / 2) * 300
+            expect("a tall card \(i), on its title", goesOn(titles, shop, x, 339 + y), true)
+            expect("a tall card \(i), on its picture", goesOn(titles, shop, x, 180 + y), true)
         }
         // A video in one part of the screen
         var moving = gray(list, pale: false); let before = moving

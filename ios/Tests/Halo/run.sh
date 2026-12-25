@@ -33,6 +33,7 @@ broken() {
 }
 broken 'a guard that always presses' TapGuard 's/^(    static func judge\(.*-> Outcome\? \{)$/\1 if screen.width > 0 { return nil }/'
 broken 'a reading that always fits the picture' ScreenMatch 's/^(    static func check\(_ text.*-> Result \{)$/\1 if screen.width > 0 { return .fits }/'
+broken 'words that always agree' ScreenMatch 's/^(    static func agrees\(.*-> Bool \{)$/\1 if read.count >= 0 { return true }/'
 broken 'pictures that are always the same' ScreenMatch 's/^(    static func check\(_ seen: Gray.*-> Bool \{)$/\1 if seen.width > 0 { return true }/'
 
 # The reading test, against a made-up phone. $1 is the file to test

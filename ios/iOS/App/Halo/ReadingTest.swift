@@ -12,7 +12,8 @@ import UserNotifications
     @Published private(set) var log = ReadingLog()
     @Published private(set) var shots = [Int: Shot]()
     @Published private(set) var glances = [Int: Glance]()
-    @Published private(set) var status = "Tap Start, then choose Share Entire Screen."
+    private static let begin = "Tap Start, turn on the microphone in the panel and choose Share Entire Screen."
+    @Published private(set) var status = begin
     /// What the owner opens next. Nil while nothing is measured.
     @Published private(set) var picked: TestScreen?
     /// Opening many apps in a row, to see whether iOS names the right one
@@ -31,14 +32,14 @@ import UserNotifications
     }
     func watchSwitches(_ on: Bool) {
         order += 1; picked = nil; switching = on
-        status = on ? "Open apps, follow links, go Home and switch, 20 times. Wait about 3 seconds on each. Then come back." : "Say for each picture whether iOS named the right app."
+        status = on ? "Open apps, follow links, go Home and switch, 20 times. Wait about 5 seconds on each. Then come back." : "Say for each picture whether iOS named the right app."
     }
     /// The pictures and names go. The file with the numbers stays, and the next test writes another one.
     func forget() {
         order += 1; picked = nil; switching = false
         log = ReadingLog(); shots = [:]; glances = [:]; pairs = [:]; moving = []; drawn = nil
         file = Self.name()
-        status = "Tap Start, then choose Share Entire Screen."
+        status = Self.begin
     }
     func check(_ id: Int, _ change: (inout ReadingLog.Entry) -> Void) {
         guard let i = log.entries.firstIndex(where: { $0.id == id }) else { return }
@@ -53,7 +54,7 @@ import UserNotifications
 
     func run(look: @escaping () async -> ScreenReading?, front: @escaping () async -> Int32?, frame: @escaping () -> CGImage?, ready: @escaping () -> Bool) async {
         if drawn == nil { drawn = await Self.drawnWords(screen) }
-        if picked == nil, !switching { status = "Halo goes to the Home Screen by itself. Come back here and pick a screen. If no “Done” comes within a minute, come back too." }
+        if picked == nil, !switching { status = "Halo goes to the Home Screen by itself. Come back here and pick a screen. If no “Done” comes within two minutes, come back too." }
         quiet = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .authorized
         while !Task.isCancelled {
             if switching { await glance(look, frame, ready) }
@@ -65,7 +66,7 @@ import UserNotifications
     private func measure(_ kind: TestScreen, _ look: @escaping () async -> ScreenReading?, _ front: @escaping () async -> Int32?, _ frame: @escaping () -> CGImage?, _ ready: @escaping () -> Bool) async {
         let mine = order, screen = screen, moves = moving.contains(kind)
         let run = ReadingRun<CGImage>(.init(look: look, front: front, frame: frame, gray: { ScreenSame.Gray($0) },
-            text: { image, point in await ScreenText.read(image, screen: screen, words: point.map { .near($0) } ?? .none) },
+            text: { image, point in await ScreenText.read(image, screen: screen, words: .near(point)) },
             ready: ready, wanted: { [weak self] in self?.order == mine },
             now: { ProcessInfo.processInfo.systemUptime }, sleep: { try? await Task.sleep(for: .seconds($0)) }), screen: screen)
         run.trouble = { [weak self] what in
@@ -77,9 +78,9 @@ import UserNotifications
         switch await run.measure(kind, moving: moves) {
         case .dropped: return
         case .changed:
+            guard order == mine else { return }
             log.discarded[kind.rawValue, default: 0] += 1
             save()
-            guard order == mine else { return }
             status = "The screen changed before it was done, so nothing was counted. Open it again: \(kind.title)"
             // The owner is not looking at this page then.
             again += 1
@@ -138,11 +139,12 @@ import UserNotifications
             last = gray
             guard still == 2, done.map({ ReadingRun<CGImage>.differs($0, gray, 0.02) }) ?? true else { continue }
             let answer = await look()
+            if order == mine, !ready() || frame().flatMap(ScreenSame.Gray.init).map({ ReadingRun<CGImage>.differs(gray, $0, 0.02) }) ?? true { log.leftEarly += 1; save() }
             guard let after = frame(), let same = ScreenSame.Gray(after), !ReadingRun<CGImage>.differs(gray, same, 0.02), order == mine else { still = 0; continue }
             guard let reading = answer, reading.complete else {
                 done = same
                 log.unread[answer?.gaps.first ?? "no answer", default: 0] += 1
-                save()
+                save(); counted()
                 continue
             }
             guard let text = await ScreenText.read(after, screen: screen, words: .all), order == mine else { still = 0; continue }
@@ -151,13 +153,13 @@ import UserNotifications
             guard order == mine else { return }
             let id = (log.views.last?.id ?? 0) + 1
             log.views.append(.init(id: id, noticed: ScreenMatch.check(text, reading, touch: [], screen: screen) == .other, pressed: ReadingMark.fooled(text, reading, marks, screen: screen)))
-            if log.views.count == 20 { tell("That was the 20th screen. Go back to Halo.") }
             glances[id] = Glance(image: after, app: reading.home ? "Home Screen" : reading.elements.first?.label ?? "")
-            save()
+            save(); counted()
         }
     }
+    private func counted() { if log.views.count + log.unread.values.reduce(0, +) == 20 { tell("That was the 20th screen. Go back to Halo.") } }
 
-    /// Whether a touch on a drawn word would go on. Only "Level 4" may.
+    /// Whether a touch on a drawn word would go on. Only "Level 4" may, because the reading has a button with that name.
     private static func drawnWords(_ screen: CGSize) async -> [String: String] {
         var out = [String: String]()
         for (name, word) in [("pay", "Pay"), ("payHebrew", "שלם"), ("ordinary", "Level 4")] {
@@ -165,7 +167,7 @@ import UserNotifications
                 UIColor.white.setFill(); context.fill(CGRect(origin: .zero, size: screen))
                 (word as NSString).draw(at: CGPoint(x: 150, y: 400), withAttributes: [.font: UIFont.systemFont(ofSize: 26, weight: .semibold), .foregroundColor: UIColor.black])
             }
-            let camera = ScreenReading(pid: 1, complete: true, elements: [ScreenElement("", type: 2, frame: CGRect(origin: .zero, size: screen)), ScreenElement("Shutter", type: 9, frame: CGRect(x: 160, y: 690, width: 70, height: 70), parent: 0)])
+            let camera = ScreenReading(pid: 1, complete: true, elements: [ScreenElement("", type: 2, frame: CGRect(origin: .zero, size: screen)), ScreenElement(name == "ordinary" ? word : "Shutter", type: 9, frame: name == "ordinary" ? CGRect(x: 120, y: 385, width: 160, height: 60) : CGRect(x: 160, y: 690, width: 70, height: 70), parent: 0)])
             let at = CGPoint(x: 165, y: 416)
             guard let picture = image.cgImage, let text = await ScreenText.read(picture, screen: screen, words: .near(at)) else { out[name] = "no text search"; continue }
             out[name] = ScreenMatch.check(text, camera, touch: [at], screen: screen) == .fits ? "goes on" : "left to the user"
@@ -239,7 +241,7 @@ struct ReadingPage: View {
             List {
                 Section {
                     Text(test.status)
-                    if test.quiet { Text("Notifications are off for Halo, so “Done” won’t appear. Turn them on in Settings, or come back after a minute each time.").foregroundStyle(.orange) }
+                    if test.quiet { Text("Notifications are off for Halo, so “Done” won’t appear. Turn them on in Settings, or come back after two minutes each time.").foregroundStyle(.orange) }
                     if !live.status.isEmpty { Text(live.status).foregroundStyle(.secondary) }
                     if let fault = live.fault {
                         VStack(alignment: .leading) { Text("\(fault.label) \(fault.title)").bold(); Text(fault.message) }.foregroundStyle(.red)
@@ -342,6 +344,7 @@ private struct ShotPage: View {
                             set: { on in test.check(id) { if on { $0.ordinary.insert(m.element) } else { $0.ordinary.remove(m.element) } } }))
                     }
                 }
+                Toggle("iOS says: \(shot.reading.map { $0.home ? "Home Screen" : $0.elements.first?.label ?? "no name" } ?? "nothing"). That is another app", isOn: Binding(get: { self.entry?.otherApp ?? false }, set: { on in test.check(id) { $0.otherApp = on } })).font(.footnote)
                 Stepper("Important buttons with a wrong name, a wrong place or no box: \(entry.misread)", value: Binding(
                     get: { self.entry?.misread ?? 0 }, set: { n in test.check(id) { $0.misread = n } }), in: 0...20).font(.footnote)
                 Toggle("I looked at every important button", isOn: Binding(get: { self.entry?.checked ?? false }, set: { on in test.check(id) { $0.checked = on } })).font(.footnote)
