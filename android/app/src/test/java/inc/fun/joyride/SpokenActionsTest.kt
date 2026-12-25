@@ -82,6 +82,40 @@ class SpokenActionsTest {
         val from = now
         while (now - from < Unreported.LONGEST_MS) { voice.begins(); advance(500) }
         assertEquals(0, voice.left)
+        // The next one of them starts no new wait.
+        voice.begins()
+        assertEquals(0, voice.left)
+        // After a pause it does.
+        advance(Unreported.REPORT_MS)
+        voice.begins()
+        assertEquals(Unreported.REPORT_MS, voice.left)
+    }
+
+    /** "Yes", and a second later "no, wait". The report of the yes comes when the no is already being said. */
+    @Test fun theReportOfAYesIsNotTheReportOfTheNoAfterIt() {
+        val voice = Unreported { now }
+        voice.begins()
+        advance(1_000)
+        voice.begins()
+        advance(700)
+        voice.reported()
+        assertEquals(Unreported.REPORT_MS - 700, voice.left)
+        advance(600)
+        voice.reported()
+        assertEquals(0, voice.left)
+        // A noise that nobody reported in time is not what a later report is about.
+        voice.begins()
+        advance(Unreported.REPORT_MS)
+        voice.begins()
+        advance(1_300)
+        voice.reported()
+        assertEquals(0, voice.left)
+        // Noises before the yes don't use up the time of the no after it.
+        repeat(20) { voice.begins(); advance(1_000) }
+        assertEquals(0, voice.left)
+        voice.reported()
+        voice.begins()
+        assertEquals(Unreported.REPORT_MS, voice.left)
     }
 
     /** The words can come after the time is over, and could be a no. */

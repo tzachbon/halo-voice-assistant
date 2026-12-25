@@ -639,8 +639,8 @@ class ConversationTest {
         liveTextDana()
         user("yes")
         hears("Texting Dana Levi")
-        // The line has ended after about a second, and the text would go out 2.5 seconds later.
-        SystemClock.sleep(2_500)
+        // The text would go out about 2.7 seconds after the line began.
+        SystemClock.sleep(1_500)
         assertTrue("$acts", acts.isEmpty())
         driver.runOnMainSync(::voice)
         SystemClock.sleep(2_400)
@@ -655,7 +655,7 @@ class ConversationTest {
         liveTextDana()
         user("yes")
         hears("Texting Dana Levi")
-        SystemClock.sleep(2_500)
+        SystemClock.sleep(1_500)
         driver.runOnMainSync(::voice)
         SystemClock.sleep(2_000)
         assertTrue("$acts", acts.isEmpty())
