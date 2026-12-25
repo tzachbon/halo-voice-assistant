@@ -1,6 +1,5 @@
 package inc.`fun`.joyride.skydive
 
-import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,6 +16,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private val later: (Long, () -> Unit) -> Unit,
     /** Whether the user talks now. */
     private val talks: (Boolean) -> Unit,
+    /** Whether some words are a yes to the card that is on the screen, or null without one. */
+    private val card: () -> ((String) -> Boolean)?,
+    /** Says once more that the card needs a tap. */
+    private val remind: () -> Unit,
     /** Runs when a line from [read] is over. */
     private val idle: () -> Unit) {
     companion object {
@@ -26,7 +29,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         private const val SPOKEN = "speakable"
         // The end of a sentence can still be playing this long after its last words arrived as text. In recorded calls it was mostly half a second,
         // and up to one. The service told 0.6 to 2.4 seconds late that the user talks, so a yes after the message is rarely too early. One that began
-        // during its last words can count.
+        // up to about two seconds before its end can count. The microphone would know better, but it also hears Halo's own voice.
         private const val TAIL_MS = 1_000L
         // A line that it has not begun by then does not come any more.
         private const val BEGIN_MS = 3_000L
@@ -172,9 +175,6 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val question get() = line.endsWith("?")
         /** Whether all of it was said and it can be answered. Text arrives before its sound, so the end of a short question is no sooner than [soon]. */
         val over get() = covered && (soon == null || open || cut)
-        /** Whether [said] is only a yes to it. "Send it" is one to a message, and "text her" after "Should I call?" is a request. */
-        fun early(said: String) = question && Consent.agrees(said, false, emptyList()) &&
-            (Consent.agrees(said, true, emptyList()) || line.endsWith(Phrases.sendIt.english) || line.endsWith(Phrases.sendIt.hebrew))
         /** Nothing was said yet that could turn it around. */
         fun holds(ended: Boolean) = covered || open && (asks(line, said, true) ?: !(ended && denies(said)))
     }
@@ -294,7 +294,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 when {
                     handled -> drop(id)
                     // It can arrive before the words it came from. Only those can answer the question.
-                    asking() || pending() || talking && reading?.question == true -> { waiting?.let { drop(it.first) }; waiting = id to text }
+                    asking() || pending() || talking && card() != null -> { waiting?.let { drop(it.first) }; waiting = id to text }
                     else -> start(id, text)
                 }
             }
@@ -323,11 +323,11 @@ internal class LiveTurns(private val asking: () -> Boolean,
             rest?.let { finish(it, false) }
             return
         }
-        // Too early for a yes, and it is no request either. As one it would take away the card that the user can still tap.
-        if ((reading ?: last?.takeIf { open })?.early(text) == true) {
+        // Too early for a yes, or one that needs a tap by now. It is no request either. As one it would take away the card that the user can still tap.
+        if (card()?.invoke(text) == true) {
             handled = true
             held?.let { drop(it.first) }
-            return unsettle()
+            return if (reading == null && !(open && last != null)) remind() else unsettle()
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
         said = if (open) "" else text

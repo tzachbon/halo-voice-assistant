@@ -93,7 +93,7 @@ class ConsentTest {
             assertTrue(no, Consent.refuses(no, call))
         for (no in listOf("please don't send it", "אל תשלח", "don't text her")) assertTrue(no, Consent.refuses(no, false) && !Consent.refuses(no, true))
         for (no in listOf("don't call her", "no, don't call", "אל תתקשר אליה")) assertTrue(no, Consent.refuses(no, true) && !Consent.refuses(no, false))
-        for (other in listOf("yes", "no, call Robert", "no, say I'm late", "No, I said send it", "No, I said yes", "לא, אמרתי תשלח", "לא, תשלח ליעל", "")) for (call in listOf(true, false))
+        for (other in listOf("yes", "no, call Robert", "no, say I'm late", "No, I said send it", "No, I said yes", "text her I said no", "send him I said stop", "\u05ea\u05e9\u05dc\u05d7\u05d9 \u05dc\u05d4 \u05d0\u05de\u05e8\u05ea\u05d9 \u05dc\u05d0", "לא, אמרתי תשלח", "לא, תשלח ליעל", "")) for (call in listOf(true, false))
             assertFalse(other, Consent.refuses(other, call))
     }
 }

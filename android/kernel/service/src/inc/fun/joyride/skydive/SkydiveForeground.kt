@@ -193,7 +193,11 @@ class SkydiveForeground : android.app.Service() {
         controls?.hear(bands)
         val now = SystemClock.uptimeMillis()
         if (bands.average() > .12) {
-            if (voiced == 0L) Diary.note("voice begins")
+            // The microphone can be off in between.
+            if (now - voiced > 600) {
+                Diary.note("voice begins")
+                if (peer?.talks == true) unreported.begins()
+            }
             voiced = now
         } else if (voiced != 0L && now - voiced > 600) {
             Diary.note("voice ended ${now - voiced} ms ago")
@@ -211,6 +215,7 @@ class SkydiveForeground : android.app.Service() {
     // Halo is about to close, so no call or message can begin.
     private var leaving = false
     private val waiting = Any()
+    private val unreported = Unreported(SystemClock::uptimeMillis)
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
         { main.removeCallbacksAndMessages(waiting) },
@@ -220,7 +225,7 @@ class SkydiveForeground : android.app.Service() {
             read(line, told)
         },
         { peer?.reading == true || speech?.speaking == true },
-        Phrases.notAnnounced)
+        Phrases.notAnnounced, { unreported.left })
 
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
     private fun read(line: Line, told: (Boolean) -> Unit) {
@@ -261,6 +266,7 @@ class SkydiveForeground : android.app.Service() {
         agreed = ""
         talked++
         talking = true
+        unreported.reported()
         spoken.talking(true)
         main.removeCallbacks(unheard)
         main.postDelayed(unheard, UNHEARD_MS)
@@ -268,6 +274,8 @@ class SkydiveForeground : android.app.Service() {
     internal fun rested() {
         main.removeCallbacks(unheard)
         talking = false
+        // The service heard the end of a sentence, and the microphone still hears a voice. That can be the next one.
+        if (SystemClock.uptimeMillis() - voiced < 200 && peer?.talks == true) unreported.begins()
         spoken.talking(false)
     }
     internal fun cancelPending() { if (active === this && pending) cancel() }
@@ -343,6 +351,7 @@ class SkydiveForeground : android.app.Service() {
     private fun closeCard(): Card? {
         val old = card ?: return null
         card = null
+        carded = null
         main.removeCallbacks(late)
         unmark.run()
         controls?.ask(null, "", Phrases.tapToAnswer, { false }) {}
@@ -366,6 +375,10 @@ class SkydiveForeground : android.app.Service() {
 
     // The question that is being read now.
     private var reading: Line? = null
+    // What the card asks. It can still be tapped when a spoken yes doesn't count.
+    private var carded: Question? = null
+    internal fun yesToCard(): ((String) -> Boolean)? = carded?.let { it::agreed }
+    internal fun remind() = say(Phrases.needsTap)
 
     /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
     private fun ask(line: Line, question: Question, title: Line, place: String, text: String, yes: Line) {
@@ -380,6 +393,7 @@ class SkydiveForeground : android.app.Service() {
             }
         })
         val mine = card
+        carded = question
         val asked = confirmation.ask(question)
         told = shown(line)
         var timed = false
@@ -455,6 +469,8 @@ class SkydiveForeground : android.app.Service() {
     private var agreed = ""
     private var agreedTo = ""
     private var agreedAt = 0L
+    /** Whether a voice that nobody reported yet could take that yes back. */
+    internal val unsure get() = agreed.isNotEmpty() && unreported.left > 0
     // Whether WhatsApp came to the front since then.
     private var inChat = false
 
@@ -533,6 +549,7 @@ class SkydiveForeground : android.app.Service() {
         val chat = now.chat
         if (window.app == Outside.now.whatsapp && Look(this).sends(window.app) && agreed.isNotEmpty() && Critical.sends(label) && button?.sole == true && chat != null && chat.window == window.id && button.window == window.id &&
             was == row && chat.typed == agreed && chat.heading == agreedTo && SystemClock.uptimeMillis() - agreedAt < 60_000L) {
+            if (unsure) return true.also { why = "Halo hears a voice, and that could be a no. The user already said yes, so look again and try once more" }
             agreed = ""
             return false
         }
@@ -587,7 +604,7 @@ class SkydiveForeground : android.app.Service() {
             // By now the circle can belong to the next question.
             if (active !== this || agreeing !== question) { if (mine == circle) unmark.run(); return done(false) }
             // The user can tap in the middle of a sentence, and the rest of it can be a no.
-            if (talking) { main.postDelayed({ press(done) }, 100); return }
+            if (talking || unreported.left > 0) { main.postDelayed({ press(done) }, 100); return }
             val before = talked
             contacts.execute {
                 val again = runCatching { ax.glance(point, height, flagged = true) }.getOrNull()
@@ -596,7 +613,7 @@ class SkydiveForeground : android.app.Service() {
                     val there = again?.buttons?.firstOrNull()
                     val same = active === this && target == window && again?.chat == chat && there?.known == true && there.label == button.label && there.app == button.app && there.sole &&
                         there.window == button.window && Texts.row(again.texts, point[0].first, point[0].second) == row && again.texts.none { it.id == chat.window && (it.cut || it.priced) }
-                    if (agreeing !== question || talked != before) return@post press(done)
+                    if (agreeing !== question || talked != before || unreported.left > 0) return@post press(done)
                     unmark.run()
                     if (!same) {
                         Diary.note("agreed press skipped, because the screen changed")
