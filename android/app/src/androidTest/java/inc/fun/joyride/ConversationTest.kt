@@ -1086,9 +1086,11 @@ class ConversationTest {
     /** The sorter is down, and the voice model hands nothing over. The words could have been a correction. */
     @Test fun liveACallAsksFirstAfterWordsThatNobodySorted() {
         val held = CountDownLatch(1).also { lookup = it }
+        // Halo also looks once when a session starts.
+        val before = lookups
         next("call" to """{"who":"Dana"}""")
         user("call Dana")
-        waitFor("the lookup") { lookups > 0 }
+        waitFor("the lookup") { lookups > before }
         sorts = { throw IOException() }
         user("Robert instead")
         waitFor("the sorter") { sortSide.asked.size == 2 }
