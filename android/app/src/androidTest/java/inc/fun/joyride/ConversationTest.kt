@@ -52,6 +52,8 @@ class ConversationTest {
     /** Tests whose name starts with "live" talk through GPT-Live's events. */
     @get:Rule val name = TestName()
     private val live get() = name.methodName.startsWith("live")
+    /** The ones that start with "own" use the voice on the phone. Only its words are made up. */
+    private val own get() = name.methodName.startsWith("own")
     private val real get() = name.methodName.startsWith("liveVoiceWithoutASignIn")
     @Volatile private var turns: LiveTurns? = null
     /** GPT-Live says Halo's next question in its own words. */
@@ -145,7 +147,7 @@ class ConversationTest {
             enabled = true
         }
         Look(context).run {
-            voice = if (live) Provider.CHATGPT else Provider.SELF
+            voice = if (live) Provider.CHATGPT else if (own) Provider.PHONE else Provider.SELF
             if (name.methodName.startsWith("plan")) brain = Provider.CHATGPT
             // The page of these tests plays a messaging app.
             sendApps = setOf(context.packageName)
@@ -175,11 +177,8 @@ class ConversationTest {
                 override fun cut() = turns!!.cut()
                 override fun close() { hearing = null }
             } },
-            ears = { _, events -> object : Ears {
-                override fun listen(language: String, switch: Boolean) { hearing = events }
-                override fun cancel() { hearing = null }
-                override fun close() { hearing = null }
-            } },
+            ears = { _, events -> assertFalse("The phone's recognizer can send sound out", own); heard(events) },
+            own = { _, events -> assertTrue(own); heard(events) },
             voice = { _, _, _, started, finished, _, _ -> object : LabelSpeech.Speaker {
                 override fun detect(text: String, done: (Guess?) -> Unit) = done(null)
                 override fun speak(words: Words, id: String, online: Boolean): Boolean {
@@ -228,6 +227,12 @@ class ConversationTest {
             .put("type", "function").put("function", JSONObject().put("name", name).put("arguments", arguments)) })))))
     private fun next(vararg calls: Pair<String, String>) { answers.add { answer(*calls) } }
 
+    private fun heard(events: Listener.Events) = object : Ears {
+        override fun listen(language: String, switch: Boolean) { hearing = events }
+        override fun cancel() { hearing = null }
+        override fun close() { hearing = null }
+    }
+
     private fun say(text: String) {
         waitFor("Halo to listen") { hearing != null }
         driver.runOnMainSync {
@@ -259,6 +264,101 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
         // The server had no say after the question.
         assertEquals(1, asked.size)
+    }
+
+    @Test fun ownABareHebrewYesSends() {
+        textDana()
+        say("כן")
+        waitFor("the text") { acts.toList() == listOf("sms 0501111111 I'm late") }
+        assertEquals(1, asked.size)
+    }
+
+    /** It could have been "yes, but don't send", so nothing is sent and the card waits for a tap. */
+    @Test fun ownAnUnclearHebrewYesNeedsATap() {
+        for (words in listOf("כן, אבל לשלוח", "כן, תשלח", "לשלוח")) {
+            said.clear()
+            textDana()
+            say(words)
+            waitFor("the request for a tap") { Phrases.needsTap.english in said || Phrases.needsTap.hebrew in said }
+            assertNotNull(words, card())
+            settled()
+            assertTrue(words, acts.isEmpty())
+            // The question is over, so this is a new request.
+            next("done" to "{}")
+            say("no")
+            gone()
+        }
+        // The model never got those words as a request. Only "text Dana" and the "no" reached it.
+        assertTrue("$asked", asked.none { "לשלוח" in it || "תשלח" in it })
+    }
+
+    /** A lost "not" would save the opposite, so Halo asks before it saves a Hebrew note. */
+    @Test fun ownOnlyAClearHebrewYesPressesSend() {
+        for ((words, clear) in listOf("כן, תלחצי" to false, "כן" to true)) {
+            pressed.clear()
+            said.clear()
+            page()
+            next(tap("Send"))
+            say("send it")
+            shows()
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            next("done" to "{}")
+            say(words)
+            if (!clear) {
+                waitFor("the request for a tap") { Phrases.needsTap.english in said || Phrases.needsTap.hebrew in said }
+                settled()
+                assertTrue("$pressed", pressed.isEmpty())
+                assertNotNull(card())
+                touch("Send")
+            }
+            waitFor("the press") { pressed.toList() == listOf("Send") }
+            settled()
+            assertEquals(listOf("Send"), pressed.toList())
+        }
+    }
+    /** "No, bye" can lose its "no". */
+    @Test fun ownAHebrewGoodbyeCancelsTheText() {
+        textDana()
+        say("yes")
+        hears("Texting Dana Levi: I'm late")
+        say("ביי")
+        over()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+    /** "Don't send" can lose its "don't". */
+    @Test fun ownHebrewWordsAfterATapTakeAPressBack() {
+        page()
+        next(tap("Send"))
+        say("send it")
+        shows()
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync { hearing!!.began() }
+        touch("Send")
+        gone()
+        next("done" to "{}")
+        say("לשלוח")
+        waitFor("the end of the press") { Phrases.cancelled.english in said || Phrases.cancelled.hebrew in said }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+    @Test fun ownAHebrewNoteIsAlwaysAQuestion() {
+        val notes = Memory(context).notes
+        next("remember" to """{"note":"אני אוכל בשר"}""")
+        say("תזכור שאני אוכל בשר")
+        shows()
+        assertEquals(notes, Memory(context).notes)
+        touch(Phrases.cancel.hebrew)
+        gone()
+        assertEquals(notes, Memory(context).notes)
+    }
+
+    @Test fun ownAHebrewCallIsAlwaysAQuestion() {
+        next("call" to """{"who":"שירה"}""")
+        say("תתקשר לשירה")
+        shows()
+        settled()
+        assertTrue(acts.isEmpty())
     }
 
     @Test fun aNoSendsNothing() {
