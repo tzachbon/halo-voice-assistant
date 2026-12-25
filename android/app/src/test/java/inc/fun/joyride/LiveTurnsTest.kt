@@ -18,6 +18,7 @@ class LiveTurnsTest {
     private val told = mutableListOf<Boolean>()
     private var idle = 0
     private var began = 0
+    private var rested = 0
     private val requests = mutableListOf<Request>()
     private val work get() = requests.map { it.said to it.said }
     private val sent = mutableListOf<JSONObject>()
@@ -34,8 +35,9 @@ class LiveTurnsTest {
     private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
     private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); sorter.began() } },
         { card }, { pending }, { Consent.closes(it) || Consent.halts(it) || works && asks.drops(it, live = true) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
-        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) { began++; asks.began() } },
+        sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ else rested++ },
         { turn -> onCard?.takeIf { turn.question == null || turn.question === shown } }, { reminded++ }) { idle++ }
+    init { turns.begins = asks::began }
     private fun act(request: Request) { requests.add(request); asking = false; pending = false; onCard = null }
     /** What is a yes to the card on the screen, also when only a tap counts any more. */
     private var onCard: ((String) -> Boolean)? = null
@@ -362,6 +364,21 @@ class LiveTurnsTest {
         assertEquals(listOf("no"), requests.map { it.said })
     }
 
+    /** The no began before the question. An older sentence that ends in between doesn't make it begin again. */
+    @Test fun anOlderEndMakesNoAnswerOfANo() {
+        works = true
+        word = "TALK"
+        user("how are you")
+        begins()
+        val old = newest
+        begins()
+        asks("Do you like soup?")
+        ends("I see", old)
+        assertTrue(talks)
+        ends("no")
+        assertEquals(listOf("no"), requests.map { it.said })
+    }
+
     /** It ends after the next sentence began. It still stops, and starts nothing. */
     @Test fun aLateNoOnlyStops() {
         works = true
@@ -370,6 +387,96 @@ class LiveTurnsTest {
         begins()
         ends("no", old)
         assertEquals(Triple("no", null, true), requests.single().run { Triple(said, lane, late) })
+    }
+
+    /** What waits for the user's words must not run when an older sentence ends late. */
+    @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        assertTrue(talks)
+        assertEquals(0, rested)
+        turn("turn.done", "t2", "no, wait")
+        assertEquals(1, rested)
+        // Without an ID, it is the last one.
+        user("thanks")
+        assertEquals(2, rested)
+    }
+
+    /** Alone, "thanks" would let a waiting text go while the user is still saying "no, wait". So a late answer never counts as one, and the text is cancelled at once. */
+    @Test fun anAnswerThatEndsLateWaitsForTheNextSentence() {
+        for ((late, newest) in listOf("thanks" to "no, wait", "no, wait" to "")) {
+            requests.clear()
+            rested = 0
+            pending = true
+            turn("turn.created", "a $late")
+            turn("turn.created", "b $late")
+            turn("turn.done", "a $late", late)
+            assertEquals(listOf("" to true), requests.map { it.said to it.late })
+            assertEquals(0, rested)
+            turn("turn.done", "b $late", newest)
+            assertEquals(listOfNotNull("", newest.ifEmpty { null }), requests.map { it.said })
+            assertEquals(1, rested)
+            // It is over, so it is not part of what comes next.
+            turn("turn.created", "c $late")
+            handover("d $late", "a $late", "The user said $late")
+            turn("turn.done", "c $late", "what is this")
+            handover("e $late", "c $late", "Describe the screen")
+            assertEquals("what is this", requests.last().said)
+            assertEquals(1, requests.count { it.said == "what is this" })
+        }
+    }
+
+    /** The sentence after a "yes" never ended, and then Halo asked something else. */
+    @Test fun anOldYesIsNoAnswerToTheNextQuestion() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "yes")
+        // The user tapped the card, so that question is over.
+        asking = false
+        turns.read("Should I call Robert?") {}
+        asking = true
+        turn("turn.created", "t3")
+        turn("turn.done", "t3")
+        assertEquals(listOf("", ""), requests.map { it.said })
+    }
+
+    /** The late no closed its question at once, as words that nobody may take for a yes. A result changes nothing about that. */
+    @Test fun aResultDoesNotTakeAnOldNoAway() {
+        asking = true
+        turn("turn.created", "t1")
+        turn("turn.created", "t2")
+        turn("turn.done", "t1", "no")
+        turns.read("Sent.")
+        turn("turn.done", "t2")
+        assertFalse(asking)
+        assertEquals(listOf("" to true), requests.map { it.said to it.late })
+    }
+
+    /** The same when only a tap counted by then. The card stays. */
+    @Test fun aLateYesToTheCardStartsNothing() {
+        onCard = { it == "yes" }
+        turn("turn.created", "t1")
+        turn("turn.done", "t1", "yes")
+        assertEquals(1, reminded)
+        turn("turn.created", "t2")
+        handover("d1", "t1", "Send it, the user said yes")
+        turn("turn.done", "t2", "what time is it")
+        assertTrue(requests.isEmpty())
+        assertEquals(listOf("d1"), closed())
+        assertNotNull(onCard)
+    }
+
+    /** A question opened in the middle of a long sentence, so the end of it is no yes to that. */
+    @Test fun theRestOfASentenceAnswersNothing() {
+        turn("turn.created", "t1")
+        handover("d1", "t1", "Find the oven time")
+        fire(5_000)
+        asking = true
+        val question = card
+        turn("turn.done", "t1", "yes")
+        assertFalse(requests.single().turn.answers(question))
     }
 
     /** The sentence starts the work, not the handover. */
@@ -1348,6 +1455,34 @@ class LiveTurnsTest {
         model("turn.done")
         fire(3_000)
         assertEquals(listOf(false), told)
+    }
+
+    /** The line was over, and then the voice went on. Every further word counts, because the time to cancel begins after the last one. */
+    @Test fun everyWordAfterNewsIsTold() {
+        turns.read("Texting Dana") { told.add(it) }
+        talk("Texting Dana")
+        fire(1_000)
+        assertEquals(listOf(true), told)
+        talk(" that you are")
+        talk(" late.")
+        assertEquals(listOf(true, false, false), told)
+        model("turn.done")
+        val all = told.size
+        talk("Anything else?")
+        assertEquals(all, told.size)
+    }
+
+    /** All of "?" can stay unsaid, so the user would say yes to something they never heard. */
+    @Test fun aMessageWithoutWordsHasToBeSeen() {
+        for (text in listOf("?", "...", "!!", "\u200f?")) assertTrue(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        for (text in listOf("", "Why?", "5", "מה?")) assertFalse(text, LiveTurns.seen(Phrases.confirm("sms", "Dana", text).english, text))
+        assertTrue(LiveTurns.seen("Remember \ud83d\udc4d?", ""))
+    }
+
+    /** An arrow drawn as a letter stands above the title. Nobody says it, so the question would name no one. */
+    @Test fun aTitleHasWordsOrNeedsATap() {
+        for (text in listOf("", "\u2039", "\ue5c4", "\uf104", "...")) assertFalse(text, LiveTurns.titles(text))
+        for (text in listOf("Dana", "דנה", "42", "\u2764", "\u2190")) assertTrue(text, LiveTurns.titles(text))
     }
 
     /** A yes would be about the last thing that was said. */

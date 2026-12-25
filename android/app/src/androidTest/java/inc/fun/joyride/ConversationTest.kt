@@ -205,7 +205,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { signedIn.add(null); turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") } } }
+                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, owner::silent).also { it.simple = { text -> owner.instant(text) != null }; it.asked = { owner.asked("?") }; it.begins = owner::begins } }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<Pair<String, Boolean>>()
                 private fun utter(text: String, question: Boolean) {
@@ -587,6 +587,28 @@ class ConversationTest {
         say("okay, go on")
         hears("All of them are in.")
         for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes", "go home")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
+    /** Halo paused after many steps. "Go home" is done in between, and the task still knows everything afterwards. */
+    @Test fun aSimpleRequestKeepsAPausedTask() {
+        next("keep" to """{"text":"Plum cake: 35 minutes"}""")
+        repeat(39) { next("tap" to """{"x":4,"y":600}""") }
+        say("copy the oven times into my notes")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        hears(Phrases.tooManySteps.english)
+        next("go_home" to "{}", "done" to "{}")
+        say("go home")
+        waitFor("the way home") { asked.size == 41 }
+        settled()
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        say("okay, go on")
+        hears("All of them are in.")
+        for (part in listOf("copy the oven times into my notes", "Plum cake: 35 minutes")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        // Now it is done.
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        assertFalse(asked.last(), "Plum cake" in asked.last())
     }
 
     /** "Open the clock" can mean what the page itself shows. */
@@ -1528,6 +1550,20 @@ class ConversationTest {
         assertFalse("$said", "Cancelled." in said)
     }
 
+    /** The voice goes on after "Texting Dana Levi", so the time to cancel begins again. */
+    @Test fun liveMoreWordsGiveTheWholeTimeToCancelAgain() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        SystemClock.sleep(1_500)
+        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
+        // Without that, it would be gone by now.
+        SystemClock.sleep(1_800)
+        assertTrue("$acts", acts.isEmpty())
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
     @Test fun liveANoThatIsReportedLateTakesAPressBack() {
         page()
         next(tap("Send"))
@@ -1543,6 +1579,57 @@ class ConversationTest {
         SystemClock.sleep(2_400)
         assertTrue("$pressed", pressed.isEmpty())
         user("no wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** "Yes" over Halo's own voice and right after it "no". For the microphone all of that is one sound, which began long ago. */
+    @Test fun liveANoRightAfterAYesTakesAPressBack() {
+        fun sound(level: Double) = driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { level }) }
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        repeat(17) { sound(1.0); SystemClock.sleep(200) }
+        driver.runOnMainSync { begins() }
+        // The pause between the two words.
+        sound(0.0)
+        SystemClock.sleep(200)
+        sound(1.0)
+        SystemClock.sleep(700)
+        sound(0.0)
+        driver.runOnMainSync { ends("yes") }
+        SystemClock.sleep(1_200)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** A tap while Halo still reads, and right after it "no". That is too close to Halo's own voice to have a beginning. */
+    @Test fun liveANoRightAfterATapTakesAPressBack() {
+        fun sound(level: Double) = driver.runOnMainSync { SkydiveForeground.active!!.heard(DoubleArray(5) { level }) }
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("done" to "{}")
+        repeat(17) { sound(1.0); SystemClock.sleep(200) }
+        val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
+        sound(1.0)
+        driver.runOnMainSync { assertTrue(send.performClick()) }
+        SystemClock.sleep(400)
+        sound(1.0)
+        sound(0.0)
+        SystemClock.sleep(2_200)
+        assertTrue("$pressed", pressed.isEmpty())
+        user("no")
         hears("Cancelled.")
         settled()
         assertTrue("$pressed", pressed.isEmpty())
@@ -1782,7 +1869,9 @@ class ConversationTest {
         next("reply" to """{"text":"It is ten."}""")
         say("what time is it")
         hears("It is ten.")
-        assertFalse(asked.last(), "send it" in asked.last())
+        // Halo's own "Should I send it?" is still quoted, so that the user can talk about it. The task is not there any more.
+        val request = asked.last().lines().filterNot { it.startsWith("> ") }.joinToString("\n")
+        assertFalse(request, "send it" in request || "This task is not finished" in request)
         assertTrue("$pressed", pressed.isEmpty())
     }
     @Test fun cancelByTouchEndsTheTask() = ends { shows(); touch("Cancel") }
@@ -2068,8 +2157,10 @@ class ConversationTest {
         sorts = { "CHANGE" }
         next("reply" to """{"text":"The second one it is."}""")
         user("no, use the second address")
-        hears("The second one it is.")
+        // The stand-in can't tell that Halo closed the connection, so it lets go once the change has taken the place of the request.
+        waitFor("the change to begin") { SkydiveForeground.active?.unsettled == false }
         held.countDown()
+        hears("The second one it is.")
         settled()
         for (part in listOf("copy the oven times", "no, use the second address")) assertTrue("$part in ${asked.last()}", part in asked.last())
         assertFalse("$said", Phrases.stopped.english in said || "All of them are in." in said)
@@ -3357,6 +3448,21 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 \ud83d\udc4d"), acts.toList())
     }
 
+    /** The voice can say nothing for a "?", so a spoken yes could be to a message that the user never heard. */
+    @Test fun liveAMessageWithoutWordsNeedsATap() {
+        next("sms" to """{"who":"Dana","message":"?"}""")
+        user("text Dana a question mark")
+        model("d1", "Text Dana a question mark")
+        hears(Phrases.needsTap.english)
+        user("yes")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        shows()
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 ?"), acts.toList())
+    }
+
     /** The first words of "Should I send it?" already open the question, and the rest must not say it again. */
     @Test fun liveAnEmojiNeedsATapAndHaloSaysItOnce() {
         lasts = 5_000
@@ -4261,6 +4367,38 @@ class ConversationTest {
         }
         assertEquals(results, 2, fingers)
         assertTrue("$gaps", gaps.last() > gaps.first() * 2)
+    }
+
+    /** A narrow window comes to the place where a finger of the zoom would land, after the picture. */
+    @Test fun aZoomDoesNotTouchAnotherWindow() {
+        page()
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        val screen = windows.maximumWindowMetrics.bounds
+        val (width, height) = captureSize(screen.width(), screen.height())
+        val finger = SkydiveGesture.fingers(0f, screen.width(), true).first().first.toInt()
+        val other = View(page.context).apply { setOnTouchListener { _, _ -> pressed.add("other window"); true } }
+        val spot = IntArray(2)
+        var there = false
+        answers.add {
+            driver.runOnMainSync {
+                windows.addView(other, android.view.WindowManager.LayoutParams(20, 400, finger - 10, screen.height() / 2 - 200, android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT })
+                there = true
+            }
+            SystemClock.sleep(800)
+            answer("zoom" to """{"x":0,"y":${height / 2},"in":true}""")
+        }
+        next("done" to "{}")
+        say("zoom in")
+        try {
+            waitFor("the refusal") { asked.size == 2 }
+            driver.runOnMainSync { other.getLocationOnScreen(spot) }
+            assertTrue("${spot[0]} is not around $finger", finger in spot[0] until spot[0] + 20)
+            assertTrue(results, "another window is in that place now" in results)
+            settled()
+            assertTrue("$pressed", pressed.isEmpty())
+        } finally { if (there) driver.runOnMainSync { windows.removeViewImmediate(other) } }
     }
 
     /** All strokes of one answer, each without lifting the finger. */

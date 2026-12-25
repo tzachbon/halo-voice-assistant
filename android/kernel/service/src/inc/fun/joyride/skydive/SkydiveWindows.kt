@@ -171,7 +171,8 @@ class SkydiveWindows : AccessibilityService() {
                 // The address of a browser says where this goes, and nobody wrote it.
                 val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
                 if (seen && node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
-                else if (seen && text.isNotEmpty()) {
+                // An arrow drawn as a letter, such as "‹", is no title. An emoji can be one.
+                else if (seen && LiveTurns.titles(text)) {
                     // A pinned message or someone in a group stands below the title.
                     val top = Rect().also(node::getBoundsInScreen).top
                     if (top <= height && top < (heading?.first ?: Int.MAX_VALUE)) heading = top to text
