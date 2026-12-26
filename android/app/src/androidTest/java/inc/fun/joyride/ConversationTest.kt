@@ -203,11 +203,13 @@ class ConversationTest {
         assumeTrue(ServerSettings(context).model.isEmpty())
         // The real connection must never use someone's account.
         if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
+        // Someone's own talks are never touched.
+        assumeTrue(Talks.of(context).none)
         begun = true
+        keepBefore = look.all["keep_talks"] as? Boolean
         voiceBefore = look.getString("voice", null)
         talkBefore = look.getString("talk", null)
         look.edit().remove("talk").remove("keep_talks").commit()
-        Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         languageBefore = languages.getString("language", null)
         languages.edit().remove("language").commit()
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
@@ -314,6 +316,7 @@ class ConversationTest {
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private var voiceBefore: String? = null
     private var talkBefore: String? = null
+    private var keepBefore: Boolean? = null
     // Halo goes on in the language of the last conversation, and that could be another test's.
     private val languages get() = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
     private var languageBefore: String? = null
@@ -327,7 +330,7 @@ class ConversationTest {
         val gone = Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         Outside.now = Outside()
         languages.edit().putString("language", languageBefore).commit()
-        look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
+        look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).remove("keep_talks").apply { keepBefore?.let { putBoolean("keep_talks", it) }; if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
@@ -7417,28 +7420,22 @@ class ConversationTest {
         assertFalse("$lines", lines.any { "good shoes" in it.text && "warm" in it.text })
     }
 
-    @Test fun aJobAloneIsNotKept() {
+    /** Every session is a talk, also one with only something for the phone. */
+    @Test fun aJobIsKeptToo() {
         next("reply" to """{"text":"It is ten."}""")
         say("what time is it")
         hears("It is ten.")
-        closes()
-        assertTrue(kept().isEmpty())
-        // With a question, all of the session is kept, also the job.
-        start()
-        next("reply" to """{"text":"It is ten."}""")
-        say("what time is it")
-        hears("It is ten.")
-        next("discuss" to "{}")
-        talks("Because blue light scatters the most.")
-        say("why is the sky blue")
-        hears("Because blue light scatters the most.")
         SystemClock.sleep(1_000)
         closes()
         val lines = kept().single().lines.map { it.text }
-        assertTrue("$lines", lines.containsAll(listOf("what time is it", "It is ten.", "why is the sky blue", "Because blue light scatters the most.")))
+        assertEquals("$lines", listOf("what time is it", "It is ten."), lines.takeLast(2))
+        // Nobody said anything.
+        start()
+        closes()
+        assertEquals(1, kept().size)
     }
 
-    /** "Go home" needs no model and no sorter. It is part of a talk, and alone it makes none. */
+    /** "Go home" needs no model and no sorter. It is part of a talk all the same. */
     @Test fun liveAnInstantCommandIsInTheTalk() {
         questionsAreTalk()
         // When the user already says the next thing, Halo leaves it to the model, so the next sentence has to wait.
@@ -7451,10 +7448,6 @@ class ConversationTest {
                 idle
             }
         }
-        goHome()
-        closes()
-        assertTrue(kept().isEmpty())
-        start()
         goHome()
         talks("Rome is warm in May.")
         user("What is Rome like?")

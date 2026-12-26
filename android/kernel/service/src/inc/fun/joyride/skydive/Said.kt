@@ -29,17 +29,13 @@ internal class Quotes(private val said: Said) {
  * [inc.fun.joyride.Talks] writes what is finished to the phone.
  * A line gets its place when someone begins to talk, and its text when they are done.
  */
-internal class Said(private val now: () -> Long = System::currentTimeMillis,
-    /** Whether the user has turned the microphone off. */
-    private val muted: () -> Boolean = { false }) {
+internal class Said(private val now: () -> Long = System::currentTimeMillis) {
     enum class Who(val label: String) { YOU("You"), HALO("Halo") }
     data class Source(val title: String, val url: String)
 
     class Line(val who: Who, val id: String,
         /** When it began. */
-        val at: Long = 0,
-        /** The user's microphone was off then, so it is not for keeping. */
-        val muted: Boolean = false) {
+        val at: Long = 0) {
         /** Null while it is being said, and empty when nothing came of it. */
         var text: String? = null
             internal set
@@ -69,7 +65,7 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis,
     /** Runs after a line was finished. */
     var finished: () -> Unit = {}
 
-    private fun begin(who: Who, id: String) = Line(who, id, now(), who == Who.YOU && muted()).also(lines::add)
+    private fun begin(who: Who, id: String) = Line(who, id, now()).also(lines::add)
 
     /** Someone begins to talk. The line stays open until [close]. */
     fun open(who: Who, id: String) { begin(who, id) }

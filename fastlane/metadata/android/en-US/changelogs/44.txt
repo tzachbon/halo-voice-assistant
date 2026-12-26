@@ -1,4 +1,5 @@
 - New: keep talking with Halo and ask it anything while it works on the phone, with ChatGPT's voice.
 - New: choose who answers your questions, ChatGPT or your own server.
+- New: talks are kept on your phone. Read, delete or turn off under Settings, Talks.
 - New: from your watch, control music, volume and the flashlight and use your calendar while the phone is locked.
 - Safer: with ChatGPT's voice, “stop” also ends a contact search and an agreed press on Send, and a correction keeps the task.

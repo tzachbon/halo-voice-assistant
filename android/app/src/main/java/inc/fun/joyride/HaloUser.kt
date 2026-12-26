@@ -21,6 +21,7 @@ import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import inc.`fun`.joyride.CloudCopy.Outcome
 import inc.`fun`.joyride.skydive.Diary
+import inc.`fun`.joyride.skydive.Look
 import inc.`fun`.joyride.skydive.SkydiveForeground
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -98,7 +99,10 @@ internal class PhoneCopy(private val context: Context) : Here {
         // Android keeps this switch, so nothing below clears it.
         WristService.turn(context, false)
         ChatLogin(context).signOut()
-        for (name in SERVERS + listOf("account", "memory", "look", "voice")) check(prefs(name).edit().clear().commit())
+        for (name in SERVERS + listOf("account", "memory", "voice")) check(prefs(name).edit().clear().commit())
+        // Saving never turns itself on again.
+        val keeps = Look(context).keepTalks
+        check(look.edit().clear().apply { if (!keeps) putBoolean("keep_talks", false) }.commit())
         check(Skills(context).clear())
         // It waits for the thread that writes them, so the last line of a session that just ended is gone too.
         check(Talks.of(context).deleteAll().get())
