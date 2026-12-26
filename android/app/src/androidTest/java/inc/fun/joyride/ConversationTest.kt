@@ -5552,7 +5552,7 @@ class ConversationTest {
             fill {
                 field("Note").addTextChangedListener(object : android.text.TextWatcher {
                     override fun afterTextChanged(text: android.text.Editable) {
-                        box = android.app.Dialog(page.context).apply { setContentView(Button(page.context).apply { text = "Next"; counts() }); show() }
+                        box = android.app.Dialog(page.context).apply { setContentView(Button(page.context).also { it.text = "Next"; it.counts() }); show() }
                     }
                     override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
@@ -6033,7 +6033,7 @@ class ConversationTest {
             })
         }
         try {
-            waitFor("the other window over the field") { SkydiveWindows.instance!!.run { window(at.centerX(), at.centerY()) != windows.firstOrNull { it.isFocused }?.id } }
+            waitFor("the other window over the field") { SkydiveWindows.instance!!.let { all -> all.window(at.centerX(), at.centerY()) != all.windows.firstOrNull { it.isFocused }?.id } }
             for (step in listOf(find("Note", ""","text":"zebra"""", "type"), """{"do":"type","text":"zebra"}""")) {
                 assertSkipped(1, 1, plan { listOf(step) })
                 rest()
