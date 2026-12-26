@@ -305,6 +305,27 @@ class SetupTest {
         } }.commit() }
     }
 
+    /** The login ended while a deletion had only begun. A build without Firebase never has a login, and an update to one must not clear the phone either. */
+    @Test fun aStartKeepsThePhoneWhenADeletionOnlyBegan() = withSetup(true, true, true) {
+        assumeTrue(PhoneCopy(context).run { owner == null && !deleting && !leaving } && Memory(context).run { name.isEmpty() && notes.isEmpty() })
+        val phone = PhoneCopy(context)
+        try {
+            Memory(context).run { name = "Dana"; notes = listOf("likes tea") }
+            phone.take("first")
+            phone.startDeleting()
+            repeat(2) {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.awaitText(context.getString(R.string.settings))
+                    scenario.onActivity { a -> assertEquals(HaloUser(context).available, a.controls().filterIsInstance<TextView>().any { it.text.toString() == context.getString(R.string.user_unsure_help) }) }
+                }
+                assertEquals("Dana" to listOf("likes tea"), Memory(context).run { name to notes })
+            }
+        } finally {
+            phone.release("first")
+            Memory(context).run { name = ""; notes = emptyList() }
+        }
+    }
+
     /** Android's Back does what the arrow does, and turning the phone keeps the address. */
     @Test fun backClosesTheFormFirst() = withSetup(true, true, true) {
         assumeTrue(HaloUser(context).available)

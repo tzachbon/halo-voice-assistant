@@ -82,9 +82,26 @@ class HaloUserDeviceTest {
         assertTrue(phone.bare)
     }
 
-    @Test fun aDeletionWithoutALoginIsFinishedToo() {
+    /** The login can have ended for another reason, such as a new password. Only a clearing that began is finished by itself. */
+    @Test fun aDeletionThatOnlyBeganClearsNothing() {
         live()
+        phone.take("first")
         phone.startDeleting()
+        for (copyIsGone in listOf(false, true)) {
+            if (copyIsGone) phone.copyGone()
+            HaloUser(context).run {
+                assertFalse(loggedIn || unfinished)
+                assertEquals("Only a build with the login says so", available, unsure)
+            }
+            assertEquals(listOf("likes tea"), Memory(context).notes)
+        }
+        phone.seen()
+        assertFalse("They don't want to log in now", HaloUser(context).unsure)
+        phone.own("first")
+        assertTrue("The same person logs in again and can finish it", phone.deleting && !phone.foreign("first"))
+        phone.startDeleting()
+        assertEquals("Another try is told again", available(), HaloUser(context).unsure)
+        phone.startLeaving()
         assertTrue(HaloUser(context).unfinished)
     }
 
@@ -124,24 +141,79 @@ class HaloUserDeviceTest {
         }
     }
 
+    /** Android's own store, as far as Halo uses it: a write that fails is lost at the next start, and until then Halo sees it. */
+    private class Store(private val disk: MutableMap<String, Any?>) : SharedPreferences {
+        var full = false
+        private val now = disk.toMutableMap()
+        override fun getAll() = now.toMap()
+        override fun getString(key: String, or: String?) = now[key] as String? ?: or
+        override fun getBoolean(key: String, or: Boolean) = now[key] as Boolean? ?: or
+        override fun contains(key: String) = key in now
+        override fun getStringSet(key: String, or: Set<String>?) = or
+        override fun getInt(key: String, or: Int) = or
+        override fun getLong(key: String, or: Long) = or
+        override fun getFloat(key: String, or: Float) = or
+        override fun registerOnSharedPreferenceChangeListener(it: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(it: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit() = object : SharedPreferences.Editor {
+            private val changes = mutableListOf<() -> Unit>()
+            private fun later(change: () -> Unit) = apply { changes += change }
+            override fun putString(key: String, value: String?) = later { now[key] = value }
+            override fun putBoolean(key: String, value: Boolean) = later { now[key] = value }
+            override fun putStringSet(key: String, value: Set<String>?) = later { now[key] = value }
+            override fun putInt(key: String, value: Int) = later { now[key] = value }
+            override fun putLong(key: String, value: Long) = later { now[key] = value }
+            override fun putFloat(key: String, value: Float) = later { now[key] = value }
+            override fun remove(key: String) = later { now.remove(key) }
+            override fun clear() = later { now.clear() }
+            override fun commit(): Boolean {
+                changes.forEach { it() }
+                if (!full) { disk.clear(); disk.putAll(now) }
+                return !full
+            }
+            override fun apply() { commit() }
+        }
+    }
+    private fun available() = HaloUser(context).available
+    private fun on(store: Store) = PhoneCopy(object : ContextWrapper(context) {
+        override fun getApplicationContext(): Context = this
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = if (name == "halo_user") store else context.getSharedPreferences(name, mode)
+    })
+
     /** Android tells that it could not write, and Halo must not go on as if it had. */
     @Test fun aFailedWriteIsNotIgnored() {
-        val full = object : ContextWrapper(context) {
-            override fun getApplicationContext(): Context = this
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = context.getSharedPreferences(name, mode).let { real ->
-                object : SharedPreferences by real {
-                    override fun edit() = editor(real.edit())
-                    private fun editor(it: SharedPreferences.Editor): SharedPreferences.Editor = object : SharedPreferences.Editor by it {
-                        override fun putBoolean(key: String, value: Boolean) = editor(it.putBoolean(key, value))
-                        override fun remove(key: String) = editor(it.remove(key))
-                        override fun commit() = false
-                    }
-                }
-            }
+        for (write in listOf(PhoneCopy::startDeleting, PhoneCopy::copyGone, PhoneCopy::startLeaving)) {
+            val disk = mutableMapOf<String, Any?>("uid" to "first")
+            val store = Store(disk).apply { full = true }
+            assertThrows(IllegalStateException::class.java) { write(on(store)) }
+            assertEquals("Nothing of it after a restart", mapOf("uid" to "first"), disk)
+            assertFalse("Halo said that it didn't work, so nothing may be cleared later", on(store).leaving)
+            store.full = false
+            write(on(store))
+            assertNotEquals("Another try writes it", mapOf("uid" to "first"), disk)
         }
-        assertThrows(IllegalStateException::class.java) { PhoneCopy(full).startDeleting() }
-        assertThrows(IllegalStateException::class.java) { PhoneCopy(full).copyGone() }
-        assertFalse(phone.deleting || phone.half)
+    }
+
+    /** They correct the address after a deletion that failed, and the phone is full. Neither that nor another try may bring the deletion back. */
+    @Test fun anAddressThatCouldNotBeCorrectedKeepsEverything() {
+        live()
+        val disk = mutableMapOf<String, Any?>("uid" to "typo", "deleting" to true)
+        val store = Store(disk).apply { full = true }
+        // "Use another address" stops here, before it logs out.
+        assertThrows(IllegalStateException::class.java) { on(store).release("typo") }
+        assertTrue("Still there after a restart", on(Store(disk)).run { deleting && owner == "typo" })
+        assertThrows("The second try fails too", IllegalStateException::class.java) { on(store).release("typo") }
+        store.full = false
+        on(store).release("typo")
+        on(Store(disk)).run {
+            assertFalse(deleting || leaving)
+            assertNull(owner)
+            assertFalse("The right address is not another person", foreign("right"))
+        }
+        assertEquals(listOf("likes tea"), Memory(context).notes)
+        val other = mutableMapOf<String, Any?>("uid" to "someone", "last" to "{}")
+        on(Store(other)).release("typo")
+        assertEquals("What belongs to someone else stays theirs", mapOf("uid" to "someone", "last" to "{}"), other)
     }
 
     /** The deletion only began. Nobody may be told that the copy is gone. */
