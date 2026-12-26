@@ -568,6 +568,15 @@ class LiveTurnsTest {
             handover("e$all", "", "Call Robert")
             assertTrue("$work", Consent.plainCall("Robert", work.last().second))
         }
+        // Nor while a text waits, which each of them takes back.
+        for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
+            work.clear()
+            pending = true
+            repeat(2) { turn("turn.created", "") }
+            for (words in all) turn("turn.done", "", words)
+            handover("f$all", "", "Call Dana")
+            assertFalse("$work", pending || work.any { Consent.plainCall("Dana", it.second) })
+        }
         // An older yes comes after the newer words, while a card is open.
         work.clear()
         repeat(2) { turn("turn.created", "") }

@@ -1609,6 +1609,7 @@ class ConversationTest {
             event("turn.created", "b", "")
             event("turn.done", "b", "no, wait")
         }
+        hears(Phrases.stopped.english)
         settled()
         assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }

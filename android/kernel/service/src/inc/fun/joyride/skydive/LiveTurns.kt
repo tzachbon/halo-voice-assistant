@@ -395,7 +395,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     }
                     looks.remove(id)
                     // A newer sentence has begun, and can be over too, so nobody knows what this one was about. It is never a yes, and it can be a no.
-                    if ((id != turn || mixed) && (pending() || asking() || card() != null)) {
+                    // What waits already stays until the words of every sentence are there, so mixed ones only must not answer anything.
+                    if (id != turn && pending() || (id != turn || mixed) && (asking() || card() != null)) {
                         dealt.add(id)
                         if (id == turn) talking = false
                         // That cancels what waits, and the user can still be talking.
@@ -521,7 +522,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
             val answered = reading?.takeIf { it.open }
             // "Don't forget ..." has a no in it. The user went on since then, so it only counts as a no when it is nothing else.
             val no = Consent.refuses(text, true) || Consent.refuses(text, false) || Consent.closes(text)
-            val past = (older || mixed) && Consent.objects(text) && !no
+            // "Thanks" takes nothing back that waits, whichever sentence it is from.
+            val lets = pending() && Consent.lets(text, "", call = false)
+            val past = !no && (mixed && !lets || older && Consent.objects(text))
             if (past) recalls(text)
             work(text, if (past) "" else text)
             answered?.let { finish(it, false) }
