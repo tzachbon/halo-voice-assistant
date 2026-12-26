@@ -15,7 +15,12 @@ internal class Sorter(
     /** Whether Halo still works on this. */
     private val runs: (Job) -> Boolean,
     /** For the log, so nothing that was said may be in it. */
-    private val note: (String) -> Unit) {
+    private val note: (String) -> Unit,
+    /**
+     * Comes before the model, and leaves the sentence to it with null. It is null itself when the sentence is nothing for it. The returned
+     * function ends it. When it takes too long, the sentence is a request of its own.
+     */
+    private val look: (Request, (String?) -> Unit) -> (() -> Unit)? = { _, _ -> null }) {
     companion object {
         const val PROMPT = """You sort what a user says to a voice assistant on their Android phone. Answer with one word only.
 PHONE: anything to do or look up on the phone: a call, a message, an app, a setting, the screen, an alarm, something to remember for later, a workflow, the time, battery or calendar. Also a question about Halo, this assistant, itself: what it can do, how it works, why it stopped or what went wrong.
@@ -30,6 +35,8 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         val turn get() = request.turn
         var asked = false
         var stop: () -> Unit = {}
+        // What it is when the time is over.
+        var late: Lane? = null
         // The user went on before the voice model asked for this, so from then on only the sorter's word starts it.
         var over = turn.overtaken && !turn.handed
         val awaited get() = turn.handed && !over
@@ -56,7 +63,7 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         if (request.turn.old(round())) return request.turn.leave()
         val mine = Waiting(request, before, now(), lane, start)
         queue.add(mine)
-        later(limit) { if (mine in queue) { mine.stop(); decide(mine, null) } }
+        later(limit) { if (mine in queue) { mine.stop(); decide(mine, mine.late?.name) } }
         next()
     }
 
@@ -64,6 +71,17 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         val mine = queue.firstOrNull()?.takeIf { !it.asked } ?: return
         mine.asked = true
         mine.lane?.let { return decide(mine, it.name) }
+        // It can answer at once, and then there is nothing to end any more.
+        var known = false
+        val stop = look(mine.request) { word ->
+            known = true
+            if (mine in queue) if (word == null) ask(mine) else decide(mine, word)
+        }
+        if (!known) if (stop == null) ask(mine) else { mine.stop = stop; mine.late = Lane.PHONE }
+    }
+
+    private fun ask(mine: Waiting) {
+        mine.late = null
         val job = mine.turn.about?.takeIf(runs)
         // In the order that was tested.
         mine.stop = ask("Phone job running now: ${job?.words?.replace('\n', ' ') ?: "none"}\nThe user says: ${mine.request.said}" +
@@ -78,7 +96,7 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         note((if (lane == null) "not sorted" else "sorted $lane") + " in ${now() - mine.since} ms")
         if (!mine.turn.old(round())) when {
             lane == null -> if (mine.awaited || mine.turn.expected) guess(mine) else {
-                mine.turn.about?.let { it.request.turn.doubted = true }
+                mine.turn.doubt()
                 if (mine.over) nothing.add(mine.turn.id) else undecided = mine
             }
             lane != Lane.TALK -> start(mine, lane)

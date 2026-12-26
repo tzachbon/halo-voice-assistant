@@ -62,6 +62,15 @@ class AskingTest {
         assertFalse(asking.needs)
     }
 
+    /** "Tell me which one." can be answered with a no, so that is no stop. */
+    @Test fun aNoAnswersWhatIsNeeded() {
+        asking.asked("Tell me which one.", needed = true)
+        asking.began()
+        assertFalse(asking.drops("no", live = true))
+        now += 60_000
+        assertTrue(asking.drops("no", live = true))
+    }
+
     @Test fun anOldQuestionIsOver() {
         asking.asked("Do you like soup?")
         asking.began()

@@ -63,7 +63,7 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 | `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
 | `Talk.kt` | The side that answers questions. It gets no picture and can't touch the phone |
 | `Sorter.kt` | With ChatGPT's voice: which finished sentence is work for Halo, and what happens when nobody can tell |
-| `Job.kt` | What was true when the user began to speak. A yes and a stop count for that |
+| `Job.kt` | What was true when the user began to speak, because a yes and a stop count for that. Also what a request keeps to itself, and the one request that waits |
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
 | `SpokenActions.kt`, `Confirmation.kt` | One line at a time, and long answers in pieces. Calls and texts: read aloud, ask, wait, run once |

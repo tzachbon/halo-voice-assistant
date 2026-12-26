@@ -609,6 +609,26 @@ class WristTest {
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
     }
 
+    /** It was asked for on a locked phone, so it stays without the screen when its turn comes after the unlock. */
+    @Test fun aRequestThatWaitedOnALockedPhoneOpensNothing() {
+        open()
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"It is ten."}""") }
+        watch.user("what time is it")
+        waitFor("the request") { asked.size == 1 }
+        next("open_app" to """{"name":"Google Maps"}""")
+        watch.user("then show me the map")
+        says(Phrases.doneNext.english)
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        held.countDown()
+        says("It is ten.")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertFalse("A picture for the old request", pictures.any { it })
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     @Test fun aLockedPhoneStillAnswersInSeveralSteps() {
         open()
         next("about_halo" to "{}")

@@ -214,6 +214,18 @@ class SorterTest {
         }
     }
 
+    /** One request runs and one waits. The sorter gets the words of the one that this can correct, and without its word both are in doubt. */
+    @Test fun aSentenceCanBeAboutTheOneThatWaits() {
+        val first = job("copy the oven times")
+        val waiting = job("call Dana")
+        val turn = begins().also { it.other = first }.ends("no, Robert instead")
+        assertTrue(asked.single().text, asked.single().text.startsWith("Phone job running now: call Dana\n"))
+        assertSame(waiting, turn.about)
+        asked.single().answer(null)
+        assertTrue(first.request.turn.doubted && waiting.request.turn.doubted)
+        assertTrue(started.isEmpty())
+    }
+
     @Test fun aHandoverAfterItsJobEndedIsNoCorrection() {
         job("call Dana")
         val turn = says("Robert instead")

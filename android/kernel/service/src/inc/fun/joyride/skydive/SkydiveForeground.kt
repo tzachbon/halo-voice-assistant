@@ -176,7 +176,7 @@ class SkydiveForeground : android.app.Service() {
         Diary.note(if (now) "no phone screen" else "phone screen")
         if (now) {
             // A press that was agreed to belongs to a screen that nobody sees any more. A call or text doesn't need one.
-            if (agreeing?.presses == true) { cancel(stopped = false); peer?.refused() }
+            if (agreeing?.presses == true) { cancel(stopped = false); peer?.over() }
             agreed = ""
             hideScreen()
         } else {
@@ -487,7 +487,7 @@ class SkydiveForeground : android.app.Service() {
     internal val unsettled get() = spoken.unsettled
     /** From now until the returned function is called, no call and no text goes out. */
     internal fun hold() = spoken.talking()
-    /** Unless it was a [stopped] one, what the user is saying now still counts. */
+    /** Unless the user [stopped] everything, only what is about to happen ends. What else waits or is still being sorted goes on. */
     internal fun cancelPending(stopped: Boolean = true) { if (active === this && pending) cancel(stopped) }
 
     /** They are still here, so nothing ends after a goodbye. */
@@ -547,6 +547,10 @@ class SkydiveForeground : android.app.Service() {
     }
 
     private var card: Card? = null
+    /** The card that is open, to tell it from another one. */
+    internal val shownCard: Any? get() = card
+    // Ends with the card.
+    private var cardOver: () -> Unit = {}
     /** An app opened another window. It can be gone again, so the picture that the model still thinks about shows an older page. */
     internal fun appeared(id: Int, app: String?, at: Long) {
         val now = target ?: return
@@ -567,6 +571,7 @@ class SkydiveForeground : android.app.Service() {
         closeCard()
         panel(false)
         card = next
+        cardOver = peer?.hold() ?: {}
         Diary.note("card shown")
         controls?.ask(next, voiceSettings.language, if (hearing && !next.tapOnly) Phrases.tapOrTalk else Phrases.tapToAnswer, { touching }) {
             answer(if (it) Card.Answer.YES else Card.Answer.NO)
@@ -582,6 +587,7 @@ class SkydiveForeground : android.app.Service() {
     private fun closeCard(): Card? {
         val old = card ?: return null
         card = null
+        cardOver()
         carded = null
         main.removeCallbacks(late)
         unmark.run()
@@ -704,7 +710,7 @@ class SkydiveForeground : android.app.Service() {
             val saved = Memory(this).remember(clean)
             question.worked = saved
             say(if (saved) Phrases.remembered(clean) else Phrases.memoryFull)
-            if (saved) peer?.proved()
+            if (saved) question.job?.errand?.proved()
             done(false)
         }
         ask(Phrases.offerMemory(clean), question, Phrases.rememberTitle, "", clean, Phrases.save)
@@ -828,7 +834,7 @@ class SkydiveForeground : android.app.Service() {
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
         if ((method == "draw" || method == "drag") && row.lines().any(Critical::slides)) {
-            handed = true
+            leaves()
             why = "Halo leaves such a slider to the user"
             say(Phrases.yourSlider)
             return true
@@ -889,7 +895,8 @@ class SkydiveForeground : android.app.Service() {
     /** The user said something, or [another] task begins. */
     internal fun forget(another: Boolean) {
         left = null
-        if (another) delivered = false
+        // A yes is only for the task that it was said in.
+        if (another) { delivered = false; agreed = "" }
     }
     /** Circles the button that was in the way, and says so, unless the model did. False when it is not in front any more. An app can be slow to tell. */
     internal suspend fun handLeft(aloud: Boolean = true): Boolean {
@@ -962,7 +969,7 @@ class SkydiveForeground : android.app.Service() {
                         agreeing = null
                         gesture!!.apply("click", p, w, h) { ok ->
                             Diary.note("agreed press ${if (ok) "done" else "refused"}")
-                            if (ok && active === this) peer?.pressed()
+                            if (ok && active === this) peer?.pressed(question.job)
                             if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed, keep = true)
                             done(ok)
                         }
@@ -1009,6 +1016,11 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
+    /** The rest is the user's. They need this page for it, so the next request does not leave it at once. */
+    private fun leaves() {
+        handed = true
+        peer?.hold()?.let { main.postDelayed(it, ServerModel.MARK_MS) }
+    }
     /** Whether the last [dispatch] left the rest to the user, so the request ends there. */
     internal var handed = false
         private set
@@ -1024,7 +1036,7 @@ class SkydiveForeground : android.app.Service() {
         val (x, y) = it.x to it.y
         val label = it.label
         val row = it.row
-        handed = true
+        leaves()
         left = null
         Diary.note("handed over")
         // A name that the button only has inside its app says nothing to the user.
@@ -1067,7 +1079,7 @@ class SkydiveForeground : android.app.Service() {
     /** With [own], the line is about the open card, and only said while that is there. */
     private fun say(line: Line, keep: Boolean = false, own: Boolean = false) {
         // The user has to ask again. Otherwise that task would stay open, and anything they say after the unlock could go on with it.
-        if (line == Phrases.unlockFirst) peer?.refused()
+        if (line == Phrases.unlockFirst) peer?.over()
         told = shown(line)
         asked(told, needed = '?' in told && line != Phrases.sayAgain)
         val about = card
@@ -1082,7 +1094,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** The assistant gesture during a session: cancel what is about to happen, or stop. */
     internal fun gestureAgain() {
-        if (card != null || pending) peer?.refused()
+        if (card != null || pending) { peer?.forget(); peer?.refused() }
         if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 
@@ -1090,7 +1102,7 @@ class SkydiveForeground : android.app.Service() {
     private fun cancel(stopped: Boolean = true, silent: Boolean = false, held: Boolean = false, undone: Boolean = false) {
         // Something can be out already, such as a message, and then "Cancelled" would be wrong.
         val line = if ((busy || held) && !underway && !undone) Phrases.stopped else Phrases.cancelled
-        peer?.halt()
+        peer?.halt(stopped)
         agreeing = null
         agreed = ""
         closeCard()
@@ -1105,7 +1117,16 @@ class SkydiveForeground : android.app.Service() {
             caption(told)
         }
         // Last, because this lets go of what waited for those sentences.
-        if (stopped) peer?.forget()
+        if (stopped) peer?.forget(held)
+    }
+
+    /** Another app takes the place of what runs, so that ends without a word. A card closes with "Cancelled", and nothing of it goes out. */
+    internal fun replace() {
+        agreed = ""
+        unmark.run()
+        if (card == null) return peer?.halt(stopped = false) ?: Unit
+        cutQuestion()
+        cancel(stopped = false)
     }
 
     /** The user says goodbye, so what still waits to be said is dropped. */
@@ -1156,16 +1177,14 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
-    internal fun again() { if (active === this && card == null) say(Phrases.sayAgain) }
-    internal fun tell(line: Line, own: Boolean = false) { if (active === this) say(line, own = own) }
-    /** Tells the user about a request, without closing a question. Not once that is [over]. */
-    internal fun news(line: Line, over: () -> Boolean) {
-        if (active === this) spoken.result {
-            if (over()) return@result
-            utter(line)
-            caption(shown(line))
-        }
+    internal fun again() { if (active === this && card == null) aside(Phrases.sayAgain) }
+    /** Something about the talk. While Halo works on the phone, that request must not take it for its own. */
+    internal fun aside(line: Line) {
+        if (peer?.talks != true || !busy && peer?.waits != true) return tell(line)
+        asked(shown(line))
+        news(line) { false }
     }
+    internal fun tell(line: Line, own: Boolean = false) { if (active === this) say(line, own = own) }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     private var busy = false
@@ -1188,15 +1207,26 @@ class SkydiveForeground : android.app.Service() {
     internal val sentence get() = questions.count
     /** Whether the user can be answering something. Then what they begin to say now allows no call and no note by itself. The greeting is no question. */
     internal val prompted get() = questions.waits || questions.needs || card != null
-    /** Whether Halo needs an answer that is not for a card. */
+    /** Whether that has no card. "Tell me which one" counts too. */
+    internal val questioned get() = prompted && card == null
+    /** Whether Halo needs an answer that is not for a card. Another request waits for that. */
     internal val awaits get() = questions.needs && card == null
     /** The user said something. */
     internal fun answered() = questions.answered(live = peer?.talks == true)
+    /** Tells the user about a request, without closing a question. Not once that is [over]. With [after], nobody is interrupted for it. */
+    internal fun news(line: Line, after: Boolean = false, over: () -> Boolean) {
+        if (active === this) spoken.result(after = after) {
+            if (over()) return@result
+            utter(line)
+            caption(shown(line))
+        }
+    }
+    internal val closing get() = leaving
     /**
-     * Whether [speech] is a no to what Halo is doing on the phone, or is about to do once it was sorted. A card and an announcement have their
+     * Whether [speech] is a no to what Halo is doing on the phone, or is about to do once it was sorted or had its turn. A card and an announcement have their
      * own rules, and a no can answer a question.
      */
-    internal fun dropped(speech: String) = peer?.busy == true && !pending && card == null && !asking && questions.drops(speech, live = peer?.talks == true)
+    internal fun dropped(speech: String) = peer?.engaged == true && !pending && card == null && !asking && questions.drops(speech, live = peer?.talks == true)
 
     internal var missingApp: String? = null
     // Which sentence asked for that app, and which one ended last. The user can go on before it fails.
@@ -1218,10 +1248,11 @@ class SkydiveForeground : android.app.Service() {
     /**
      * Whether [speech] asks for Google Maps, or for the app that was missing, and Halo may switch at once, also while it works. After
      * "What should the message say?" it can be the answer. A card only takes a yes or a no, so it can't be that.
+     * While Halo works with ChatGPT's voice, [Detours] looks first what would end.
      */
-    internal fun switches(speech: String) = direct && PhoneActions.appRequest(speech, missingApp) != null && !(questions.waits && !asking && card == null)
+    internal fun switches(speech: String) = direct && peer?.detour != true && PhoneActions.appRequest(speech, missingApp) != null && !(questions.waits && !asking && card == null)
     /** On a locked phone, for words that began there, and for a watch without a PIN, the model's tools are checked one by one. So nothing goes past it. */
-    private val direct get() = !away && !bornAway && trusted
+    internal val direct get() = !away && !bornAway && trusted
     /** Whether Halo can do this without the model, once it knows that nothing follows. */
     internal fun simple(speech: String) = instant(speech) != null || switches(speech)
     /** Whether the user taught Halo something about Maps or about opening apps, such as "maps means Waze". Not for the main thread. */
@@ -1230,7 +1261,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works, asks something or sorts what they said before, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
-        if (active !== this || !direct || busy || questions.waits || asking || pending || card != null || peer?.sorting == true) return null
+        if (active !== this || !direct || busy || questions.waits || asking || pending || card != null || peer?.sorting == true || peer?.waits == true) return null
         return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it) != null }
     }
 
@@ -1359,17 +1390,19 @@ class SkydiveForeground : android.app.Service() {
         // The same person in another spelling or language is still a repeat.
         val key = PhoneCommand(command.verb, person.number, command.text)
         granted = key.takeIf { asked }
+        // Another request can run by the time it goes out.
+        val job = peer?.job
         when (command.verb) {
             // Something can come from outside while this is read aloud, or a sentence that nobody could sort. Then nothing goes out before a yes.
             "call" -> spoken.add(key, Phrases.calling(person.name), goes = { (asked || allows(turn, Phrases.calling(person.name))).also { if (!it) confirm(command, person, turn) } }) {
                 // The call needs the microphone.
-                if (actions.call(person.number, locked = away)) end() else { say(Phrases.callFailed, keep = true); peer?.sending()?.invoke(false) }
+                if (actions.call(person.number, locked = away)) end() else { say(Phrases.callFailed, keep = true); peer?.sending(job)?.invoke(false) }
             }
             "sms" -> spoken.add(key, if (peer?.talks == true) Phrases.texting(person.name) else Phrases.texting(person.name, command.text), agreed = true) {
                 val known = spoken.sending()
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)
-                val result = peer?.sending()
+                val result = peer?.sending(job)
                 actions.sms(person.number, command.text) { ok ->
                     if (active === this) {
                         say(if (ok) Phrases.sent else Phrases.notSent(person.name), keep = true)
@@ -1489,7 +1522,7 @@ class SkydiveForeground : android.app.Service() {
                     else refuse("no text field was ready for typing, or it is a password field, which is the user's", done)
                 "press_key" -> if (ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)) done(true)
                     else refuse("Android refused to go back or home", done)
-                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok && sending) { sending = false; peer?.pressed() }; if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
+                else -> { val job = peer?.job; gesture!!.apply(method, p, w, h) { ok -> if (ok && sending) { sending = false; peer?.pressed(job) }; if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) } }
             }
         } catch (_: Exception) { refuse("something was wrong or missing in the call", done) }
     }

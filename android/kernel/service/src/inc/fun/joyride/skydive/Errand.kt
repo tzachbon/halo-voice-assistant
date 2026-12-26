@@ -31,6 +31,10 @@ internal class Errand {
         // What a user can want in the middle of something else.
         private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add")
 
+        /** Only the user's own [words], for a voice or a side that can be another provider. */
+        fun quoted(words: List<String>) = if (words.isEmpty()) "The user asked for something" else
+            (words.take(1) + words.drop(1).takeLast(4)).joinToString(", then ", "The user asked: ") { "\"${line(it).take(300)}\"" }
+
         /** On one line, without letters that nobody sees, so a text from a page can never look like the next line of a request, such as "Then the user said: ...". */
         fun line(text: String) = text.replace(ToolCall.tags, "").replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").replace('"', '\'').trim()
     }
@@ -61,6 +65,11 @@ internal class Errand {
     /** What the model took from one app for another. It is from the screen, so it is never logged. */
     val kept: List<String> get() = notes
     private val notes = mutableListOf<String>()
+
+    /** The workflow that is being followed. A long one can outlast the conversation that is kept. */
+    var workflow = ""
+    /** What Halo had begun when an answer broke off. Only this task may hear about it. */
+    var started = ""
 
     // Whether nothing was done since then but a command such as "go home".
     private var aside = false
@@ -101,6 +110,8 @@ internal class Errand {
         held = 0
         revised = false
         corrected = false
+        workflow = ""
+        started = ""
         for (each in listOf(notes, spoken, parts, ran, sent, unsent)) each.clear()
     }
 
@@ -290,11 +301,9 @@ internal class Errand {
      */
     fun progress(): String {
         if (!open && !underway) return ""
-        val asked = if (spoken.isEmpty()) "The user asked for something" else
-            (spoken.take(1) + spoken.drop(1).takeLast(4)).joinToString(", then ", "The user asked: ") { "\"${line(it).take(300)}\"" }
         val (done, all) = done
         val failed = parts.count { it.state == State.FAILED }
-        return asked + (if (all == 0) "" else ". $done of $all parts are done") + (if (failed == 0) "" else ". $failed could not be done") + when {
+        return quoted(spoken) + (if (all == 0) "" else ". $done of $all parts are done") + (if (failed == 0) "" else ". $failed could not be done") + when {
             !open -> ". Its call or message was announced, and it is not known yet whether it went out."
             paused -> ". The user told Halo to wait, so it goes on when they say so."
             waiting -> ". It waits for the user's answer."
