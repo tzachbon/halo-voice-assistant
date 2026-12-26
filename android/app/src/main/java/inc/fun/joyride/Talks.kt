@@ -7,6 +7,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.URL
 import java.time.Instant
@@ -36,8 +37,8 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private const val LONGEST = 6_000
         // Of one line. The rest of a very long answer would leave no room for what was said around it.
         private const val LINE = 1_000
-        // So many sentences that were only talk make a session worth keeping.
-        private const val CHATS = 3
+        // How many days of other talks the model hears about.
+        private const val DAYS = 10
 
         private val name = Regex("(\\d{1,18})\\.jsonl")
         private val clock = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US)
@@ -48,10 +49,28 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         @Synchronized fun of(context: Context) = open.getOrPut(File(context.noBackupFilesDir, "talks")) { Talks(File(context.noBackupFilesDir, "talks"),
             Executors.newSingleThreadExecutor { Thread(it, "Halo-talks").apply { isDaemon = true } }, Diary::note) }
 
-        // Hebrew writes "in", "to", "the" and the like into the word.
-        private fun forms(word: String) = (0..3).filter { it == 0 || word.length - it >= 3 && word.take(it).all { sign -> sign in "ובלהמכש" } }.map(word::drop)
-        /** Whether someone who looks for [wanted] means the word [said]. It can have another ending. */
-        private fun same(wanted: String, said: String) = forms(said).let { all -> forms(wanted).any { one -> all.any { it == one || one.length >= 3 && it.startsWith(one) } } }
+        // Hebrew writes "in", "to", "the" and the like into the word, and some letters in another way at its end.
+        private const val PREFIX = "ובלהמכש"
+        private val last = mapOf('ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ')
+        private fun plain(word: String) = word.map { last[it] ?: it }.joinToString("")
+        private fun cuts(word: String) = (0..3).filter { it == 0 || word.length - it >= 2 && word.take(it).all(PREFIX::contains) }
+        // ponytail: the regular plurals only. "News" is none, and neither are words such as "bus" and "glass".
+        private fun singular(word: String) = when {
+            word == "news" || word.length < 4 || !word.all { it in 'a'..'z' } -> word
+            word.endsWith("ies") && word.length > 4 -> word.dropLast(3) + "y"
+            Regex(".*(?:ch|sh|ss|x|z)es").matches(word) -> word.dropLast(2)
+            word.endsWith("s") && word[word.length - 2] !in "sui" -> word.dropLast(1)
+            else -> word
+        }
+        /** Whether someone who looks for [wanted] means the word [said]. It can have another ending, or a beginning such as "in". A short rest is easily another word. */
+        internal fun same(wanted: String, said: String): Boolean {
+            val (one, other) = plain(wanted) to plain(said)
+            if (singular(one) == singular(other)) return true
+            return cuts(one).any { i -> cuts(other).any { j ->
+                val (a, b) = one.drop(i) to other.drop(j)
+                if (a == b) i == 0 || j == 0 || a.length >= 4 else b.startsWith(a) && a.length >= if (i > 0) 4 else 3
+            } }
+        }
         /** The site that a source opens in the browser, or null when its address is no web page. A model can write anything there. */
         fun site(url: String): String? = url.takeIf { web.matches(it) }?.let { runCatching { URL(it).host }.getOrNull() }?.takeIf(String::isNotEmpty)
         // A browser reads a backslash as a slash, so the site would be another one than the one that is shown.
@@ -90,12 +109,12 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
 
     /** Newest first, and each one is read only when it is needed. ponytail: a search reads every talk. Add an index when that takes seconds. */
     private fun each() = files().map(::load).filter { it.lines.isNotEmpty() }
-    private fun files() = folder.listFiles().orEmpty().mapNotNull { name.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }.sortedDescending().asSequence()
+    private fun files() = (folder.listFiles() ?: if (folder.isDirectory) throw IOException() else emptyArray()).mapNotNull { name.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }.sortedDescending().asSequence()
     // One file or line that can't be read hides no other one.
-    private fun load(id: Long) = Kept(id, runCatching { file(id).useLines { lines -> lines.mapNotNull(Line::of).toList() } }.getOrDefault(emptyList()))
+    private fun load(id: Long, failed: () -> Unit = {}) = Kept(id, runCatching { file(id).useLines { lines -> lines.mapNotNull(Line::of).toList() } }.onFailure { failed() }.getOrDefault(emptyList()))
 
-    /** Whether there is none. It reads only the folder. */
-    val none get() = files().none()
+    /** Whether there is none. It reads only the folder. When that fails, there can be some. */
+    val none get() = runCatching { files().none() }.getOrDefault(false)
 
     /** All of them, newest first, also the one that is running. It reads files, so not on the main thread. */
     fun all(): List<Kept> = each().toList()
@@ -137,12 +156,19 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         val date = day.trim().takeIf(String::isNotEmpty)?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return DAY }
         val zone = ZoneId.systemDefault()
         val now = running.map { it.id }
-        val found = each().filter { talk ->
-            talk.id !in now && (date == null || talk.lines.any { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == date }) &&
+        fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+        var unread = false
+        val fits = files().map { load(it) { unread = true } }.filter { talk ->
+            talk.id !in now && talk.lines.isNotEmpty() && (date == null || talk.lines.any { day(it.at) == date }) &&
                 (wanted.isEmpty() || talk.lines.flatMap { hits(wanted, it.text) }.distinct().size * 2 > wanted.size)
-        }.take(MOST).toList()
-        if (found.isEmpty()) return NONE
+        }.iterator()
+        val found = fits.asSequence().take(MOST).toList()
+        // It could be in the one that can't be read.
+        if (found.isEmpty()) return if (unread) BROKEN.also { note("talks not read") } else NONE
         val all = StringBuilder(HEADING)
+        // Asking about a talk is a talk too, and newer than the one that is meant.
+        val others = fits.asSequence().map { day(it.id) }.distinct().take(DAYS).toList()
+        if (others.isNotEmpty()) all.append("\nMore talks fit. To see one, look again with other words or with its day: ").append(others.joinToString(", "))
         for ((i, talk) in found.withIndex()) {
             all.append("\n\n").append(clock.format(Instant.ofEpochMilli(talk.id).atZone(zone))).append('\n')
             // A short talk leaves its room to the next one, whose date needs some too.
@@ -172,28 +198,25 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         return line.copy(text = (if (from > 0) "…" else "") + text.substring(from, from + LINE) + if (from + LINE < text.length) "…" else "").toString()
     }
 
-    /** Keeps the session that [said] belongs to, once it counts as a talk. What is said while [keeps] is false is never kept. */
+    /** Keeps the session that [said] belongs to, once the user said something. What is said while [keeps] is false is never kept. */
     fun keep(said: Said, keeps: () -> Boolean) = Keeping(said, keeps)
 
     /** Call its functions on the thread of the session. */
     inner class Keeping internal constructor(private val said: Said, private val keeps: () -> Boolean) {
         // Up to here, everything was written or left out.
         private var mark = 0
-        private var chats = 0
+        // A greeting that nobody answered is no talk.
         private var counts = false
+        private fun counts(lines: List<Said.Line>) = counts || lines.any { it.who == Said.Who.YOU && !it.heard.isNullOrEmpty() }.also { counts = it }
         private var over = false
-
-        /** The conversation side answered a question, so this is a talk. */
-        fun answered() { counts = true; next() }
-        /** The user said something that was only talk. */
-        fun chatted() { if (++chats >= CHATS) answered() }
 
         private fun next() {
             // An answer can still arrive after the end, when the talks were deleted for the next person.
             if (over) return
             // Until it counts, everything waits in [said].
             if (!keeps()) mark = said.size
-            else if (counts) said.settled(mark).let {
+            else said.settled(mark).let {
+                if (!counts(it)) return
                 mark += it.size
                 write(it)
             }
@@ -204,12 +227,12 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
             if (over) return
             over = true
             said.finished = {}
-            if (counts && keeps()) write(said.settled(mark, over = true))
+            if (keeps()) said.settled(mark, over = true).let { if (counts(it)) write(it) }
             worker.execute { running.remove(this) }
         }
 
         private fun write(lines: List<Said.Line>) {
-            val next = lines.filterNot { it.muted || it.heard.isNullOrEmpty() }.map { Line(it.at, it.who == Said.Who.YOU, it.heard!!, it.sources) }
+            val next = lines.filterNot { it.heard.isNullOrEmpty() }.map { Line(it.at, it.who == Said.Who.YOU, it.heard!!, it.sources) }
             if (next.isNotEmpty()) worker.execute { save(next) }
         }
 

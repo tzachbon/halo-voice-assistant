@@ -134,8 +134,11 @@ internal class TalksView(context: Context, private val one: Long?, private val l
         if (rest.isNotEmpty()) {
             lateinit var next: View
             next = row(context.text(context.getString(more), 17f)) {
+                val at = into.indexOfChild(next)
                 into.removeView(next)
                 fill(into, rest, more, view)
+                // The button had the focus of a screen reader, and it is gone.
+                into.getChildAt(at).performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
             }
             into.addView(next, MATCH_PARENT, WRAP_CONTENT)
         }

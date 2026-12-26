@@ -16,8 +16,7 @@ class SorterTest {
     private val left = mutableListOf<String>()
     private val log = mutableListOf<String>()
     private val sorter = Sorter({ text, done -> Asked(text, done).let { asked.add(it); { it.stopped = true } } }, { ms, run -> timers = timers + (now + ms to run) },
-        5_000, { now }, { round }, { it === running }, log::add) { chats++ }
-    private var chats = 0
+        5_000, { now }, { round }, { it === running }, log::add)
 
     private fun advance(ms: Long) {
         val end = now + ms
@@ -60,8 +59,6 @@ class SorterTest {
             assertFalse(sorter.silent(turn.id))
             asked.single().answer(word)
             assertTrue(word, started.isEmpty())
-            assertEquals(1, chats)
-            chats = 0
             assertEquals(listOf(turn.id), left)
             // The voice has usually answered by the time the user goes on, so from then on it comes too late.
             assertFalse(sorter.silent(turn.id))

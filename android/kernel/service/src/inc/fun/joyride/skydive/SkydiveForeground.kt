@@ -266,7 +266,7 @@ class SkydiveForeground : android.app.Service() {
             if (active === this) spoken.result { utter(Phrases.voiceServerRefused) }
         } }?.also { it.idle = { spoken.idle() } }
         // Android can start the next session in this same service.
-        said = Said { muted == true }
+        said = Said()
         kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks && trusted } }
         marked = false
         away = false
@@ -380,7 +380,7 @@ class SkydiveForeground : android.app.Service() {
     /** What was said in this session. */
     internal var said = Said()
         private set
-    /** Writes that to the phone once it counts as a talk. */
+    /** Writes that to the phone once the user said something. */
     internal var kept: Talks.Keeping? = null
         private set
     /** Whether a model read something in this session that others wrote. Then the user is asked before every call and every new memory. */
