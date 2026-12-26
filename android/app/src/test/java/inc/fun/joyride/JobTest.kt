@@ -185,15 +185,15 @@ class JobTest {
     @Test fun anOpenTaskOutlastsTheNextOnes() {
         val drawing = job("draw a house").also { it.begin() }
         val short = job("what time is it").also { it.begin() }
-        assertSame(drawing, Job.paused(short, drawing, null))
+        assertSame(drawing, Job.unfinished(short, drawing, null))
         short.errand.close()
         val third = job("count the apps").also { it.begin() }
-        assertSame(drawing, Job.paused(third, short, drawing))
+        assertSame(drawing, Job.unfinished(third, short, drawing))
         // It goes on, so it is no longer the paused one.
         val on = Job(job("go on with the drawing").request, "both", drawing)
-        assertSame(third, Job.paused(on, third, drawing))
+        assertSame(third, Job.unfinished(on, third, drawing))
         third.errand.close()
-        assertNull(Job.paused(on, third, drawing))
+        assertNull(Job.unfinished(on, third, drawing))
     }
 
     @Test fun aCorrectionChangesTheRightOne() {

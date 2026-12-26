@@ -101,6 +101,29 @@ class SorterTest {
         assertFalse(started.single().turn.doubted)
     }
 
+    /** Halo asked what to write. "I love you" is the answer, and "What is Rome like?" is not. */
+    @Test fun smallTalkCanBeTheAnswer() {
+        for ((word, lane) in listOf("TALK" to Lane.PHONE, "PHONE" to Lane.PHONE, "ASK" to Lane.ASK, null to Lane.PHONE)) {
+            reset()
+            begins().also { it.expected = true }.ends("I love you")
+            asked.single().answer(word)
+            assertEquals("$word", listOf(lane), lanes)
+        }
+        reset()
+        begins().ends("I love you")
+        asked.single().answer("TALK")
+        assertTrue(started.isEmpty())
+    }
+
+    /** Halo goes on with the rest of a sentence, and only then its words change. */
+    @Test fun aLaterDoubtReachesTheRestOfASentence() {
+        val first = begins()
+        val rest = Turn(first.id, round, false, null, null).also { it.from = first }
+        assertFalse(rest.doubted)
+        first.overtake()
+        assertTrue(rest.doubted)
+    }
+
     /** Halo asked for it, so nobody has to say where it belongs. It still waits for the sentence before it. */
     @Test fun anExpectedAnswerIsNotSorted() {
         says("open the clock")

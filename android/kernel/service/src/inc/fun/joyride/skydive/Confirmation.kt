@@ -22,8 +22,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     /** Whether it still happens after [speech], which came after the yes. [line] is what Halo said. */
     fun lets(speech: String, line: String) = Consent.letsPress(speech, line) || own && agreed(speech)
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
-    /** The last check before [act]. A yes that began before this question, or under another one, is none. */
-    fun agreed(request: Request) = request.turn.answers(this) && agreed(request.said)
+    /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button. */
+    fun agreed(request: Request) = request.turn.answers(this) && !(presses && request.turn.away) && agreed(request.said)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }
 
