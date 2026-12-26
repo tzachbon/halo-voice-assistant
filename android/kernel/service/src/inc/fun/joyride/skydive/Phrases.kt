@@ -105,6 +105,7 @@ internal object Phrases {
     val lookupFailed = Line("I couldn't look that up in your contacts. Please try again.", "לא הצלחתי לחפש באנשי הקשר. אפשר לנסות שוב.")
     val sayAgain = Line("Say that again?", "אפשר להגיד את זה שוב?")
     val cancelled = Line("Cancelled.", "בוטל.")
+    val oneAtATime = Line("One thing at a time. Ask me again in a moment.", "דבר אחד בכל פעם. אפשר לבקש שוב עוד רגע.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
     val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then Providers.",
@@ -199,10 +200,10 @@ internal object Phrases {
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
     /** How far a task is. Only numbers, because the voice can be another provider's. */
-    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int): Line {
+    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int, paused: Boolean = false): Line {
         val (english, hebrew) = if (working) "I'm still working on it." to "אני עדיין על זה." else "It's not finished yet." to "זה עוד לא גמור."
-        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (waiting) " I'm waiting for your answer." else "",
-            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (waiting) " צריך תשובה ממך." else "")
+        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (paused) " You told me to wait." else if (waiting) " I'm waiting for your answer." else "",
+            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (paused) " ביקשת ממני לחכות." else if (waiting) " צריך תשובה ממך." else "")
     }
     val cancel = Line("Cancel", "ביטול")
     val keepGoing = Line("Keep going", "להמשיך")

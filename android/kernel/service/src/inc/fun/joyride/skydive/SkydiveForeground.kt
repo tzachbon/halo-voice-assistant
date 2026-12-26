@@ -1069,7 +1069,7 @@ class SkydiveForeground : android.app.Service() {
         // The user has to ask again. Otherwise that task would stay open, and anything they say after the unlock could go on with it.
         if (line == Phrases.unlockFirst) peer?.refused()
         told = shown(line)
-        asked(told)
+        asked(told, needed = '?' in told && line != Phrases.sayAgain)
         val about = card
         spoken.result(keep, own) {
             if (own && card !== about) return@result
@@ -1133,16 +1133,16 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. */
-    internal fun answer(text: String, sources: List<Said.Source> = emptyList()) {
+    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. [needed]: the task can't go on without what the user says next. */
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), needed: Boolean = false) {
         if (active !== this || text.isBlank()) return
         val parts = SpokenActions.parts(text)
         val part = parts.first()
         val more = if (parts.size > 1) shown(Phrases.goOn) else null
         val pieces = if (peer?.talks == true) SpokenActions.pieces(part) + listOfNotNull(more) else listOf(listOfNotNull(part, more).joinToString(" "))
-        asked(listOfNotNull(part, more).joinToString(" "))
+        asked(listOfNotNull(part, more).joinToString(" "), needed)
         var first = true
-        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" ")) } }) { piece ->
+        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), needed = needed) } }) { piece ->
             if (first) {
                 said.cite(pieces, sources)
                 // Not earlier, because it can wait behind a card.
@@ -1158,6 +1158,14 @@ class SkydiveForeground : android.app.Service() {
     /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
     internal fun again() { if (active === this && card == null) say(Phrases.sayAgain) }
     internal fun tell(line: Line, own: Boolean = false) { if (active === this) say(line, own = own) }
+    /** Tells the user about a request, without closing a question. Not once that is [over]. */
+    internal fun news(line: Line, over: () -> Boolean) {
+        if (active === this) spoken.result {
+            if (over()) return@result
+            utter(line)
+            caption(shown(line))
+        }
+    }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     private var busy = false
@@ -1169,7 +1177,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) || dropped(speech)
 
     private val questions = Asking(SystemClock::uptimeMillis)
-    internal fun asked(text: String) = questions.asked(text)
+    internal fun asked(text: String, needed: Boolean = false) = questions.asked(text, needed)
     /** The user begins a sentence. */
     internal fun begins() {
         questions.began()
@@ -1178,6 +1186,10 @@ class SkydiveForeground : android.app.Service() {
     }
     /** How many sentences the user began, for a voice that hears them all the time. */
     internal val sentence get() = questions.count
+    /** Whether the user can be answering something. Then what they begin to say now allows no call and no note by itself. The greeting is no question. */
+    internal val prompted get() = questions.waits || questions.needs || card != null
+    /** Whether Halo needs an answer that is not for a card. */
+    internal val awaits get() = questions.needs && card == null
     /** The user said something. */
     internal fun answered() = questions.answered(live = peer?.talks == true)
     /**
@@ -1300,11 +1312,19 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
+    /**
+     * Whether the words of [turn] allow a call or a note by themselves. Whatever the user said after them could take that back, wherever it was
+     * sorted, unless it was only thanks or a question about the progress. [line] announces a call, which waits for a sentence that still goes on.
+     */
+    internal fun allows(turn: Turn, line: Line? = null) = !marked && !turn.doubted && said.later(turn.id).all { words ->
+        if (words == null) line != null else Status.asks(words) || Consent.lets(words, line?.let(::shown).orEmpty(), call = true)
+    }
+
     private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
         // Without a sound the user could not stop a call to the wrong person, so they have to tap. The Hebrew model on the phone mixes up names, and can lose a "don't".
-        if (!toCall || person.close || request == null || wrist != null || inaudible || marked || turn.doubted || peer?.sure(request.said) == false || !Consent.plainCall(command.target, request.said)) {
+        if (!toCall || person.close || request == null || wrist != null || inaudible || !allows(turn, Phrases.calling(person.name)) || peer?.sure(request.said) == false || !Consent.plainCall(command.target, request.said)) {
             confirm(command, person, turn)
             return done(false)
         }
@@ -1341,7 +1361,7 @@ class SkydiveForeground : android.app.Service() {
         granted = key.takeIf { asked }
         when (command.verb) {
             // Something can come from outside while this is read aloud, or a sentence that nobody could sort. Then nothing goes out before a yes.
-            "call" -> spoken.add(key, Phrases.calling(person.name), goes = { (asked || !marked && !turn.doubted).also { if (!it) confirm(command, person, turn) } }) {
+            "call" -> spoken.add(key, Phrases.calling(person.name), goes = { (asked || allows(turn, Phrases.calling(person.name))).also { if (!it) confirm(command, person, turn) } }) {
                 // The call needs the microphone.
                 if (actions.call(person.number, locked = away)) end() else { say(Phrases.callFailed, keep = true); peer?.sending()?.invoke(false) }
             }
