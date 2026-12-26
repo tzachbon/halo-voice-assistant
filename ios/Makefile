@@ -1,8 +1,9 @@
+# Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 .PHONY: test ui extended prepare $(parts)
 prepare:
 	bash Tools/prepare.sh
 # Each part stands alone, so they run side by side.
-parts := Flight/AudioQueue Flight/policy Flight/Session Flight/Screens Flight/receipts Flight/Startup Route/run
+parts := Halo/run Flight/AudioQueue Flight/policy Flight/Session Flight/Screens Flight/receipts Flight/Startup Route/run
 test:
 	@$(MAKE) --no-print-directory -j6 $(parts)
 $(parts):
