@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
+import android.app.UiAutomation
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -62,7 +63,9 @@ internal class TestNotices(private val context: Context) : AutoCloseable {
     }
 
     companion object {
-        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+        // Without this flag, Android turns Halo Controls off, and that ends a session.
+        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation()
+            .getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).executeShellCommand(command)).use { String(it.readBytes()) }
         fun until(what: String, ready: () -> Boolean) {
             val end = SystemClock.uptimeMillis() + 10_000
             while (!ready()) { check(SystemClock.uptimeMillis() < end) { "Never saw $what" }; SystemClock.sleep(50) }

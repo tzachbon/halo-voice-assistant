@@ -548,6 +548,46 @@ class ConversationTest {
         }
     }
 
+    /** The user taps Send in the middle of a sentence. An answer can't be taken back, so Halo hears them out. */
+    @Test fun wordsAfterATapTakeAnAnswerBack() {
+        TestNotices(context).use { phone ->
+            phone.message(1, "Dana", "Lunch?")
+            next("notifications_read" to "{}")
+            answers.add { answer("notification_reply" to """{"id":"${Regex("- (n\\d+): [^\n]*Dana").find(results)!!.groupValues[1]}","message":"Yes"}""") }
+            say("tell Dana yes")
+            waitFor("the question") { said.any { it.startsWith("A reply to Dana in ") } }
+            waitFor("Halo to listen") { hearing != null }
+            driver.runOnMainSync { hearing!!.began() }
+            touch("Send")
+            gone()
+            SystemClock.sleep(3_000)
+            assertTrue("${phone.replies}", phone.replies.isEmpty())
+            next("done" to "{}")
+            say("no, say tomorrow")
+            hears("Cancelled.")
+            settled()
+            assertTrue("${phone.replies}", phone.replies.isEmpty())
+        }
+    }
+
+    @Test fun oneNotificationIsRemovedAfterAYes() {
+        TestNotices(context).use { phone ->
+            phone.message(1, "Dana", "Lunch?")
+            phone.message(2, "Robert", "Hi")
+            val label = context.packageManager.getApplicationLabel(context.applicationInfo).toString()
+            next("notifications_read" to "{}")
+            answers.add { answer("notification_dismiss" to """{"id":"${Regex("- (n\\d+): [^\n]*Robert").find(results)!!.groupValues[1]}"}""") }
+            say("remove the one from Robert")
+            hears("Should I remove the $label notification from Robert?")
+            assertTrue(phone.shown(2))
+            next("done" to "{}")
+            say("yes")
+            hears("It's gone.")
+            waitFor("it to be gone") { !phone.shown(2) }
+            assertTrue(phone.shown(1))
+        }
+    }
+
     /** An app can do anything with an answer, such as send money. */
     @Test fun anAppThatWasNotChosenGetsNoAnswer() {
         TestNotices(context).use { phone ->
