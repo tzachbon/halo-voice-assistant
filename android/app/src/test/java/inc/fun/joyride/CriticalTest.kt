@@ -18,7 +18,7 @@ class CriticalTest {
 
     @Test fun everyNameIsJudgedAsInTheSharedCases() {
         // Fewer means that some got lost.
-        assertTrue("${cases.size} cases", cases.size >= 374)
+        assertTrue("${cases.size} cases", cases.size >= 960)
         for (c in cases) assertEquals("${c.rule} ${c.texts}", c.expect, when (c.rule) {
             "of" -> Critical.of(c.texts.single())
             // Several texts on one button, or a row of a list
@@ -31,21 +31,56 @@ class CriticalTest {
             "writes" -> Critical.writes(c.texts.single())
             "money" -> Critical.money(c.texts.single())
             "slides" -> Critical.slides(c.texts.single())
+            // What an app calls a button inside, such as "compose send". It only counts when it says more than that the button sends.
+            "hidden" -> Critical.hidden(c.texts.single())
+            // A field with only a number can hold an amount that the page doesn't name.
+            "numbered" -> Critical.numbered(c.texts.single())
             else -> error("unknown rule ${c.rule}")
         })
     }
 
+    /** What stands before, behind or beside it doesn't change what a button does. A new exception for ordinary rows must not break this. */
+    @Test fun aButtonIsFoundInEveryWording() {
+        val before = listOf("", "Yes, ", "OK, ", "Tap to ", "Tap here to ", "Click to ", "Continue to ", "Proceed to ", "Agree and ", "Agree & ", "Save and ", "Verify and ", "Review and ", "I agree to the terms and ", "I agree, ", "Ready? ", "Are you sure? ")
+        val acts = listOf("Pay", "Pay now", "Buy now", "Order", "Order now", "Place your order", "Book", "Book now", "Delete", "Delete account", "Submit", "Confirm", "Check out", "Subscribe", "Transfer", "Call", "Send money", "Remove", "Install", "Approve", "Purchase", "Cancel order", "שלם", "מחק", "הזמן עכשיו", "בצע הזמנה")
+        val after = listOf("", " now", " ₪89", " ₪1,234.50", " 89 zł", " with Google Pay", " by card", " (2 items)", ", 14:30")
+        val beside = listOf<(String) -> List<String>>({ listOf(it) }, { listOf("Visa 1234", it) }, { listOf(it, "89.00") }, { listOf("Pizza Margherita", it, "49.90") }, { listOf("Haircut with Dana Levi, $it, 14:30") })
+        val missed = before.flatMap { b -> acts.flatMap { a -> after.flatMap { e -> beside.map { it(b + a + e) } } } }.filterNot(Critical::of)
+        assertTrue("${missed.size} of them, such as ${missed.take(20)}", missed.isEmpty())
+    }
+
     @Test fun aVeryLongTextDoesNotKeepThePhoneBusy() {
-        val began = System.nanoTime()
-        Critical.of("book " + "word ".repeat(20_000))
-        assertTrue(System.nanoTime() - began < 1_000_000_000)
+        // A very long text must not keep the phone busy, and a page can repeat any word.
+        for (text in listOf("word ", "yes ", "yes? ", "yes, ", "and ", "I agree, ", "slide ", "swipe yes ", "slide to ", "i ", "& ", "tap to ", "continue to ", "week ")) {
+            val long = "book " + text.repeat(5_000)
+            var took = 0L
+            // The first try can be slow on a busy machine. A pattern that takes too long does so every time.
+            val quick = (1..3).any {
+                val began = System.nanoTime()
+                Critical.of(long)
+                Critical.of(listOf("Dana", long.drop(5)))
+                Critical.of(listOf(long.drop(5)))
+                Critical.of(listOf("Dana", text.repeat(20_000) + "5"))
+                Critical.slides(long.drop(5))
+                took = (System.nanoTime() - began) / 1_000_000
+                took < 2_000
+            }
+            assertTrue("$text took $took ms", quick)
+        }
     }
 
     /** Only in Android's settings, where they give an app access. */
     @Test fun givingAnAppAccessIsTheUsers() {
-        for (app in listOf("com.android.settings", "com.samsung.accessibility")) assertTrue(app, Critical.users(listOf("Allow", "Halo Controls"), app))
+        for (app in listOf("com.android.settings", "com.samsung.accessibility", "com.google.android.providers.media.module")) assertTrue(app, Critical.users(listOf("Allow", "Halo Controls"), app))
         for (app in listOf("com.example.browser", null)) assertFalse("$app", Critical.users(listOf("Allow"), app))
         assertTrue(Critical.users(listOf("Pay"), null))
+    }
+
+    /** "Should I press the circled button?" */
+    @Test fun aYesToPressingIsOnlyThat() {
+        for (yes in listOf("yes", "yes, press it", "press it", "tap it", "press the button", "תלחץ", "ללחוץ", "כן, תלחצי על הכפתור")) assertTrue(yes, Consent.presses(yes))
+        for (other in listOf("", "no", "don't press it", "press the other button", "yes but not that one", "press it and pay")) assertFalse(other, Consent.presses(other))
+        for (no in listOf("don't press it", "no, don't press the button", "אל תלחץ")) assertTrue(no, Consent.declines(no))
     }
 
     /** A yes to deleting a workflow of Halo's own. */
