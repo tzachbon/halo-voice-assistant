@@ -511,6 +511,10 @@ class ErrandTest {
         after("set_timer", "done")
         assertNotNull(errand.mark(1, "done"))
         assertNull(errand.mark(2, "done"))
+        // Opening something else sends nothing.
+        for (tool in listOf("open_app", "swipe", "type_text")) after(tool, "done")
+        errand.looked(changed = true)
+        assertNotNull(errand.mark(1, "done"))
         // Its Send button was pressed after a yes, so it went out another way.
         after("tap_critical", "stopped")
         errand.did("pressed")

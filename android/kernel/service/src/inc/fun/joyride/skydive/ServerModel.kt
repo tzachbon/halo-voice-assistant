@@ -394,7 +394,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Whether a sentence is still being sorted, or waits for its turn. */
     val sorting: Boolean get() = sorter.newest != null || behind.waits
     /** Whether Halo works on something the user said, or may still begin to. */
-    val busy get() = sorting || worker.active
+    val busy get() = sorting || worker.active || talk.busy
     /** Halo was stopped, so what is still being sorted starts nothing. */
     fun forget() {
         sorter.clear()
@@ -513,6 +513,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // It arrived late, so it is no answer, and it must not take away what the user has to decide now.
         if (request.turn.overtaken && (old(request) || owner.carding)) return sorter.drop(request.turn)
         if (!old(request) && observes(request)) return
+        // An answer can be what a message says, such as "call Dana", so it allows no call and no note by itself.
+        if (expects) request.turn.doubted = true
         // The voice model can have asked something while they were still saying this.
         if (!request.turn.overtaken) owner.answered()
         // While Halo asks whether to keep going, any words are about that task.
@@ -578,6 +580,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // "Stop by the store" can be what the message says.
         // Before the question of the voice is over, because a no can be the answer to that.
         val expected = expects
+        if (expected && fresh) request.turn.doubted = true
         // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
         val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), expected).takeUnless { it == Halt.CHANGE && old(request) } ?: Halt.NONE else Halt.NONE
         val stop = halt != Halt.NONE
@@ -591,6 +594,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val works = worker.active || sorting || errand.goes
         // A task that has not begun yet is not in [errand].
         val base = known?.base ?: job?.takeIf { (halt == Halt.CHANGE || request.lane == Lane.CHANGE || request.turn.overtaken) && it !== last }?.words
+        // Neither does it know what is still being sorted, and a "wait" must not lose that.
+        val unknown = if (halt == Halt.PAUSE) listOfNotNull(job?.takeIf { it !== last }?.request) + sorter.open else emptyList()
+        val sorted = sorter.open
+        val start = job?.takeIf { it !== last }?.words ?: errand.words.takeIf { errand.goes }
         if (!closing && !stop && old(request)) {
             mark("that began before a stop")
             // It could still have been a no to something newer.
@@ -657,6 +664,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 owner.steer(change = halt == Halt.CHANGE, undone = undoes, silent = halt == Halt.CHANGE && !undoes && !answering)
                 sorter.doubt()
                 if (announced) errand.reopen()
+                if (unknown.isNotEmpty()) {
+                    val all = listOfNotNull(start) + sorted.map { it.said }
+                    errand.begin(all.joinToString("\nThen the user said: "), more = errand.goes, locked = unknown.any { it.turn.away })
+                    unknown.forEach { errand.said(it.said) }
+                }
                 if (halt == Halt.PAUSE) errand.pause()
                 owner.missingApp = null
             }
@@ -1047,8 +1059,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 "stopped"
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
-            // Once something came from outside, or after words that nobody could sort, it asks about every note.
-            "remember" -> Consent.remembers(job.request.said, call.text("note"))?.takeIf { !owner.marked && !job.request.turn.doubted && sure(job.request.said) }?.let { "said".also { _ -> if (run(PhoneCommand("remember", it, ""), job.request)) errand.proved() } }
+            // Once something came from outside, or the user went on talking, it asks about every note.
+            "remember" -> Consent.remembers(job.request.said, call.text("note"))?.takeIf { owner.allows(job.request.turn) && sure(job.request.said) }?.let { "said".also { _ -> if (run(PhoneCommand("remember", it, ""), job.request)) errand.proved() } }
                 ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }
             // Halo asks the user, so nothing follows until they answer.

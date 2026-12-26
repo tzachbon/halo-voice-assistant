@@ -2289,6 +2289,14 @@ class LiveTurnsTest {
             pass(60_000)
             assertEquals(first, 0 to false, sent to waits)
         }
+        // A question about the progress is no yes either, and other signs change nothing.
+        for ((second, goes) in listOf("are you done yet?" to 0, "Thanks." to 1)) Texting().run {
+            turn("turn.created", "a")
+            turn("turn.done", "a", "thanks")
+            turn("turn.done", "a", second)
+            pass(60_000)
+            assertEquals(second, goes to false, sent to waits)
+        }
         // Also when Halo still prepares it, and nothing was heard at first.
         begins()
         ends("")
@@ -2309,7 +2317,7 @@ class LiveTurnsTest {
             user("call Dana")
             ends(words)
             model("late $words", "Call Dana")
-            assertTrue("$words $work", requests.none { it.said == "call Dana" && !it.turn.doubted })
+            assertTrue("$words $work", requests.single { it.said == "call Dana" }.turn.doubted)
         }
     }
 

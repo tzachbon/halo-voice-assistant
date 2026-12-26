@@ -1991,7 +1991,8 @@ class ConversationTest {
             if (fails) model("d2", "Call Robert instead")
             // Now the call is announced, and its time to cancel is over before the sorter is done.
             held.countDown()
-            if (!announced) hears("Calling Dana Levi")
+            // Nobody knows yet what the later words are about, so then Halo asks.
+            if (!announced) hears("Should I call Dana Levi?")
             SystemClock.sleep(3_300)
             assertTrue("$case: $acts", acts.isEmpty())
             waitFor("the request, $case") { asked.size == 2 }
@@ -3319,6 +3320,11 @@ class ConversationTest {
             next("remember" to """{"note":"I like tea"}""")
             next("reply" to """{"text":"All of them are in.","next":"done"}""")
             say("remember that I like tea")
+            // It could be the answer to that question, so Halo asks before it saves it.
+            shows()
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            assertTrue("${memory.notes}", memory.notes.isEmpty())
+            say("yes")
             hears("All of them are in.")
             assertEquals(listOf("I like tea"), memory.notes)
             assertTrue(asked.last(), "copy the oven times" in asked.last())
@@ -3556,6 +3562,81 @@ class ConversationTest {
         }
     }
 
+    /** The sorter takes a correction for small talk while Dana is still being looked up. */
+    @Test fun liveACorrectionThatWasSortedWrongAsksFirst() {
+        val held = CountDownLatch(1).also { lookup = it }
+        try {
+            // Halo also looks once when a session starts.
+            val before = lookups
+            sorts = { if (it == "call Dana") "PHONE" else "TALK" }
+            next("call" to """{"who":"Dana"}""")
+            user("call Dana")
+            waitFor("the lookup") { lookups > before }
+            user("no, Robert instead")
+            waitFor("the sorter") { sortSide.asked.size == 2 }
+            SystemClock.sleep(500)
+            held.countDown()
+            hears("Should I call Dana Levi?")
+            settled()
+            assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+        } finally { lookup = null }
+    }
+
+    /** Halo asked what to write, and the model takes the message for a command. */
+    @Test fun liveDictatedWordsAllowNothing() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        try {
+            for ((words, call) in listOf("call Dana" to ("call" to """{"who":"Dana"}"""), "remember my gate code is 1234" to ("remember" to """{"note":"my gate code is 1234"}"""))) {
+                said.clear()
+                next("sms" to """{"who":"Robert","message":""}""")
+                user("text Robert")
+                hears(Phrases.whatMessage.english)
+                waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+                next(call)
+                user(words)
+                shows()
+                settled()
+                assertTrue("$words $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+                assertEquals(listOf("vegan"), memory.notes)
+                touch("Cancel")
+                gone()
+            }
+        } finally { memory.notes = before }
+    }
+
+    /** The conversation side still thinks when the user takes it back. */
+    @Test fun liveANoWhileAQuestionIsAnsweredEndsIt() {
+        val held = CountDownLatch(1)
+        sorts = { if (it.endsWith("?")) "ASK" else "TALK" }
+        talks("", "use_phone" to """{"change":false}""", held = held)
+        user("Can you call Dana?")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        user("no")
+        hears("Cancelled.")
+        held.countDown()
+        settled()
+        assertTrue("$acts $said $asked", acts.isEmpty() && asked.isEmpty() && "Calling Dana Levi" !in said)
+    }
+
+    /** Nothing had begun yet, and the request is still there. */
+    @Test fun liveAWaitWhileSortingKeepsTheRequest() {
+        val thinks = CountDownLatch(1)
+        sorts = { thinks.await(4, TimeUnit.SECONDS); "PHONE" }
+        user("copy the oven times into my notes")
+        waitFor("the sorter to be asked") { sortSide.asked.size == 1 }
+        user("wait")
+        hears(Phrases.stopped.english)
+        thinks.countDown()
+        settled()
+        assertTrue("$asked", asked.isEmpty())
+        next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+        user("okay, you can begin")
+        hears("All of them are written down.")
+        for (part in listOf("is not finished", "copy the oven times into my notes", "okay, you can begin")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
     /** "Wait" holds the task, and the next words go on with it. */
     @Test fun liveAWaitKeepsTheTask() {
         val held = CountDownLatch(1)
@@ -3599,9 +3680,11 @@ class ConversationTest {
         turn("turn.created", "b", "")
         turn("turn.done", "a", "copy the oven times")
         hears("Copied.")
+        assertTrue("$asked", asked.size == 1 && "copy the oven times" in asked.last())
         next("reply" to """{"text":"No new mail."}""")
         turn("turn.done", "b", "and read the mail")
         hears("No new mail.")
+        assertTrue("$asked", asked.size == 2 && "and read the mail" in asked.last())
     }
 
     /** A button that only the model warned about stays refused for its task. After a stop there is no such task any more. */

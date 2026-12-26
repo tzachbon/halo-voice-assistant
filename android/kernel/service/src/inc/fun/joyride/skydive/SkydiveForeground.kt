@@ -1298,11 +1298,19 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
+    /**
+     * Whether the words of [turn] allow a call or a note by themselves. Whatever the user said after them could take that back, wherever it was
+     * sorted, unless it was only thanks or a question about the progress. [line] announces a call, which waits for a sentence that still goes on.
+     */
+    internal fun allows(turn: Turn, line: Line? = null) = !marked && !turn.doubted && said.later(turn.id).all { words ->
+        if (words == null) line != null else Status.asks(words) || Consent.lets(words, line?.let(::shown).orEmpty(), call = true)
+    }
+
     private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
         val toCall = command.verb == "call"
         // Without a sound the user could not stop a call to the wrong person, so they have to tap. The Hebrew model on the phone mixes up names, and can lose a "don't".
-        if (!toCall || person.close || request == null || wrist != null || inaudible || marked || turn.doubted || peer?.sure(request.said) == false || !Consent.plainCall(command.target, request.said)) {
+        if (!toCall || person.close || request == null || wrist != null || inaudible || !allows(turn, Phrases.calling(person.name)) || peer?.sure(request.said) == false || !Consent.plainCall(command.target, request.said)) {
             confirm(command, person, turn)
             return done(false)
         }
@@ -1339,7 +1347,7 @@ class SkydiveForeground : android.app.Service() {
         granted = key.takeIf { asked }
         when (command.verb) {
             // Something can come from outside while this is read aloud, or a sentence that nobody could sort. Then nothing goes out before a yes.
-            "call" -> spoken.add(key, Phrases.calling(person.name), goes = { (asked || !marked && !turn.doubted).also { if (!it) confirm(command, person, turn) } }) {
+            "call" -> spoken.add(key, Phrases.calling(person.name), goes = { (asked || allows(turn, Phrases.calling(person.name))).also { if (!it) confirm(command, person, turn) } }) {
                 // The call needs the microphone.
                 if (actions.call(person.number, locked = away)) end() else { say(Phrases.callFailed, keep = true); peer?.sending()?.invoke(false) }
             }

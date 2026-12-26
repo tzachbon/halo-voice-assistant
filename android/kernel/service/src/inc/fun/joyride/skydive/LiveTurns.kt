@@ -416,7 +416,7 @@ internal class LiveTurns(
 
     fun event(event: JSONObject) {
         // Android reads a null as the word "null". It would be the ID of every sentence, and all but the first would count as repeats.
-        for (part in listOf("turn", "item")) event.optJSONObject(part)?.run { for (key in listOf("id", "text", "transcript", "user_bidi_turn_id")) if (isNull(key)) remove(key) }
+        for (part in listOf("turn", "item")) event.optJSONObject(part)?.run { for (key in listOf("id", "text", "transcript", "user_bidi_turn_id", "target")) if (isNull(key)) remove(key) }
         when (event.optString("type")) {
             "input_transcript.added" -> if (word == null && unfinished == null) {
                 begins()
@@ -453,7 +453,7 @@ internal class LiveTurns(
                     ended[id]?.let { (turn, words) ->
                         // Other words for the same sentence can be a correction, such as "no, wait" after "thanks". They take back what waits or is being prepared.
                         // Nobody knows which are right, so neither agrees to anything.
-                        if (words != text) { turn.overtake(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text) }
+                        if (Names.words(words) != Names.words(text)) { turn.overtake(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
                         return
                     }
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }
@@ -601,15 +601,15 @@ internal class LiveTurns(
         if (!speaks) talks(false)
     }
 
-    /** These words come after the user already began to say something else. They can stop something or be a request, but never agree to anything. [mine] is null when nobody waited for them. */
-    private fun late(mine: Sentence?, id: String, text: String) {
+    /** These words come after the user already began to say something else. They can stop something or be a request, but never agree to anything. [mine] is null when nobody waited for them, and [again] is there when they replace other words. */
+    private fun late(mine: Sentence?, id: String, text: String, again: Turn? = null) {
         mine?.let(older::remove)
-        val turn = mine?.turn ?: stamp(id).also { it.unseen() }
+        val turn = mine?.turn ?: again ?: stamp(id).also { it.unseen() }
         val stop = closes(text)
         // After a goodbye an announced text would still go out, while the user is already saying something else.
         val bye = pending() && Consent.closes(text)
         // They only asked how far Halo is, so what waits still goes out. A later yes could be about that question.
-        val asks = !stop && observes(text) && !(id.isEmpty() && pending())
+        val asks = !stop && observes(text) && !((id.isEmpty() || again != null) && pending())
         if (asks) unsettle()
         else if (stop || open() != null || pending()) {
             turn.after = unfinished?.turn ?: word?.turn
