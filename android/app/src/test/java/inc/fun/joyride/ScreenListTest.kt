@@ -281,7 +281,7 @@ class ScreenListTest {
         assertNull(page(down, item("list", "", 400, "scrolls up")).scroller())
         // A page with tabs or a title that folds away can say that it scrolls as well.
         val box = item("list", "", 0, "scrolls down", spot = Spot(0, 0, 500, 1_000))
-        val inner = item("list", "", 0, "scrolls down", spot = Spot(0, 200, 500, 1_000), around = listOf(box.key))
+        val inner = item("list", "", 0, "scrolls down", key = "inner", spot = Spot(0, 200, 500, 1_000), around = listOf(box.key))
         assertSame(inner, page(box, inner).scroller())
         assertNull(page(item("button", "Open", 0)).scroller())
     }
