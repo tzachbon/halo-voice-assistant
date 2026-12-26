@@ -41,7 +41,7 @@ jobs:
   device:
     if: github.event.action == 'labeled' && github.event.label.name == 'device tests'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       # Made up, so the login screens are there to test. The other job builds Halo without a login, as contributors do.
       HALO_FIREBASE_PROJECT: demo-halo

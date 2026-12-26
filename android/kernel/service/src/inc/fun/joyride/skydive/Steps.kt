@@ -109,13 +109,15 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         suspend fun run(): Pair<String, String> {
             // Counts from the first look, so a step always gets one.
             var end = Long.MAX_VALUE
+            var looks = 0
             var tapped = false
             var crossed = false
             while (true) {
                 if (end != Long.MAX_VALUE && !over) delay(pause)
                 if (talking()) return SKIPPED to "the user is talking"
                 if (owner.carding) return CARD to "Halo is still waiting for the user's answer to its question"
-                if (over || SystemClock.uptimeMillis() > end) return SKIPPED to why
+                if (over || looks >= LOOKS && SystemClock.uptimeMillis() > end) return SKIPPED to why
+                looks++
                 val picture = look() ?: return SKIPPED to "Halo could not see the screen"
                 val there = ax.target()?.app
                 // A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in.
@@ -158,6 +160,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                     tapped = true
                     // The keyboard opens first, which takes a while.
                     end = SystemClock.uptimeMillis() + LOOK_MS
+                    looks = 0
                     no(ELSEWHERE)
                 } else if (outcome != SKIPPED) return outcome to reason
                 else if (why.isEmpty()) why = reason
@@ -285,6 +288,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         private const val LONGEST = 8_192
         // How long a step waits for its thing after the first look.
         private const val LOOK_MS = 3_000L
+        // On a slow phone, one look can take all of that time.
+        private const val LOOKS = 3
         /** Every step and the fields that it can have. */
         private val FIELDS = mapOf(TAP to setOf("item", "find", "critical"), TYPE to setOf("item", "find", "text"), DOWN to setOf("item", "find"),
             UP to setOf("item", "find"), BACK to emptySet<String>())
