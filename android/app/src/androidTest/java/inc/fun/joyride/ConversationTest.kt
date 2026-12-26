@@ -5362,33 +5362,43 @@ class ConversationTest {
 
     /** The model wanted to leave the page that it saw. */
     @Test fun backDoesNotCloseADialogThatCameAfterThePlanBegan() {
-        lateinit var box: android.app.Dialog
         lateinit var line: android.widget.TextView
         fill {
             line = words("Keep the light on?")
             button("Open")
         }
-        onMain { box = android.app.Dialog(page.context).apply { setContentView(Button(context).apply { text = "Inside" }) } }
-        change = { main.post { box.show() } }
-        nth = 1
-        val result = plan {
-            // Android remembers what it read until something changes there.
-            driver.runOnMainSync {
-                line.text = "Share your place?"
-                line.accessibilityDelegate = object : View.AccessibilityDelegate() {
-                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                        super.onInitializeAccessibilityNodeInfo(host, info)
-                        // Long enough for Android to notice the dialog before the step is over.
-                        if (moved) SystemClock.sleep(500)
+        // It has its own thread, so it can open while the page is being read.
+        val thread = android.os.HandlerThread("dialog").apply { start() }
+        val other = Handler(thread.looper)
+        var box: android.app.Dialog? = null
+        var armed = false
+        try {
+            val result = plan {
+                // Android remembers what it read until something changes there.
+                onMain {
+                    line.text = "Share your place?"
+                    line.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                            super.onInitializeAccessibilityNodeInfo(host, info)
+                            if (!armed) return
+                            armed = false
+                            other.post { box = android.app.Dialog(page.context).apply { setContentView(Button(page.context).apply { text = "Inside" }); show() } }
+                            // Long enough for Android to notice it before the step goes on.
+                            SystemClock.sleep(1_500)
+                        }
                     }
                 }
-                moved = false
-                arm()
+                armed = true
+                listOf("""{"do":"back"}""")
             }
-            listOf("""{"do":"back"}""")
+            assertEquals("skipped at step 1 of 1: another window opened or the user touched the screen", result)
+            assertEquals(true, box?.isShowing)
+        } finally {
+            val gone = java.util.concurrent.CountDownLatch(1)
+            other.post { box?.dismiss(); gone.countDown() }
+            gone.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            thread.quitSafely()
         }
-        assertEquals("skipped at step 1 of 1: another window opened or the user touched the screen", result)
-        driver.runOnMainSync { assertTrue(box.isShowing); box.dismiss() }
     }
 
     /** The menu takes the focus for a moment, and the app does not connect the field again. */
@@ -5875,7 +5885,9 @@ class ConversationTest {
             row = android.widget.HorizontalScrollView(context).apply { addView(LinearLayout(context).apply { for (n in 1..12) button("Film $n") }) }
             (list.getChildAt(0) as LinearLayout).addView(row, 6, LinearLayout.LayoutParams(700, 250))
         }
-        for (step in listOf({ item("list scrolls down", act = "scroll_down") }, { """{"do":"scroll_down"}""" })) {
+        // Two lists without a name also have their place in the line.
+        fun number() = Regex("^(\\d+) list .*scrolls down", RegexOption.MULTILINE).find(list())?.groupValues?.get(1) ?: "0".also { missing.add("list") }
+        for (step in listOf({ """{"do":"scroll_down","item":${number()}}""" }, { """{"do":"scroll_down"}""" })) {
             onMain { list.scrollTo(0, 0) }
             assertEquals("done", plan { listOf(step()) })
             rest()
