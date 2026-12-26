@@ -83,4 +83,12 @@ class VoicesTest {
         assertEquals("Texting Dana: Late", hebrew.english)
         assertTrue("Dana: Late" in hebrew.text)
     }
+
+    /** Leaving it out would sound as if everything was fine. */
+    @Test fun aPressWithoutANameSaysSo() {
+        val line = Phrases.press("Chat", "", "Late", "Send")
+        assertEquals("Chat, no name found: Late. Should I send it?", line.english)
+        assertTrue(line.hebrew, line.hebrew.startsWith("Chat, לא נמצא שם: Late."))
+        assertEquals("Chat, Dana: Late. Should I send it?", Phrases.press("Chat", "Dana", "Late", "Send").english)
+    }
 }
