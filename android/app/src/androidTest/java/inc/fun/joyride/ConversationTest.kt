@@ -174,7 +174,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { turns = LiveTurns({ owner.asking }, { owner.pending }, owner::urgent, { request, own -> if (request.isEmpty()) events.nothing() else events.heard(request, own) }, {}, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.begins = owner::turnBegan; it.about = owner::dealsWith; it.simple = owner::simple; it.asked = { owner.asked("?") }; it.passed = owner::passed; it.observes = owner::observes; it.update = owner::update } }
+                    owner::yesToCard, owner::remind, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.begins = owner::turnBegan; it.about = owner::dealsWith; it.recalls = owner::recalls; it.simple = owner::simple; it.asked = { owner.asked("?") }; it.passed = owner::passed; it.observes = owner::observes; it.update = owner::update } }
                 override fun note(text: String) { notes.add(text) }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
@@ -1569,6 +1569,48 @@ class ConversationTest {
             }
             settled()
         } finally { memory.notes = before }
+    }
+
+    /** The handover of an older sentence comes late. Its words belong to the task, so "go home" doesn't end it. */
+    @Test fun liveAnOlderRequestKeepsTheTask() {
+        waitFor("Halo to listen") { hearing != null }
+        fun errand() = hearing!!.javaClass.getDeclaredField("errand").apply { isAccessible = true }.get(hearing) as Errand
+        driver.runOnMainSync { errand().begin("copy the oven times into my notes", more = false) }
+        next("go_home" to "{}", "done" to "{}")
+        // Its words are known only when the next sentence has begun, so it doesn't run at once.
+        turn("turn.created", "a", "")
+        turn("turn.created", "b", "")
+        turn("turn.done", "a", "go home")
+        turn("turn.done", "b", "hm")
+        model("d1", "a", "Go to the home screen")
+        waitFor("the way home") { asked.size == 1 }
+        settled()
+        // Outside the main thread, because an error there would end the whole run.
+        var open = false
+        var own = emptyList<String>()
+        driver.runOnMainSync { open = errand().open; own = errand().own.toList() }
+        assertTrue("$open $own", open && "go home" in own)
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        user("okay, go on")
+        model("d2", "Go on")
+        hears("All of them are in.")
+        assertTrue(asked.last(), "copy the oven times" in asked.last())
+    }
+
+    /** After a short loss of the network, the request and the "no, wait" after it arrive in the same moment. */
+    @Test fun liveANoInTheSameMomentStopsTheCall() {
+        waitFor("Halo to listen") { hearing != null }
+        next("call" to """{"who":"Dana"}""")
+        fun event(what: String, id: String, text: String) = turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        turn("turn.created", "a", "")
+        turn("turn.done", "a", "call Dana")
+        driver.runOnMainSync {
+            turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d1").put("target", "client").put("user_bidi_turn_id", "a").put("content", LiveTurns.content("Call Dana"))))
+            event("turn.created", "b", "")
+            event("turn.done", "b", "no, wait")
+        }
+        settled()
+        assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }
 
     /** The end of a sentence can get lost after a mute, and a later tap still counts. */

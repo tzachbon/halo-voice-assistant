@@ -529,6 +529,31 @@ class LiveTurnsTest {
         assertEquals(listOf("don't forget that I am allergic to peanuts" to ""), work)
     }
 
+    /** They still say what belongs to the task, such as "skip the bread" or "delete the last photo". */
+    @Test fun wordsOfAnOlderSentenceBelongToTheTask() {
+        val recalled = mutableListOf<String>()
+        turns.recalls = { recalled.add(it) }
+        turn("turn.created", "a")
+        turn("turn.done", "a", "and delete the last photo")
+        turn("turn.created", "b")
+        turn("turn.done", "b", "hm")
+        handover("d1", "a", "Delete the last photo")
+        assertEquals("", work.single().second)
+        assertEquals(listOf("and delete the last photo"), recalled)
+        // The newest sentence needs no such way, because it counts by itself.
+        turn("turn.created", "c")
+        turn("turn.done", "c", "copy the oven times")
+        handover("d2", "c", "Copy the oven times")
+        assertEquals("copy the oven times", work.last().second)
+        assertEquals(1, recalled.size)
+        busy = true
+        turn("turn.created", "d")
+        turn("turn.created", "e")
+        turn("turn.done", "d", "don't take the bread")
+        assertEquals("don't take the bread" to "", work.last())
+        assertEquals("don't take the bread", recalled.last())
+    }
+
     /** The handover of an older sentence waited for the end of the newer one, and each keeps its own words. */
     @Test fun aHeldRequestKeepsItsSentence() {
         missing = true

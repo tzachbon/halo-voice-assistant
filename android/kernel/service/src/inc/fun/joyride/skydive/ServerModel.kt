@@ -390,7 +390,13 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Whether no "no" can be missing in [speech]. The Hebrew model on the phone loses some. */
     private fun sure(speech: String) = voice != Provider.PHONE || Consent.certain(speech)
 
+    // An older sentence that the next request comes from. It says what belongs to the task, and never that Halo may call, send or save something.
+    private var earlier = ""
+    fun recalls(words: String) { earlier = words }
+
     override fun heard(text: String, said: String) {
+        val own = said.ifEmpty { earlier }
+        earlier = ""
         // A "no" before the question can be lost, so then it also stops what was announced.
         if (observes(said.ifEmpty { text }) && (!owner.pending || sure(said))) return observed()
         mark("text ready")
@@ -491,8 +497,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The voice model can leave something out, or hand the request over before the end of the sentence.
                 val whole = if (said.isEmpty() || said in text) text else "$text\n(In the user's own words: $said)"
                 if (errand.goes) work("$whole\n\n(This task is not finished: ${errand.words}\nWhat the user says now adds to it, corrects it or answers you, so go on from where you are. " +
-                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(said) != null, own = said, locked = locked)
-                else work(whole, first, own = said, locked = locked)
+                    "Leave it only when they clearly want something else instead.)", first, "${errand.words}\nThen the user said: $whole", more = true, command = Instant.read(own) != null, own = own, locked = locked)
+                else work(whole, first, own = own, locked = locked)
             }
         }
     }

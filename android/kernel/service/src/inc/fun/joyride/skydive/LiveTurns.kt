@@ -180,6 +180,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     var observes: (String) -> Boolean = { false }
     /** How far that is. */
     var update: () -> String = { "" }
+    /** The user's words that the next work comes from, when they went on after them. These belong to the task, and agree to nothing. */
+    var recalls: (String) -> Unit = {}
     /** The user began the turn with this ID. */
     var begins: (String) -> Unit = {}
     /** What is dealt with next comes from these turns. A handover that names none has an empty ID here. */
@@ -514,7 +516,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
             val answered = reading?.takeIf { it.open }
             // "Don't forget ..." has a no in it. The user went on since then, so it only counts as a no when it is nothing else.
             val no = Consent.refuses(text, true) || Consent.refuses(text, false) || Consent.closes(text)
-            work(text, if (older && Consent.objects(text) && !no) "" else text)
+            val past = older && Consent.objects(text) && !no
+            if (past) recalls(text)
+            work(text, if (past) "" else text)
             answered?.let { finish(it, false) }
             return
         }
@@ -532,6 +536,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             current = held?.first
             if (held != null) about(waitsFrom + own)
             // They began before an open question, so they are no answer to it.
+            if (open) recalls(text)
             return work(missing(both(text, held?.second), turn), if (open) "" else text)
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
@@ -598,7 +603,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
         val request = text.ifEmpty { words }
         // The user went on after an older sentence, such as with "no, wait". The model learns its words, but they agree to nothing.
         if (from == turn || words.isEmpty()) work(missing(request, from), words)
-        else work(missing("$request\n(In the user's own words: $words)", from), "")
+        else { recalls(words); work(missing("$request\n(In the user's own words: $words)", from), "") }
         // Without the user's words, the same part again is a repeat, and another part is not.
         if (from in released || from.isNotEmpty() && from !in dealt && (from != turn || !talking)) released[from] = released[from].orEmpty() + request.lines() + request
         said.remove(from)
