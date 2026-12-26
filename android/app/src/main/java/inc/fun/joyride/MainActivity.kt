@@ -276,8 +276,10 @@ class MainActivity : ComponentActivity() {
             if (clearing == null) {
                 dialog?.dismiss()
                 clearing = AlertDialog.Builder(this).setMessage(R.string.user_clearing).setCancelable(false)
-                    .setNegativeButton(R.string.reset_erase) { _, _ -> eraseAll() }
+                    .setNegativeButton(R.string.reset_erase, null)
                     .setPositiveButton(R.string.user_clear_again) { _, _ -> recreate() }.show()
+                    // Set here so the dialog stays, because Android can refuse, or take a moment to close Halo.
+                    .apply { getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { eraseAll() } }
             }
             return
         }
@@ -788,7 +790,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Android erases the data, takes back the permissions and closes the app. */
-    private fun eraseAll() { getSystemService(ActivityManager::class.java)!!.clearApplicationUserData() }
+    private fun eraseAll() { if (!erase(this)) Toast.makeText(this, R.string.user_error, Toast.LENGTH_LONG).show() }
 
     private fun askReset() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.reset)
@@ -1054,6 +1056,8 @@ class MainActivity : ComponentActivity() {
             return enabled?.split(':')?.any { ComponentName.unflattenFromString(it) == service } == true
         }
 
+        /** False when Android refuses. A test must never really erase, so it puts its own here. */
+        internal var erase: (Context) -> Boolean = { it.getSystemService(ActivityManager::class.java)!!.clearApplicationUserData() }
         private const val MICROPHONE = 1
         private const val PHONE = 3
         private val visible = MutableStateFlow<MainActivity?>(null)

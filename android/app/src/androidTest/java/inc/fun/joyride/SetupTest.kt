@@ -310,6 +310,20 @@ class SetupTest {
                         scenario.awaitDialog { dialog(R.string.user_clearing) }
                         assertTrue(PhoneCopy(context).leaving)
                         scenario.onActivity { a -> assertFalse("Only the question can be used", a.hasWindowFocus()) }
+                        // Android refuses to erase, or agrees and doesn't close Halo yet.
+                        val real = MainActivity.erase
+                        var asked = 0
+                        try {
+                            for (agrees in listOf(false, true)) {
+                                MainActivity.erase = { asked++; agrees }
+                                scenario.onActivity { dialog(R.string.reset_erase)!!.performClick() }
+                                SystemClock.sleep(500)
+                                scenario.onActivity { MainActivity.update() }
+                                scenario.onActivity { assertNotNull("The question is gone after $agrees", dialog(R.string.user_clearing)) }
+                            }
+                        } finally { MainActivity.erase = real }
+                        assertEquals(2, asked)
+                        assertTrue(PhoneCopy(context).leaving)
                         if (it == 0) scenario.onActivity { dialog(R.string.user_clear_again)!!.performClick() }
                         SystemClock.sleep(1_000)
                     }
