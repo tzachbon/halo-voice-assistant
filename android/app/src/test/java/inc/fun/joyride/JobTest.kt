@@ -279,6 +279,16 @@ class JobTest {
         }
     }
 
+    /** Two corrections in a row. The first one had no time to begin, and nothing of it gets lost. */
+    @Test fun aCorrectionThatNeverBeganIsKept() {
+        val list = job("copy the list").also { it.begin() }
+        val blue = Job(job("make it blue").request, "${list.all}\nThen the user said: make it blue", list)
+        val milk = Job(job("add oat milk").request, "${blue.all}\nThen the user said: add oat milk", blue)
+        milk.begin()
+        assertEquals("copy the list\nThen the user said: make it blue\nThen the user said: add oat milk", milk.errand.words)
+        assertEquals(listOf("copy the list", "make it blue", "add oat milk"), milk.errand.own)
+    }
+
     /** It can begin more than once, such as after a card. Its words are in there once. */
     @Test fun aJobThatGoesOnSaysNothingTwice() {
         val mine = job("draw a house")

@@ -111,7 +111,12 @@ class PlanChatTest {
         // A server of the user's own is never asked for one. It knows that it has to say so.
         val own = ServerChat("https://example.com/v1", "", "some-model", "", Role.TALK).ask("Will it rain?", null).put("tools", Talk.TOOLS)
         assertFalse("web_search" in own.toString())
-        assertTrue("If you can't search, say that you can't look it up" in own.toString())
+        assertTrue("If you can't search, call use_phone" in own.toString() && "While a task is going on" in own.toString())
+        // The phone side hands over news only to someone who can look for it. Nothing else is different.
+        val (without, with) = listOf(ServerChat.TOOLS, ServerChat.SEARCHING).map { all -> all.objects().map { it.getJSONObject("function") } }
+        assertEquals(without.map { it.getString("name") }, with.map { it.getString("name") })
+        assertEquals(listOf("discuss"), without.zip(with).filter { (a, b) -> a.getString("description") != b.getString("description") }.map { (a, _) -> a.getString("name") })
+        assertEquals(listOf(false, true), listOf(without, with).map { all -> "news" in all.single { it.getString("name") == "discuss" }.getString("description") })
     }
 
     @Test fun aRefusedSearchIsAskedOnceMoreWithoutIt() {

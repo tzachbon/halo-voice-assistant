@@ -330,16 +330,23 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             "screens. If the request needs the screen, say that this one is hidden from you and that the user has to finish or close it first.)"
 
         /** For a session from the user's watch while there is no phone screen. */
-        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, write on WhatsApp, set alarms or timers, control sound or the flashlight, or use the calendar tools now. " +
-            "Everything else works: answers, call, sms, what you remember, workflows without the screen, and Halo's settings. If the request needs any of that, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, set alarms or timers, or write on WhatsApp now. " +
+            "Everything else works: answers, call, sms, the calendar, media, volume, flashlight, what you remember, workflows without the screen, and Halo's settings. If the request needs the screen, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        // ponytail: set_alarm and set_timer open the clock app, and nobody has seen yet that it takes them behind a lock. A missing alarm is worse than unlocking the phone.
         /** What works without a screen. Anything else is refused then, also a tool that is new and that nobody thought about here. */
-        val BLIND_TOOLS = setOf("reply", "done", "close", "discuss", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting")
+        val BLIND_TOOLS = setOf("reply", "done", "close", "discuss", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting",
+            "media", "volume", "flashlight", "calendar_read", "calendar_add")
 
         /** Takes the place of the briefing on a watch without a PIN, which could be on anyone's wrist. */
         const val STRANGER = "\n\nThis time the user talks through a watch without a PIN, so you don't know who it is. You can only answer general questions, with reply. " +
             "You can't use the phone, and you know nothing about its owner. When they ask for either, say that the watch needs a PIN or pattern for that."
         val HARMLESS = setOf("reply", "done", "close")
         val FEW: JSONArray by lazy { JSONArray(List(TOOLS.length(), TOOLS::getJSONObject).filter { it.getJSONObject("function").getString("name") in HARMLESS }) }
+
+        /** The same tools, when the conversation side can search the web. Only then does news belong there, and not in an app on the phone. */
+        val SEARCHING: JSONArray by lazy { JSONArray(List(TOOLS.length(), TOOLS::getJSONObject).map { tool -> JSONObject(tool.toString()).apply {
+            getJSONObject("function").run { if (getString("name") == "discuss") put("description", getString("description").replace("general knowledge, ", "general knowledge, news, ")) }
+        } }) }
 
         /** The name of an action for the log, never a word that a server made up. */
         fun known(name: String) = if (List(TOOLS.length()) { TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.contains(name)) name else "other"
@@ -395,7 +402,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("delete_workflow", "Delete a workflow, only when the user asks", "name" to "string"),
             tool("forget", "Forget something the user takes back. Halo asks the user first. Call it after the rest of the request", "words" to "string"),
             tool("about_halo", "What Halo can and can't do, its settings and state right now, and why something failed or stopped. Call it before you answer a question about Halo itself"),
-            tool("discuss", "Hand a question that needs no phone and no screen to the part of Halo that talks things through: general knowledge, news, advice, opinions, a longer explanation, or what was said in an earlier talk. " +
+            tool("discuss", "Hand a question that needs no phone and no screen to the part of Halo that talks things through: general knowledge, advice, opinions, a longer explanation, or what was said in an earlier talk. " +
                 "It gets the user's own words and answers them itself, so say nothing yourself"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
                 "glow: calm, normal or vivid. speed: slow, normal or fast. close button, a small × at the edge: on or off.", "setting" to "string", "value" to "string"),

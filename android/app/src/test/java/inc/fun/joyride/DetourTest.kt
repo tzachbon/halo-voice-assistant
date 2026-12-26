@@ -116,6 +116,14 @@ class DetourTest {
         assertTrue(works)
     }
 
+    /** Halo waits for the user, so these words are for the task. Nobody looks at them as a wish for another app. */
+    @Test fun whatHaloWaitsForIsNoSwitch() {
+        val turn = Turn("t", round, false, null, running) { log.add("left") }
+        sorter.sort(Request(turn, null, "open Maps"), emptyList(), Lane.PHONE) { if (!detours.take(it)) log.add("${it.lane}: ${it.said}") }
+        assertEquals(listOf("PHONE: open Maps", "left"), log)
+        assertTrue(works)
+    }
+
     /** All of these can happen while the notes are being read. */
     @Test fun whatHappensMeanwhileCounts() {
         for ((name, change) in listOf<Pair<String, () -> Unit>>("a call" to { called = true }, "a question" to { question = true })) {
