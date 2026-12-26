@@ -409,6 +409,17 @@ class LiveTurnsTest {
         }
     }
 
+    /** It has a "no" in it, but it stops nothing, and an older sentence starts nothing either. So nothing is saved without a question. */
+    @Test fun anOlderDontForgetIsNoConsent() {
+        works = true
+        begins()
+        val old = newest
+        begins()
+        ends("don't forget that I am allergic to peanuts", old)
+        model("d1", "Remember the allergy", old)
+        assertTrue(requests.isEmpty())
+    }
+
     /** What waits for the user's words must not run when an older sentence ends late. */
     @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
         turn("turn.created", "t1")

@@ -2403,6 +2403,40 @@ class ConversationTest {
         }
     }
 
+    /** "No, wait" came before the voice model handed the older sentence over, so nothing comes of that any more. */
+    @Test fun liveAnOlderRequestThatWasTakenBackDoesNothing() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        // Then only a handover could start it.
+        sorts = { throw IOException() }
+        try {
+            waitFor("Halo to listen") { hearing != null }
+            for (words in listOf("call Dana", "remember that I am allergic to peanuts")) {
+                turn("turn.created", "a$words", "")
+                turn("turn.done", "a$words", words)
+                turn("turn.created", "b$words", "")
+                turn("turn.done", "b$words", "no, wait")
+                model("d$words", "a$words", words)
+                settled()
+                assertNull(card())
+                assertTrue("$acts $asked", acts.isEmpty() && asked.isEmpty())
+                assertEquals(listOf("vegan"), memory.notes)
+            }
+        } finally { memory.notes = before }
+    }
+
+    /** The end of a sentence can get lost after a mute, and a later tap still counts. */
+    @Test fun liveATapAfterAMuteStillSends() {
+        liveTextDana()
+        shows()
+        turn("turn.created")
+        driver.runOnMainSync { SkydiveForeground.active!!.setMicrophoneMuted(true) }
+        touch("Send")
+        hears("Sent.")
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
     /** The user agrees with a tap while they are still talking. The rest of that sentence can be a no, and no work that began earlier ends the wait for it. */
     @Test fun liveAnEarlyRequestDoesNotEndTheHold() {
         next("sms" to """{"who":"Dana","message":"I'm late"}""")

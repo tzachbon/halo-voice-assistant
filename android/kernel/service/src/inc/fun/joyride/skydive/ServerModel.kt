@@ -203,7 +203,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private fun interrupted() {
         if (!spoke) return
         if (owner.pending) { owner.cancelPending(); errand.reopen() }
-        understood()
+        // The end of that sentence can get lost, and later taps still count. What Halo works on now could still go out before a no.
+        if (worker.active) understood() else rested()
     }
     override fun ended() {
         mark("speech ended")
