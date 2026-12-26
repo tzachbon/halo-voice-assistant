@@ -6065,7 +6065,8 @@ class ConversationTest {
             lateinit var newest: android.widget.TextView
             fill { newest = messages(count) }
             assertEquals("done", plan { listOf(item("field \"Add a comment\"", ""","text":"zebra"""", "type")).also { onMain { newest.text = "On my way" } } })
-            assertEquals("scrolls: ${list(bodies[bodies.size - 2])}", count == 40, "scrolls" in list(bodies[bodies.size - 2]))
+            // The short one comes first, so no list before the long one may say that it scrolls.
+            assertEquals("$count", count == 40, bodies.any { "scrolls" in list(it) })
             assertEquals(listOf("zebra"), typed())
         }
     }
