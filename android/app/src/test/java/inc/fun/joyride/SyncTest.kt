@@ -455,7 +455,7 @@ class SyncTest {
     }
 
     @Test fun homeSaysWhatIsWrongForAsLongAsItIs() {
-        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false, deleting: Boolean = false) = notice(message, live, ended, outcome, half, deleting)
+        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false, deleting: Boolean = false, unsure: Boolean = false) = notice(message, live, ended, outcome, half, deleting, unsure)
         assertNull("The session comes first", home("Listening", live = true, ended = true, outcome = Outcome.TOO_LONG))
         assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
         assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
@@ -463,6 +463,7 @@ class SyncTest {
         assertEquals("What an older sync found is over", R.string.user_half_help, home(half = true, outcome = Outcome.TOO_LONG))
         assertEquals("The answer to the mark never came", R.string.user_pending_help, home(deleting = true, outcome = Outcome.TOO_LONG))
         assertEquals("Now it is known", R.string.user_half_help, home(deleting = true, half = true))
+        assertEquals("The login ended, so more is unknown", R.string.user_unsure_help, home(unsure = true, ended = true))
         assertNull("An error of the session comes first", home("Halo Controls didn\u2019t connect.", ended = true))
         for (fine in listOf(Outcome.DONE, Outcome.BUSY, Outcome.GONE, null)) assertNull("$fine", home(outcome = fine))
     }

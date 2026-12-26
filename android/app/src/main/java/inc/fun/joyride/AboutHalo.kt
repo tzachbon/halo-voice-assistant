@@ -30,6 +30,7 @@ internal object AboutHalo {
             // Only the state, never who it is.
             "Halo user: " + when {
                 !user.available -> "not part of this copy of Halo"
+                user.unsure -> "not logged in, and deletion may not be finished"
                 !user.loggedIn -> "not logged in"
                 user.deleting || user.half -> "deletion may not be finished"
                 user.foreign -> "logged in, but what is on the phone came from another user, so nothing is synced"
