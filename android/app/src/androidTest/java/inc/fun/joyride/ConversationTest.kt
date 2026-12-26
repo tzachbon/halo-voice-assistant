@@ -3582,6 +3582,52 @@ class ConversationTest {
         } finally { lookup = null }
     }
 
+    /** The voice corrects the name while the model still thinks, or while Halo looks for the first one. Nobody knows which is right, so Halo asks. */
+    @Test fun liveACorrectedNameAsksFirst() {
+        waitFor("Halo to listen") { hearing != null }
+        try {
+            for (looks in listOf(false, true)) {
+                asked.clear()
+                said.clear()
+                val held = CountDownLatch(1)
+                val before = lookups
+                if (looks) { lookup = held; next("call" to """{"who":"Dana"}""") }
+                else answers.add { held.await(20, TimeUnit.SECONDS); answer("call" to """{"who":"Dana"}""") }
+                turn("turn.created", "a$looks", "")
+                turn("turn.done", "a$looks", "call Dana")
+                model("d$looks", "a$looks", "Call Dana")
+                waitFor("the call to be prepared") { if (looks) lookups > before else asked.size == 1 }
+                turn("turn.done", "a$looks", "call Robert")
+                held.countDown()
+                hears("Should I call Dana Levi?")
+                settled()
+                assertTrue("$looks $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+                user("no")
+                gone()
+            }
+        } finally { lookup = null }
+    }
+
+    /** The same for a call that took the place of an announced text. Halo then goes on with the rest of that sentence. */
+    @Test fun liveACorrectedNameAsksFirstAlsoAfterAText() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        val held = CountDownLatch(1).also { lookup = it }
+        try {
+            val before = lookups
+            next("call" to """{"who":"Robert"}""")
+            turn("turn.created", "a", "")
+            turn("turn.done", "a", "call Robert")
+            waitFor("the lookup") { lookups > before }
+            turn("turn.done", "a", "call Dana")
+            held.countDown()
+            hears("Should I call Robert?")
+            settled()
+            assertTrue("$acts $said", acts.isEmpty() && "Calling Robert" !in said)
+        } finally { lookup = null }
+    }
+
     /** Halo asked what to write, and the model takes the message for a command. */
     @Test fun liveDictatedWordsAllowNothing() {
         val memory = Memory(context)

@@ -101,6 +101,15 @@ class SorterTest {
         assertFalse(started.single().turn.doubted)
     }
 
+    /** Halo goes on with the rest of a sentence, and only then its words change. */
+    @Test fun aLaterDoubtReachesTheRestOfASentence() {
+        val first = begins()
+        val rest = Turn(first.id, round, false, null, null).also { it.from = first }
+        assertFalse(rest.doubted)
+        first.overtake()
+        assertTrue(rest.doubted)
+    }
+
     /** Halo asked for it, so nobody has to say where it belongs. It still waits for the sentence before it. */
     @Test fun anExpectedAnswerIsNotSorted() {
         says("open the clock")

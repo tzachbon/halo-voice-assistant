@@ -702,7 +702,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // What is left of the sentence after that is a new request.
         val next = if (stop || halted) Request(Turn(request.turn.id, owner.round, request.turn.locked, null, null, leave = request.turn.leave).also { it.handed = request.turn.handed; it.phone(request.turn.away, request.turn.away); it.number = request.turn.number
             // Words with a stop in them agree to nothing.
-            it.doubted = stop || request.turn.doubted
+            it.doubted = stop
+            it.from = request.turn
             if (request.turn.overtaken) it.overtake() }, request.lane, said, request.moved) else request
         if (fresh) understood()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.
