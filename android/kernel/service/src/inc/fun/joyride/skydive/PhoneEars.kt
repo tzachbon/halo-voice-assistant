@@ -33,7 +33,7 @@ internal class PhoneEars(private val context: Context, private val events: Liste
     @Volatile private var turn = 0
     private val hebrew = context.resources.configuration.locales.let { all -> (0 until all.size()).any { Voices.language(all[it].language) == "he" } }
 
-    override suspend fun open() = withContext(worker.asCoroutineDispatcher()) {
+    override suspend fun open(before: List<Said.Line>) = withContext(worker.asCoroutineDispatcher()) {
         val files = PhoneVoice(context)
         check(files.ready)
         if (!PhoneVoice.room(context)) throw NoRoom()
