@@ -301,6 +301,9 @@ internal class SpokenActions(
     /** Something urgent, such as "Cancelled", replaces anything but a result. Where nothing can be replaced, it is the next one. */
     fun urgent(speak: () -> Unit) { if (waits) held.add(held.indexOfLast { it.keep } + 1, Held(own = true, speak = speak)) else speak() }
 
+    /** Whether Halo says something, or still has to, so that a stop ends that. */
+    val saying get() = speaking() || held.isNotEmpty() || answer != null || further != null
+
     /** Forgets what waits to be said, unless it has to be heard. What is announced needs [cancel]. */
     fun hush() {
         held.removeAll { !it.keep }

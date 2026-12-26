@@ -87,6 +87,28 @@ class ErrandTest {
         }
     }
 
+    /** The same, but the user says "go on" before Android reports the text. Nothing of the task gets lost, and the text goes out once. */
+    @Test fun aGoOnBeforeTheTextIsReportedKeepsTheTask() {
+        for (ok in listOf(true, false)) {
+            copying()
+            errand.pause()
+            errand.begin(errand.words + "\nThen the user said: text Dana I'm late", more = true)
+            errand.said("text Dana I'm late")
+            after("sms", "stopped", """{"who":"Dana","message":"I'm late"}""", announced = true)
+            val task = errand.task
+            val result = errand.sending()
+            assertTrue(errand.goes && !errand.open)
+            errand.begin(errand.words + "\nThen the user said: go on", more = errand.goes)
+            errand.said("go on")
+            assertTrue(errand.known, "never do it again:\n- sms to Dana was handed to Android" in errand.known)
+            // The model already works on the rest, so the result starts nothing.
+            assertFalse(result(ok))
+            assertTrue(errand.open && errand.task == task && "copy the oven times into my notes" in errand.words)
+            assertEquals(1, errand.kept.size)
+            assertEquals("$ok", ok, "never do it again" in errand.known)
+        }
+    }
+
     /** "Remember that I'm vegan" in the middle of copying is not the end of the copying. */
     @Test fun somethingInBetweenIsNotTheEnd() {
         for ((name, outcome) in listOf("remember" to "said", "remember" to "stopped", "change_setting" to "said", "offer_to_remember" to "stopped", "forget" to "stopped")) {

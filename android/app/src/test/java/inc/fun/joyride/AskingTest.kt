@@ -75,7 +75,7 @@ class AskingTest {
             asking.began()
             asking.answered(live = true)
             assertFalse(asking.open)
-            asking.again()
+            asking.again(asking.number)
             later()
             assertTrue(asking.needs)
         }
@@ -99,10 +99,48 @@ class AskingTest {
         asking.began()
         asking.answered(live = true)
         asking.began()
-        asking.again()
+        asking.again(asking.number)
         assertTrue(asking.needs)
         asking.answered(live = true)
         assertFalse(asking.open)
+    }
+
+    /** "How is the weather?" is still being sorted, so the question is as good as open. What comes now is no command and no plain no. */
+    @Test fun aQuestionIsOpenUntilTheSentenceIsSorted() {
+        var sorting = false
+        val asking = Asking({ 1 }, { sorting }) { now }
+        asking.asked("What should I write?", needed = true, by = 1)
+        asking.began()
+        asking.answered(live = true)
+        assertTrue(!asking.open && asking.drops("no", live = true))
+        sorting = true
+        asking.began()
+        assertTrue(asking.open)
+        assertFalse(asking.drops("no", live = true))
+    }
+
+    /** Both sentences ended before the first one was sorted. That one is no answer and opens the question again, and the second one is the answer. */
+    @Test fun anAnsweredQuestionDoesNotComeBack() {
+        for (by in listOf(1, null)) {
+            val asking = Asking({ 1 }) { now }
+            asking.asked("What should I write?", needed = true, by = by)
+            val first = asking.number
+            repeat(2) { asking.began(); asking.answered(live = true) }
+            asking.again(first)
+            assertTrue(asking.needs)
+            asking.met(first)
+            assertFalse("$by", asking.open)
+            asking.again(first)
+            assertFalse("$by", asking.open)
+            // A newer question is not the one that they answered, and it is not replaced by the old one.
+            asking.asked("To which Dana?", needed = true, by = by)
+            asking.met(first)
+            assertTrue(asking.needs)
+            asking.began()
+            asking.answered(live = true)
+            asking.again(first)
+            assertFalse("$by", asking.open)
+        }
     }
 
     /** However the task ended, "go home" is a command again at once. */

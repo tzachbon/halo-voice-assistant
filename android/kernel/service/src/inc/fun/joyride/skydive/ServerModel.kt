@@ -181,7 +181,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         it.number = owner.sentence
         // Nobody answers a question that they had not heard when they began.
         // The sentence before this one can turn out to be about something else. Until then, both can be the answer.
-        it.expected = owner.awaits || sorter.open.any { before -> before.turn.expected }
+        it.expected = owner.awaits || undecided
+        it.wanted = if (owner.awaits) owner.wanted else sorter.open.lastOrNull { before -> before.turn.expected }?.turn?.wanted ?: 0
         it.doubted = owner.prompted || it.expected
     }
     /** Whether Halo works on [job], or something of it is left. */
@@ -400,6 +401,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val sorter = Sorter(::sorting, { ms, run -> scope.launch { delay(ms); run() } }, Outside.now.sorting, SystemClock::uptimeMillis, { owner.round }, ::runs, ::mark)
     override fun handed(id: String) = sorter.handed(id)
     override fun silent(id: String) = sorter.silent(id)
+    /** Whether a sentence is still being sorted that can be the answer to what Halo needs. */
+    val undecided get() = sorter.open.any { it.turn.expected }
     /** Whether a sentence is still being sorted, or waits for its turn. */
     val sorting: Boolean get() = sorter.newest != null || behind.waits
     /** Whether Halo works on something the user said, or may still begin to. */
@@ -532,7 +535,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             request.turn.overtaken -> null
             // Dictated words can be anything.
             owner.dictating -> Lane.PHONE
-            errand.waiting && Consent.resumes(request.said) -> Lane.PHONE
+            (errand.waiting || errand.inBetween) && Consent.resumes(request.said) -> Lane.PHONE
             // After a "wait" nobody asked anything, so an "okay" can be for someone else.
             errand.waiting && Consent.goOn(request.said) -> if (!errand.paused || request.turn.expected) Lane.PHONE else Lane.TALK
             // All else is still sorted, because a question can be about something else.
@@ -574,13 +577,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         kept(request)
         when (request.lane) {
             // ponytail: a new request replaces the one that runs. CHANGE gets its own job.
-            Lane.PHONE, Lane.CHANGE -> behind.start(request) { hear(request, known) }
+            Lane.PHONE, Lane.CHANGE -> {
+                if (request.turn.expected) owner.met(request.turn)
+                behind.start(request) { hear(request, known) }
+            }
             // It leaves the phone job, an open card and an announced call as they are.
             Lane.ASK -> {
                 Voices.spoken(language(), request.said)?.let(owner::follow)
                 owner.stay()
                 // It is no answer to what Halo asked, so that still waits for one.
-                if (request.turn.expected) owner.asksAgain()
+                if (request.turn.expected) owner.asksAgain(request.turn)
                 talk.ask(request)
             }
             Lane.TALK, null -> Unit
@@ -705,7 +711,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (halt == Halt.PAUSE) {
                     errand.pause(asked = request.turn.expected)
                     // "Hold on", and then the answer. The question is still the last thing that Halo asked.
-                    if (request.turn.expected) owner.asksAgain()
+                    if (request.turn.expected) owner.asksAgain(request.turn)
                 }
                 owner.missingApp = null
             }
@@ -742,6 +748,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             it.doubted = stop
             it.from = request.turn
             it.expected = request.turn.expected
+            it.wanted = request.turn.wanted
             if (request.turn.overtaken) it.overtake() }, request.lane, said, request.moved) else request
         if (fresh) understood()
         // Whether this asks for something, or was only an answer, a stop or a goodbye.

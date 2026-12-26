@@ -130,6 +130,8 @@ class ConversationTest {
     @Volatile private var lookup: CountDownLatch? = null
     @Volatile private var lookups = 0
     @Volatile private var mapsAvailable = true
+    /** How long Android takes to report a text. */
+    @Volatile private var textTakes = 300L
     private inner class TestPhone(context: Context) : PhoneActions(context) {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true),
             PhoneRow(3, "\u05e9\u05d9\u05e8\u05d4", "0503333333", false, true))
@@ -150,7 +152,7 @@ class ConversationTest {
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
             acts.add("sms $number $text")
-            main.postDelayed({ sent(textArrives) }, 300)
+            main.postDelayed({ sent(textArrives) }, textTakes)
         }
     }
 
@@ -3861,6 +3863,41 @@ class ConversationTest {
         }
     }
 
+    /** The user asks something else, and already gives the answer while that is still being sorted. It opens nothing and stops nothing. */
+    @Test fun liveAnAnswerWhileSortingIsNoCommand() {
+        named()
+        val home = front
+        for (words in listOf("open Google Maps", "no")) {
+            asked.clear()
+            sortSide.asked.clear()
+            said.clear()
+            user("open the clock")
+            waitFor("the clock") { front == clock }
+            val held = CountDownLatch(1)
+            sorts = { if (it.endsWith("?")) { held.await(4, TimeUnit.SECONDS); "ASK" } else if (it == "text Dana") "PHONE" else "TALK" }
+            next("reply" to """{"text":"What should I write to her?","next":"wait"}""")
+            user("text Dana")
+            hears("What should I write to her?")
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            talks("Sunny.")
+            user("How is the weather in Rome?")
+            waitFor("the sorter") { sortSide.asked.any { "weather" in it } }
+            next("reply" to """{"text":"Got it.","next":"done"}""")
+            user(words)
+            SystemClock.sleep(500)
+            assertTrue("$words $acts $said", acts.isEmpty() && said.none { it == Phrases.cancelled.english || it == Phrases.stopped.english })
+            held.countDown()
+            hears("Got it.")
+            assertTrue("$words ${asked.last()}", words in asked.last() && "text Dana" in asked.last())
+            settled()
+            // It was answered, so the next command is one again.
+            user("go home")
+            waitFor("the home screen") { front == home }
+            assertEquals("$words $asked", 2, asked.size)
+            assertTrue("$words $acts", acts.isEmpty())
+        }
+    }
+
     /** The question of a task ends with it, so a command works at once again. */
     @Test fun liveAStopAfterAQuestionFreesTheCommands() {
         named()
@@ -4155,6 +4192,53 @@ class ConversationTest {
         assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
     }
 
+    /** The user goes on with the held task before Android says whether the text is out. */
+    @Test fun liveAGoOnBeforeTheTextIsReportedKeepsTheTask() {
+        textTakes = 4_000
+        for (arrives in listOf(true, false)) {
+            asked.clear()
+            acts.clear()
+            said.clear()
+            textArrives = arrives
+            val held = CountDownLatch(1)
+            works(held)
+            user("wait")
+            hears(Phrases.stopped.english)
+            held.countDown()
+            settled()
+            next("sms" to """{"who":"Dana","message":"I'm late"}""")
+            user("text Dana I'm late")
+            hears(question)
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            user("yes")
+            waitFor("the text") { acts.size == 1 }
+            // Such words need no sorter.
+            sorts = { if (it == "go on") "TALK" else "PHONE" }
+            next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+            user("go on")
+            waitFor("the rest") { asked.size == 3 }
+            assertTrue(asked.last(), "copy the oven times into my notes" in asked.last())
+            hears(if (arrives) "Sent." else Phrases.notSent("Dana Levi").english)
+            hears("All of them are written down.")
+            settled()
+            assertEquals("$arrives", 3, asked.size)
+            assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        }
+    }
+
+    /** Nothing is left to stop, and the alarm still rings. So Halo says at once that it does nothing, and not that it cancelled something. */
+    @Test fun liveAStopAfterAnAlarmCancelsNothing() {
+        next("set_alarm" to """{"hour":6,"minute":0}""", "done" to "{}")
+        user("set an alarm for six")
+        waitFor("the alarm") { acts.size == 1 }
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        settled()
+        user("stop")
+        hears(Phrases.idle.english)
+        assertTrue("$said", said.none { it == Phrases.cancelled.english || it == Phrases.stopped.english })
+        assertEquals("$asked", 1, asked.size)
+    }
+
     /** What Halo did at once before the stop is no news for the next request either. */
     @Test fun liveAStopForgetsWhatWasDoneMeanwhile() {
         named()
@@ -4163,7 +4247,7 @@ class ConversationTest {
         waitFor("the clock") { front == clock }
         settled()
         user("stop")
-        hears("Cancelled.")
+        hears(Phrases.idle.english)
         next("reply" to """{"text":"A new one."}""")
         user("what is on the screen")
         hears("A new one.")

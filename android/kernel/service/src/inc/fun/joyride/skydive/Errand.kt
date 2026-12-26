@@ -139,8 +139,10 @@ internal class Errand {
     // Changes with every call or text that is announced, so the result of an earlier one doesn't count for it.
     private var latest = 0
 
-    /** Whether what the user says next belongs to this. A text can be on its way while other parts are left. */
-    val goes get() = open || underway && left.isNotEmpty() && last(whom) == null
+    /** The user held it, and the text that they asked for in between is on its way. */
+    val inBetween get() = underway && midway
+    /** Whether what the user says next belongs to this. A text can be on its way while other parts are left, or in the middle of a task that the user held. */
+    val goes get() = open || inBetween || underway && left.isNotEmpty() && last(whom) == null
 
     private enum class State { LEFT, DONE, FAILED, DROPPED }
     private class Part(val text: String, var state: State = State.LEFT)

@@ -199,6 +199,8 @@ internal object Phrases {
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
+    /** The user said "stop" and nothing was left to stop. An alarm that was set before still rings. */
+    val idle = Line("Okay. I'm not doing anything right now.", "אוקיי. אני לא עושה עכשיו כלום.")
     /** How far a task is. Only numbers, because the voice can be another provider's. */
     fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int, paused: Boolean = false): Line {
         val (english, hebrew) = if (working) "I'm still working on it." to "אני עדיין על זה." else "It's not finished yet." to "זה עוד לא גמור."

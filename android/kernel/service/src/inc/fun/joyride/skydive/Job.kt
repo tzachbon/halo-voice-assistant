@@ -56,6 +56,8 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
         get() = field || from?.doubted == true
     /** Halo had just asked for something, so small talk is the answer to that. */
     var expected = false
+    /** The number of the question that they are the answer to then, see [Asking]. */
+    var wanted = 0
     /** The sentence that these words are the rest of. A doubt about it can come later, such as when it ends again with other words. */
     var from: Turn? = null
     /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
@@ -145,14 +147,18 @@ internal class Behind(
 
 /**
  * Whether Halo or its voice asked something that the user can be answering now. Nobody answers a question much later, unless a task waits for
- * it. [task] is the number of the one that can. A yes to a card has its own time, see [Confirmation].
+ * it. [task] is the number of the one that can. [sorting]: a sentence that can be the answer is still being sorted, so nobody knows yet whether
+ * the question is over. A yes to a card has its own time, see [Confirmation].
  */
-internal class Asking(private val task: () -> Int? = { null }, private val now: () -> Long) {
+internal class Asking(private val task: () -> Int? = { null }, private val sorting: () -> Boolean = { false }, private val now: () -> Long) {
     private var until = 0L
     private var due = 0L
     // The task that can't go on without the answer, now and before the user said something.
     private var asker: Int? = null
     private var before: Int? = null
+    /** The number of the newest question that needs an answer. */
+    var number = 0
+        private set
     // How often the user began to talk, now and at that question.
     private var talked = 0
     private var at = 0
@@ -162,22 +168,24 @@ internal class Asking(private val task: () -> Int? = { null }, private val now: 
     /** Whether Halo can't go on without what the user says next, also after "Tell me what to write.". Then small talk is the answer. */
     val needs get() = now() < due || asker != null && asker == task()
     /** Whether any question is open. Whatever Halo does without the model has to ask this first, because the words can be the answer. */
-    val open get() = waits || needs
+    val open get() = waits || needs || sorting()
     /** Halo said [text], and [needed] an answer, for the task [by]. What it says after a question, such as "Sent.", does not take that back. */
     fun asked(text: String, needed: Boolean = false, by: Int? = null) {
         if ('?' !in text && !needed) return
         val end = now() + Confirmation.ANSWER_MS + text.length * 100L
         if ('?' in text) until = end
-        if (needed) { due = end; asker = by }
+        if (needed) { due = end; asker = by; number++ }
         at = talked
     }
-    /** What the user said was no answer, such as "hold on". So Halo still needs one. */
-    fun again() {
-        if (needs) return
+    /** What the user said was no answer to the question with this [number], such as "hold on". So Halo still needs one. */
+    fun again(number: Int) {
+        if (needs || number != this.number) return
         // They can have begun the answer already, and it is still the same question. That of a task has no time of its own, so it ends with the task.
         asker = before
         if (before == null) due = now() + Confirmation.ANSWER_MS
     }
+    /** This was the answer to the question with this [number]. An older sentence can have opened that again, but a newer question stays. */
+    fun met(number: Int) { if (number == this.number) { due = 0L; asker = null; this.number++ } }
     /** The user answered it with a tap. */
     fun over() {
         if (needs) before = asker

@@ -1083,10 +1083,10 @@ class SkydiveForeground : android.app.Service() {
         if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 
-    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. [silent]: nobody hears about it. [held]: the task only waits. [undone]: a card was open until now. */
-    private fun cancel(stopped: Boolean = true, silent: Boolean = false, held: Boolean = false, undone: Boolean = false) {
+    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. [silent]: nobody hears about it. [held]: the task only waits. [undone]: a card was open until now. [instead]: what the user hears when nothing gets withdrawn. */
+    private fun cancel(stopped: Boolean = true, silent: Boolean = false, held: Boolean = false, undone: Boolean = false, instead: Line? = null) {
         // Something can be out already, such as a message, and then "Cancelled" would be wrong.
-        val line = if ((busy || held) && !underway && !undone) Phrases.stopped else Phrases.cancelled
+        val line = instead ?: if ((busy || held) && !underway && !undone) Phrases.stopped else Phrases.cancelled
         peer?.halt()
         agreeing = null
         agreed = ""
@@ -1111,8 +1111,10 @@ class SkydiveForeground : android.app.Service() {
     /** The user said stop. Ends all that Halo is doing or about to do, also what it remembers of the task, and says so once. */
     internal fun stopAll() {
         if (active !== this) return
+        // Then only what Halo says ends, or nothing at all. "Cancelled" would sound as if an alarm that was just set were gone.
+        val instead = if (underway || peer?.engaged == true) null else if (spoken.saying) Phrases.stopped else Phrases.idle
         spoken.hush()
-        cancel()
+        cancel(instead = instead)
         peer?.over()
     }
     /** The same, but the task stays. With [change] it goes on in another way, so what the user said before that still counts. [undone]: something that was about to happen ends. [silent]: nobody hears about it. */
@@ -1176,11 +1178,15 @@ class SkydiveForeground : android.app.Service() {
     /** Whether [speech] is about something that is done, such as "cancel that" after an alarm was set. Nothing is left to stop, so "Cancelled" would be wrong, and only the model can undo it. */
     internal fun undoes(speech: String) = Consent.undoes(speech) && !underway && !questions.needs && peer?.engaged != true
 
-    private val questions = Asking({ peer?.rests }, SystemClock::uptimeMillis)
+    private val questions = Asking({ peer?.rests }, { peer?.undecided == true }, SystemClock::uptimeMillis)
     // A line that comes while Halo works on a task is about that one.
     internal fun asked(text: String, needed: Boolean = false) = questions.asked(text, needed, by = peer?.runs)
-    /** What the user just said was no answer to what Halo needs. */
-    internal fun asksAgain() = questions.again()
+    /** The words of [turn] were no answer to what Halo needs. */
+    internal fun asksAgain(turn: Turn) = questions.again(turn.wanted)
+    /** They were. */
+    internal fun met(turn: Turn) = questions.met(turn.wanted)
+    /** The number of the question that needs an answer now. */
+    internal val wanted get() = questions.number
     /** The task is over, so nobody waits for its answer any more. */
     internal fun asksNoMore() = questions.ended()
     /** The user begins a sentence. */
