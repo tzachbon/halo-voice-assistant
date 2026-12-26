@@ -273,6 +273,15 @@ class ScreenListTest {
         assertNull(page.scrollAt(250, 900))
     }
 
+    @Test fun aScrollWithoutATargetNeedsOneListThatGoesUpOrDown() {
+        val down = item("list", "", 0, "scrolls down")
+        val sideways = item("list", "", 200)
+        assertSame(down, page(sideways, down).scroller())
+        assertSame(sideways, page(sideways).scroller())
+        assertNull(page(down, item("list", "", 400, "scrolls up")).scroller())
+        assertNull(page(item("button", "Open", 0)).scroller())
+    }
+
     @Test fun aPageIsSeenWhenItSaysTheSame() {
         val items = arrayOf(item("button", "Back", 0), item("button", "Continue", 100), item("switch", "Wi-Fi", 200, "on"))
         fun wizard(question: String) = page(*items, words = listOf(word(question, 300), word("10:29", 0)))

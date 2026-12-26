@@ -570,7 +570,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The user could have cleared the way.
         obstacle.reset(another = !more)
         owner.forget(another = !more)
-        if (!more) { workflow = ""; chat.another() }
+        if (!more) { workflow = ""; chat.another(); keyboard.forget() }
         pages.clear()
         counting = null
         // What the model learns with each picture. It does not have to be in the conversation more than once.

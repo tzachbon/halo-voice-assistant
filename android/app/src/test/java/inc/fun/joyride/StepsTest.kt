@@ -69,7 +69,7 @@ class StepsTest {
     }
 
     @Test fun someButtonsNeedAPageThatWasSeen() {
-        for (label in listOf("OK", "ok", "Okay", "Yes", "Yes, I'm in", "Continue", "Continue as Dana", "Allow", "Don't allow", "Allow only while using the app", "Allow\nall", "I agree", "Accept all", "Turn on", "Enable", "אני מסכים", "הפעל",
+        for (label in listOf("OK", "ok", "Okay", "Yes", "Yes, I'm in", "Continue", "Continue as Dana", "Allow", "Don't allow", "Allow only while using the app", "Allow\nall", "I agree", "Accept all", "Turn on", "Enable", "Got it", "Proceed", "I agree to the Terms of Service and the rest", "הפעלה", "לאשר הכול", "הסכמה", "אני מסכים", "הפעל",
             "כן", "אישור", "אוקיי", "אוקי", "בסדר", "המשך", "המשיכי", "המשיכו", "להמשיך", "אפשר", "אפשרי", "לאפשר", "לא לאפשר", "אִישׁוּר",
             // Nobody knows what it does.
             "", " \n", "\u200f")) assertTrue(label, Steps.confirms(label))
@@ -169,6 +169,22 @@ class StepsTest {
         field = "Title"
         late.looked()
         assertTrue(late.ready)
+    }
+
+    /** Behind a menu, the field of the page is on no list, and it gets the focus back when the menu closes. */
+    @Test fun aFieldThatHadTheFocusIsNoNewOne() {
+        val keyboard = keyboard()
+        keyboard.acting()
+        field = null
+        keyboard.looked()
+        keyboard.acting()
+        // A dialog connects its own field, and then the count changes.
+        inputs++
+        keyboard.looked()
+        assertTrue(keyboard.knows("Title"))
+        assertFalse(keyboard.knows("Label"))
+        keyboard.forget()
+        assertFalse(keyboard.knows("Title"))
     }
 
     /** Letters that no phone shows could hide a text for someone else. */

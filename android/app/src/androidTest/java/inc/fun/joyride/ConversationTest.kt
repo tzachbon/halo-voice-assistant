@@ -5328,6 +5328,24 @@ class ConversationTest {
         }
     }
 
+    /** Halo opened the menu in the answer before, so the list of the next one has only the menu. */
+    @Test fun aTextAfterAMenuThatWasOpenStaysOutOfTheOldField() {
+        lateinit var note: EditText
+        fill {
+            note = field("Note")
+            button("More") {
+                android.widget.PopupMenu(page.context, page.getChildAt(2)).apply { menu.add("Labels").setOnMenuItemClickListener { pressed.add("Labels"); true }; show() }
+            }
+        }
+        onMain { note.requestFocus() }
+        SystemClock.sleep(1_000)
+        val request = go({ listOf(steps(find("More"))) }, { listOf(steps(find("Labels"), """{"do":"type","text":"zebra"}""")) })
+        assertEquals("done", result(request))
+        assertSkipped(2, 2, result(request + 1))
+        assertEquals(listOf("More", "Labels"), pressed.toList())
+        assertEquals(listOf(""), typed())
+    }
+
     /** The second line of a row comes later, as in the settings of Android. */
     @Test fun aRowThatIsStillLoadingIsPressed() {
         fill {
@@ -5857,9 +5875,12 @@ class ConversationTest {
             row = android.widget.HorizontalScrollView(context).apply { addView(LinearLayout(context).apply { for (n in 1..12) button("Film $n") }) }
             (list.getChildAt(0) as LinearLayout).addView(row, 6, LinearLayout.LayoutParams(700, 250))
         }
-        assertEquals("done", plan { listOf(item("list scrolls down", act = "scroll_down")) })
-        rest()
-        assertTrue("${list.scrollY}", list.scrollY > 0)
+        for (step in listOf({ item("list scrolls down", act = "scroll_down") }, { """{"do":"scroll_down"}""" })) {
+            onMain { list.scrollTo(0, 0) }
+            assertEquals("done", plan { listOf(step()) })
+            rest()
+            assertTrue("${list.scrollY}", list.scrollY > 0)
+        }
         assertEquals(0, row.scrollX)
         assertTrue("$pressed", pressed.isEmpty())
     }

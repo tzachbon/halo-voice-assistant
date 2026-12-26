@@ -30,8 +30,13 @@ internal class Keyboard(private val field: () -> Any?, private val inputs: () ->
     private var unsure = false
     private val settled get() = field().let { it == null || it == before } || inputs() != count || !connected()
     val ready get() = !unsure && settled
+    // Every field that had the focus in this task. One of them comes back when a menu closes, and a tap did not open it.
+    private val had = mutableSetOf<Any>()
+    fun knows(field: Any) = field in had
+    /** Another task begins. */
+    fun forget() = had.clear()
     // A menu has no field, and leaves the connection of the page as it is.
-    private fun note() { before = field() ?: before.takeIf { inputs() == count }; count = inputs() }
+    private fun note() { field()?.let(had::add); before = field() ?: before.takeIf { inputs() == count }; count = inputs() }
     /** Runs directly before Halo does anything on the screen. */
     fun acting() {
         if (!ready) unsure = true
@@ -90,7 +95,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             // At the end of a list there is nothing to scroll, and the next step can still work.
             if (outcome == DONE || reason == END && i < steps.lastIndex) { done++; continue }
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
-            return if (outcome == STOPPED || outcome == CARD) STOPPED to reason else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
+            // The model must not do those again.
+            return if (outcome == STOPPED || outcome == CARD) STOPPED to (if (i == 0) reason else "steps 1 to $i are done, and at step ${i + 1} " + reason.ifEmpty { "the user has to go on" }) else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
         }
         return DONE to ""
     }
@@ -180,10 +186,10 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val tapped = own ?: into
             val found = when {
                 // The tapped field, or one that came with the tap, such as on a search page. Someone who named the field meant its row too.
-                tapped != null -> list.only(ScreenList.FIELD, FOCUSED)?.takeIf { it.key == tapped.first.key && (own == null || list.again(tapped.first, tapped.second) === it) || known().none { page -> page.has(it.key) } }
+                tapped != null -> list.only(ScreenList.FIELD, FOCUSED)?.takeIf { it.key == tapped.first.key && (own == null || list.again(tapped.first, tapped.second) === it) || !keyboard.knows(it.key) && known().none { page -> page.has(it.key) } }
                 step.item != null -> list.again(step.item, seen!!.list!!)
                 step.find != null -> step.named(list).also { if (it.size > 1) never("several things are called ${step.find}") }.singleOrNull()
-                step.scrolls -> list.only(ScreenList.LIST)
+                step.scrolls -> list.scroller()
                 else -> list.only(ScreenList.FIELD, FOCUSED)
             }
             if (over) return null
@@ -355,11 +361,11 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             List(steps.length()) { steps.optJSONObject(it)?.optString("do").orEmpty() }.mapNotNull { mapOf(TAP to "tap", TYPE to "type_text", DOWN to "swipe", UP to "swipe", BACK to "go_back")[it] }
         }.orEmpty()
 
-        private val AGREES = "ok okay yes continue allow accept agree enable מסכים מסכימה מסכימים קבל קבלי לקבל הפעל הפעילי להפעיל כן אישור אוקיי אוקי בסדר המשך המשיכי המשיכו להמשיך אפשר אפשרי לאפשר".split(' ').toSet()
+        private val AGREES = "i ok okay yes continue proceed allow accept agree enable אני לאשר מאשר מאשרת הסכמה קבלת הפעלה מסכים מסכימה מסכימים קבל קבלי לקבל הפעל הפעילי להפעיל כן אישור אוקיי אוקי בסדר המשך המשיכי המשיכו להמשיך אפשר אפשרי לאפשר".split(' ').toSet()
         /** Whether a button agrees to what its page says, or says nothing itself. Then someone has to have seen the page. */
         fun confirms(label: String): Boolean {
             val words = Names.words(label)
-            return ScreenList.clean(label).isEmpty() || words.firstOrNull() in AGREES || words.take(2) == listOf("turn", "on") || words.size <= 5 && words.any { it in AGREES }
+            return ScreenList.clean(label).isEmpty() || words.firstOrNull() in AGREES || words.take(2).joinToString(" ") in setOf("turn on", "got it") || words.size <= 5 && words.any { it in AGREES }
         }
 
         const val PROMPT = """
