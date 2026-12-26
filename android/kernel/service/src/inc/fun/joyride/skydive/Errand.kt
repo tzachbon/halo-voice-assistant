@@ -22,7 +22,7 @@ internal class Errand {
         private val CALLED = mapOf("set_timer" to listOf("timer", "timers", "טיימר"), "set_alarm" to listOf("alarm", "wake", "מעורר"),
             "flashlight" to listOf("flashlight", "torch", "פנס"), "volume" to listOf("volume", "ווליום"))
         // What can stand beside a name in a part that is only a text to that person.
-        private val TEXTING = Obstacle.messaging + setOf("a", "the", "to")
+        private val TEXTING = Obstacle.messaging + setOf("a", "the", "to", "הודעה")
         /** Whether the task can go on without a picture after [tools], because what they did needs no screen. */
         fun blind(tools: List<String>) = tools.any { it != "reply" } && tools.all { it in SURE || it in LIST || it == "done" || it == "reply" }
         // What such a command takes, and how it ends.
@@ -326,7 +326,7 @@ internal class Errand {
             whom = line(call.text("who"))
             // Also when the model says "Dana Levi" for "Dana" this time.
             val name = Names.words(whom).toSet()
-            unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
+            if (name.isNotEmpty()) unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
             contact = "${call.name} to $whom was handed to Android"
         }
         when {

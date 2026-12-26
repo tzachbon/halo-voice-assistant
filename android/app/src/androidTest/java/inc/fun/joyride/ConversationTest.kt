@@ -2483,6 +2483,51 @@ class ConversationTest {
         } finally { memory.notes = before }
     }
 
+    /** The words of an older sentence come late. They belong to the task, so "go home" doesn't end it. */
+    @Test fun liveAnOlderRequestKeepsTheTask() {
+        sorts = { if (it == "hm") "TALK" else "PHONE" }
+        waitFor("Halo to listen") { hearing != null }
+        fun errand() = hearing!!.javaClass.getDeclaredField("errand").apply { isAccessible = true }.get(hearing) as Errand
+        driver.runOnMainSync { errand().begin("copy the oven times into my notes", more = false) }
+        next("go_home" to "{}", "done" to "{}")
+        turn("turn.created", "a", "")
+        turn("turn.created", "b", "")
+        turn("turn.done", "a", "go home")
+        turn("turn.done", "b", "hm")
+        model("d1", "a", "Go to the home screen")
+        waitFor("the way home") { asked.size == 1 }
+        settled()
+        // Outside the main thread, because an error there would end the whole run.
+        var open = false
+        var own = emptyList<String>()
+        driver.runOnMainSync { open = errand().open; own = errand().own.toList() }
+        assertTrue("$open $own", open && "go home" in own)
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        user("okay, go on")
+        hears("All of them are in.")
+        assertTrue(asked.last(), "copy the oven times" in asked.last())
+    }
+
+    /** After a short loss of the network, the request and the "no, wait" after it arrive in the same moment. A "wait" alone stops the call as well. */
+    @Test fun liveANoInTheSameMomentStopsTheCall() {
+        waitFor("Halo to listen") { hearing != null }
+        fun event(what: String, id: String, text: String) = turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        for ((i, words) in listOf("no, wait", "hold on", "\u05d7\u05db\u05d4").withIndex()) {
+            // The model may have been asked already, or not.
+            answers.clear()
+            next("call" to """{"who":"Dana"}""")
+            turn("turn.created", "a$i", "")
+            turn("turn.done", "a$i", "call Dana")
+            driver.runOnMainSync {
+                turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d$i").put("target", "client").put("user_bidi_turn_id", "a$i").put("content", LiveTurns.content("Call Dana"))))
+                event("turn.created", "b$i", "")
+                event("turn.done", "b$i", words)
+            }
+            settled()
+            assertTrue("$words $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+        }
+    }
+
     /** The end of a sentence can get lost after a mute, and a later tap still counts. */
     @Test fun liveATapAfterAMuteStillSends() {
         liveTextDana()

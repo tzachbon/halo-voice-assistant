@@ -498,6 +498,18 @@ class ErrandTest {
         assertEquals(3 to 3, errand.done)
     }
 
+    /** A call without a name goes nowhere, so it says nothing about Dana's text. */
+    @Test fun aCallWithoutANameForgetsNoFailedText() {
+        errand.begin("text Dana, and set a timer", more = false)
+        errand.plan(listOf("text Dana", "set a timer"))
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        errand.sending()(false)
+        after("call", "stopped", """{"who":""}""")
+        after("set_timer", "done")
+        assertNotNull(errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+    }
+
     /** What a tool did stays done when a later tap fails, or the model would do it again. It still counts once. */
     @Test fun whatAToolDidOutlastsAFailedTap() {
         val tools = mapOf<String, () -> Unit>("timer" to { after("set_timer", "done") }, "note" to { errand.proved() }, "event" to { errand.adding("Lunch")(true) },
@@ -519,7 +531,7 @@ class ErrandTest {
     /** A text ends the task only when the last part is surely that text. */
     @Test fun aTextDoesNotFinishAnotherPart() {
         for ((part, ends) in listOf("set a timer" to false, "text Robert" to false, "text my sister" to false, "text Dana and Robert" to false, "text Dana, Robert" to false,
-            "\u05dc\u05db\u05ea\u05d5\u05d1 \u05dc\u05d3\u05e0\u05d4 \u05d5\u05dc\u05e8\u05d5\u05e0\u05d9" to false, "text Dana" to true, "\u05dc\u05db\u05ea\u05d5\u05d1 \u05dc\u05d3\u05e0\u05d4" to true)) {
+            "\u05dc\u05db\u05ea\u05d5\u05d1 \u05dc\u05d3\u05e0\u05d4 \u05d5\u05dc\u05e8\u05d5\u05e0\u05d9" to false, "\u05dc\u05e9\u05dc\u05d5\u05d7 \u05d4\u05d5\u05d3\u05e2\u05d4 \u05dc\u05d3\u05e0\u05d4" to true, "text Dana" to true, "\u05dc\u05db\u05ea\u05d5\u05d1 \u05dc\u05d3\u05e0\u05d4" to true)) {
             errand.begin("two things", more = false)
             errand.plan(listOf("the bread", part))
             works()

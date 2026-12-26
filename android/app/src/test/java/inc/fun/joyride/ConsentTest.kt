@@ -130,9 +130,9 @@ class ConsentTest {
         }
         for (words in listOf("stop", "cancel", "never mind", "don't send it", "please don't send it", "no, wait", "call Dana, no, stop", "\u05d0\u05dc \u05ea\u05e9\u05dc\u05d7"))
             for (answers in listOf(true, false)) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = answers))
-        for (words in listOf("wait", "hold on", "wait, please", "okay, wait", "\u05e8\u05d2\u05e2")) for (dropped in listOf(true, false)) assertEquals(words, Halt.PAUSE, Halt.of(words, dropped, answers = false))
+        for (words in listOf("wait", "hold on", "wait, please", "okay, wait", "\u05e8\u05d2\u05e2", "\u05d7\u05db\u05d4", "\u05d7\u05db\u05d9 \u05e8\u05d2\u05e2")) for (dropped in listOf(true, false)) assertEquals(words, Halt.PAUSE, Halt.of(words, dropped, answers = false))
         assertEquals(Halt.ALL, Halt.of("no", dropped = true, answers = false))
-        for (words in listOf("no", "add bread", "don't forget the milk", "don't stop", "")) assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
+        for (words in listOf("no", "wait for me", "\u05d7\u05db\u05d4 \u05dc\u05d9", "add bread", "don't forget the milk", "don't stop", "")) assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
     }
 
     /** Then nothing is left to do. After "stop the music" there is. */

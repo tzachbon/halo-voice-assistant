@@ -153,7 +153,7 @@ internal object Consent {
     private val stopFirst = Regex("$first(?: .*)?$")
     private val stopOnly = Regex(first + rest)
     // Alone these take something back too, unlike a no, which can answer a question.
-    private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|רגע)$rest")
+    private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|רגע|חכה|חכי|תחכה|תחכי)$rest")
     // "Don't!" too, but "don't stop" and "don't wait" mean the opposite, so only these may follow.
     private const val NOT = "(?:dont|don t|do not|אל)(?: (?:no|please|halo|ok|okay|thanks|thank you|now|right now|actually|sorry|בבקשה|תודה|עכשיו|הלו)(?= |$))*+$"
     private val dont = Regex("^(?:(?:$FILLER) )*$NOT|(?:^| )(?:$BACK) (?:(?:$FILLER) )*$NOT")
