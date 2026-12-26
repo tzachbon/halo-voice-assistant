@@ -146,6 +146,24 @@ class StepsTest {
         assertTrue(keyboard.ready)
     }
 
+    /** It has no field, and the app does not connect the one below it again. */
+    @Test fun aMenuDoesNotStopTyping() {
+        val keyboard = keyboard()
+        keyboard.acting()
+        field = null
+        keyboard.acting()
+        field = "Title"
+        assertTrue(keyboard.ready)
+        // Over several answers.
+        field = null
+        keyboard.looked()
+        keyboard.acting()
+        field = "Title"
+        assertTrue(keyboard.ready)
+        field = "Note"
+        assertFalse(keyboard.ready)
+    }
+
     /** Letters that no phone shows could hide a text for someone else. */
     @Test fun hiddenLettersAreNotTyped() = assertEquals("pizza", read("""{"do":"type","text":"piz\u200bza"}""").single().text)
 

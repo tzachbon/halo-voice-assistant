@@ -303,7 +303,8 @@ internal class Errand {
         if (call.name in PROOF && outcome == "done") unsent.clear()
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
-            counted -> acted = true
+            // The other steps of the same plan show something too.
+            counted -> { acted = true; if (Steps.tools(call).size > 1) shows = true }
             call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) { if (call.name == "calendar_read") found++ else sure++ }
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true

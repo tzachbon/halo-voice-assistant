@@ -5206,6 +5206,86 @@ class ConversationTest {
         }
     }
 
+    /** The app sends the focus back, and nobody named the other field. */
+    @Test fun aTextAfterATapGoesOnlyIntoTheTappedField() {
+        for (one in listOf(true, false)) {
+            lateinit var first: EditText
+            lateinit var note: EditText
+            fill {
+                first = field("Title")
+                note = field("Note")
+                note.setOnFocusChangeListener { _, on -> if (on) first.post { first.requestFocus() } }
+            }
+            onMain { first.requestFocus() }
+            SystemClock.sleep(1_000)
+            val type = """{"do":"type","text":"zebra"}"""
+            if (one) assertSkipped(2, 2, plan { listOf(find("Note"), type) }) else assertSkipped(1, 1, result(go({ listOf("tap" to field(note), steps(type)) }), 1))
+            rest()
+            assertEquals(listOf("", ""), typed())
+        }
+    }
+
+    /** Another tap would untick it. */
+    @Test fun aBoxThatAnEarlierStepTickedStays() {
+        for (one in listOf(true, false)) for (make in listOf({ find("Milk") }, { item("checkbox \"Milk\"") })) {
+            lateinit var box: android.widget.CheckBox
+            fill {
+                box = android.widget.CheckBox(context).apply { text = "Milk" }.also(::addView)
+                button("Select all") { box.isChecked = true }
+            }
+            if (one) assertSkipped(2, 2, plan { listOf(find("Select all"), make()) }) else assertSkipped(1, 1, result(go({ listOf(tap("Select all"), steps(make())) }), 1))
+            rest()
+            driver.runOnMainSync { assertTrue(box.isChecked) }
+        }
+    }
+
+    /** The model wanted to leave the page that it saw. */
+    @Test fun backDoesNotCloseADialogThatCameAfterThePlanBegan() {
+        lateinit var box: android.app.Dialog
+        lateinit var line: android.widget.TextView
+        fill {
+            line = words("Keep the light on?")
+            button("Open")
+        }
+        onMain { box = android.app.Dialog(page.context).apply { setContentView(Button(context).apply { text = "Inside" }) } }
+        change = { main.post { box.show() } }
+        nth = 1
+        val result = plan {
+            // Android remembers what it read until something changes there.
+            driver.runOnMainSync {
+                line.text = "Share your place?"
+                line.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        // Long enough for Android to notice the dialog before the step is over.
+                        if (moved) SystemClock.sleep(500)
+                    }
+                }
+                moved = false
+                arm()
+            }
+            listOf("""{"do":"back"}""")
+        }
+        assertEquals("skipped at step 1 of 1: another window opened or the user touched the screen", result)
+        driver.runOnMainSync { assertTrue(box.isShowing); box.dismiss() }
+    }
+
+    /** The menu takes the focus for a moment, and the app does not connect the field again. */
+    @Test fun aTextAfterAMenuStillGoesIntoItsField() {
+        lateinit var note: EditText
+        fill {
+            note = field("Note")
+            button("More") {
+                android.widget.PopupMenu(page.context, page.getChildAt(2)).apply { menu.add("Bold").setOnMenuItemClickListener { pressed.add("Bold"); true }; show() }
+            }
+        }
+        onMain { note.requestFocus() }
+        SystemClock.sleep(1_000)
+        assertEquals("done", plan { listOf(find("More"), find("Bold"), """{"do":"type","text":"zebra"}""") })
+        assertEquals(listOf("More", "Bold"), pressed.toList())
+        assertEquals(listOf("zebra"), typed())
+    }
+
     /** The user opened something else while the model was thinking. */
     @Test fun stepsForAnotherWindowDoNothing() {
         for (step in listOf(find("Open"), """{"do":"type","text":"zebra"}""", """{"do":"back"}""")) {

@@ -591,7 +591,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // The first action can run while the answer is still coming.
             opening = false
             pressed.clear()
-            keyboard.looked()
             val (whole, started) = answer(body, seen)
             val calls = chat.read(whole)
             begun = null
@@ -609,6 +608,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val before = ahead?.told ?: owner.told
                 why = ahead?.why.orEmpty()
                 taken = 0
+                val last = calls.getOrNull(i - 1)?.let { if (it.name == "steps") Steps.tools(it).lastOrNull() else it.name }
+                hit = pressed.lastOrNull().takeIf { last == "tap" || last == "tap_critical" }
                 typing = calls.getOrNull(i + 1)?.let { it.name == "type_text" || Steps.types(it) } == true
                 val outcome = if (dropped) "skipped" else ahead?.outcome ?: act(call, seen)
                 if (call.name == "steps") ran.addAll(Steps.tools(call).take(taken)) else if (outcome == "done") ran.add(call.name)
@@ -719,6 +720,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private suspend fun answer(body: JSONObject, seen: Picture?): Pair<JSONObject, Early?> = coroutineScope {
         val first = CompletableDeferred<ToolCall?>()
         val early = async {
+            // The request is on its way by now, so it did not have to wait for this.
+            keyboard.looked()
             first.await()?.let { call ->
                 val told = owner.told
                 why = ""
@@ -751,6 +754,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val pressed = mutableListOf<Pair<Item, ScreenList>>()
     // How many steps of the plan that ran last were done.
     private var taken = 0
+    // What the call just before pressed, when that was a tap.
+    private var hit: Pair<Item, ScreenList>? = null
     private val keyboard = Keyboard({ ax.target()?.editor }, { ax.inputs }, { ax.connected })
     // The sound that the user began with this count of SkydiveForeground.talked led to nothing.
     private var unheard = -1
@@ -850,7 +855,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
                 }
-                val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen)
+                val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen, hit)
                 taken = plan.done
                 // What the user says now can end the request, so no new one starts meanwhile.
                 // Sometimes nothing comes of a sound.
