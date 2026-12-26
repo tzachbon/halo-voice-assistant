@@ -76,7 +76,7 @@ class TalkLimitTest {
         val answers = mutableListOf<CompletableDeferred<JSONObject>>()
         var failed = 0
         val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { ServerChat("https://example.com/v1", "", "some-model", "", Role.TALK) },
-            { CompletableDeferred<JSONObject>().also(answers::add).await() }, { 0 }, { "" }, {}, { _, _ -> "" }, { _, _, _ -> }, {}, { failed++ })
+            { CompletableDeferred<JSONObject>().also(answers::add).await() }, { 0 }, { "" }, {}, { _, _ -> "" }, { _, _, _ -> }, {}, { _, _ -> failed++ })
         fun ask() = talk.ask(Request(Turn("t", 0, false, null, null), Lane.ASK, "What is Rome like?"))
         assertFalse(talk.busy)
         ask()

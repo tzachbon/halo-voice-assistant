@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.Rect
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
@@ -28,7 +30,9 @@ import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Sessions that begin on a watch. A stand-in plays the watch over the real messages: it holds the call, talks like GPT-Live and answers
@@ -77,13 +81,18 @@ class WristTest {
         fun tell(type: String, fill: JSONObject.() -> Unit = {}) { try { Frames.write(to, JSONObject().put("type", type).apply(fill)) } catch (_: IOException) {} }
         private fun event(event: JSONObject) = tell("event") { put("data", event.toString()) }
         /** The newest sentence of the user. GPT-Live names it in a handover. */
-        private var turn = 0
+        var turn = 0
+            private set
         fun user(text: String) {
             began()
-            event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", "turn$turn").put("role", "user").put("transcript", text)))
+            ends(text)
         }
         fun began() = event(JSONObject("""{"type":"turn.created","turn":{"id":"turn${++turn}","role":"user"}}"""))
-        fun hands(id: String, text: String) = event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text)).put("user_bidi_turn_id", "turn$turn")))
+        /** The end of a sentence whose beginning was already told with [began]. */
+        fun ends(text: String) = event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", "turn$turn").put("role", "user").put("transcript", text)))
+        /** Its microphone hears a voice, or that is over. The service reports the words much later. */
+        fun voice(on: Boolean) = tell("voice") { put("on", on) }
+        fun hands(id: String, text: String, from: Int = turn) = event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text)).put("user_bidi_turn_id", "turn$from")))
         fun cut() { to.close(); from.close() }
 
         fun start() {
@@ -119,16 +128,28 @@ class WristTest {
         private val people = listOf(PhoneRow(1, "Dana Levi", "0501111111", false, true), PhoneRow(2, "Robert", "0502222222", false, true))
         override fun phones(from: Uri) = from.lastPathSegment.orEmpty().let { query -> if ("/filter/" !in from.toString()) people else people.filter { it.name.startsWith(query, true) } }
         override fun call(number: String, locked: Boolean) = acts.add("call $number")
+        override fun open(words: String) = if (words == "Google Maps") "Maps".also { acts.add("open $words") } else super.open(words)
         override fun whatsapp(number: String, text: String) = acts.add("whatsapp $number $text").also { chat() }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) { acts.add("sms $number $text"); sent(true) }
     }
 
+    /** Only writes down what would open the clock app. */
+    private fun TestActions(context: Context) = QuickActions(object : android.content.ContextWrapper(context) {
+        override fun startActivity(intent: android.content.Intent) { acts.add("${intent.action}") }
+    })
+
     /** What someone says that asks for nothing. Everything else here is for the phone side. */
     private val chatter = setOf("great", "thanks")
+    /** The sorter has no word for this one, so only its handover starts it. */
+    @Volatile private var unsorted = ""
     private fun fake(briefing: String, role: Role): ServerChat = object : ServerChat("", "", "test", briefing, role) {
-        override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
-            if (role === Role.SORT) return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content",
-                if (body.getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content").getJSONObject(0).getString("text").substringAfter("The user says: ").substringBefore("\n") in chatter) "TALK" else "PHONE"))))
+        override fun send(body: JSONObject, wanted: ServerChat.Call): JSONObject {
+            if (role === Role.SORT) {
+                val text = body.getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content").getJSONObject(0).getString("text")
+                val sentence = text.substringAfter("The user says: ").substringBefore("\n")
+                if (sentence == unsorted) throw IOException()
+                return JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", if (sentence in chatter) "TALK" else "PHONE"))))
+            }
             asked.add(body.toString())
             val messages = body.getJSONArray("messages")
             pictures.add("image_url" in messages.getJSONObject(messages.length() - 1).toString())
@@ -154,7 +175,7 @@ class WristTest {
         ServerSettings(context).run { save("https://example.invalid/v1", "test", null); enabled = true }
         Look(context).voice = Provider.CHATGPT
         Memory(context).run { name = "Zelda"; remember("allergic to walnuts") }
-        Outside.now = Outside(plan = { _, briefing, role -> fake(briefing, role) }, chat = { _, _, _, briefing, role -> fake(briefing, role) }, phone = { TestPhone(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
+        Outside.now = Outside(plan = { _, briefing, role -> fake(briefing, role) }, chat = { _, _, _, briefing, role -> fake(briefing, role) }, phone = { TestPhone(it) }, quick = { TestActions(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         // The page of these tests plays a messaging app.
         Look(context).sendApps = setOf(context.packageName)
@@ -209,7 +230,7 @@ class WristTest {
     }
     private fun says(line: String) = waitFor("\"$line\"") { line in watch.lines }
     /** Long enough for anything that was still waiting to go out. */
-    private fun settled() = SystemClock.sleep(SpokenActions.CANCEL_MS + Barrier.ANSWER_MS + 1_500)
+    private fun settled() = SystemClock.sleep(SpokenActions.CANCEL_MS + LiveTurns.TAIL_MS + Barrier.ANSWER_MS + 1_500)
     private fun over() = waitFor("the end") { SkydiveForeground.active == null && watch.ended != null }
 
     @Test fun aLockedPhoneSendsATextAfterAYesOnTheWatch() {
@@ -243,6 +264,70 @@ class WristTest {
         watch.beforePong = { watch.user("no, wait") }
         watch.user("yes")
         says("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Runs [then] at the watch's first answer, and lets the watch answer right after [first]. */
+    private fun once(first: () -> Unit, then: () -> Unit) {
+        var done = false
+        watch.beforePong = { if (!done) { done = true; first(); Thread(then).start() } }
+    }
+    /** A "no" that the watch hears now and the service reports 2.4 seconds later. */
+    private fun slowNo() = once({ watch.voice(true) }) {
+        SystemClock.sleep(1_200)
+        watch.voice(false)
+        SystemClock.sleep(1_200)
+        watch.user("no, wait")
+    }
+
+    /** Only the microphone knows about it when the text is due. */
+    @Test fun aNoThatTheServiceReportsLateStillCounts() {
+        open()
+        textDana()
+        slowNo()
+        watch.user("yes")
+        says("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** It began during Halo's own voice, so it has no beginning of its own. */
+    @Test fun aNoRightAfterHalosOwnVoiceStillCounts() {
+        open()
+        textDana()
+        watch.user("yes")
+        waitFor("the announcement") { SkydiveForeground.active?.pending == true }
+        watch.voice(true)
+        SystemClock.sleep(SpokenActions.CANCEL_MS + 2_400)
+        watch.user("no, wait")
+        watch.voice(false)
+        says("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun aNoiseOnTheWatchOnlyDelaysAText() {
+        open()
+        textDana()
+        var since = 0L
+        once({ watch.voice(true); since = SystemClock.uptimeMillis() }) { SystemClock.sleep(700); watch.voice(false) }
+        watch.user("yes")
+        waitFor("the text") { acts.isNotEmpty() }
+        assertTrue("It did not wait", SystemClock.uptimeMillis() - since >= Unreported.REPORT_MS - 200)
+        settled()
+        assertEquals(1, acts.size)
+    }
+
+    /** Any of those noises could be a "no" that nobody reported yet. */
+    @Test fun noiseAfterNoiseOnTheWatchCancelsAText() {
+        open()
+        textDana()
+        once({ watch.voice(true) }) {
+            while (Phrases.tooNoisy.english !in watch.lines && acts.isEmpty() && watch.ended == null) { SystemClock.sleep(700); watch.voice(false); SystemClock.sleep(100); watch.voice(true) }
+        }
+        watch.user("yes")
+        waitFor("the end of the wait", 25_000) { Phrases.tooNoisy.english in watch.lines || acts.isNotEmpty() }
         settled()
         assertTrue("$acts", acts.isEmpty())
     }
@@ -317,6 +402,90 @@ class WristTest {
         assertNull(watch.card)
     }
 
+    /** None of these needs the screen. The model learns what Android did, also when that phone has no flashlight. */
+    @Test fun aLockedPhoneControlsSoundAndLight() {
+        open()
+        val sound = context.getSystemService(AudioManager::class.java)!!
+        val before = sound.getStreamVolume(AudioManager.STREAM_MUSIC)
+        fun ask(i: Int, tool: Pair<String, String>, outcome: String) {
+            next(tool)
+            next("reply" to """{"text":"Did $i."}""")
+            watch.user("do it")
+            watch.hands("d$i", "Do it")
+            says("Did $i.")
+            assertTrue(asked.last(), outcome in asked.last())
+        }
+        try {
+            assertTrue(shut)
+            ask(1, "media" to """{"action":"pause"}""", "done, Halo sent pause")
+            ask(2, "volume" to """{"action":"set","percent":100}""", "the media volume is 100 percent now")
+            assertEquals(sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC), sound.getStreamVolume(AudioManager.STREAM_MUSIC))
+            val cameras = context.getSystemService(android.hardware.camera2.CameraManager::class.java)!!
+            val light = cameras.cameraIdList.any { cameras.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            ask(3, "flashlight" to """{"on":true}""", if (light) Phrases.flashlight(true).english else Phrases.noFlashlight.english)
+            if (light) ask(4, "flashlight" to """{"on":false}""", Phrases.flashlight(false).english)
+            assertTrue("The phone was unlocked", shut)
+        } finally { sound.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0) }
+        assertFalse(pictures.any { it })
+    }
+
+    /** The clock app would open behind the lock, where nobody sees whether it took the alarm. */
+    @Test fun aLockedPhoneSetsNoAlarmAndNoTimer() {
+        open()
+        for ((i, tool) in listOf("set_alarm" to """{"hour":7,"minute":0}""", "set_timer" to """{"seconds":60}""").withIndex()) {
+            val before = watch.lines.count { it == Phrases.unlockFirst.english }
+            next(tool)
+            watch.user("wake me")
+            watch.hands("d$i", "Wake me")
+            waitFor("${tool.first} to be refused") { watch.lines.count { it == Phrases.unlockFirst.english } > before }
+        }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun aLockedPhoneReadsTheCalendarAndAddsAfterAYesOnTheWatch() {
+        assumeTrue(TestCalendar.none(context))
+        TestCalendar(context).use { calendar ->
+            val at = java.time.LocalDateTime.parse("2027-03-14T09:00")
+            CalendarActions(context).run { assertTrue(add(CalendarEvent("Dentist", at, at.plusHours(1), false), place()!!)) }
+            open()
+            next("calendar_read" to """{"from":"2027-03-14","to":"2027-03-14"}""")
+            next("reply" to """{"text":"The dentist at nine."}""")
+            watch.user("what do I have on 14 March")
+            watch.hands("d1", "What is in the calendar on 14 March")
+            says("The dentist at nine.")
+            assertTrue(asked.last(), "09:00 to 10:00: Dentist" in asked.last())
+            next("calendar_add" to """{"title":"Lunch with Dana","start":"2027-03-14T13:00"}""")
+            next("done" to "{}")
+            watch.user("add lunch with Dana that day at one")
+            watch.hands("d2", "Add lunch with Dana on 14 March at 13:00")
+            waitFor("the question on the watch") { watch.card != null }
+            assertTrue("${watch.card}", "Lunch with Dana" in watch.card.toString() && "Calendar: Halo test" in watch.card.toString())
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            assertEquals(listOf("Dentist"), calendar.titles())
+            watch.user("yes, add it")
+            says(Phrases.eventAdded.english)
+            assertEquals(listOf("Dentist", "Lunch with Dana"), calendar.titles().sorted())
+            assertTrue("The phone was unlocked", shut)
+        }
+    }
+
+    /** Someone logs out on the phone, and Halo clears it. The watch has to hear why, and Android must not end the app. */
+    @Test fun noSessionStartsWhileThePhoneIsCleared() {
+        val cleared = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val over = CountDownLatch(1)
+        driver.runOnMainSync { HaloUser.hold({ cleared.await() }) { over.countDown() } }
+        try {
+            watch.start()
+            waitFor("a refusal") { watch.ended?.getString("reason") == "Open Halo on your phone first." }
+            SystemClock.sleep(1_000)
+            assertNull(SkydiveForeground.active)
+        } finally {
+            cleared.complete(Unit)
+            assertTrue(over.await(10, TimeUnit.SECONDS))
+        }
+    }
+
     /** The user unlocks the phone while the model still thinks. They did not ask for anything on it. */
     @Test fun anOldRequestDoesNotStartAfterTheUnlock() {
         open()
@@ -332,11 +501,128 @@ class WristTest {
         says(Phrases.unlockFirst.english)
         settled()
         assertNotEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
+        // What the user says next doesn't go on with it either. They have to ask again.
+        next("reply" to """{"text":"Hello."}""")
+        watch.user("hello there")
+        watch.hands("d3", "Hello there")
+        says("Hello.")
+        assertFalse(asked.last(), "This task is not finished" in asked.last())
         // A new request can use the screen, and sees it.
         next("done" to "{}")
         watch.user("what is on the screen")
         watch.hands("d2", "What is on the screen")
         waitFor("a picture") { pictures.last() }
+    }
+
+    /** Halo opens some apps without the model. The sentence began on a locked phone, so that must not happen after the unlock either. */
+    @Test fun aSentenceThatBeganOnALockedPhoneOpensNothing() {
+        open()
+        watch.began()
+        waitFor("the beginning") { SkydiveForeground.active?.bornAway == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        next("open_app" to """{"name":"Google Maps"}""")
+        watch.ends("open Google Maps")
+        watch.hands("d1", "Open Google Maps")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Nobody could sort the sentence, and GPT-Live hands it over long after it. By then the phone is open. */
+    @Test fun aLateRequestFromALockedPhoneSeesAndOpensNothing() {
+        open()
+        unsorted = "what is on my screen"
+        watch.user(unsorted)
+        waitFor("the beginning") { SkydiveForeground.active?.bornAway == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        next("open_app" to """{"name":"Google Maps"}""")
+        watch.hands("d1", "Look at the screen and open Google Maps")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertFalse("A picture for the old request", pictures.any { it })
+        assertTrue("$acts", acts.isEmpty())
+        // The next sentence is from an open phone, and it is a task of its own.
+        next("reply" to """{"text":"Hello."}""")
+        watch.user("hello there")
+        says("Hello.")
+        assertEquals(false, SkydiveForeground.active?.bornAway)
+        assertTrue("$pictures", pictures.last())
+    }
+
+    /** The rest of a request from a locked phone goes on by itself after the yes. The user unlocked the phone, but did not ask again. */
+    private fun textAndThenMaps(yes: () -> Unit) {
+        open()
+        next("plan" to """{"parts":["text Dana","open Google Maps"]}""", "sms" to """{"who":"Dana","message":"I'm late"}""")
+        watch.user("text Dana I'm late, then open Google Maps")
+        watch.hands("d1", "Text Dana that the user is late, then open Google Maps")
+        waitFor("the question on the watch") { watch.card != null }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        next("open_app" to """{"name":"Google Maps"}""")
+        yes()
+        waitFor("the text") { acts.isNotEmpty() }
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        assertFalse("A picture for the old request", pictures.any { it })
+    }
+    @Test fun aSpokenYesDoesNotOpenTheScreenForTheRest() = textAndThenMaps { watch.user("yes") }
+    @Test fun aTappedYesDoesNotOpenTheScreenForTheRest() = textAndThenMaps { watch.tell("answer") { put("card", watch.card!!.getInt("id")).put("yes", true) } }
+
+    /** The user said yes to a text, and a text needs no screen. */
+    @Test fun aLockRightAfterTheYesKeepsTheText() {
+        open(locked = false)
+        textDana()
+        var agreed = false
+        var dark = false
+        val entered = CountDownLatch(1)
+        val locked = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        // Halo can't notice the lock before the yes, because its main thread waits here until the screen is off.
+        Handler(Looper.getMainLooper()).post {
+            entered.countDown()
+            locked.await(4, TimeUnit.SECONDS)
+            SkydiveForeground.active?.let { session ->
+                session.watch.tapped(true)
+                agreed = session.agreeing != null
+                session.observe()
+                dark = session.away
+            }
+            done.countDown()
+        }
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        shell("input keyevent 223")
+        waitFor("a dark screen", 3_500) { !context.getSystemService(PowerManager::class.java)!!.isInteractive }
+        locked.countDown()
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+        assertTrue("The yes was already dealt with", agreed)
+        assertTrue("Halo did not notice the lock", dark)
+        waitFor("the text") { acts.isNotEmpty() }
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
+    /** It was asked for on a locked phone, so it stays without the screen when its turn comes after the unlock. */
+    @Test fun aRequestThatWaitedOnALockedPhoneOpensNothing() {
+        open()
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"It is ten."}""") }
+        watch.user("what time is it")
+        waitFor("the request") { asked.size == 1 }
+        next("open_app" to """{"name":"Google Maps"}""")
+        watch.user("then show me the map")
+        says(Phrases.doneNext.english)
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        held.countDown()
+        says("It is ten.")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertFalse("A picture for the old request", pictures.any { it })
+        assertTrue("$acts", acts.isEmpty())
     }
 
     @Test fun aLockedPhoneStillAnswersInSeveralSteps() {
@@ -382,6 +668,36 @@ class WristTest {
         assertFalse("sms was offered", asked.any { "\"name\":\"sms\"" in it.substringAfter("\"tools\"") })
     }
 
+    /** These need no model on the user's own watch. */
+    /** Anyone could be talking there, so nothing of it stays. A watch with a PIN is the user's. */
+    @Test fun aWatchWithoutAPinKeepsNoTalk() {
+        val talks = Talks.of(context)
+        assumeTrue(talks.none)
+        try {
+            for (secure in listOf(true, false)) {
+                open(locked = false, secure = secure)
+                repeat(4) { watch.user("thanks"); SystemClock.sleep(500) }
+                if (secure) waitFor("the talk to be kept") { !talks.none } else settled()
+                driver.runOnMainSync { SkydiveForeground.active?.end() }
+                over()
+                assertEquals("$secure", if (secure) 1 else 0, talks.list().get().size)
+                assertTrue(talks.deleteAll().get())
+            }
+        } finally { talks.deleteAll().get() }
+    }
+
+    @Test fun aWatchWithoutAPinCannotUseTheShortWay() {
+        open(locked = false, secure = false)
+        for ((i, wish) in listOf("open Google Maps", "open the clock", "go home").withIndex()) {
+            next("reply" to """{"text":"No $i."}""")
+            watch.user(wish)
+            watch.hands("d$i", wish)
+            says("No $i.")
+        }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     @Test fun muteLastsAcrossAnAnswer() {
         open()
         watch.tell("mute") { put("on", true) }
@@ -417,6 +733,26 @@ class WristTest {
         textDana()
         val all = watch.got.joinToString()
         for (secret in listOf("0502222222", "walnuts", "example.invalid", "Bearer")) assertFalse("The watch got $secret", secret in all)
+    }
+
+    /** While it is off, Android has nothing that it could start for a watch. */
+    private fun listens() = context.packageManager.queryIntentServices(android.content.Intent("com.google.android.gms.wearable.CHANNEL_EVENT", Uri.parse("wear://phone/halo/talk"))
+        .setPackage(context.packageName), android.content.pm.PackageManager.ResolveInfoFlags.of(0)).isNotEmpty()
+
+    @Test fun theLinkIsOffUntilTheUserTurnsItOn() {
+        assertFalse(WristService.on(context))
+        assertFalse(listens())
+        try {
+            WristService.turn(context, true)
+            waitFor("the link to be on") { WristService.on(context) && listens() }
+        } finally { WristService.turn(context, false) }
+        waitFor("the link to be off") { !WristService.on(context) && !listens() }
+    }
+
+    @Test fun turningTheLinkOffEndsATalk() {
+        open()
+        driver.runOnMainSync { WristService.turn(context, false) }
+        over()
     }
 
     private val pressed = CopyOnWriteArrayList<String>()
@@ -496,6 +832,21 @@ class WristTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** "Yes" and "no" in one breath. The report of the yes comes while the user already says no. */
+    @Test fun aNoRightAfterTheYesStopsThePress() {
+        askToSend()
+        watch.voice(true)
+        SystemClock.sleep(1_000)
+        watch.user("yes, send it")
+        SystemClock.sleep(700)
+        watch.voice(false)
+        SystemClock.sleep(1_300)
+        watch.user("no, wait")
+        says("Cancelled.")
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     /** The yes was for another text. The look at the screen has to come after the watch's answer. */
     @Test fun aPageThatChangesWhileTheWatchIsAskedIsNotPressed() {
         askToSend()
@@ -527,6 +878,15 @@ class WristTest {
     @Test fun aLateNoStopsAWhatsappMessageToo() {
         whatsappToDana()
         watch.beforePong = { watch.user("no, wait") }
+        watch.user("yes")
+        waitFor("the chat") { acts.isNotEmpty() }
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun aNoThatTheServiceReportsLateStopsAWhatsappMessageToo() {
+        whatsappToDana()
+        slowNo()
         watch.user("yes")
         waitFor("the chat") { acts.isNotEmpty() }
         settled()

@@ -32,8 +32,51 @@ internal sealed interface Person {
 internal open class PhoneActions(private val context: Context) {
     companion object {
         val PERMISSIONS = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE,
-            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR)
+            Manifest.permission.SEND_SMS, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         private const val SENT = "dev.tzach.joyride.SMS_SENT"
+
+        // The launcher calls Google Maps "Maps", "מפות" or another local name.
+        private val maps = Regex("(?:google |גוגל )?(?:maps|מפות|מפס|מאפס)|googlemaps|מפות גוגל|מפות של גוגל|com google android apps maps")
+        private val appWords = Regex("^(?:the |אפליקציית |האפליקציה )| (?:app|application)$")
+        private fun mapName(words: String) = Names.words(words).joinToString(" ").replace(appWords, "").takeIf(maps::matches)
+        private const val BEFORE = "(?:(?:ok|okay|please|now|instead|actually|can you|could you|would you|בבקשה|עכשיו|תוכל|תוכלי|אתה יכול|את יכולה) )*"
+        private val enter = Regex("$BEFORE(?:(?:open|launch|enter|go to|go back to|return to|take me back to|switch to|back to) |(?:ת?פתחי?|לפתוח|[תל]?חזור|ת?חזרי|[תל]?עבור|ת?עברי|(?:[תה]י?)?כנסי?|להיכנס) (?:את |ל|אל )?)(.+?)(?: please| בבקשה)?")
+        private val retry = Regex("$BEFORE(?:search for it|search for the app|find it|look for it|try again|(?:לחפש|ת?חפשי?) (?:אותה|אותו|את זה)|(?:ת?נס[הי]|לנסות) שוב)(?: on my phone| on the phone| בטלפון)?(?: please| בבקשה)?")
+        private val drawing = Regex("$BEFORE(?:draw|ת?ציירי?|לצייר) (.+?)(?: please| בבקשה)?")
+        // ponytail: only shortcut a simple indefinite subject. Let voice resolve longer descriptions in context.
+        private val directDrawing = Regex("(?:me )?an? [a-z]+|(?:לי )?(?!ה)[א-ת]+")
+        private val reference = Regex("picture|drawing|copy|sketch|portrait|one|please|תמונה|ציור|העתק|משהו|בבקשה|עכשיו|שניהם|שתיהן|שניים|שתיים|" +
+            "את|אות(?:ו|ה|ם|ן|י|נו|ך|כם|כן)|כ?(?:זה|זאת|זו|אלה|אלו)|של(?:ו|ה|הם|הן|י|נו|ך|כם|כן)|אחר|אחרת|אחד|אחת|עוד|שוב|לי")
+        fun drawingSubject(speech: String) = drawing.matchEntire(Names.words(speech).joinToString(" "))?.groupValues?.get(1)
+        fun draws(speech: String) = drawingSubject(speech)?.let { directDrawing.matches(it) && !reference.matches(it.substringAfterLast(' ')) } == true
+
+        /** Only a whole request. "Search for it online" and directions in Maps still go to the model. */
+        fun appRequest(speech: String, missing: String?): String? {
+            val words = Names.words(speech).joinToString(" ")
+            if (missing != null && retry.matches(words)) return missing
+            val name = enter.matchEntire(words)?.groupValues?.get(1) ?: return null
+            return when (mapName(name)) {
+                null -> null
+                "maps" -> "Maps"
+                "מפות" -> "מפות"
+                else -> "Google Maps"
+            }
+        }
+
+        /** An explicit product name must never launch a similarly named app. */
+        fun launcher(words: String, packages: List<String>, names: () -> List<String>): Int? {
+            val map = mapName(words)
+            if (map != null) {
+                packages.indexOf("com.google.android.apps.maps").takeIf { it >= 0 }?.let { return it }
+                if (map != "maps" && map != "מפות") return null
+                val labels = names()
+                val other = if (map == "maps") "מפות" else "maps"
+                return labels.indexOfFirst { it.equals(map, true) }.takeIf { it >= 0 }
+                    ?: labels.indexOfFirst { it.equals(other, true) }.takeIf { it >= 0 }
+                    ?: bestMatch(map, labels) ?: bestMatch(other, labels)
+            }
+            return bestMatch(words, names())
+        }
 
         /** Prefer an exact name, then a name that starts with the words, then one that contains them. */
         fun bestMatch(words: String, names: List<String>): Int? {
@@ -44,6 +87,9 @@ internal open class PhoneActions(private val context: Context) {
                 names.indexOfFirst(test).takeIf { it >= 0 }
             }
         }
+
+        /** The only one of these app [names] that [wish] can mean. Never one of two. */
+        fun only(wish: Instant, names: Collection<String>) = names.filter { name -> wish.names.any { Instant.same(it, name) } }.singleOrNull()
 
         /** Never guess between two people. */
         fun pick(words: String, rows: List<PhoneRow>): Person {
@@ -109,12 +155,12 @@ internal open class PhoneActions(private val context: Context) {
         Memory.clean(app.loadLabel(context.packageManager).toString())
     }
 
-    /** The name of the only app that is called [words]. Null as well until [prepare] has read all names, because nothing may wait for that. */
-    fun named(words: String): String? = if (prepared) labels.values.filter { Instant.same(words, it) }.singleOrNull() else null
+    /** The name of the only app that [wish] can mean. Null as well until [prepare] has read all names, because nothing may wait for that. */
+    fun named(wish: Instant): String? = if (prepared) only(wish, labels.values) else null
     @Volatile private var prepared = false
 
-    /** Whether [name] is still the only app that is called [words]. Not for the main thread. */
-    fun still(words: String, name: String) = apps().map(::label).filter { Instant.same(words, it) }.singleOrNull() == name
+    /** Whether [name] is still the only app that [wish] can mean. Not for the main thread. */
+    fun still(wish: Instant, name: String) = only(wish, apps().map(::label)) == name
 
     /** Whether [app] is the home screen. */
     fun home(app: String?) = app != null && app == context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
@@ -155,16 +201,15 @@ internal open class PhoneActions(private val context: Context) {
     }
 
     /** The name of the opened app. */
-    fun open(words: String): String? {
+    open fun open(words: String): String? {
         // Apps are listed in the phone's language, but the model asks for this one in English.
         if (words.equals("settings", ignoreCase = true)) return "Settings".takeIf { start(Intent(Settings.ACTION_SETTINGS)) }
         val apps = apps()
-        val names = apps.map(::label)
-        val index = bestMatch(words, names) ?: return null
+        val index = launcher(words, apps.map { it.activityInfo.packageName }) { apps.map(::label) } ?: return null
         val app = apps[index].activityInfo
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(app.packageName, app.name).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        return names[index].takeIf { start(intent) }
+        return label(apps[index]).takeIf { start(intent) }
     }
 
     /** Over a [locked] phone, Android itself has to start the call, because Halo can't open a screen there. */

@@ -15,7 +15,9 @@ import java.util.concurrent.RejectedExecutionException
  * The watch that a session came from. It holds the call with GPT-Live itself, and shows what Halo says and asks. Only text goes over this
  * connection. Everything but reading and writing runs on the main thread.
  */
-internal class Wrist(private val from: InputStream, private val to: OutputStream) : CallLine {
+internal class Wrist(private val from: InputStream, private val to: OutputStream,
+    /** Whether the user still wants a watch to start Halo. */
+    val allowed: () -> Boolean = { true }) : CallLine {
     /** What the session does with what comes from the watch. */
     interface Host {
         /** A tap on Halo's question. */
@@ -24,8 +26,10 @@ internal class Wrist(private val from: InputStream, private val to: OutputStream
         /** The button was held again. */
         fun again()
         fun over(reason: String?)
-        /** Whether the user talks, or Halo doesn't know yet what they said. */
-        val talking: Boolean
+        /** Its microphone hears a voice, or that voice is over. */
+        fun voice(on: Boolean)
+        /** Whether something that was [due] then has to wait for the user's words. */
+        fun talking(due: Long): Boolean
     }
 
     companion object {
@@ -48,7 +52,7 @@ internal class Wrist(private val from: InputStream, private val to: OutputStream
     var secure = false
         private set
 
-    val barrier = Barrier(SystemClock::uptimeMillis, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { tell("ping") { put("n", it) } }) { host?.talking == true }
+    val barrier = Barrier(SystemClock::uptimeMillis, { ms, run -> main.postDelayed({ if (!closed) run() }, ms) }, { tell("ping") { put("n", it) } }) { host?.talking(it) == true }
 
     private val beat = object : Runnable {
         override fun run() {
@@ -99,6 +103,7 @@ internal class Wrist(private val from: InputStream, private val to: OutputStream
             "lost" -> events?.lost()
             // The card could be another one by now.
             "answer" -> if (card != 0 && message.optInt("card") == card) host.tapped(message.optBoolean("yes"))
+            "voice" -> host.voice(message.optBoolean("on"))
             "mute" -> host.mute(message.optBoolean("on"))
             "again" -> host.again()
             "stop" -> host.over(null)

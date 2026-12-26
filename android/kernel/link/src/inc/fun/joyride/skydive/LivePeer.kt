@@ -59,7 +59,9 @@ internal class SharedSound {
 /** A call with GPT-Live through the microphone and speaker of this device. */
 internal class LivePeer(private val context: Context, private val events: CallLine.Events,
     /** What the microphone records, on another thread. */
-    private val heard: (JavaAudioDeviceModule.AudioSamples) -> Unit = {}, private val note: (String) -> Unit = {}) : CallLine {
+    private val heard: (JavaAudioDeviceModule.AudioSamples) -> Unit = {},
+    /** For a watch: it has no echo canceller of its own, and must not start a mobile network just for this. */
+    private val software: Boolean = false, private val note: (String) -> Unit = {}) : CallLine {
     companion object {
         private val shared = SharedSound()
         // WebRTC sets itself up once for the whole app.
@@ -91,10 +93,17 @@ internal class LivePeer(private val context: Context, private val events: CallLi
 
     override suspend fun offer(): String = withContext(worker) {
         initialize(context)
-        val device = JavaAudioDeviceModule.builder(context).setSamplesReadyCallback(heard).createAudioDeviceModule()
+        val device = JavaAudioDeviceModule.builder(context).setSamplesReadyCallback(heard)
+            .apply { if (software) setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false) }.createAudioDeviceModule()
         this@LivePeer.device = device
         device.setSpeakerMute(true)
-        val f = try { PeerConnectionFactory.builder().setAudioDeviceModule(device).createPeerConnectionFactory() } finally { device.release() }
+        val f = try { PeerConnectionFactory.builder().setAudioDeviceModule(device).apply {
+            if (software) setOptions(PeerConnectionFactory.Options().apply {
+                disableNetworkMonitor = true
+                // The default, which own options replace.
+                networkIgnoreMask = PeerConnectionFactory.Options.ADAPTER_TYPE_LOOPBACK
+            })
+        }.createPeerConnectionFactory() } finally { device.release() }
         factory = f
         val peer = checkNotNull(f.createPeerConnection(RTCConfiguration(emptyList()).apply {
             sdpSemantics = SdpSemantics.UNIFIED_PLAN

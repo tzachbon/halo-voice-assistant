@@ -34,6 +34,32 @@ class ErrandTest {
         }
         errand.reopen()
         assertTrue(errand.open)
+        // Something new began meanwhile, or the user ended it, so there is nothing to go on with.
+        after("sms", "stopped", announced = true)
+        errand.begin("thanks", more = false)
+        after("done", "finished", first = true)
+        errand.reopen()
+        assertFalse(errand.open)
+        copying()
+        after("sms", "stopped", announced = true)
+        errand.close()
+        errand.reopen()
+        assertFalse(errand.open)
+    }
+
+    /** The user said "wait". Everything of the task is still there for their next words. */
+    @Test fun aPausedTaskGoesOnWithTheNextWords() {
+        copying()
+        errand.pause()
+        assertTrue(errand.open && errand.waiting && errand.goes)
+        assertEquals(listOf("Plum cake: 35 minutes"), errand.kept)
+        errand.begin(errand.words + "\nThen the user said: okay, go on", more = true)
+        assertTrue("copy the oven times into my notes" in errand.words && !errand.waiting)
+        assertEquals(1, errand.kept.size)
+        // Without a task there is nothing to hold.
+        errand.close()
+        errand.pause()
+        assertFalse(errand.open || errand.waiting || errand.goes)
     }
 
     /** "Remember that I'm vegan" in the middle of copying is not the end of the copying. */
@@ -121,7 +147,7 @@ class ErrandTest {
     @Test fun aStopLeavesNothingToGoOnWith() {
         copying()
         errand.said("copy the oven times into my notes")
-        errand.end()
+        errand.close()
         assertFalse(errand.open || errand.waiting)
         assertEquals("", errand.words)
         assertTrue(errand.kept.isEmpty() && errand.own.isEmpty())
@@ -140,5 +166,595 @@ class ErrandTest {
         errand.begin("why is the sky blue", more = false)
         after("discuss", "finished", first = true)
         assertFalse(errand.open)
+    }
+
+    private fun long() { errand.begin("copy three recipes", more = false); errand.said("copy three recipes"); assertTrue(errand.plan(listOf("the plum cake", "the bread", "the soup"))) }
+    /** One action, and what the next picture shows. */
+    private fun works(changed: Boolean = true) { after("tap", "done"); errand.looked(changed) }
+
+    /** The user corrects something after the first part. That part stays done, the others stay on the list, and the goal stays first. */
+    @Test fun aCorrectionKeepsTheRest() {
+        long()
+        works()
+        assertNull(errand.mark(1, "done"))
+        // Only the user can take something off the list.
+        assertNotNull(errand.mark(3, "dropped"))
+        errand.begin(errand.words + "\nThen the user said: rolls and no soup", more = true)
+        errand.said("rolls and no soup")
+        assertNull(errand.mark(3, "dropped"))
+        assertNotNull(errand.mark(1, "dropped"))
+        assertNotNull(errand.mark(1, "failed"))
+        assertTrue(errand.plan(listOf("the rolls", "The bread")))
+        assertEquals("\nThe parts of this task:\n1. the plum cake (done)\n2. the bread (now)\n3. the soup (dropped)\n4. the rolls (left)", errand.known)
+        assertEquals("The user asked: \"copy three recipes\", then \"rolls and no soup\". 1 of 3 parts are done. It is not finished.", errand.progress())
+    }
+
+    /** What failed, was skipped, stopped or interrupted, or what nobody can see, is not done. */
+    @Test fun onlyWhatWasSeenToWorkIsDone() {
+        long()
+        assertNotNull("nothing ran", errand.mark(1, "done"))
+        for (outcome in listOf("failed", "failed, at most 80 strokes", "skipped", "stopped")) {
+            after("tap", outcome)
+            errand.looked(changed = true)
+            assertNotNull(outcome, errand.mark(1, "done"))
+        }
+        works(changed = false)
+        assertNotNull("nothing changed", errand.mark(1, "done"))
+        after("tap", "done")
+        assertNotNull("no new picture", errand.mark(1, "done"))
+        // The user interrupted it before the picture came.
+        errand.begin(errand.words + "\nThen the user said: go on", more = true)
+        errand.looked(changed = true)
+        assertNotNull("interrupted", errand.mark(1, "done"))
+        works()
+        after("tap", "done")
+        after("tap", "failed")
+        errand.looked(changed = true)
+        assertNotNull("one of two failed", errand.mark(1, "done"))
+        assertEquals(0 to 3, errand.done)
+        // It can be done already, and then a look at the page is enough.
+        after("read_screen", "The text of the page.")
+        errand.looked(changed = false)
+        assertNull(errand.mark(1, "done"))
+        errand.looked(changed = true)
+        assertNotNull("the same proof twice", errand.mark(2, "done"))
+        assertNull(errand.mark(2, "failed"))
+        assertTrue(errand.progress(), "1 of 3 parts are done. 1 could not be done." in errand.progress())
+    }
+
+    /** A timer says itself that it was set, so no picture has to show it. It is proof for one part only. */
+    @Test fun aTimerProvesItself() {
+        long()
+        for (outcome in listOf("failed", "skipped", "stopped")) { after("set_timer", outcome); assertNotNull(outcome, errand.mark(1, "done")) }
+        after("set_timer", "done")
+        assertNull(errand.mark(1, "done"))
+        assertNotNull("the same proof twice", errand.mark(2, "done"))
+        after("media", "done, Halo sent play")
+        // Android hides the screen now.
+        errand.looked(changed = false)
+        assertNull(errand.mark(2, "done"))
+        after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
+        assertNull(errand.mark(3, "done"))
+        assertTrue(Errand.blind(listOf("set_timer", "mark", "done")) && Errand.blind(listOf("calendar_read")))
+        assertFalse(Errand.blind(listOf("set_timer", "tap")) || Errand.blind(listOf("reply")) || Errand.blind(emptyList()))
+    }
+
+    /** The other parts wait for the answer to that question and then go on, and the event is never added twice. */
+    @Test fun anEventLeavesTheOtherPartsOpen() {
+        val lunch = "Lunch was added to the calendar for 2027-03-14T13:00"
+        long()
+        after("calendar_add", "stopped", first = true, told = "Should I add Lunch to your calendar?")
+        assertTrue(errand.open)
+        assertFalse(errand.happened(lunch))
+        val result = errand.adding(lunch)
+        assertTrue("also before the phone has answered", errand.happened(lunch))
+        result(true)
+        assertTrue(errand.open && "never do it again:\n- $lunch" in errand.known)
+        errand.begin(errand.words, more = true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        // The phone did not take it, so it is still to do.
+        errand.adding("Dinner")(false)
+        assertFalse(errand.happened("Dinner"))
+        assertEquals(1 to 3, errand.done)
+        // It was all there was.
+        errand.begin("add lunch", more = false)
+        after("calendar_add", "stopped", first = true)
+        assertFalse(errand.open)
+        // The user went on with something else before the phone answered.
+        val late = errand.adding(lunch)
+        errand.begin("copy", more = false)
+        late(true)
+        assertTrue(errand.open && !errand.happened(lunch))
+    }
+
+    /** A text counts only once Android says so. Then the other parts go on, and it never goes out twice. */
+    @Test fun aTextIsDoneWhenItWentOut() {
+        long()
+        errand.plan(listOf("text Dana"))
+        after("sms", "stopped", """{"who":"Dana","message":"35 minutes"}""", announced = true)
+        assertTrue(errand.goes && !errand.open)
+        assertTrue(errand.progress(), "not known yet whether it went out" in errand.progress())
+        assertTrue(errand.sending()(true))
+        assertTrue(errand.open)
+        assertTrue(errand.known, "never do it again:\n- sms to Dana was handed to Android" in errand.known)
+        assertFalse(errand.known, "35 minutes" in errand.known)
+        // It failed, so it is still to do, and Halo waits for the user.
+        long()
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        assertFalse(errand.sending()(false))
+        assertTrue(errand.open && "never do it again" !in errand.known)
+        // It was the last part.
+        errand.begin("text Dana", more = false)
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        assertFalse(errand.sending()(true))
+        assertFalse(errand.open)
+        assertEquals("", errand.progress())
+    }
+
+    /** One tap that worked shows that one part is done, also when the model marks several in the same answer. */
+    @Test fun oneProofCountsForOnePart() {
+        long()
+        works()
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        assertNotNull(errand.mark(3, "done"))
+        assertEquals(1 to 3, errand.done)
+        // The next one needs its own.
+        works()
+        assertNull(errand.mark(2, "done"))
+        assertNotNull(errand.mark(3, "done"))
+        assertEquals(2 to 3, errand.done)
+    }
+
+    /** What a timer or the calendar proved says nothing about a tap that did not work. */
+    @Test fun anOlderProofIsNotForAFailedTap() {
+        for (case in listOf("failed", "unchanged", "unseen", "interrupted")) {
+            long()
+            after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
+            errand.looked(changed = false)
+            after("tap", if (case == "failed") "failed" else "done")
+            if (case == "interrupted") errand.begin(errand.words + "\nThen the user said: go on", more = true)
+            else if (case != "unseen") errand.looked(changed = case == "failed")
+            assertNotNull(case, errand.mark(2, "done"))
+        }
+        // One that worked takes nothing away.
+        long()
+        after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
+        works()
+        assertNull(errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+        assertNotNull(errand.mark(3, "done"))
+    }
+
+    /** On a locked phone no picture can show that a note was saved, and reading the page is not possible either. */
+    @Test fun aSavedNoteProvesItself() {
+        long()
+        errand.proved()
+        assertNull(errand.mark(1, "done", blind = true))
+        val why = errand.mark(2, "done", blind = true)!!
+        assertFalse(why, "read_screen" in why || "picture" in why)
+        assertTrue("read_screen" in errand.mark(2, "done")!!)
+    }
+
+    /** What is over leaves room for a correction, and only words of the user take a part off, not everything after them. */
+    @Test fun aFullListCanBeCorrected() {
+        errand.begin("copy", more = false)
+        errand.said("copy")
+        assertTrue(errand.plan(List(12) { "part $it" }))
+        assertFalse(errand.plan(listOf("one more")))
+        works()
+        errand.mark(1, "done")
+        assertTrue(errand.plan(listOf("one more")))
+        errand.begin(errand.words + "\nThen the user said: rolls, not bread", more = true)
+        errand.said("rolls, not bread")
+        assertNull(errand.mark(2, "dropped"))
+        assertTrue(errand.plan(listOf("the rolls")))
+        assertTrue(errand.known, "14. the rolls (left)" in errand.known)
+        assertFalse(errand.plan(listOf("too many")))
+        works()
+        assertNotNull("not said about this", errand.mark(3, "dropped"))
+        // It still ends somewhere.
+        assertTrue((4..200).any { i -> works(); errand.mark(i, "done"); !errand.plan(listOf("again $i")) })
+    }
+
+    /** The user went on, and a second text of the same task is on its way when Android tells about the first one. */
+    @Test fun aLateResultBelongsToItsOwnText() {
+        fun text(who: String) = after("sms", "stopped", """{"who":"$who"}""", announced = true)
+        for (sent in listOf(true, false)) for (handed in listOf(true, false)) {
+            errand.begin("text Dana and Robert", more = false)
+            errand.plan(listOf("text Dana", "text Robert"))
+            text("Dana")
+            val first = errand.sending()
+            errand.begin(errand.words + "\nThen the user said: hurry", more = true)
+            text("Robert")
+            // The second one can still be announced, or Android has it already.
+            var second = if (handed) errand.sending() else null
+            assertFalse("$sent $handed", first(sent))
+            assertTrue("$sent $handed", errand.underway && !errand.open)
+            assertEquals(0 to 2, errand.done)
+            assertEquals(sent, "sms to Dana" in errand.known)
+            second = second ?: errand.sending()
+            assertTrue("$sent $handed", second(true))
+            assertTrue(errand.open && "sms to Robert" in errand.known)
+            // Each text that went out shows that one part is done.
+            assertNull(errand.mark(2, "done"))
+            assertEquals(sent, errand.mark(1, "done") == null)
+        }
+        // Only the second one is left, and the first one doesn't say that it is done.
+        errand.begin("text Dana and Robert", more = false)
+        errand.plan(listOf("text Dana", "text Robert"))
+        text("Dana")
+        val first = errand.sending()
+        errand.begin(errand.words + "\nThen the user said: hurry", more = true)
+        after("read_screen", "The text of the page.")
+        errand.looked(changed = false)
+        assertNull(errand.mark(1, "done"))
+        text("Robert")
+        assertFalse(first(true))
+        assertEquals(1 to 2, errand.done)
+        assertTrue(errand.underway)
+        // The second one failed, and what the first one showed doesn't stand for it.
+        assertFalse(errand.sending()(false))
+        assertNotNull(errand.mark(2, "done"))
+    }
+
+    /** An agreed press counts for one part, whether the model marks it in the same answer or after the next picture. That it happened stays known. */
+    @Test fun aPressCountsOnce() {
+        val pressed = "the button that sends the message was pressed"
+        // Halo tells that it pressed before the action of the model ends.
+        fun press() { errand.did(pressed); after("tap_critical", "done") }
+        long()
+        press()
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        errand.looked(changed = true)
+        assertNotNull("the picture of the same press", errand.mark(2, "done"))
+        for (changed in listOf(true, false)) {
+            long()
+            press()
+            errand.looked(changed)
+            assertNull("$changed", errand.mark(1, "done"))
+            assertNotNull("$changed", errand.mark(2, "done"))
+            errand.looked(changed = true)
+            assertNotNull("$changed", errand.mark(2, "done"))
+            assertTrue(errand.known, "never do it again:\n- $pressed" in errand.known)
+            // The next action counts for itself again.
+            works()
+            assertNull("$changed", errand.mark(2, "done"))
+            assertNotNull("$changed", errand.mark(3, "done"))
+        }
+        // After a yes on the card, a new turn begins, also when a tap came just before.
+        long()
+        after("tap", "done")
+        after("tap_critical", "stopped")
+        errand.did(pressed)
+        errand.begin(errand.words, more = true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        works()
+        assertNull(errand.mark(2, "done"))
+        assertNotNull(errand.mark(3, "done"))
+    }
+
+    /** Two texts of one task are on their way, and Android tells about them in any order. Each result is only about its own part. */
+    @Test fun aResultChangesOnlyItsOwnText() {
+        for (first in listOf("Dana", "Robert")) for (dana in listOf(true, false)) for (robert in listOf(true, false)) {
+            val case = "$first first, $dana $robert"
+            errand.begin("text Dana and Robert, and set a timer", more = false)
+            errand.plan(listOf("text Dana", "text Robert", "set a timer"))
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            val one = errand.sending()
+            errand.begin(errand.words + "\nThen the user said: hurry", more = true)
+            after("sms", "stopped", """{"who":"Robert"}""", announced = true)
+            val two = errand.sending()
+            if (first == "Dana") { one(dana); two(robert) } else { two(robert); one(dana) }
+            assertEquals(case, listOf(dana, robert), listOf("Dana", "Robert").map { "sms to $it" in errand.known })
+            assertNotNull("$case: nobody set the timer", errand.mark(3, "done"))
+            // What the timer shows doesn't stand for a text that failed.
+            after("set_timer", "done")
+            assertEquals(case, dana, errand.mark(1, "done") == null)
+            assertEquals(case, robert, errand.mark(2, "done") == null)
+            assertNull(case, errand.mark(3, "done"))
+            if (dana) continue
+            // It is sent once more, and this time it works.
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            errand.sending()(true)
+            assertNull(case, errand.mark(1, "done"))
+        }
+        fun text(who: String, ok: Boolean) { after("sms", "stopped", """{"who":"$who"}""", announced = true); errand.sending()(ok) }
+        // One part names both, and one of them got nothing.
+        errand.begin("text Dana and Robert, and set a timer", more = false)
+        errand.plan(listOf("text Dana and Robert", "set a timer"))
+        text("Dana", true)
+        text("Robert", false)
+        assertNotNull(errand.mark(1, "done"))
+        text("Robert", true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull("both were for the first part", errand.mark(2, "done"))
+        // The model uses the whole name the second time.
+        errand.begin("text Dana, and set a timer", more = false)
+        errand.plan(listOf("text Dana", "set a timer"))
+        text("Dana", false)
+        text("Dana Levi", true)
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+    }
+
+    /** Dana Levi and Robert Levi are two people, and "Dana" and "Dana Levi" can be one. */
+    @Test fun aSharedLastNameIsNotTheSamePerson() {
+        fun text(who: String, ok: Boolean) { after("sms", "stopped", """{"who":"$who"}""", announced = true); errand.sending()(ok) }
+        errand.begin("text Dana Levi and Robert Levi, and set a timer", more = false)
+        errand.plan(listOf("text Dana Levi", "text Robert Levi", "set a timer"))
+        text("Dana Levi", false)
+        text("Robert Levi", true)
+        after("set_timer", "done")
+        assertNotNull("her text did not go out", errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+        assertNull(errand.mark(3, "done"))
+        // The short name is the same person.
+        text("Dana", true)
+        assertNull(errand.mark(1, "done"))
+        assertEquals(3 to 3, errand.done)
+    }
+
+    /** Only a text that went out makes up for the one that didn't. */
+    @Test fun aTryThatWentNowhereForgetsNoFailedText() {
+        errand.begin("text Dana, and set a timer", more = false)
+        errand.plan(listOf("text Dana", "set a timer"))
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        errand.sending()(false)
+        after("call", "stopped", """{"who":""}""")
+        // This one had no message, so nothing went out either.
+        after("sms", "stopped", """{"who":"Dana","message":""}""", told = "What should the message say?")
+        after("tap", "failed")
+        after("set_timer", "done")
+        assertNotNull(errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+        // Its Send button was pressed after a yes, so it went out another way.
+        after("tap_critical", "stopped")
+        errand.did("pressed")
+        assertNull(errand.mark(1, "done"))
+    }
+
+    /** What a tool did stays done when a later tap fails, or the model would do it again. It still counts once. */
+    @Test fun whatAToolDidOutlastsAFailedTap() {
+        val tools = mapOf<String, () -> Unit>("timer" to { after("set_timer", "done") }, "note" to { errand.proved() }, "event" to { errand.adding("Lunch")(true) },
+            "text" to { after("sms", "stopped", """{"who":"Robert"}""", announced = true); errand.sending()(true) },
+            "press" to { errand.did("pressed"); after("tap_critical", "done"); errand.looked(changed = true) })
+        for ((name, use) in tools) for (case in listOf("failed", "unchanged", "unseen", "interrupted")) {
+            long()
+            // What was found is gone with that tap, and what was done is not.
+            after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
+            use()
+            after("tap", if (case == "failed") "failed" else "done")
+            if (case == "interrupted") errand.begin(errand.words + "\nThen the user said: go on", more = true)
+            else if (case != "unseen") errand.looked(changed = case == "failed")
+            assertNull("$name $case", errand.mark(1, "done"))
+            assertNotNull("$name $case", errand.mark(2, "done"))
+        }
+    }
+
+    /** A text ends the task only when the last part is surely that text. */
+    @Test fun aTextDoesNotFinishAnotherPart() {
+        for ((part, ends) in listOf("set a timer" to false, "text Robert" to false, "text my sister" to false, "text Dana and Robert" to false, "text Dana, Robert" to false,
+            "\u05dc\u05db\u05ea\u05d5\u05d1 \u05dc\u05d3\u05e0\u05d4 \u05d5\u05dc\u05e8\u05d5\u05e0\u05d9" to false, "\u05dc\u05e9\u05dc\u05d5\u05d7 \u05d4\u05d5\u05d3\u05e2\u05d4 \u05dc\u05d3\u05e0\u05d4" to true, "text Dana" to true, "\u05dc\u05db\u05ea\u05d5\u05d1 \u05dc\u05d3\u05e0\u05d4" to true)) {
+            errand.begin("two things", more = false)
+            errand.plan(listOf("the bread", part))
+            works()
+            assertNull(errand.mark(1, "done"))
+            val who = if (part[0] == 't' || part[0] == 's') "Dana" else "\u05d3\u05e0\u05d4"
+            after("sms", "stopped", """{"who":"$who"}""", announced = true)
+            assertEquals("What the user says now: $part", !ends, errand.goes)
+            assertEquals(part, !ends, errand.sending()(true))
+            assertEquals(part, !ends, errand.open)
+            assertEquals(part, (if (ends) 2 else 1) to 2, errand.done)
+        }
+    }
+
+    /** The text to Dana failed, and a note about her was saved. That finishes the part about the note, and never the text or a call. */
+    @Test fun aSavedNoteAboutSomeoneIsNotTheirText() {
+        for (use in listOf<() -> Unit>({ errand.proved() }, { errand.adding("Lunch with Dana")(true) })) {
+            errand.begin("text Dana, call Dana and remember that she is vegetarian", more = false)
+            errand.plan(listOf("text Dana", "call Dana", "remember that Dana is vegetarian", "set a timer"))
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            errand.sending()(false)
+            // A timer is no note.
+            after("set_timer", "done")
+            assertNotNull(errand.mark(3, "done", blind = true))
+            use()
+            assertNotNull(errand.mark(1, "done", blind = true))
+            assertNotNull(errand.mark(2, "done", blind = true))
+            assertNull(errand.mark(3, "done", blind = true))
+            assertNull(errand.mark(4, "done", blind = true))
+            assertEquals(2 to 4, errand.done)
+        }
+    }
+
+    /** The user adds a text while one part is left. The text goes out, and that part is still to do. */
+    @Test fun anAddedTextDoesNotFinishTheLastPart() {
+        errand.begin("copy the bread and turn on dark mode", more = false)
+        errand.plan(listOf("the bread", "turn on dark mode"))
+        works()
+        assertNull(errand.mark(1, "done"))
+        errand.begin(errand.words + "\nThen the user said: and text Dana", more = true)
+        errand.said("and text Dana")
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        assertTrue(errand.sending()(true))
+        assertEquals(1 to 2, errand.done)
+        assertTrue(errand.known, "2. turn on dark mode (now)" in errand.known)
+    }
+
+    /** The timer worked and the tap did not. The part of the tap can't use up what the timer showed, whichever the model marks first. */
+    @Test fun aTimerFinishesOnlyItsOwnPart() {
+        for ((tool, part) in listOf("set_timer" to "set a timer for ten minutes", "set_timer" to "לשים טיימר", "set_alarm" to "an alarm for seven", "flashlight" to "turn on the flashlight", "volume" to "volume to half")) {
+            errand.begin("two things", more = false)
+            errand.plan(listOf("open the notes", part, "the bread"))
+            after(tool, "done")
+            after("tap", "failed")
+            errand.looked(changed = false)
+            assertNotNull(part, errand.mark(1, "done"))
+            assertNull(part, errand.mark(2, "done"))
+            assertNotNull(part, errand.mark(3, "done"))
+            // No part that is left names it now, so the model decides which one it was.
+            after(tool, "done")
+            assertNull(part, errand.mark(3, "done"))
+        }
+        // Two timers finish two parts.
+        errand.begin("two timers", more = false)
+        errand.plan(listOf("a timer for the bread", "a timer for the soup", "open the notes"))
+        after("set_timer", "done")
+        after("set_timer", "done")
+        assertNotNull(errand.mark(3, "done"))
+        assertNull(errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+        // Only one of the two parts says that it is a timer.
+        errand.begin("two timers", more = false)
+        errand.plan(listOf("a timer for the bread", "ten minutes for the eggs"))
+        after("set_timer", "done")
+        after("set_timer", "done")
+        assertNull(errand.mark(2, "done"))
+        assertNull(errand.mark(1, "done"))
+    }
+
+    /** The user went on with something else, or ended it, before Android said what came of the text. */
+    @Test fun aLateResultChangesNoOtherTask() {
+        for (next in listOf({ errand.begin("open the clock", more = false) }, { errand.close() })) {
+            long()
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            val result = errand.sending()
+            val before = errand.task
+            next()
+            assertNotEquals(before, errand.task)
+            val now = listOf(errand.known, errand.progress(), "${errand.open}")
+            assertFalse(result(true))
+            assertEquals(now, listOf(errand.known, errand.progress(), "${errand.open}"))
+        }
+        // A correction belongs to the same task, and that text still went out.
+        long()
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        val result = errand.sending()
+        errand.begin(errand.words + "\nThen the user said: hurry", more = true)
+        assertFalse(result(true))
+        assertTrue(errand.open && "sms to Dana" in errand.known)
+    }
+
+    @Test fun aStopLeavesNothingAndIsNoSuccess() {
+        long()
+        works()
+        errand.mark(1, "done")
+        errand.close()
+        assertTrue(errand.halted)
+        assertEquals(listOf("", "", ""), listOf(errand.progress(), errand.known, errand.words))
+        errand.begin("open the clock", more = false)
+        assertFalse(errand.halted)
+        after("done", "finished")
+        assertFalse(errand.halted)
+        assertEquals("", errand.progress())
+    }
+
+    /** The model hears only once that something is left. */
+    @Test fun nothingIsLeftOutInSilence() {
+        long()
+        assertTrue("still open" in errand.early()!!)
+        assertNull(errand.early())
+        errand.begin("open the clock", more = false)
+        assertNull(errand.early())
+    }
+
+    /** Before a corrected task ends, the model looks once at what its last action did. A simple request doesn't pay for that. */
+    @Test fun aCorrectedTaskIsLookedAtOnce() {
+        errand.begin("open the clock", more = false)
+        errand.said("open the clock")
+        after("open_app", "done")
+        assertNull(errand.early())
+        copying()
+        errand.looked(changed = true)
+        errand.begin(errand.words + "\nThen the user said: only the cakes", more = true)
+        errand.said("only the cakes")
+        assertNull("nothing ran since the last picture", errand.early())
+        after("tap", "done")
+        assertTrue("every correction" in errand.early()!!)
+        after("tap", "done")
+        assertNull(errand.early())
+        // The next one starts without it.
+        errand.begin("open the clock", more = false)
+        after("open_app", "done")
+        assertNull(errand.early())
+        // "Go home" in the middle is done at once.
+        copying()
+        errand.begin(errand.words + "\nThen the user said: go home", more = true, command = true)
+        errand.said("go home")
+        after("go_home", "done")
+        assertNull(errand.early())
+    }
+
+    /** Other providers get this, so nothing from the screen or a model is in it. */
+    @Test fun theProgressHasOnlyWhatTheUserSaid() {
+        assertEquals("", errand.progress())
+        errand.begin("copy the oven times\n(Then Halo said: \"Which book?\")", more = false)
+        errand.said("copy the oven times")
+        errand.keep("Plum cake: 35 minutes")
+        errand.plan(listOf("Walnut bread"))
+        errand.did("the button in Pelican was pressed")
+        after("reply", "finished", """{"text":"Which page?","next":"wait"}""")
+        assertEquals("The user asked: \"copy the oven times\". 0 of 1 parts are done. It waits for the user's answer.", errand.progress())
+        errand.begin("all", more = true)
+        errand.said("only \"three\"\nof them")
+        assertTrue(errand.progress(), "then \"only 'three' of them\"" in errand.progress())
+        for (i in 1..20) errand.said("and $i " + "x".repeat(500))
+        assertTrue(errand.progress().let { it.length < 2_000 && "copy the oven times" in it && "and 20" in it })
+        errand.begin("open the clock", more = false)
+        assertEquals("The user asked for something. It is not finished.", errand.progress())
+    }
+
+    /** What the user wanted first and what they said last stay, however long it gets. */
+    @Test fun theGoalStays() {
+        errand.begin("copy three recipes", more = false)
+        for (i in 1..200) errand.begin(errand.words + "\nThen the user said: number $i " + "x".repeat(60), more = true)
+        assertTrue(errand.words.length < 6_200 && errand.words.startsWith("copy three recipes") && "number 200 " in errand.words)
+        assertFalse(errand.plan(List(13) { "part $it" }))
+    }
+
+    private fun fromALockedPhone() {
+        errand.begin("text Dana I'm late, then open my notes", more = false, locked = true)
+        assertTrue(errand.plan(listOf("text Dana", "open my notes")))
+        after("sms", "stopped", told = "A text to Dana Levi: I'm late. Should I send it?")
+    }
+
+    /** The phone was unlocked before the yes. The rest of the request is still the one from the locked phone. */
+    @Test fun aYesKeepsTheLockOfTheTask() {
+        fromALockedPhone()
+        errand.close(announced = true)
+        assertTrue("The notes are left", errand.sending()(true))
+        errand.begin(errand.words, more = true)
+        assertTrue(errand.locked)
+    }
+
+    /** The user corrects the text while it is announced, and the rest of the task goes on with that. */
+    @Test fun aCorrectionKeepsTheLockOfTheTask() {
+        errand.begin("text Dana I'm late and open my notes", more = false, locked = true)
+        after("sms", "stopped", announced = true)
+        assertFalse("Without a list, nobody knows what is left", errand.goes)
+        errand.reopen()
+        errand.begin(errand.words + "\nThen the user said: actually, to Robert", more = true)
+        assertTrue(errand.locked)
+    }
+
+    /** It was asked on an open phone, and the yes came from a locked one. */
+    @Test fun aYesOnALockedPhoneLocksTheRest() {
+        errand.begin("text Dana I'm late, then open my notes", more = false)
+        errand.lock()
+        errand.begin(errand.words, more = true)
+        assertTrue(errand.locked)
+    }
+
+    @Test fun onlyANewRequestOrTheEndOpensIt() {
+        fromALockedPhone()
+        errand.begin("open my notes", more = false)
+        assertFalse(errand.locked)
+        fromALockedPhone()
+        errand.close()
+        assertFalse(errand.locked)
     }
 }

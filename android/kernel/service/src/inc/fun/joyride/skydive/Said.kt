@@ -23,10 +23,13 @@ internal class Quotes(private val said: Said, private val side: Side = Side.PHON
     // This side gets its own requests anyway.
     private val own = mutableSetOf<Said.Line>()
 
-    /** Everything since the last [request] of this side, for the beginning of this one, and the time when that is needed. A quoted line has no line breaks, so nothing in it can end the quote. */
-    fun before(request: Request): String {
+    /**
+     * Everything since the last [request] of this side, for the beginning of this one, and the time when that is needed. A quoted line has no line breaks, so nothing in it can end the quote.
+     * What stands in [told] already is not quoted once more.
+     */
+    fun before(request: Request, told: String = ""): String {
         said.line(request)?.let(own::add)
-        val lines = said.since(mark, LONGEST).filter { it !in own && side.sees(it) }
+        val lines = said.since(mark, LONGEST).filter { it !in own && side.sees(it) && (it.who != Said.Who.HALO || "Halo told the user: ${it.text}\n" !in told) }
         mark = said.mark
         return time() + if (lines.isEmpty()) "" else lines.joinToString("\n", "$HEADING\n", "\n\n") {
             "> " + if (side == Side.TALK && it.locked && it.who == Said.Who.YOU) "Someone at the locked phone, maybe not the user: ${it.text}" else "$it"
@@ -42,6 +45,8 @@ internal class Quotes(private val said: Said, private val side: Side = Side.PHON
 internal class Said(private val now: () -> Long = System::currentTimeMillis,
     /** Whether what begins now is said on a locked phone, or answers that. */
     private val locked: () -> Boolean = { false },
+    /** Whether the phone was locked at any time in this session. */
+    private val shut: () -> Boolean = { false },
     /** Whether the user has turned the microphone off. */
     private val muted: () -> Boolean = { false }) {
     enum class Who(val label: String) { YOU("You"), HALO("Halo") }
@@ -89,6 +94,8 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis,
 
     /** Someone begins to talk. The line stays open until [close]. */
     fun open(who: Who, id: String) { begin(who, id) }
+    /** Nobody saw this sentence of the user begin, so it can be from a locked phone. */
+    fun unseen(id: String) { begin(Who.YOU, id, locked = locked() || shut()) }
     /** Halo began this before the lock, and only now it gets a line. */
     fun begun(id: String) { begin(Who.HALO, id, locked = false) }
 

@@ -35,7 +35,7 @@ class TalkTest {
         try { Sent(body).also(sent::add).answer.await() } catch (e: CancellationException) { throw if (breaks) IOException() else e }
     }, { round },
         { "" }, { log.add("marked") }, { words, day -> log.add("looked up $words, $day"); found?.await() ?: "We talked about Rome." },
-        { text, sources, heard -> reads.add(heard); log.add("said $text" + sources.joinToString("") { " (${it.title}, ${it.url})" }) }, { log.add("phone"); passed.add(it) }, { log.add("failed ${it.javaClass.simpleName}") })
+        { text, sources, heard -> reads.add(heard); log.add("said $text" + sources.joinToString("") { " (${it.title}, ${it.url})" }) }, { log.add("phone"); passed.add(it) }, { _, e -> log.add("failed ${e.javaClass.simpleName}") })
 
     private fun question(said: String, locked: Boolean = false, moved: Boolean = false) = Request(Turn("t", round, locked, null, null), Lane.ASK, said, moved)
     private fun answer(text: String, vararg calls: Pair<String, String>, more: JSONObject.() -> Unit = {}) = JSONObject().put("choices", JSONArray().put(JSONObject()
@@ -147,7 +147,7 @@ class TalkTest {
         sent[0](answer("", pastTalks, usePhone))
         assertTrue("$log", log.isEmpty())
         assertEquals(2, sent[1].results.size)
-        assertTrue(sent[1].results[0], "locked" in sent[1].results[0])
+        for (result in sent[1].results) assertTrue(result, "the phone is locked" in result)
         sent[1](answer("Unlock your phone first."))
         assertEquals(listOf("said Unlock your phone first."), log)
         assertTrue(passed.isEmpty())
@@ -321,32 +321,40 @@ class TalkTest {
             "It rains ([example.com](https://example.com/a), [news.example.org](https://news.example.org/b))." to "It rains.",
             "According to [example.com](https://example.com/a), it rains." to "According to example.com, it rains.",
             "It rains [1][2], they say [[3]](https://example.com/a)." to "It rains, they say.",
-            "Look at https://example.com/a/b?c=d. Or at www.example.com/x, or <https://example.org>!" to "Look at. Or at, or!",
-            "It is on news.example.com/2026/rain now." to "It is on now.",
-            "# Rome\n\n- **Warm:** 30 degrees.\n* *Very* sunny.\n+ __Dry__ and ~~cold~~ `hot`.\n\n---\n> Bring _water_." to "Rome\nWarm: 30 degrees.\nVery sunny.\nDry and cold hot.\nBring water.",
+            "Look at https://example.com/a/b?c=d. Or at www.example.com/x, or <https://example.org>!" to "Look at example.com. Or at example.com, or example.org!",
+            "It is on news.example.com/2026/rain now." to "It is on news.example.com now.",
+            "# Rome\n\n- **Warm:** 30 degrees.\n* *Very* sunny.\n+ __Dry__ and ~~cold~~ `hot`.\n\n---\n> Bring _water_." to "Rome\nWarm: 30 degrees.\nVery sunny.\nDry and hot.\nBring water.",
             "***Really*** warm, **more *or* less**." to "Really warm, more or less.",
             "| Day | Rain |\n|---|:---:|\n| Friday | yes |" to "Day, Rain\nFriday, yes",
             "```kotlin\nval a = 1\n```" to "val a = 1",
             "ראש הממשלה היא **סנאה טקאיצ'י**, לפי האתר הרשמי. ([example.com](https://example.com/a))" to "ראש הממשלה היא סנאה טקאיצ'י, לפי האתר הרשמי.",
-            "ב**רומא** חם." to "ברומא חם."))
+            "ב**רומא** חם." to "ברומא חם.",
+            // The words after a dash belong to the sentence.
+            "You can renew it at www.example.com—not at the post office." to "You can renew it at example.com—not at the post office.",
+            "Pay at https://example.com/pay?a=1–never by phone." to "Pay at example.com–never by phone.",
+            "שלמו באתר www.example.com/a—לא בדואר." to "שלמו באתר example.com—לא בדואר.",
+            "Is it www.example.com? Yes: https://example.com:8443/, and \"http://www.example.org/a\"." to "Is it example.com? Yes: example.com, and \"example.org\".",
+            "It is ~~not~~ safe, and costs ~~$50~~ $30." to "It is safe, and costs $30.",
+            "```val a = 1```" to "val a = 1"))
             assertEquals(said, spoken(written))
     }
 
     /** What only looks like Markdown or an address is part of the answer. */
     @Test fun ordinaryWordsStayAsTheyAre() {
-        for (text in listOf("2 * 3 * 4 is 24, and 2*3*4 too.", "2 ** 3 is 8.", "It is -5 degrees, about 23.5 at 9 a.m. in the U.S.", "Their site is example.com.", "Write to dana@example.com.",
+        for (text in listOf("2 * 3 * 4 is 24, and 2*3*4 too.", "2 ** 3 is 8.", "It is -5 degrees, about 23.5 at 9 a.m. in the U.S.", "Their site is example.com.", "2**10 is 1024, and 2**20 is about a million.", "x**2 + y**2, or (x)**2 + (y)**2.", "Use node.js/deno for that.", ">14 million people.", "Write to dana@example.com.",
             "10. That is how many play.", "Use snake_case_names and Node.js/React (Node.js).", "Yes and/or no (maybe).", "It costs $5 [or so].", "It is #1.", "One.\nTwo.", "👍"))
             assertEquals(text, spoken(text))
     }
 
     /** The session waits for this, so a strange answer must not hold it up. */
     @Test(timeout = 10_000) fun cleaningIsQuick() {
-        for (part in listOf("[", "[a", "[a](", "(", "([a.com](", " ", "\n", "*", "**a", "*a ", "_a ", "|", "`", "~~a", "a.", "www.", "a://", "> ", "- ", "https://example.com/")) Talk.clean(part.repeat(20_000))
+        for (part in listOf("[", "[a", "[a](", "(", "([a.com](", " ", "\n", "*", "**a", "**a ", "~~a ", "www.a.", "a.bc/", "*a ", "_a ", "|", "`", "~~a", "a.", "www.", "a://", "> ", "- ", "https://example.com/")) Talk.clean(part.repeat(20_000))
     }
 
-    /** Silence would leave the user waiting. */
-    @Test fun anAnswerThatIsOnlyAnAddressFails() {
-        for (text in listOf("https://example.com/a", "([example.com](https://example.com/a))", "https://example.com/a.")) assertEquals("failed IOException", spoken(text))
+    /** The name of the site is an answer too. A source alone is none, and silence would leave the user waiting. */
+    @Test fun anAnswerThatIsOnlyAnAddressNamesTheSite() {
+        for (text in listOf("https://example.com/a", "- https://example.com/a", "**https://example.com/a**", "<https://example.com>")) assertEquals("example.com", spoken(text))
+        assertEquals("failed IOException", spoken("([example.com](https://example.com/a))"))
     }
 
     /** The phone side learns what was said, and nothing else about where it came from. */
@@ -356,7 +364,7 @@ class TalkTest {
         val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { chat }, { Sent(it).also(sent::add).answer.await() }, { round }, { "" }, {}, { _, _ -> "" }, { text, sources, _ ->
             said.cite(listOf(text), sources)
             said.close(Said.Who.HALO, "a", text)
-        }, {}, {})
+        }, {}, { _, _ -> })
         talk.ask(question("Will it rain?"))
         sent[0](answer("Yes, it rains. ([example.com](https://example.com/secret-page))") { put("searched", true).put("annotations",
             JSONArray("""[{"type":"url_citation","url_citation":{"title":"Secret title","url":"https://example.com/secret-page"}}]""")) })

@@ -2,31 +2,77 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
-## Next
+## 0.15.0
+
+- New: with ChatGPT's voice, you can go on talking with Halo and ask it anything while it works on the phone. The task goes on meanwhile.
+- New: choose who answers your questions, ChatGPT or your own server, under **Settings → Providers → Conversation**. Until you choose, it is the provider that also does the work.
+- New: from your watch, Halo can also control music, volume and the flashlight, read your calendar and add to it after your yes, while your phone is locked. Alarms and timers still need the phone unlocked.
+- Changed: with ChatGPT's voice, work begins when you finish your sentence. A drawing starts about a second later than before.
+- Changed: after Halo has read something from outside, such as a web page or your calendar, it asks before each call and before it remembers something new, until the session ends.
+- Changed: with ChatGPT's voice, a small ChatGPT model also gets each sentence of yours as text, to tell whether it is work for Halo.
+- Changed: with ChatGPT's voice, only a stop alone ends a task, such as “stop” or “never mind”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say something else.
+- Safer: with ChatGPT's voice, “stop”, “never mind” and “don't call Dana” also end a contact search and an agreed press on Send. The other voices don't hear you while Halo works.
+
+## 0.14.0
 
 - New: Halo can do longer tasks over several apps. It reads exact text and links from the page, keeps what it needs and types it in the other app.
-- New: when something is in the way, Halo goes back or takes another way by itself. It talks to you only after several ways failed. Before, it stopped at the first button that it may not press. Paying, posting, deleting, booking and calling stay yours, and Halo looks for no second way to do them.
-- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task.
-- Fixed: Halo could drop the first part of what you said when the sentence had a "no" or "not" in it.
+- New: when something is in the way of a message or a simple request, Halo goes back or takes another way by itself. When it doesn't know every word of your request, it leaves the button to you at once, except the Send button of a message. The buttons it knows for paying, posting, deleting, booking and calling stay yours on every way.
+- New: ask “How far are you?” or “What's done?” at any time. Halo tells you and goes on with its work. The question answers no card and stops nothing, except with the voice on your phone: there, a Hebrew question right after “Texting Dana” cancels the text, because a “לא” before it can get lost.
+- New: alarms, timers, music, volume and the flashlight work without opening an app.
+- New: ask Halo about any day in your calendar, and add events by voice. Halo says which calendar it takes, waits for your yes and until you finish talking, and then adds it only there.
+- New: talk to Halo on a Wear OS watch, also while your phone is locked. It is off until you turn on **Settings → Halo on your watch**, and nobody has tried it on a real watch yet.
+- New: the source code has a login with Google or email, so your name, memory and look can follow you to another phone. This release leaves it out.
+- Safer: with ChatGPT's voice, a “no, wait” also counts when you say something else right after it. Texts, calls and agreed presses wait until the words of every sentence have arrived. If words never arrive, Halo cancels what waits after 10 seconds, and you have to ask again.
+- Safer: with ChatGPT's voice, “hold on”, “hang on” and “חכה” stop a call that Halo is still preparing.
+- Safer: with ChatGPT's voice, a plain “call Dana” or “remember …” asks first when you already said something else before the request arrived.
+- Safer: when one noise after another keeps a text, call, agreed press or calendar entry waiting for 10 seconds, Halo cancels it and tells you, because the last noise could be a “no”. For a WhatsApp message it asks again. Before, it went out.
+- Safer: after Halo left a button to you, it doesn't tap, swipe or draw on a button without a name in that app, until you say something else.
+- Changed: with the media volume at zero, a call shows a card and waits for your tap.
+- Faster: when an answer has several actions, Halo goes home, opens an app or highlights something while the rest is still being written.
+- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task. Halo now keeps a list of the parts of a long task, and a correction changes only the part it is about.
+- Fixed: ChatGPT's voice could say that it doesn't know what you mean while Halo was working. It now hears how far the task is. It doesn't get the names of the parts or anything from your screen.
+- Fixed: when you said several things quickly one after the other, a new request could begin before the old one had stopped.
+- Fixed: Halo could drop the first part of what you said when the sentence had a “no” or “not” in it.
 - Fixed: Halo couldn't type right after it tapped a field.
+- Fixed: “open Google Maps” could open it twice, and “search for it” could search the web, when your words arrived late.
+- Fixed: you can remove the voice on your phone, 314 MB, also after you chose another voice. Starting Halo again right away no longer finds too little memory because of the last session.
+
+## 0.13.6
+
+- New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.
+- New: a voice that works on your phone. Under **Settings → Providers → Voice**, choose **On this phone** and download 314 MB over Wi-Fi. Halo then listens in English and Hebrew without ChatGPT and without a server, and no sound leaves the phone. What you say still goes as text to your provider for vision and intelligence. It needs a 64-bit phone with about 6 GB of memory or more. You can stop the download and remove the files again.
+- Not tried on a real phone yet: this voice passed its tests with recorded sentences on an emulated phone. Its microphone part and its files for real phones have never run. If it doesn't work, switch back under **Settings → Providers → Voice**.
+- Hebrew with this voice is much weaker than English, and it can miss a “לא”. So the only spoken Hebrew yes is a plain “כן”, and after anything less clear only a tap on the card counts. Halo also asks before every call and every note in Hebrew. A “כן” that you take back in the same breath can still count, so a tap is safer.
+- Changed: the download of the app is about 1 MB bigger. Android now unpacks parts of it, so the installed app takes more room.
+- New: After ending a session, tap **Settings > On this phone > Copy last session log** to share recent timings without your words or screen contents.
+- Fixed: Halo opens Google Maps even when Android calls it Maps or מפות. After an app fails to open, “search for it” checks the phone again.
+- Faster: a new request can start while the old connection closes. Halo also draws strokes faster.
+- Safer: Halo finds buttons and fields that an app puts as classic Android views into a page made with Jetpack Compose, such as Google's pay button. Before, only the model could notice them.
+- Safer: when an app doesn't say which of two overlapping buttons is on top, as with Flutter, Halo leaves Send to you.
+- Safer: Halo presses Send only when no other button can lie on top of it, whatever that button is called.
+- Safer: a message with a line or field without words needs a tap, such as a mail with only “?” below its subject.
+- Safer: when a late “Texting Dana” starts or more words arrive, Halo restarts the 2.5-second cancellation timer and adds a second for the audio to catch up. The audio can sometimes lag longer.
+- Safer: a “thanks” in the same moment as a tap on Send no longer skips the second question for a WhatsApp message.
+- Fixed: with ChatGPT's voice, Halo could drop a call when the voice said something else right after “Calling Dana”.
 
 ## 0.13.3
 
 - Safer: a button with a name that only the model sees as critical, such as “Kaufen”, is yours again. In 0.13.2, Halo could ask and then press it.
 - Changed: Halo presses Send after your yes only in messaging and assistant apps, such as Telegram and ChatGPT. Add others under **Settings → Send after your yes**. In 0.13.2 it could do that in any app, also in one that sends money.
-- Safer: Halo recognizes many more amounts of money, also inside a sentence such as “You send $50.00”, and then leaves Send to you. It does the same when only a number was typed, except for a WhatsApp message that you already said yes to with ChatGPT's voice.
+- Safer: Halo recognizes many more amounts of money, also inside a sentence such as “You send $50.00”, and then leaves Send to you. It does the same when only a number was typed. A WhatsApp message that you already said yes to with ChatGPT's voice still goes out, also with an amount or only a number.
 - Safer: Halo leaves more pay buttons to you, such as “Agree and pay” below “Subtotal ₪89”, and “Ready? Go to checkout”.
 - Safer: when you tap Send on the card in the middle of a sentence, Halo waits for its end. “No wait” takes the yes back. For a WhatsApp message it asks again. The phone's own speech recognition also listens again after your yes, until Halo has pressed. It can't do that while Halo opens a WhatsApp chat, so without ChatGPT's voice Halo asks once more there.
 - Safer: Halo doesn't press Send when the text moved to another field after your yes, such as from the subject to the message.
 - Safer: Halo asks before it presses “Reply” when something is written.
 - Safer: Halo leaves Android's question whether an app may delete your photos to you, and buttons such as “Resend”, “Reply all”, “Clear chat”, “Cancel trip”, “השלם את ההזמנה” and prices, such as “US$4.99”, “Unlock for $4.99” and a “$” beside a “4.99”.
-- Safer: when two buttons lie in the same place and one of them is critical, such as Delete over Send, both are yours. A swipe that starts there is refused too.
+- Safer: when two buttons lie in the same place and one of them is critical, such as Delete over Send or Reply over Send, both are yours. A swipe that starts there is refused too.
 - Safer: Halo checks right before every touch that no other window came to that place, such as on a split screen.
 - Safer: Halo saves something without asking only when it is exactly what you said. The model can't turn -50 into 50 or “O+” into “O-”, or leave out the “and a half” after “42”, and it is saved with your capitals, because “5 mW” is not “5 MW”. So Halo asks before it saves only “I'm vegan” from “remember that I'm vegan and find me a restaurant”.
 - Safer: Halo leaves most invisible characters out of what it writes for you, such as Unicode tags. A web page could have hidden a text in them. The ones that most emoji and some languages need stay. The flags of England, Scotland and Wales turn into a black flag.
 - Fixed: Halo dropped a text that you had said yes to when ChatGPT's voice added words to “Texting Dana”. It now goes out, and you still have 2.5 seconds to cancel after its last word.
 - Changed: a spoken yes to a message counts from “Should I send it?” on, once Halo has read who gets what. You don't have to wait for the end of that question. Before, Halo took an early yes for something new and asked again. A yes that you begin during the last words of the message can count too. If a yes comes earlier than that, or once more after Halo asked for a tap, the card stays and a tap on it counts.
 - Safer: with ChatGPT's voice, a “no, wait” now counts from the moment you begin to say it. ChatGPT reports up to about 2.4 seconds late that you talk, so a text, call or press could go out before that. Halo now waits up to 3 seconds when its microphone hears a voice. So Halo presses Send about 3 seconds after a spoken yes. After a tap it presses right away, unless the microphone just heard something. A noise can delay it for up to 10 seconds. Over music, or right after another sound during that wait, a “no” counts only once ChatGPT reports it.
+- Safer: with ChatGPT's voice, a “no, wait” in the very moment after you tap Send or Call on the card stops that too.
 - Safer: when Halo asks to press Send and finds no name on the page, it says so. Before, it left that out.
 - Safer: a message without words, such as “?”, needs a tap, because a voice can leave it out.
 - Safer: Halo checks the exact places where the fingers of a zoom land, and looks at the window once more right before it presses Send.

@@ -223,6 +223,8 @@ internal class SystemVoice(private val context: Context, private val main: Handl
     private val server = ServerSettings(context, ServerSettings.SPEECH)
     private val cloud = ServerVoice(server, attributes)
     private var useless = false
+    // The user chose a voice that keeps everything on the phone, so no server and no online voice may read.
+    private val offline = Look(context).voice == Provider.PHONE
     private var ready: Boolean? = null
     private var waiting: Triple<Words, String, Boolean>? = null
     private var voices = emptyMap<VoiceOption, Voice>()
@@ -279,7 +281,7 @@ internal class SystemVoice(private val context: Context, private val main: Handl
 
     override fun speak(words: Words, id: String, online: Boolean): Boolean {
         cloud.stop()
-        if (!online || useless || words.language != "en" || !server.enabled || !context.online()) return phone(words, id, online)
+        if (offline || !online || useless || words.language != "en" || !server.enabled || !context.online()) return phone(words, id, online)
         // The phone could still be reading the text before this one.
         engine.stop()
         waiting = null
@@ -325,7 +327,7 @@ internal class SystemVoice(private val context: Context, private val main: Handl
     private fun prepare(words: Words, allowed: Boolean): String? {
         if (voices.isEmpty()) voices = Voices.of(engine)
         // Someone who chose a voice on the phone gets no online one instead, in any language.
-        fun localOnly(language: String) = Voices.localOnly(voices.keys, settings.voice(language))
+        fun localOnly(language: String) = offline || Voices.localOnly(voices.keys, settings.voice(language))
         val online = allowed && !localOnly(words.language)
         if (voices.isEmpty()) {
             // Not every engine lists its voices, so let it choose.

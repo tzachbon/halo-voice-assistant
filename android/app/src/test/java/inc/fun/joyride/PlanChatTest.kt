@@ -57,6 +57,14 @@ class PlanChatTest {
             assertThrows(IOException::class.java) { PlanChat.answer(sequenceOf(tap) + end) }
     }
 
+    @Test fun theFirstActionIsKnownBeforeTheAnswerEnds() {
+        val seen = mutableListOf<String>()
+        var line = 0
+        PlanChat.answer(sequenceOf(item("""{"type":"reasoning","summary":[]}"""), item("""{"type":"function_call","call_id":"c0","name":"go_home","arguments":"{}"}"""), tap, done).onEach { line++ }) {
+            seen.add("${it.getString("id")} ${it.getJSONObject("function").getString("name")} at line $line") }
+        assertEquals(listOf("c0 go_home at line 2"), seen)
+    }
+
     @Test fun twoMessagesDoNotRunTogether() {
         val both = PlanChat.answer(sequenceOf("One.", "Two.").map { item("""{"type":"message","content":[{"type":"output_text","text":"$it"}]}""") } + """data: {"type":"response.completed"}""")
         assertEquals("One.\nTwo.", ServerChat("", "", "m", "").read(both).single().text("text"))
@@ -78,13 +86,13 @@ class PlanChatTest {
         private val left = refusals.toMutableList()
         val sent = mutableListOf<JSONObject>()
         val tokens = mutableListOf<String>()
-        override fun post(body: JSONObject, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+        override fun post(body: JSONObject, credentials: ChatCredentials, wanted: Call): JSONObject {
             sent.add(JSONObject(body.toString()))
             tokens.add(credentials.token)
             left.removeFirstOrNull()?.let { throw Refused(it) }
             return JSONObject("""{"choices":[{"message":{"content":"Fine."}}]}""")
         }
-        fun ask() = send(ask("Will it rain?", null).apply { if (role === Role.TALK) put("tools", Talk.TOOLS).put("tool_choice", "auto") }) { true }
+        fun ask() = send(ask("Will it rain?", null).apply { if (role === Role.TALK) put("tools", Talk.TOOLS).put("tool_choice", "auto") }, Call { true })
     }
     private val search = """{"type":"web_search","external_web_access":true,"search_context_size":"low"}"""
     private fun tools(request: JSONObject) = request.optJSONArray("tools")?.objects().orEmpty()
@@ -103,7 +111,12 @@ class PlanChatTest {
         // A server of the user's own is never asked for one. It knows that it has to say so.
         val own = ServerChat("https://example.com/v1", "", "some-model", "", Role.TALK).ask("Will it rain?", null).put("tools", Talk.TOOLS)
         assertFalse("web_search" in own.toString())
-        assertTrue("If you can't search, say that you can't look it up" in own.toString())
+        assertTrue("If you can't search, call use_phone" in own.toString() && "While a task is going on" in own.toString())
+        // The phone side hands over news only to someone who can look for it. Nothing else is different.
+        val (without, with) = listOf(ServerChat.TOOLS, ServerChat.SEARCHING).map { all -> all.objects().map { it.getJSONObject("function") } }
+        assertEquals(without.map { it.getString("name") }, with.map { it.getString("name") })
+        assertEquals(listOf("discuss"), without.zip(with).filter { (a, b) -> a.getString("description") != b.getString("description") }.map { (a, _) -> a.getString("name") })
+        assertEquals(listOf(false, true), listOf(without, with).map { all -> "news" in all.single { it.getString("name") == "discuss" }.getString("description") })
     }
 
     @Test fun aRefusedSearchIsAskedOnceMoreWithoutIt() {
@@ -111,10 +124,10 @@ class PlanChatTest {
         plan.ask()
         assertEquals(listOf(1, 0), plan.sent.map { all -> tools(all).count { it.getString("type") == "web_search" } })
         val (first, second) = plan.sent
-        // Nothing else is different, but it has to say that it couldn't look.
+        // Nothing else is different, but it has to know that it can't look. The prompt says what to do then.
         assertTrue(second.getString("instructions").startsWith(first.getString("instructions")))
-        assertTrue("say that you couldn't look it up" in second.getString("instructions"))
-        assertFalse("say that you couldn't look it up" in first.toString())
+        assertTrue("so you can't search" in second.getString("instructions") && "If you can't search, call use_phone" in second.getString("instructions") && "say that you couldn't look it up" in second.getString("instructions"))
+        assertFalse("so you can't search" in first.toString())
         for (field in listOf("input", "model", "reasoning", "store", "stream", "tool_choice")) assertEquals(field, plain(first.get(field)), plain(second.get(field)))
         assertEquals(listOf("use_phone", "past_talks"), tools(second).map { it.getString("name") })
         // The next question may search again.

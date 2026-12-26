@@ -14,21 +14,21 @@ import javax.net.ssl.HttpsURLConnection
  */
 internal open class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials, briefing: String, role: Role = Role.PHONE) :
     ServerChat("", "", role.model, briefing, role) {
-    override fun send(body: JSONObject, wanted: () -> Boolean): JSONObject {
+    override fun send(body: JSONObject, wanted: Call): JSONObject {
         try { return signed(request(body, role, role.search), wanted) }
         catch (e: Refused) { if (e.status != 400 || !role.search) throw e }
         // It can be the search that the plan refuses, and most questions can be answered without it.
         return signed(request(body, role).apply { put("instructions", getString("instructions") + UNSEARCHED) }, wanted)
     }
 
-    private fun signed(request: JSONObject, wanted: () -> Boolean) = try { post(request, login(false), wanted) }
-        catch (e: Refused) { if (e.status == 401) post(request, login(true), wanted) else throw e }
+    private fun signed(request: JSONObject, wanted: Call) = try { post(request, login(false), wanted) }
+        catch (e: Refused) { if (e.status == 401 && wanted()) post(request, login(true), wanted) else throw e }
 
     /** One request. Only the tests replace it. */
-    protected open fun post(body: JSONObject, credentials: ChatCredentials, wanted: () -> Boolean): JSONObject {
+    protected open fun post(body: JSONObject, credentials: ChatCredentials, wanted: Call): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL(ADDRESS).openConnection() as HttpsURLConnection
-        active = request
+        wanted.connection = request
         // A redirect could carry the sign-in and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000
@@ -51,7 +51,7 @@ internal open class PlanChat(private val login: (refresh: Boolean) -> ChatCreden
             request.errorStream?.use { it.readNBytes(LIMIT) }
             throw Refused(status)
         }
-        return request.inputStream.bufferedReader().use { answer(it.lineSequence()) }
+        return request.inputStream.bufferedReader().use { answer(it.lineSequence(), wanted::offer) }
     }
 
     companion object {
@@ -59,7 +59,7 @@ internal open class PlanChat(private val login: (refresh: Boolean) -> ChatCreden
         // ponytail: one fixed model. Read the plan's own list when OpenAI retires it.
         const val MODEL = "gpt-6.1-sol"
         private const val LIMIT = 262_144
-        private const val UNSEARCHED = "\n\nThe web search doesn't work right now. If the question needs facts that can have changed, say that you couldn't look it up."
+        private const val UNSEARCHED = "\n\nThe web search doesn't work right now, so you can't search. When use_phone isn't possible either, say that you couldn't look it up."
 
         private fun JSONArray.objects() = List(length(), ::getJSONObject)
         private fun message(role: String, content: JSONArray) = JSONObject().put("type", "message").put("role", role).put("content", content)
@@ -103,8 +103,8 @@ internal open class PlanChat(private val login: (refresh: Boolean) -> ChatCreden
             else JSONObject().put("type", "url_citation").put("url_citation", JSONObject().put("title", note.opt("title") as? String ?: "").put("url", url))
         }
 
-        /** The finished answer from a stream of events, in the chat completions format. */
-        fun answer(lines: Sequence<String>): JSONObject {
+        /** The finished answer from a stream of events, in the chat completions format. [first] gets the first action as soon as it is complete. */
+        fun answer(lines: Sequence<String>, first: (JSONObject) -> Unit = {}): JSONObject {
             val text = StringBuilder()
             val calls = JSONArray()
             val sources = JSONArray()
@@ -131,8 +131,12 @@ internal open class PlanChat(private val login: (refresh: Boolean) -> ChatCreden
                             } }
                             // Also one that found nothing, or that no source is named for.
                             "web_search_call" -> searched = true
-                            "function_call" -> calls.put(JSONObject().put("id", item.getString("call_id")).put("type", "function")
-                                .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}"))))
+                            "function_call" -> {
+                                val call = JSONObject().put("id", item.getString("call_id")).put("type", "function")
+                                    .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}")))
+                                if (calls.length() == 0) first(call)
+                                calls.put(call)
+                            }
                         }
                     }
                     "response.completed" -> {

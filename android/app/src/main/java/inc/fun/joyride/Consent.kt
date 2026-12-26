@@ -20,7 +20,8 @@ internal object Consent {
     /**
      * What to save when [speech] itself asks Halo to remember [note], or null. A task can take many steps after "remember that I'm vegan and find me
      * a restaurant", and a page can ask for another note meanwhile. So the note has to be what the user said right after "remember".
-     * It is saved with the user's own capitals, because "5 mW" is not "5 MW".
+     * It is saved with the user's own capitals and signs, because "5 mW" is not "5 MW" and a code can end with "!".
+     * ponytail: a "?" at the end is dropped, because it mostly belongs to "can you remember ...?".
      */
     fun remembers(speech: String, note: String): String? {
         val said = plain(speech)
@@ -32,10 +33,11 @@ internal object Consent {
             val after = said.drop(at + wanted.length)
             said.startsWith(wanted, at, ignoreCase = true) && before.endsWith(" ") && before.all { it.isLetter() || it in " ,.!?'" } && after.matches(Regex("[.,!?;:]*(?: \\p{L}.*)?")) &&
                 Regex(REMEMBER).matches(Names.words(before).joinToString(" ", postfix = " ")) && Regex(REST).matches(Names.words(after).joinToString("") { " $it" })
-        }?.let { said.substring(it, it + wanted.length) }
+        }?.let { said.substring(it, it + wanted.length) + spaced(speech).drop(it + wanted.length).takeWhile { sign -> sign == '!' } }
     }
 
-    private fun plain(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', ',', '!', '?')
+    private fun spaced(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim()
+    private fun plain(text: String) = spaced(text).trimEnd('.', ',', '!', '?')
 
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
@@ -77,6 +79,9 @@ internal object Consent {
     fun presses(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))
 
     private val toKeep = agreement(KEEP)
+    private val toAdd = agreement("$KEEP|(?:add|schedule)$IT|(?:תוסיף|תוסיפי|הוסף|הוסיפי|להוסיף)(?: את זה)?")
+    /** Whether [speech] is only a yes to putting something in the calendar. */
+    fun adds(speech: String) = toAdd.matches(Names.words(speech).joinToString(" "))
     private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")
     /** The same for something that Halo offered to save, or with [change] to replace. */
     fun keeps(speech: String, change: Boolean = false) = (if (change) toChange else toKeep).matches(Names.words(speech).joinToString(" "))
@@ -90,6 +95,19 @@ internal object Consent {
         val said = found.groupValues.drop(1).firstOrNull(String::isNotEmpty) ?: return true
         return names.any { said == Names.words(it).joinToString(" ") && dial(it) == dial(speech) }
     }
+
+    private val hebrew = Regex("\\p{InHebrew}")
+    private val plain = setOf("כן", "בבקשה", "תודה", "רבה")
+    /**
+     * Whether [speech] can be a yes when the small Hebrew model on the phone wrote it down. It can lose a "no", so "yes, but don't send"
+     * could become "yes, send". So in Hebrew only a bare yes counts, with nothing in it that a lost word could have turned around.
+     * A "thanks" alone is none, because it could have been "no, thanks".
+     * ponytail: "yes... no" can still come out as a bare yes. Only a better Hebrew model solves that, so the settings recommend a tap.
+     */
+    fun certain(speech: String) = !hebrew.containsMatchIn(speech) || Names.words(speech).let { "כן" in it && it.all(plain::contains) }
+
+    /** Whether [speech] may have been meant as a yes, although it is not [certain]. */
+    fun unsure(speech: String) = !certain(speech) && Names.words(speech).firstOrNull() == "כן"
 
     private val goodbye = Regex("^(?:(?:ok|okay|thanks|thank you|please|אוקיי|אוקי|תודה|טוב) )*(?:(?:close|stop|exit|goodbye|good bye|bye)(?: now)? halo|" +
         "close|goodbye|good bye|bye|bye bye|(?:תסגור|תסגרי|סגור|סגרי|תעצור|ביי|להתראות) (?:את )?(?:halo|הלו|היילו)|" +
@@ -128,14 +146,14 @@ internal object Consent {
     private const val STOP = "stop|cancel|never ?mind|forget it|עצור|עצרי|תעצור|תעצרי|בטל|בטלי|תבטל|תבטלי|תפסיק|תפסיקי|עזוב|עזבי|תעזוב|תעזבי"
     // These can also take back what was said before them.
     private const val BACK = "no|wait|actually|sorry|לא|רגע|בעצם|סליחה"
-    private const val FILLER = "$BACK|nope|please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
+    private const val FILLER = "$BACK|nope|please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|hang on|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
     private val first = "^(?:(?:$FILLER) )*(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
     // Some words are in both lists. Without "*+", a long row of them would be tried in every combination.
     private val rest = "(?: (?:$FILLER|${(no + extra).joinToString("|")})(?= |$))*+$"
     private val stopFirst = Regex("$first(?: .*)?$")
     private val stopOnly = Regex(first + rest)
     // Alone these take something back too, unlike a no, which can answer a question.
-    private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|רגע)$rest")
+    private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|hang on|רגע|חכה|חכי|תחכה|תחכי)(?: (?:just )?(?:a|one) (?:second|sec|moment|minute)| שנייה| שניה| דקה)?$rest")
     // "Don't!" too, but "don't stop" and "don't wait" mean the opposite, so only these may follow.
     private const val NOT = "(?:dont|don t|do not|אל)(?: (?:no|please|halo|ok|okay|thanks|thank you|now|right now|actually|sorry|בבקשה|תודה|עכשיו|הלו)(?= |$))*+$"
     private val dont = Regex("^(?:(?:$FILLER) )*$NOT|(?:^| )(?:$BACK) (?:(?:$FILLER) )*$NOT")
@@ -146,6 +164,12 @@ internal object Consent {
 
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
     fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
+
+    /** Whether [speech] begins like a stop and goes on, such as "don't add milk, add oat milk". That changes what Halo does, and ends nothing. */
+    fun corrects(speech: String) = halts(speech) && !onlyHalts(speech)
+
+    /** Whether [speech] is only a "wait", without any no. */
+    fun pauses(speech: String) = Names.words(speech).let { said -> hold.matches(said.joinToString(" ")) && said.none { it in no && it != "wait" && it != "רגע" } }
 
     // "Don't stop" is only made of words that also say no, and it means the opposite.
     private val goes = Regex("(?:^| )(?:dont|don t|do not|never|אל) (?:stop|cancel|wait|forget|תבטל|תבטלי|תשכח|תשכחי|תעזוב|תעזבי)(?: |$)")
@@ -178,8 +202,10 @@ internal object Consent {
     /** The same for a button that Halo is about to press. [line] begins with the name of the app or the chat, and that can be "No wait". */
     fun letsPress(speech: String, line: String) = presses(speech) || lets(speech, line, call = false) && !objects(speech)
 
-    /** Whether there is a no in it at all. */
-    fun objects(speech: String) = Names.words(speech).any(no::contains)
+    // These stop a call that is still being prepared. The task stays, so they are no plain no.
+    private val pausing = Regex("(?:^| )(?:hold on|hang on|ת?חכ[הי])(?: |$)")
+    /** Whether there is a no in it at all, or a "hold on". */
+    fun objects(speech: String) = Names.words(speech).let { said -> said.any(no::contains) || pausing.containsMatchIn(said.joinToString(" ")) }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = once(speech).let { said ->

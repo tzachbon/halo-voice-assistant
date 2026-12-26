@@ -68,6 +68,21 @@ class LockTest {
         assertTrue(Lock.mutes(muted = true, away = true, watch = true))
     }
 
+    /** Its words came so late that nobody saw it begin, and the phone was locked at some time. With a watch that has a PIN it is still the user. */
+    @Test fun aSentenceThatNobodySawBeginCanBeAnyones() {
+        fun late(shut: Boolean, watch: Boolean) = turn().also { it.phone(away = false, shut = shut, alone = !watch); it.unseen() }
+        assertTrue(late(shut = true, watch = false).run { locked && away })
+        assertTrue(late(shut = true, watch = true).run { !locked && away })
+        assertTrue(late(shut = false, watch = false).run { !locked && !away })
+    }
+
+    /** Also to a card that opened after the unlock. */
+    @Test fun nobodyAgreesFromALockedPhone() {
+        val question = Any()
+        assertTrue(Turn("t", 0, false, question, null).answers(question))
+        assertFalse(Turn("t", 0, true, question, null).answers(question))
+    }
+
     /** Also a tool that is new, or one that the model made up. */
     @Test fun onlyAnswersAreAllowedOnALockedPhone() {
         val tools = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }
@@ -82,7 +97,7 @@ class LockTest {
     /** What someone who may not be the user learns of this talk. */
     private fun ask(chat: ServerChat, quotes: Quotes, text: String, locked: Boolean = true): String {
         val request = Request(turn(locked = locked), Lane.ASK, text)
-        return chat.ask(quotes.before(request) + text, null).toString()
+        return chat.ask(Lock.intro(locked, { "(Halo's latest task update: The user asked: \"book the Gazebo\")\n\n" }, quotes.before(request)) + text, null).toString()
     }
 
     /** One made-up word for each thing that Halo knows. None may be in the whole request, or in what the new voice learns, whatever words an answer had. */
@@ -97,7 +112,7 @@ class LockTest {
         // In words that neither the memory nor the calendar has, and that nobody can tell from any other answer.
         val answers = listOf("Better leave out the pesto, it would make you ill.", "Someone looks at your teeth at seven.", "Hello Zelda.", "The page says Trombone lessons.")
         for (answer in answers) said.add(HALO, answer)
-        val secrets = answers + listOf("Zelda", "walnuts", "Quokka", "07:05", "83%", "Marzipan")
+        val secrets = answers + listOf("Zelda", "walnuts", "Quokka", "07:05", "83%", "Marzipan", "Gazebo", "(Halo's latest task update")
         val before = ask(chats.of(locked = false), Quotes(said, Quotes.Side.TALK), "what is next", locked = false)
         for (secret in secrets) assertTrue(secret, secret in before)
         chats.lock()

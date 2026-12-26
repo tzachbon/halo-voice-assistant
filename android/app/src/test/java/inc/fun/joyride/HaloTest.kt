@@ -35,6 +35,51 @@ class HaloTest {
         assertNull(PhoneActions.bestMatch(" ", apps))
     }
 
+    @Test fun googleMapsUsesThePackageEvenWhenTheLauncherIsLocalized() {
+        val packages = listOf("other.maps", "com.google.android.apps.maps")
+        for (name in listOf("Google Maps", "the Google Maps app", "Maps", "מפות", "גוגל מפות", "גוגל מאפס", packages.last())) {
+            assertEquals(name, 1, PhoneActions.launcher(name, packages) { error("No need to read every app label") })
+        }
+        assertNull(PhoneActions.launcher("Google Maps", packages.take(1)) { listOf("Google Maps Guide") })
+        assertNull(PhoneActions.launcher("גוגל מפות", packages.take(1)) { listOf("מפות") })
+        assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Maps") })
+        assertEquals(0, PhoneActions.launcher("Maps", packages.take(1)) { listOf("Organic Maps") })
+        assertEquals(0, PhoneActions.launcher("מפות", packages.take(1)) { listOf("Organic Maps") })
+        val others = listOf("other.maps", "local.maps")
+        assertEquals(1, PhoneActions.launcher("Maps", others) { listOf("Organic Maps", "מפות") })
+        val hebrew = PhoneActions.appRequest("פתח מפות", null)!!
+        assertEquals(1, PhoneActions.launcher(hebrew, others) { listOf("Maps", "מפות") })
+        assertEquals(0, PhoneActions.launcher("Maps Go", packages) { listOf("Maps Go", "מפות") })
+    }
+
+    @Test fun appSearchFollowsOnlyTheMissingApp() {
+        for (request in listOf("Enter Google Maps", "Return to Google Maps.", "Go back to the Google Maps app", "תחזור לגוגל מפות",
+            "תוכל לפתוח את גוגל מפות", "אתה יכול לחזור לגוגל מפות", "תוכלי לעבור לגוגל מפות", "את יכולה להיכנס לגוגל מפות",
+            "תיכנסי לגוגל מפות", "תכנס לגוגל מפות", "היכנס לגוגל מפות", "כנסי לגוגל מפות"))
+            assertEquals(request, "Google Maps", PhoneActions.appRequest(request, null))
+        assertEquals("Clock", PhoneActions.appRequest("search for it", "Clock"))
+        assertEquals("Clock", PhoneActions.appRequest("Can you search for it?", "Clock"))
+        assertEquals("Clock", PhoneActions.appRequest("Okay, could you please find it on my phone?", "Clock"))
+        assertNull(PhoneActions.appRequest("Could you search for it online?", "Clock"))
+        for (request in listOf("תחפש אותה בטלפון", "תוכל לחפש אותה בטלפון?", "תוכלי לנסות שוב", "תנסה שוב", "תנסי שוב", "נסי שוב", "חפשי אותה")) {
+            assertEquals(request, "Google Maps", PhoneActions.appRequest(request, "Google Maps"))
+            assertNull(request, PhoneActions.appRequest(request, null))
+        }
+        assertNull(PhoneActions.appRequest("תנסה שוב באינטרנט", "Google Maps"))
+        assertNull(PhoneActions.appRequest("תוכל לחפש אותה באינטרנט?", "Google Maps"))
+        assertNull(PhoneActions.appRequest("search for it", null))
+        // "Then" waits for what Halo does now, and that is not this request.
+        for (request in listOf("then open Maps", "and then return to Google Maps", "search for it online", "open Maps and go home", "don't open Maps", "draw a horse", "go back to Maps tomorrow"))
+            assertNull(request, PhoneActions.appRequest(request, "Clock"))
+    }
+
+    @Test fun drawingCanInterruptAfterAPause() {
+        for (words in listOf("Now, draw a horse", "Actually, draw a cat", "Okay, draw a horse.", "Draw me an elephant",
+            "עכשיו, תצייר סוס", "אתה יכול לצייר סוס", "צייר לי סוס"))
+            assertTrue(words, PhoneActions.draws(words))
+        assertFalse(PhoneActions.draws("Don't draw a horse"))
+    }
+
     @Test fun memoryReplacesRepeatsAndStaysSmall() {
         assertEquals(listOf("B", "a b"), Memory.remember(listOf("A B", "B"), " a \n b "))
         assertNull(Memory.remember(emptyList(), " "))

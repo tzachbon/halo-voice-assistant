@@ -45,6 +45,9 @@ internal object Lock {
      */
     fun crosses(line: Said.Line) = line.locked || line.who == Said.Who.YOU
 
+    /** What a question begins with. On a locked phone, how far a task is stays out of it. */
+    fun intro(locked: Boolean, progress: () -> String, quotes: String) = if (locked) quotes else progress() + quotes
+
     /** What the new voice has to know, without saying it. */
     const val VOICE = "The phone was locked a moment ago, so this is a new session. You see what the user said before that, but not what was answered, and you don't know it any more. " +
         "Don't answer those old sentences now. Wait until someone speaks."

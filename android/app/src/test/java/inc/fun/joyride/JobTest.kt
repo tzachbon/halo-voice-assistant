@@ -186,6 +186,55 @@ class JobTest {
         assertEquals(listOf("call Dana", "no, Robert instead"), Job(job("no, Robert instead").request, "both", waiting).own)
     }
 
+    /** One that waits from a locked phone never touches the screen later, and it locks nobody else. A yes from a locked phone locks only the task that asked. */
+    @Test fun aLockBelongsToOneTask() {
+        fun away(said: String) = job(said).also { it.request.turn.phone(away = true, shut = true) }
+        val dark = away("open the clock")
+        assertTrue(dark.away)
+        dark.begin()
+        assertTrue(dark.errand.locked)
+        running.begin()
+        assertFalse(running.away || running.errand.locked)
+        // The unlock changes nothing for what goes on with it, also before its work begins.
+        assertTrue(Job(job("the second one").request, "both", dark).away)
+        assertTrue(Job(job("the second one").request, "both", away("call Dana")).away)
+        waiting.begin()
+        waiting.errand.lock()
+        assertFalse(running.errand.locked)
+        assertTrue(Job(job("and Robert").request, "both", waiting).errand.locked)
+    }
+
+    /** What came of one task proves nothing for the other, also when that one runs by then. */
+    @Test fun aLateResultBelongsToItsOwnTask() {
+        running.begin()
+        running.errand.plan(listOf("text Dana", "open the clock"))
+        val sent = running.errand.sending()
+        waiting.begin()
+        waiting.errand.plan(listOf("call Robert"))
+        sent(true)
+        assertNotNull(waiting.errand.mark(1, "done"))
+        assertNull(running.errand.mark(1, "done"))
+        assertFalse(waiting.errand.happened("a message was handed to Android"))
+    }
+
+    /** Only the task that it was part of hears what Halo had begun when an answer broke off. */
+    @Test fun whatHadBegunStaysWithItsTask() {
+        running.begin()
+        running.errand.started = "Halo had already started this"
+        waiting.begin()
+        assertEquals("", waiting.errand.started)
+        assertEquals("Halo had already started this", Job(job("go on").request, "both", running).errand.started)
+        running.errand.close()
+        assertEquals("", running.errand.started)
+    }
+
+    /** "No" to a note is about that note, so the task never counts it as its own words. */
+    @Test fun anAnswerIsNoPartOfTheTask() {
+        running.begin()
+        Job(job("no").request, running.all, running, answer = true).begin()
+        assertEquals(listOf(running.request.said), running.errand.own)
+    }
+
     /** Its contact can still be looked up when another job has its place. */
     @Test fun whatWasReplacedDoesNothingMore() {
         val turn = running.request.turn
@@ -204,5 +253,46 @@ class JobTest {
             mine.request.turn.over = replaced
             assertEquals("$talked $spoke $done $replaced", talked && !spoke && done && !replaced, mine.unsaid(done))
         }
+    }
+
+    /** Another app takes the place of the drawing, and "go on with the drawing" has all of it. Its first step can still have been on its way. */
+    @Test fun aTaskThatWasReplacedKeepsAllOfIt() {
+        for (begun in listOf(true, false)) {
+            val drawing = job("draw a house")
+            if (begun) {
+                drawing.begin()
+                drawing.errand.keep("Plum cake: 35 minutes")
+                drawing.errand.workflow = "Lunch"
+            }
+            // What the switch does.
+            if (!drawing.begun) drawing.begin()
+            drawing.stop()
+            drawing.request.turn.over = true
+            assertTrue(drawing.request.turn.old(0))
+            assertTrue(drawing.errand.open)
+            val on = Job(job("go on with the drawing").request, "${drawing.all}\nThen the user said: go on with the drawing", drawing)
+            on.begin()
+            assertFalse(on.request.turn.old(0))
+            assertEquals(listOf("draw a house", "go on with the drawing"), on.errand.own)
+            assertTrue(on.errand.words, on.errand.words.startsWith("draw a house\n"))
+            if (begun) assertEquals("Lunch" to listOf("Plum cake: 35 minutes"), on.errand.workflow to on.errand.kept)
+        }
+    }
+
+    /** Two corrections in a row. The first one had no time to begin, and nothing of it gets lost. */
+    @Test fun aCorrectionThatNeverBeganIsKept() {
+        val list = job("copy the list").also { it.begin() }
+        val blue = Job(job("make it blue").request, "${list.all}\nThen the user said: make it blue", list)
+        val milk = Job(job("add oat milk").request, "${blue.all}\nThen the user said: add oat milk", blue)
+        milk.begin()
+        assertEquals("copy the list\nThen the user said: make it blue\nThen the user said: add oat milk", milk.errand.words)
+        assertEquals(listOf("copy the list", "make it blue", "add oat milk"), milk.errand.own)
+    }
+
+    /** It can begin more than once, such as after a card. Its words are in there once. */
+    @Test fun aJobThatGoesOnSaysNothingTwice() {
+        val mine = job("draw a house")
+        repeat(2) { mine.begin() }
+        assertEquals(listOf("draw a house"), mine.errand.own)
     }
 }
