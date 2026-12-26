@@ -126,7 +126,7 @@ class PlanChatTest {
         val (first, second) = plan.sent
         // Nothing else is different, but it has to know that it can't look. The prompt says what to do then.
         assertTrue(second.getString("instructions").startsWith(first.getString("instructions")))
-        assertTrue("so you can't search" in second.getString("instructions") && "If you can't search, call use_phone" in second.getString("instructions"))
+        assertTrue("so you can't search" in second.getString("instructions") && "If you can't search, call use_phone" in second.getString("instructions") && "say that you couldn't look it up" in second.getString("instructions"))
         assertFalse("so you can't search" in first.toString())
         for (field in listOf("input", "model", "reasoning", "store", "stream", "tool_choice")) assertEquals(field, plain(first.get(field)), plain(second.get(field)))
         assertEquals(listOf("use_phone"), tools(second).map { it.getString("name") })
