@@ -101,7 +101,7 @@ class ConsentTest {
 
     /** They stop a call that is still being prepared, and the task goes on after them. */
     @Test fun holdOnStopsWithoutBeingANo() {
-        for (words in listOf("hold on", "Hold on a second", "wait, hang on", "\u05d7\u05db\u05d4", "\u05ea\u05d7\u05db\u05d9 \u05e8\u05d2\u05e2")) assertTrue(words, Consent.objects(words))
+        for (words in listOf("hold on", "Hold on a second", "hang on", "\u05d7\u05db\u05d4", "\u05d7\u05db\u05d9", "\u05ea\u05d7\u05db\u05d4", "\u05ea\u05d7\u05db\u05d9")) assertTrue(words, Consent.objects(words))
         for (words in listOf("hold on", "\u05d7\u05db\u05d4")) assertFalse(words, Consent.refuses(words, true) || Consent.refuses(words, false) || Consent.declines(words))
         for (words in listOf("hold the line", "it is on hold", "call Dana")) assertFalse(words, Consent.objects(words))
     }

@@ -244,6 +244,10 @@ internal class LiveTurns(
     private val ahead = mutableSetOf<String>()
     // Those that arrived too late for anything.
     private val dropped = mutableSetOf<String>()
+    // How many sentences without an ID have not ended, and whether two of them overlapped since none was open.
+    // ponytail: when such an end never comes, words without an ID agree to nothing until the session ends. ChatGPT's voice gives every sentence an ID.
+    private var nameless = 0
+    private var tangled = false
 
     /** A line of Halo's that the voice model reads now. */
     private class Reading(val line: String, val message: Boolean, val told: (Boolean) -> Unit) {
@@ -427,6 +431,7 @@ internal class LiveTurns(
                 val id = event.getJSONObject("turn").optString("id")
                 // The service sent it again.
                 if (id.isNotEmpty() && id in known) return
+                if (id.isEmpty() && nameless++ > 0) tangled = true
                 unfinished?.takeUnless { it.left }?.let { mine ->
                     older.add(mine)
                     later(LOST_MS) { if (older.remove(mine)) abandon(mine) }
@@ -450,10 +455,13 @@ internal class LiveTurns(
                     val text = it.optString("transcript").trim()
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }
                     val before = if (mine == null) older.firstOrNull { old -> old.turn.id == id } else null
-                    if (mine == null && before == null && now?.turn?.id == id) return
+                    if (mine == null && before == null && now?.turn?.id == id && (id.isNotEmpty() || nameless == 0)) return
                     if (id.isNotEmpty() && (mine != null || before != null)) ended.add(id)
                     // Two sentences without an ID overlap, so nobody knows which of them these words are from.
-                    if (mine != null && id.isEmpty() && older.any { old -> old.turn.id.isEmpty() }) mine.turn.overtake()
+                    if (id.isEmpty()) {
+                        if (tangled) mine?.turn?.overtake()
+                        if (nameless > 0 && --nameless == 0) tangled = false
+                    }
                     reading?.let(::expire)
                     said.close(Said.Who.YOU, id, text)
                     if (mine != null) heard(mine, text) else late(before, id, text)

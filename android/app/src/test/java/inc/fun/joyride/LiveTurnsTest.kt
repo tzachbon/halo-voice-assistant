@@ -420,14 +420,30 @@ class LiveTurnsTest {
             ends("call Robert", "")
             assertEquals("call Robert" to false, requests.last().run { said to turn.doubted })
         }
-        // An older yes comes after the newer words, while a card is open.
-        requests.clear()
-        repeat(2) { begins("") }
-        asking = true
-        onCard = { it == "yes" }
-        ends("hm", "")
-        ends("yes", "")
-        assertTrue("$work", requests.none { it.said == "yes" })
+        // Nor when one of them comes long after the other, and a "no" among them still stops.
+        for (first in listOf("no, wait", "call Dana")) for (over in listOf(false, true)) {
+            requests.clear()
+            repeat(2) { begins("") }
+            if (over) fire(10_000)
+            ends(first, "")
+            if (!over) fire(10_000)
+            ends(if (first == "call Dana") "no, wait" else "call Dana", "")
+            assertTrue("$first $over $work", requests.none { it.said == "call Dana" && !it.turn.doubted })
+            assertTrue("$first $over $work", requests.any { it.said == "no, wait" })
+            begins("")
+            ends("call Robert", "")
+            assertEquals("call Robert" to false, requests.last().run { said to turn.doubted })
+        }
+        // With an open question, neither of them answers it.
+        for (all in listOf(listOf("yes", "no, wait"), listOf("no, wait", "yes"), listOf("hm", "yes"))) {
+            requests.clear()
+            val answers = mutableListOf<String>()
+            asking = true
+            onCard = { answers.add(it) }
+            repeat(2) { begins("") }
+            for (words in all) ends(words, "")
+            assertTrue("$all $work $answers", requests.none { it.said == "yes" } && answers.isEmpty())
+        }
     }
 
     /** "Copy the oven times", and quickly "and read the mail". The words of the first one arrive late, and it is still a request. It agrees to nothing. */
