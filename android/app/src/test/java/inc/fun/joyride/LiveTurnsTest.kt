@@ -392,17 +392,45 @@ class LiveTurnsTest {
         assertEquals(Triple("no", null, true), requests.single().run { Triple(said, lane, late) })
     }
 
+    /** Without IDs, the words of two overlapping sentences can arrive in any order. So neither calls anybody by itself, and neither is a yes. */
+    @Test fun overlappingSentencesWithoutAnIdAgreeToNothing() {
+        word = "PHONE"
+        for (waits in listOf(false, true)) for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
+            requests.clear()
+            pending = waits
+            repeat(2) { begins("") }
+            for (words in all) ends(words, "")
+            assertFalse("$waits $all", pending)
+            assertTrue("$waits $all", requests.none { it.said == "call Dana" && !it.turn.doubted })
+            assertTrue("$waits $all", requests.any { it.said == "no, wait" })
+            assertTrue("$waits $all $holding", holding.isEmpty())
+            // The next sentence stands alone again.
+            begins("")
+            ends("call Robert", "")
+            assertEquals("call Robert" to false, requests.last().run { said to turn.doubted })
+        }
+        // An older yes comes after the newer words, while a card is open.
+        requests.clear()
+        repeat(2) { begins("") }
+        asking = true
+        onCard = { it == "yes" }
+        ends("hm", "")
+        ends("yes", "")
+        assertTrue("$work", requests.none { it.said == "yes" })
+    }
+
     /** "Copy the oven times", and quickly "and read the mail". The words of the first one arrive late, and it is still a request. It agrees to nothing. */
     @Test fun aRequestThatArrivesLateIsNotLost() {
-        for (handed in listOf(false, true)) for (over in listOf(false, true)) {
+        for (handed in listOf("no", "before", "after")) for (over in listOf(false, true)) {
             val case = "$handed $over"
             word = "PHONE"
             requests.clear()
             sent.clear()
             begins()
             val old = newest
+            if (handed == "before") model("d$count", "Copy the oven times", old)
             begins()
-            if (handed) model("d$count", "Copy the oven times", old)
+            if (handed == "after") model("d$count", "Copy the oven times", old)
             if (over) ends("and read the mail")
             ends("copy the oven times", old)
             if (!over) ends("and read the mail")
@@ -412,7 +440,7 @@ class LiveTurnsTest {
             assertTrue(case, late.turn.overtaken && late.turn.doubted && !late.late)
             assertFalse(case, requests.single { it !== late }.turn.doubted)
             assertTrue(case, holding.isEmpty())
-            if (handed) assertEquals(case, listOf("d${count}"), closed())
+            assertEquals(case, if (handed == "no") 0 else 1, closed().size)
         }
     }
 

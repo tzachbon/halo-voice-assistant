@@ -2488,24 +2488,43 @@ class ConversationTest {
         sorts = { if (it == "hm") "TALK" else "PHONE" }
         waitFor("Halo to listen") { hearing != null }
         fun errand() = hearing!!.javaClass.getDeclaredField("errand").apply { isAccessible = true }.get(hearing) as Errand
-        driver.runOnMainSync { errand().begin("copy the oven times into my notes", more = false) }
-        next("go_home" to "{}", "done" to "{}")
-        turn("turn.created", "a", "")
-        turn("turn.created", "b", "")
-        turn("turn.done", "a", "go home")
-        turn("turn.done", "b", "hm")
-        model("d1", "a", "Go to the home screen")
-        waitFor("the way home") { asked.size == 1 }
+        // The voice model can also hand it over before the next sentence begins, and its words come after both.
+        for (early in listOf(false, true)) {
+            asked.clear()
+            said.clear()
+            driver.runOnMainSync { errand().begin("copy the oven times into my notes", more = false) }
+            next("go_home" to "{}", "done" to "{}")
+            turn("turn.created", "a$early", "")
+            if (early) model("d$early", "a$early", "Go to the home screen")
+            turn("turn.created", "b$early", "")
+            turn("turn.done", "a$early", "go home")
+            turn("turn.done", "b$early", "hm")
+            if (!early) model("d$early", "a$early", "Go to the home screen")
+            waitFor("the way home") { asked.size == 1 }
+            settled()
+            // Outside the main thread, because an error there would end the whole run.
+            var open = false
+            var own = emptyList<String>()
+            driver.runOnMainSync { open = errand().open; own = errand().own.toList() }
+            assertTrue("$early $open $own", open && "go home" in own)
+            next("reply" to """{"text":"All of them are in.","next":"done"}""")
+            user("okay, go on")
+            hears("All of them are in.")
+            assertTrue(asked.last(), "copy the oven times" in asked.last())
+        }
+    }
+
+    /** "Hold on" while Halo still prepares the call. The voice model may never hand that over. The task waits, and nobody is called. */
+    @Test fun liveHoldOnStopsACallThatIsBeingPrepared() {
+        waitFor("Halo to listen") { hearing != null }
+        answers.add { SystemClock.sleep(2_000); answer("call" to """{"who":"Dana"}""") }
+        user("call Dana")
+        model("d1", "Call Dana")
+        waitFor("the request") { asked.size == 1 }
+        user("hold on")
+        hears(Phrases.stopped.english)
         settled()
-        // Outside the main thread, because an error there would end the whole run.
-        var open = false
-        var own = emptyList<String>()
-        driver.runOnMainSync { open = errand().open; own = errand().own.toList() }
-        assertTrue("$open $own", open && "go home" in own)
-        next("reply" to """{"text":"All of them are in.","next":"done"}""")
-        user("okay, go on")
-        hears("All of them are in.")
-        assertTrue(asked.last(), "copy the oven times" in asked.last())
+        assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }
 
     /** After a short loss of the network, the request and the "no, wait" after it arrive in the same moment. A "wait" alone stops the call as well. */

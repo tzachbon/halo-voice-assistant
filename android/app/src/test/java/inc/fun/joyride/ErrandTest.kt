@@ -498,13 +498,15 @@ class ErrandTest {
         assertEquals(3 to 3, errand.done)
     }
 
-    /** A call without a name goes nowhere, so it says nothing about Dana's text. */
-    @Test fun aCallWithoutANameForgetsNoFailedText() {
+    /** Only a text that went out makes up for the one that didn't. */
+    @Test fun aTryThatWentNowhereForgetsNoFailedText() {
         errand.begin("text Dana, and set a timer", more = false)
         errand.plan(listOf("text Dana", "set a timer"))
         after("sms", "stopped", """{"who":"Dana"}""", announced = true)
         errand.sending()(false)
         after("call", "stopped", """{"who":""}""")
+        // This one had no message, so nothing went out either.
+        after("sms", "stopped", """{"who":"Dana","message":""}""", told = "What should the message say?")
         after("set_timer", "done")
         assertNotNull(errand.mark(1, "done"))
         assertNull(errand.mark(2, "done"))

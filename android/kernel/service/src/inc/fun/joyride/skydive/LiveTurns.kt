@@ -452,6 +452,8 @@ internal class LiveTurns(
                     val before = if (mine == null) older.firstOrNull { old -> old.turn.id == id } else null
                     if (mine == null && before == null && now?.turn?.id == id) return
                     if (id.isNotEmpty() && (mine != null || before != null)) ended.add(id)
+                    // Two sentences without an ID overlap, so nobody knows which of them these words are from.
+                    if (mine != null && id.isEmpty() && older.any { old -> old.turn.id.isEmpty() }) mine.turn.overtake()
                     reading?.let(::expire)
                     said.close(Said.Who.YOU, id, text)
                     if (mine != null) heard(mine, text) else late(before, id, text)
@@ -484,7 +486,14 @@ internal class LiveTurns(
         // "Call Dana", "no, wait", and only then the words of the first one.
         if (text.isNotEmpty() && (closes(text) || Consent.drops(text))) for (each in older) each.back = true
         // An announced call or text hears it also when the user began before that, such as "actually, call Robert".
-        val answer = mine.turn.answers(open()) || pending()
+        // Words that could be from another sentence can cancel what waits, and answer no card.
+        val mixed = mine.turn.overtaken
+        if (mixed && !pending() && !closes(text) && (open() != null || card(mine.turn) != null)) {
+            mine.used = true
+            unsettle()
+            return mine.turn.leave()
+        }
+        val answer = !mixed && mine.turn.answers(open()) || pending()
         if (answer || text.isNotEmpty() && closes(text)) {
             mine.used = true
             // The rest of the question that they just answered, or stopped just before it opened.
