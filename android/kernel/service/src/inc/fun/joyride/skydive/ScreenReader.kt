@@ -68,7 +68,8 @@ internal object ScreenReader {
             .map { Rect().also(it::getBoundsInScreen).run { Spot(left, top, right, bottom) } }
         val screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val (width, height) = captureSize(screen.width(), screen.height())
-        val boxes = shown.filter { it.node.collectionInfo != null }.map { it.spot to it.node as Any }
+        // One with too little in it to scroll says so only by its kind.
+        val boxes = shown.filter { it.node.collectionInfo != null || it.node.className?.endsWith("ScrollView") == true }.map { it.spot to it.node as Any }
         val list = ScreenList(window.id, items, words, above, boxes) { it.x * width / screen.width() to it.y * height / screen.height() }
         return list.takeIf { SystemClock.uptimeMillis() <= end }
     }

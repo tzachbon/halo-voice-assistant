@@ -5187,7 +5187,7 @@ class ConversationTest {
     /** The messages above the field are not its name, also where the model gets no list. */
     @Test fun withoutAListAFieldBelowMessagesGetsTheText() {
         lateinit var newest: android.widget.TextView
-        fill { newest = messages() }
+        fill { newest = messages(40) }
         val window = (page.context as MainActivity).window
         onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
         try {
@@ -6047,12 +6047,12 @@ class ConversationTest {
         assertEquals(listOf("zebra"), typed())
     }
 
-    private fun LinearLayout.messages(): android.widget.TextView {
+    private fun LinearLayout.messages(count: Int): android.widget.TextView {
         lateinit var newest: android.widget.TextView
         val list = android.widget.ScrollView(context).also { addView(it, 700, 500) }
         list.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            for (n in 1..12) newest = words("Message $n")
+            for (n in 1..count) newest = words("Message $n")
         })
         field("Add a comment")
         list.post { list.fullScroll(View.FOCUS_DOWN) }
@@ -6060,10 +6060,14 @@ class ConversationTest {
     }
     /** As in a chat: the newest message stands right above the field, and another one comes while the model thinks. */
     @Test fun aFieldBelowMessagesGetsTheText() {
-        lateinit var newest: android.widget.TextView
-        fill { newest = messages() }
-        assertEquals("done", plan { listOf(item("field \"Add a comment\"", ""","text":"zebra"""", "type")).also { onMain { newest.text = "On my way" } } })
-        assertEquals(listOf("zebra"), typed())
+        // Also while there are too few to scroll.
+        for (count in listOf(3, 40)) {
+            lateinit var newest: android.widget.TextView
+            fill { newest = messages(count) }
+            assertEquals("done", plan { listOf(item("field \"Add a comment\"", ""","text":"zebra"""", "type")).also { onMain { newest.text = "On my way" } } })
+            assertEquals("scrolls: ${list(bodies[bodies.size - 2])}", count == 40, "scrolls" in list(bodies[bodies.size - 2]))
+            assertEquals(listOf("zebra"), typed())
+        }
     }
 
     @Test fun aFieldThatSendsItsFocusAwayStaysEmpty() {
@@ -6227,14 +6231,19 @@ class ConversationTest {
             list = android.widget.ScrollView(context).also { addView(it, 700, 1_000) }
             list.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                // Only one of them is ever on the screen.
-                for (name in listOf("Milk", "Beer", "Tea", "Rice")) { words(name); field("Answer"); addView(View(context), 1, 850) }
+                // Only one of them is ever on the screen, and half a page further it is the next one.
+                for (name in listOf("Milk", "Beer", "Tea", "Rice")) { words(name); field("Answer"); addView(View(context), 1, 1_050) }
             })
         }
         cards()
+        val fields = { driver.runOnMainSync { }; page.all().filterIsInstance<EditText>().count { it.getGlobalVisibleRect(Rect()) } }
+        assertEquals(1, fields())
         assertSkipped(2, 2, plan { listOf("""{"do":"scroll_down"}""", item("field \"Answer\"", ""","text":"zebra"""", "type")) })
         rest()
         assertTrue("${list.scrollY}", list.scrollY > 0)
+        // Another one is there now, or this would prove nothing.
+        assertEquals("${list.scrollY}", 1, fields())
+        driver.runOnMainSync { assertFalse(page.all().filterIsInstance<EditText>().first().getGlobalVisibleRect(Rect())) }
         assertEquals(listOf("", "", "", ""), typed())
         // The same with a swipe before the plan.
         cards()

@@ -121,8 +121,8 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
                 was.any { it !in now } && now.any { it !in was && plain(it) !in LEAVES })) return true
         // Another text at the same distance is another name. At any distance, it is one when neither of the two is on both pages: one that only scrolled away uncovers a text that was there before.
         fun ScreenList.says(text: String) = words.any { Texts.alike(it.text, text, made - from.made) || Texts.alike(text, it.text, made - from.made) }
-        // Several cards can have the same label right above the same field, and the name of the card above that.
-        val most = if (from.all.count { it.role == FIELD && it.called(old) } > 1) 2 else 1
+        // Several cards can have the same label right above the same field, and the name of the card above that. After typing, that can be a line such as "5 letters" below the field before.
+        val most = if (typed.isEmpty() && from.all.count { it.role == FIELD && it.called(old) } > 1) 2 else 1
         return from.over(old, most).zip(over(field, most)).any { (was, now) ->
             val (gap, text) = was
             val (other, new) = now

@@ -256,6 +256,8 @@ class ScreenListTest {
         val (last, before) = cards("Milk", "Eggs")
         assertNotNull(cards("Milk", "Eggs").second.again(last, before))
         assertNull(cards("Milk", "Bread").second.again(last, before))
+        // In a form, the line below the first field changes with typing.
+        assertNotNull(cards("Milk", "5 letters").second.apply { typed = setOf("field 0") }.again(last, before))
     }
 
     /** A short chat does not scroll yet. */
