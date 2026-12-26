@@ -199,6 +199,17 @@ class ScreenListTest {
             assertEquals(name, same, bar(name).again(field, bar("Search")) != null)
     }
 
+    /** Its name stands above it, and "Business" turns "First name" into "Company". */
+    @Test fun aFieldWithoutANameIsAnotherOneWhenTheTextAboveChanges() {
+        val field = item("field", "", 100, key = 1)
+        fun form(above: String, top: String = "Sign up") = page(field, words = listOf(word(top, 0, x = 200), word(above, 50, x = 200)))
+        val before = form("First name")
+        assertNotNull(form("First name").again(field, before))
+        // Only the nearest one is its name.
+        assertNotNull(form("First name", top = "Almost done").again(field, before))
+        assertNull(form("Company").again(field, before))
+    }
+
     @Test fun aScrolledListIsStillTheSame() {
         for (name in listOf("", "Messages")) {
             val list = item("list", name, 0, "scrolls down", key = 1)
@@ -283,6 +294,9 @@ class ScreenListTest {
         val box = item("list", "", 0, "scrolls down", spot = Spot(0, 0, 500, 1_000))
         val inner = item("list", "", 0, "scrolls down", key = "inner", spot = Spot(0, 200, 500, 1_000), around = listOf(box.key))
         assertSame(inner, page(box, inner).scroller())
+        // Such as the terms in a form. Nobody knows whether they or the page are meant.
+        val terms = item("list", "", 0, "scrolls down", key = "terms", spot = Spot(0, 200, 500, 500), around = listOf(box.key))
+        assertNull(page(box, terms).scroller())
         assertNull(page(item("button", "Open", 0)).scroller())
     }
 

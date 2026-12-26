@@ -5665,8 +5665,11 @@ class ConversationTest {
         val request = go({ listOf(steps(find("Open"), find("Next"), find("Last"))) })
         waitFor("the second press") { pressed.size == 2 }
         SystemClock.sleep(1_000)
-        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"and bread"}}""")) }
-        model("d9", "And bread")
+        // Both at once, because the plan goes on as soon as the user is quiet.
+        driver.runOnMainSync {
+            event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"and bread"}}"""))
+            event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d9").put("target", "client").put("content", LiveTurns.content("And bread"))))
+        }
         assertEquals("steps 1 to 2 are done, then stopped", result(request))
         assertEquals(listOf("Open", "Next"), pressed.toList())
     }

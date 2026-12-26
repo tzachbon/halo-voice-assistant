@@ -85,8 +85,11 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     /** Whether [item] is there at this point. What is scrolled out of its list can keep its place, under a bar beside the list. */
     private fun reaches(item: Item, x: Int, y: Int) = item.spot.contains(x, y) && items.none { it.role == LIST && it.key in item.around && !it.spot.contains(x, y) }
     private fun row(item: Item) = words.filter { item.spot.y in it.spot.top until it.spot.bottom }
+    /** A field without a name often has it above, and the app can change it there. */
+    private fun title(item: Item) = if (item.role != FIELD || clean(item.label).isNotEmpty()) null else
+        words.filter { it.spot.bottom <= item.spot.top && it.spot.left < item.spot.right && it.spot.right > item.spot.left }.maxByOrNull { it.spot.bottom }
     /** What the row says. The buttons beside a field can go away when it gets the focus, as in a browser. */
-    private fun about(item: Item) = row(item).filterNot { word ->
+    private fun about(item: Item) = listOfNotNull(title(item)).plus(row(item)).filterNot { word ->
         item.role == FIELD && items.any { it.role != LIST && it.role != FIELD && it.key !in item.around && it.spot.contains(word.spot) }
     }.joinToString("\n") { it.text }
     /** Whether a thing beside this field says something else than in [from]. Then the app uses the whole row for something new. */
@@ -112,9 +115,10 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     /** The one thing of this kind in this state. Null when there are several. */
     fun only(role: String, state: String = ""): Item? = all.singleOrNull { it.role == role && (state.isEmpty() || state in it.state.split(", ")) }
 
-    /** The one list that scrolls up or down. Rows that only go sideways don't count, unless there is nothing else, and neither does a box around the list, such as one with a title that folds away. */
+    /** The one list that scrolls up or down. Rows that only go sideways don't count, unless there is nothing else, and neither does a box around the list,
+     * such as one with a title that folds away. A small box in a long page leaves it open which one is meant. */
     fun scroller(): Item? = all.filter { it.role == LIST && "scrolls" in it.state }.let { lists ->
-        if (lists.isEmpty()) only(LIST) else lists.filter { outer -> lists.none { outer.key in it.around } }.singleOrNull()
+        if (lists.isEmpty()) only(LIST) else lists.filter { outer -> lists.none { outer.key in it.around && it.spot.area * 2 >= outer.spot.area } }.singleOrNull()
     }
 
     /** The same thing as [old], which is in the earlier list [from]. A row that the app uses again for something else is not the same. */
