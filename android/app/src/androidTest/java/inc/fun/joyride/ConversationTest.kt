@@ -5434,9 +5434,7 @@ class ConversationTest {
         var armed = false
         try {
             val result = plan {
-                // Android remembers what it read until something changes there.
-                onMain {
-                    line.text = "Share your place?"
+                driver.runOnMainSync {
                     line.accessibilityDelegate = object : View.AccessibilityDelegate() {
                         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                             super.onInitializeAccessibilityNodeInfo(host, info)
@@ -5449,8 +5447,11 @@ class ConversationTest {
                     }
                 }
                 armed = true
+                // Otherwise the plan gets what Android remembers, and nobody asks this page.
+                assertTrue(SkydiveWindows.instance!!.clearCache())
                 listOf("""{"do":"back"}""")
             }
+            assertFalse("The plan never read the page, so no dialog came", armed)
             assertEquals("skipped at step 1 of 1: another window opened or the user touched the screen", result)
             assertEquals(true, box?.isShowing)
         } finally {
