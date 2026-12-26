@@ -355,9 +355,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
             pending() -> { work("", ""); if (talking) talks(true) }
             // This takes the place of what the old words began, so a call that is being prepared for them stops.
             started -> work(if (text.isEmpty()) "(Nobody knows any more what the user's last request was. Do nothing for it, and ask them to say it again.)"
-                else "$text\n(These words correct the user's last request. Leave out what they no longer ask for.)", "")
+                else "$text\n(These words correct the user's last request. Leave out what they no longer ask for, and don't repeat what is already done.)", "")
             Consent.objects(text) && closes(text) -> work(text, "")
+            else -> return
         }
+        // A sentence that began under the old question answers no question that comes of the new words.
+        begun = false
     }
 
     fun event(event: JSONObject) {

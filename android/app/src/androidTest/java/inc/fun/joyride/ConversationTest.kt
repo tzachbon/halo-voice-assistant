@@ -1661,6 +1661,7 @@ class ConversationTest {
             for (what in listOf("turn.created", "turn.done")) event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"yes"}}"""))
         }
         settled()
+        assertTrue("$said", said.none { "Texting Dana Levi" in it })
         assertTrue("$acts", acts.isEmpty())
     }
 

@@ -623,6 +623,16 @@ class LiveTurnsTest {
             assertEquals("$work", 2, work.size)
             assertTrue("$work", work.last().first.startsWith(words.ifEmpty { "(Nobody knows" }) && work.last().second.isEmpty())
         }
+        // A yes that began under the old question is none to the new one.
+        turn("turn.created", "g")
+        turn("turn.done", "g", "text Dana")
+        handover("h", "g", "Text Dana")
+        asking = true
+        turn("turn.created", "i")
+        turn("turn.done", "g", "text Robert")
+        asking = true
+        turn("turn.done", "i", "yes")
+        assertTrue("$work", work.none { it.second == "yes" })
     }
 
     /** The same words again change nothing, also with another spelling. */
