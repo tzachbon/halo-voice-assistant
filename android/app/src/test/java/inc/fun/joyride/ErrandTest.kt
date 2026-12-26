@@ -282,7 +282,7 @@ class ErrandTest {
         assertNull(errand.mark(2, "done"))
         after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
         assertNull(errand.mark(3, "done"))
-        assertTrue(Errand.blind(listOf("set_timer", "mark", "done")) && Errand.blind(listOf("calendar_read")))
+        assertTrue(Errand.blind(listOf("set_timer", "mark", "done")) && Errand.blind(listOf("calendar_read")) && Errand.blind(listOf("notifications_read")))
         assertFalse(Errand.blind(listOf("set_timer", "tap")) || Errand.blind(listOf("reply")) || Errand.blind(emptyList()))
     }
 

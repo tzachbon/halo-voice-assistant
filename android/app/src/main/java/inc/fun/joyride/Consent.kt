@@ -74,6 +74,10 @@ internal object Consent {
     /** Whether [speech] is only a yes to deleting something of Halo's own. "Keep it" and "send it" are none. */
     fun deletes(speech: String) = toDelete.matches(Names.words(speech).joinToString(" "))
 
+    private val toDismiss = agreement("$PRESS|(?:dismiss|clear|delete|remove)$IT|(?:תסיר|תסירי|הסר|הסירי|להסיר|תמחק|תמחקי|למחוק|תנקה|תנקי|לנקות)(?: את זה)?")
+    /** The same for a notification. */
+    fun dismisses(speech: String) = toDismiss.matches(Names.words(speech).joinToString(" "))
+
     private val toPress = agreement(PRESS)
     /** Whether [speech] is only a yes to pressing the button that Halo asked about. */
     fun presses(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))

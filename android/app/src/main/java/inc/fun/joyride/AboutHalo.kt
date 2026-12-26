@@ -40,7 +40,7 @@ internal object AboutHalo {
             },
             "Voice server: ${if (look.voice == Provider.SELF && ServerSettings(context, ServerSettings.SPEECH).enabled) "on" else "not used"}",
             "Contacts ${allowed(Manifest.permission.READ_CONTACTS)}, calls ${allowed(Manifest.permission.CALL_PHONE)}, texts ${allowed(Manifest.permission.SEND_SMS)}, " +
-                "calendar ${allowed(Manifest.permission.READ_CALENDAR)}",
+                "calendar ${allowed(Manifest.permission.READ_CALENDAR)}, notifications ${if (NotificationAccess.allowed(context)) "allowed" else "not allowed"}",
             "Default assistant: ${if (context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true) "yes" else "no"}",
             "Apps where Halo may press Send after a yes: ${look.sendApps.count(look::sends)}",
             "Halo on the watch: ${if (WristService.on(context)) "on" else "off"}",

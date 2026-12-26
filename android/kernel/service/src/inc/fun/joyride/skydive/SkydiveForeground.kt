@@ -23,6 +23,8 @@ import inc.`fun`.joyride.Instant.Companion.taught
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.Memory
 import inc.`fun`.joyride.Names
+import inc.`fun`.joyride.Notice
+import inc.`fun`.joyride.Notices
 import inc.`fun`.joyride.Person
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
@@ -712,25 +714,43 @@ class SkydiveForeground : android.app.Service() {
     internal fun offerEvent(event: CalendarEvent, place: CalendarPlace, adding: () -> (Boolean) -> Unit) {
         if (active !== this) return
         val at = shown(Phrases.moment(event))
+        val question = lasting(Consent::adds, Phrases.eventAdded, Phrases.eventNotAdded, adding) { CalendarActions(this).add(event, place) }
+        ask(Phrases.offerEvent(event, place), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+    }
+
+    /** Halo can't take [act] back, so the rest of a sentence such as "no, make it three" comes first. [act] is not for the main thread, and tells whether the phone did it. */
+    private fun lasting(yes: (String) -> Boolean, worked: Line, failed: Line, doing: () -> (Boolean) -> Unit, act: () -> Boolean): Question {
         lateinit var question: Question
-        // Halo can't take an event back, so the rest of a sentence such as "no, make it three" comes first.
-        question = Question(false, null, yes = Consent::adds, late = Phrases.eventNotAdded) { done ->
+        question = Question(false, null, yes = yes, late = failed) { done ->
             Settling(question).wait { ok ->
                 if (!ok) { question.worked = null; return@wait done(false) }
                 agreeing = null
-                val known = adding()
+                val known = doing()
                 contacts.execute {
-                    val added = runCatching { CalendarActions(this).add(event, place) }.getOrDefault(false)
+                    val did = runCatching(act).getOrDefault(false)
                     main.post {
-                        say(if (added) Phrases.eventAdded else Phrases.eventNotAdded, keep = true)
-                        question.worked = added
-                        known(added)
+                        say(if (did) worked else failed, keep = true)
+                        question.worked = did
+                        known(did)
                         done(false)
                     }
                 }
             }
         }
-        ask(Phrases.offerEvent(event, place), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+        return question
+    }
+
+    /** An answer goes to the person that the notification was from when the user heard it, or nowhere. */
+    internal fun offerReply(notices: Notices, notice: Notice, message: String, doing: () -> (Boolean) -> Unit) {
+        if (active !== this) return
+        ask(Phrases.reply(notice.whom, notice.label, message), lasting({ Consent.agrees(it, false, Consent.names(notice.whom)) }, Phrases.replied(notice.label), Phrases.notSent(notice.whom), doing) {
+            notices.reply(notice, message) }, Phrases.contactTitle("sms", notice.whom), notice.label, message, Phrases.send)
+    }
+
+    internal fun offerDismissal(notices: Notices, notice: Notice, doing: () -> (Boolean) -> Unit) {
+        if (active !== this) return
+        ask(Phrases.dismissal(notice.whom, notice.label), lasting(Consent::dismisses, Phrases.dismissed, Phrases.notDismissed, doing) { notices.dismiss(notice) },
+            Phrases.dismissTitle, listOf(notice.label, notice.from).filter(String::isNotEmpty).joinToString(" · "), notice.text, Phrases.dismiss)
     }
 
     internal fun offerForgetting(words: String) {

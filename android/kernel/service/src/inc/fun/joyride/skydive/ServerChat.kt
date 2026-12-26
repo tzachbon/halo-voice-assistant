@@ -31,7 +31,7 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
     }
 
     /** Whether it brings in a text that others wrote. */
-    val foreign get() = name == "read_screen" || name == "keep" || name == "calendar_read"
+    val foreign get() = name == "read_screen" || name == "keep" || name == "calendar_read" || name == "notifications_read"
 
     /** Without a message, Halo asks the user what to write. */
     val complete get() = ServerChat.fields(name).all { it == "message" || it == "next" || text(it).isNotEmpty() }
@@ -330,7 +330,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             "screens. If the request needs the screen, say that this one is hidden from you and that the user has to finish or close it first.)"
 
         /** For a session from the user's watch while there is no phone screen. */
-        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, set alarms or timers, or write on WhatsApp now. " +
+        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, set alarms or timers, read or answer notifications, or write on WhatsApp now. " +
             "Everything else works: answers, call, sms, the calendar, media, volume, flashlight, what you remember, workflows without the screen, and Halo's settings. If the request needs the screen, tell the user with reply, and next done, to unlock the phone and ask again.)"
         // ponytail: set_alarm and set_timer open the clock app, and nobody has seen yet that it takes them behind a lock. A missing alarm is worse than unlocking the phone.
         /** What works without a screen. Anything else is refused then, also a tool that is new and that nobody thought about here. */
@@ -386,6 +386,9 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("calendar_read", "Read the user's calendar for any days, past or future. from and to: such as 2026-12-25 for whole days, to included, or 2026-12-25T13:00", "from" to "string", "to" to "string"),
             tool("calendar_add", "Add something to the user's calendar. Halo asks the user first, so don't ask, and use it last. start and end: such as 2026-12-25T13:00, or 2026-12-25 for whole days, end included. " +
                 "Without an end it takes an hour. place: only if the user said one", "title" to "string", "start" to "string", optional = mapOf("end" to "string", "place" to "string")),
+            tool("notifications_read", "Read the notifications on the phone, newest first. Use it for new messages too. app: only that app. Android hides one-time codes from Halo, so if a text says that it is hidden, tell the user", optional = mapOf("app" to "string")),
+            tool("notification_reply", "Answer a message right from its notification, without opening the app. id: from notifications_read, only one that can be answered. message: what the user wants to say. Halo asks the user first, so don't ask, and use it last", "id" to "string", "message" to "string"),
+            tool("notification_dismiss", "Remove one notification, when the user asks for it. id: from notifications_read. Halo asks the user first, so don't ask, and use it last", "id" to "string"),
             tool("call", "Call a contact or number", "who" to "string"),
             tool("sms", "Send a text message to a contact or number", "who" to "string", "message" to "string"),
             tool("whatsapp", "Write to a contact on WhatsApp. After the user says yes, Halo opens the chat with the message in it", "who" to "string", "message" to "string"),

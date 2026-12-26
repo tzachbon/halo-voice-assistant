@@ -15,6 +15,9 @@ import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.Memory
+import inc.`fun`.joyride.Notices
+import inc.`fun`.joyride.NotificationAccess
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.QuickActions
@@ -1132,6 +1135,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "calendar_add" -> if (!CalendarActions(owner).mayAdd) "stopped".since("the calendar is not allowed").also { owner.tell(Phrases.needsPermission) }
                 else CalendarActions.event(call)?.let { add(it) }
                     ?: "failed".since("start and end are both like 2026-12-25T13:00, or both like 2026-12-25 for whole days, the end is not before the start, and both times have to exist: in spring the clocks skip an hour")
+            "notifications_read" -> notifications(call.text("app"))
+            "notification_reply", "notification_dismiss" -> notification(call)
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "discuss" -> if (job.request.moved) "failed".since("the conversation side gave you this, so answer it yourself")
                 else "finished".also { talk.ask(Request(job.request.turn, Lane.ASK, job.request.said, moved = true)) }
@@ -1170,6 +1175,41 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val place = withContext(Dispatchers.IO) { runCatching { CalendarActions(owner).place() }.getOrNull() }
             ?: return "stopped".since("no calendar on the phone takes it").also { owner.tell(Phrases.eventNotAdded) }
         owner.offerEvent(event, place) { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        return "stopped"
+    }
+
+    private val notices by lazy { Outside.now.notices(owner) }
+
+    private suspend fun notifications(app: String): String {
+        if (!NotificationAccess.allowed(owner)) return "stopped".since("notifications are not allowed").also { owner.tell(Phrases.needsNotifications) }
+        // Right after a start of Halo, Android needs a moment to connect it.
+        repeat(10) {
+            val found = try { withContext(Dispatchers.IO) { notices.read(app) } } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                return "failed".since("Android gave an error: " + e.javaClass.simpleName)
+            }
+            if (found != null) return Notices.text(found, System.currentTimeMillis())
+            delay(200)
+        }
+        return "failed".since("Android has not connected Halo to the notifications yet. That says nothing about them")
+    }
+
+    /** Halo asks the user, so nothing follows until they answer. The same answer goes out once in a task. */
+    private fun notification(call: ToolCall): String {
+        if (!NotificationAccess.allowed(owner)) return "stopped".since("notifications are not allowed").also { owner.tell(Phrases.needsNotifications) }
+        val notice = notices.find(call.text("id")) ?: return "failed".since("there is no notification with that ID. Read them first")
+        val reply = call.name == "notification_reply"
+        val message = Memory.clean(call.text("message"))
+        if (reply) {
+            if (message.isEmpty()) return "stopped".also { owner.tell(Phrases.whatMessage) }
+            if (!notice.replies) return "failed".since("that one can't be answered from here. Use the app itself, or sms or whatsapp")
+            // An answer can do anything in an app that sends money, for example.
+            if (!Look(owner).sends(notice.app)) return "failed".since("the user did not choose that app under Settings, Send after your yes. Tell them, or get it ready in the app")
+        }
+        val what = Errand.line(if (reply) "the reply \"$message\" to ${notice.whom} was handed to ${notice.label}" else "the notification ${notice.id} was removed")
+        if (errand.happened(what)) return "failed".since("that happened already")
+        val doing = { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        if (reply) owner.offerReply(notices, notice, message, doing) else owner.offerDismissal(notices, notice, doing)
         return "stopped"
     }
 

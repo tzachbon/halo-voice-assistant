@@ -142,6 +142,17 @@ internal object Phrases {
     val needsPermission = Line(
         "I don't have permission for that yet. Open Halo, then Settings, then Calls, texts and calendar.",
         "עדיין אין לי הרשאה לזה. צריך לפתוח את Halo ולבחור ב-Settings את Calls, texts and calendar.")
+    val needsNotifications = Line("I can't see your notifications yet. Open Halo, then Settings, then Notifications.",
+        "עדיין אין לי גישה להתראות. צריך לפתוח את Halo ולבחור ב-Settings את Notifications.")
+    fun reply(to: String, app: String, message: String) = Line("A reply to $to in $app: $message. ${sendIt.english}", "תשובה אל $to ב-$app: $message. ${sendIt.hebrew}")
+    /** The app never tells whether it went out. */
+    fun replied(app: String) = Line("$app is sending it.", "$app שולחת את זה.")
+    fun dismissal(from: String, app: String) = if (from == app) Line("Should I remove the notification from $app?", "להסיר את ההתראה של $app?")
+        else Line("Should I remove the $app notification from $from?", "להסיר את ההתראה מ-$from ב-$app?")
+    val dismissTitle = Line("Remove this notification?", "להסיר את ההתראה?")
+    val dismiss = Line("Remove", "להסיר")
+    val dismissed = Line("It's gone.", "ההתראה הוסרה.")
+    val notDismissed = Line("I couldn't remove that notification.", "לא הצלחתי להסיר את ההתראה.")
     fun noContact(name: String) = Line("I couldn't find $name in your contacts.", "לא מצאתי את $name באנשי הקשר.")
     fun didYouMean(name: String) = Line("I'm not sure who that is. Did you mean $name?", "לא הייתי בטוח למי הכוונה. התכוונת אל $name?")
     /** The end of each question about a message. By then the user has heard who gets what. */
