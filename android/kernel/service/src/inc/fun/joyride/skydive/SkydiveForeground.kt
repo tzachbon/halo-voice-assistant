@@ -65,6 +65,8 @@ class SkydiveForeground : android.app.Service() {
         private const val BANNER_MS = 6_500L
         private const val UNHEARD_MS = 10_000L
         private const val CARRY_MS = 10_000L
+        // Android can take minutes to say whether a text went out.
+        private const val TEXT_MS = 180_000L
         private const val QUIET_MS = 5_000L
 
         // Handed over to the service, because a connection doesn't fit into an intent.
@@ -368,6 +370,8 @@ class SkydiveForeground : android.app.Service() {
     // Grows with every stop. Whatever began before that carries an older number, and does nothing any more.
     internal var round = 0
         private set
+    // Texts that Android has and has not reported yet. No stop takes one of those back.
+    private val flying = mutableSetOf<Any>()
     // Contacts that are being looked up now.
     private var looking = 0
     /** Whether something that the user can still take back is on its way: a contact search, a card, or an announced call or text. */
@@ -750,6 +754,8 @@ class SkydiveForeground : android.app.Service() {
     private var delivered = false
     /** Whether a voice that nobody reported yet could take that yes back, for a tap that was [due] then. */
     internal fun unsure(due: Long) = agreed.isNotEmpty() && unreported.left(due) > 0
+    /** A sentence of the user ended again with other words, such as "no, Robert instead" after "yes". Halo asks about Send again. */
+    internal fun revised() { agreed = "" }
     // The last call or text that the user said yes to.
     private var granted: Any? = null
     /** Whether something is under way that the user said yes to. What they had said before that yes takes nothing of it back. */
@@ -1086,7 +1092,7 @@ class SkydiveForeground : android.app.Service() {
     /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. [silent]: nobody hears about it. [held]: the task only waits. [undone]: a card was open until now. [instead]: what the user hears when nothing gets withdrawn. */
     private fun cancel(stopped: Boolean = true, silent: Boolean = false, held: Boolean = false, undone: Boolean = false, instead: Line? = null) {
         // Something can be out already, such as a message, and then "Cancelled" would be wrong.
-        val line = instead ?: if ((busy || held) && !underway && !undone) Phrases.stopped else Phrases.cancelled
+        val line = if (!busy && !underway && !undone && flying.isNotEmpty()) Phrases.beingSent else instead ?: if ((busy || held) && !underway && !undone) Phrases.stopped else Phrases.cancelled
         peer?.halt()
         agreeing = null
         agreed = ""
@@ -1176,9 +1182,9 @@ class SkydiveForeground : android.app.Service() {
     /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, a stop, or a no to what it is doing. */
     internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) && !undoes(speech) || dropped(speech)
     /** Whether [speech] is about something that is done, such as "cancel that" after an alarm was set. Nothing is left to stop, so "Cancelled" would be wrong, and only the model can undo it. */
-    internal fun undoes(speech: String) = Consent.undoes(speech) && !underway && !questions.needs && peer?.engaged != true
+    internal fun undoes(speech: String) = Consent.undoes(speech) && !underway && flying.isEmpty() && !questions.needs && peer?.engaged != true
 
-    private val questions = Asking({ peer?.rests }, { peer?.undecided == true }, SystemClock::uptimeMillis)
+    private val questions: Asking = Asking({ peer?.rests }, { peer?.undecided == true }, SystemClock::uptimeMillis)
     // A line that comes while Halo works on a task is about that one.
     internal fun asked(text: String, needed: Boolean = false) = questions.asked(text, needed, by = peer?.runs)
     /** The words of [turn] were no answer to what Halo needs. */
@@ -1186,7 +1192,7 @@ class SkydiveForeground : android.app.Service() {
     /** They were. */
     internal fun met(turn: Turn) = questions.met(turn.wanted)
     /** The number of the question that needs an answer now. */
-    internal val wanted get() = questions.number
+    internal val wanted: Int get() = questions.number
     /** The task is over, so nobody waits for its answer any more. */
     internal fun asksNoMore() = questions.ended()
     /** The user begins a sentence. */
@@ -1381,7 +1387,11 @@ class SkydiveForeground : android.app.Service() {
                 // Android can take minutes to give up. A goodbye does not wait that long.
                 main.postDelayed(known, 10_000)
                 val result = peer?.sending()
+                val text = Any().also(flying::add)
+                // It may never say so.
+                main.postDelayed({ flying.remove(text) }, TEXT_MS)
                 actions.sms(person.number, command.text) { ok ->
+                    flying.remove(text)
                     if (active === this) {
                         say(if (ok) Phrases.sent else Phrases.notSent(person.name), keep = true)
                         known()

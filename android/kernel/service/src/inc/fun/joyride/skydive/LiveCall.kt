@@ -50,6 +50,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         it.asked = { owner.asked("?") }
         it.begins = owner::begins
         it.passed = owner::passed
+        it.revised = owner::revised
         it.observes = owner::onlyLooks
     }
 

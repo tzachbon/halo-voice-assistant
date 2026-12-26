@@ -202,6 +202,8 @@ internal class LiveTurns(
     var begins: () -> Unit = {}
     /** The user's newest sentence is over, and its words are known. */
     var passed: (Turn) -> Unit = {}
+    /** A sentence of the user ended again, with other words. */
+    var revised: () -> Unit = {}
     /** Whether some words of the user only ask how far Halo is with something. */
     var observes: (String) -> Boolean = { false }
     // Whether the user has said anything yet. What the voice model asks before that is its greeting.
@@ -454,7 +456,7 @@ internal class LiveTurns(
                         // Other words for the same sentence can be a correction, such as "no, wait" after "thanks". They take back what waits or is being prepared.
                         // Nobody knows which are right, so neither agrees to anything. Only capitals and the end can differ, because "+44" is another number than "44".
                         fun plain(all: String) = all.lowercase().trimEnd('.', '!')
-                        if (plain(words) != plain(text)) { turn.overtake(); said.unclear(id); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
+                        if (plain(words) != plain(text)) { turn.overtake(); said.unclear(id); revised(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
                         return
                     }
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }

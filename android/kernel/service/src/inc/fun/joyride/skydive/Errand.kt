@@ -29,6 +29,7 @@ internal class Errand {
         // What such a command takes, and how it ends.
         private val COMMAND = setOf("go_home", "go_back", "open_app", "reply", "done")
         private val CONTACT = setOf("call", "sms", "whatsapp")
+        private const val HANDED = " was handed to Android"
         // What a user can want in the middle of something else.
         private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add")
 
@@ -97,6 +98,7 @@ internal class Errand {
         contact = ""
         whom = ""
         midway = false
+        since = 0
         proven = false
         sure = 0
         saved = 0
@@ -127,12 +129,27 @@ internal class Errand {
     /** The user said "wait". It goes on when they say "go on" or ask for something. [asked]: Halo had just asked them something, so they only think about that. */
     fun pause(asked: Boolean = false) {
         if (!open) return
-        if (!asked && !waiting) midway = true
+        if (!asked && !waiting) { midway = true; since = spoken.size }
         waiting = true
         paused = true
     }
     // Whether the user held it in the middle of the work, and has not said "go on". What they ask for then can be something in between.
     private var midway = false
+    // How much the user had said for it until then.
+    private var since = 0
+    /** Whether the call or message that Halo asks about now can be something in between, and not a part of what the user held. */
+    val besides get() = midway && (open || underway) && spoken.drop(since).any(::reaches)
+    /** The user said no to a call or message. True when it only came in between. Then the task is held as before, and that is not done or offered again. */
+    fun decline(): Boolean {
+        if (!besides) return false
+        words += "\n(The user then said no to ${contact.removeSuffix(HANDED).ifEmpty { "that" }}. Never do or offer that again, unless they ask for it anew.)"
+        open = true
+        underway = false
+        waiting = true
+        paused = true
+        since = spoken.size
+        return true
+    }
     /** Whether it is closed only because its call or text was about to go out. Nobody knows yet whether it did. */
     var underway = false
         private set(value) { field = value; if (value) latest++ }
@@ -185,7 +202,8 @@ internal class Errand {
     /** Whether [part] is about [who]. "לדנה" is "to דנה". */
     private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
     /** Whether [part] can be a text or a call. */
-    private fun reaches(part: Part) = Names.words(part.text).any { it in Obstacle.messaging || Critical.of(it) }
+    private fun reaches(part: Part) = reaches(part.text)
+    private fun reaches(text: String) = Names.words(text).any { it in Obstacle.messaging || Critical.of(it) }
     /** The only part that is left, when it is surely a text to [who] and to nobody else. */
     private fun last(who: String) = left.singleOrNull()?.takeIf { part -> names(part, who) &&
         Names.words(part.text).all { it in TEXTING || it in Names.words(who) || it.removePrefix("ל") in Names.words(who) } }
@@ -272,6 +290,7 @@ internal class Errand {
             val last = last(who)
             if (ok && last != null) last.state = State.DONE else if (ok) count()
             open = !ok || left.isNotEmpty() || midway
+            if (!ok && midway) words += "\n(That message did not go out, and the user knows. Don't send it again, unless they ask for it.)"
             // The model looks once whether anything is left.
             if (ok) midway = false
             ok && open
@@ -347,7 +366,7 @@ internal class Errand {
         }
         if (call.name in CONTACT) {
             whom = line(call.text("who"))
-            contact = "${call.name} to $whom was handed to Android"
+            contact = "${call.name} to $whom$HANDED"
         }
         when {
             // A question in the middle of it went to the side that answers those. The rest is still left.

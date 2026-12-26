@@ -2280,6 +2280,18 @@ class LiveTurnsTest {
         }
     }
 
+    /** The yes to a message, and the message is in its chat already. Only other words can have been a no, and not another sign. */
+    @Test fun aYesWithOtherWordsIsReported() {
+        var revised = 0
+        turns.revised = { revised++ }
+        for ((second, times) in listOf("yes" to 0, "Yes!" to 0, "no, Robert instead" to 1, "" to 2)) {
+            begins()
+            ends("yes")
+            ends(second)
+            assertEquals(second, times, revised)
+        }
+    }
+
     /** "Call Dana", "thanks", and then the service says that the second one was "Robert instead". The call must not take it for a thanks. */
     @Test fun otherWordsForALaterSentenceAreUnclear() {
         for ((second, known) in listOf("Robert instead" to "", "Thanks!" to "thanks")) {

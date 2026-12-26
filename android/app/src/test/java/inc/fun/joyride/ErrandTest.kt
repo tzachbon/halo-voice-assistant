@@ -109,6 +109,63 @@ class ErrandTest {
         }
     }
 
+    /** The user held the copying, wants a text in between, and then says no to it. The copying is held as before, and the text is not offered again. */
+    @Test fun aNoToATextInBetweenKeepsTheTask() {
+        fun asks(vararg own: String, announced: Boolean = false) {
+            for (each in own) {
+                errand.begin(errand.words + "\nThen the user said: $each", more = true)
+                errand.said(each)
+            }
+            after("sms", "stopped", """{"who":"Dana","message":"I'm late"}""", announced = announced)
+        }
+        for (announced in listOf(true, false)) for (own in listOf(listOf("text Dana I'm late"), listOf("text Dana", "I'm late"))) {
+            copying()
+            errand.pause()
+            val task = errand.task
+            asks(*own.toTypedArray(), announced = announced)
+            assertTrue(errand.decline())
+            assertTrue(errand.open && errand.waiting && errand.paused && !errand.underway && errand.task == task)
+            assertTrue(errand.words, "copy the oven times into my notes" in errand.words && errand.words.endsWith("said no to sms to Dana. Never do or offer that again, unless they ask for it anew.)"))
+            assertEquals(1, errand.kept.size)
+            // Nothing new was asked for, so the next no is about the task.
+            assertFalse(errand.decline())
+        }
+        // The text is what the task is about, or the user said "go on" before it.
+        errand.begin("text Dana I'm late", more = false)
+        errand.said("text Dana I'm late")
+        asks()
+        assertFalse(errand.decline())
+        for (own in listOf("okay, now the rest", "go on")) {
+            copying()
+            errand.pause()
+            asks(own)
+            assertFalse(own, errand.decline())
+        }
+        // Halo had asked something, so what follows can be the answer to that.
+        copying()
+        errand.pause(asked = true)
+        asks("text Dana I'm late")
+        assertFalse(errand.decline())
+        // After a stop there is nothing to keep.
+        copying()
+        errand.pause()
+        asks("text Dana I'm late")
+        errand.close()
+        assertFalse(errand.decline() || errand.open)
+    }
+
+    /** The text in between did not go out. The task is still there for a "go on", and that is no order to try again. */
+    @Test fun aFailedTextInBetweenLeavesTheTask() {
+        copying()
+        errand.pause()
+        errand.begin(errand.words + "\nThen the user said: text Dana I'm late", more = true)
+        errand.said("text Dana I'm late")
+        after("sms", "stopped", """{"who":"Dana","message":"I'm late"}""", announced = true)
+        assertFalse(errand.sending()(false))
+        assertTrue(errand.goes && errand.open && !errand.waiting && !errand.inBetween)
+        assertTrue(errand.words, "Don't send it again, unless they ask for it." in errand.words && "never do it again" !in errand.known)
+    }
+
     /** "Remember that I'm vegan" in the middle of copying is not the end of the copying. */
     @Test fun somethingInBetweenIsNotTheEnd() {
         for ((name, outcome) in listOf("remember" to "said", "remember" to "stopped", "change_setting" to "said", "offer_to_remember" to "stopped", "forget" to "stopped")) {
