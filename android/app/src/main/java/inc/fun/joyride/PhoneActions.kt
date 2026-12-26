@@ -200,13 +200,22 @@ internal open class PhoneActions(private val context: Context) {
         false
     }
 
+    /** The package of the app that was opened last. */
+    var opened: String? = null
+        private set
+
     /** The name of the opened app. */
     open fun open(words: String): String? {
         // Apps are listed in the phone's language, but the model asks for this one in English.
-        if (words.equals("settings", ignoreCase = true)) return "Settings".takeIf { start(Intent(Settings.ACTION_SETTINGS)) }
+        if (words.equals("settings", ignoreCase = true)) {
+            val settings = Intent(Settings.ACTION_SETTINGS)
+            opened = settings.resolveActivity(context.packageManager)?.packageName
+            return "Settings".takeIf { start(settings) }
+        }
         val apps = apps()
         val index = launcher(words, apps.map { it.activityInfo.packageName }) { apps.map(::label) } ?: return null
         val app = apps[index].activityInfo
+        opened = app.packageName
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(app.packageName, app.name).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return label(apps[index]).takeIf { start(intent) }

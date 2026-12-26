@@ -30,6 +30,36 @@ class ServerChatTest {
         assertFalse(body.contains("secret-key"))
     }
 
+    /** Names on an earlier screen are as private as its picture, and the numbers would aim at something else. */
+    @Test fun onlyTheNewestListIsSent() {
+        val chat = chat()
+        chat.ask("Open the clock", "OLD", list = "1 button \"Earlier\"")
+        chat.read(answer("""{"content":null,"tool_calls":[${call("a", "tap", """{"x":1,"y":2}""")}]}""")).forEach { chat.result(it, "done") }
+        fun parts(body: JSONObject) = body.getJSONArray("messages").let { all -> List(all.length(), all::getJSONObject) }
+            .filter { it.getString("role") == "user" }.map { it.getJSONArray("content").let { parts -> List(parts.length(), parts::getJSONObject) } }
+        val (first, second) = parts(chat.ask("The screen now.", "NEW", list = "1 button \"Later\""))
+        assertEquals(listOf("Open the clock"), first.map { it.optString("text") })
+        assertEquals(listOf("text", "text", "image_url"), second.map { it.getString("type") })
+        assertEquals("1 button \"Later\"", second[1].getString("text"))
+        // An empty part would make some servers refuse the request.
+        for (none in listOf(null, "")) assertEquals(listOf("text", "image_url"), parts(chat.ask("Again", "NEW", list = none)).last().map { it.getString("type") })
+    }
+
+    /** So it takes no longer than without them. */
+    @Test fun theFirstRequestSaysNothingAboutStepsAndLists() {
+        val chat = chat()
+        fun names(body: JSONObject) = body.getJSONArray("tools").let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function").getString("name") } }
+        fun system(body: JSONObject) = body.getJSONArray("messages").getJSONObject(0).getString("content")
+        val first = chat.ask("Open the clock", "OLD")
+        val second = chat.ask("The screen now.", "NEW", steps = true)
+        assertFalse("steps" in names(first))
+        assertEquals(names(first) + "steps", names(second))
+        assertEquals(system(first) + Steps.PROMPT, system(second))
+        // The next request of the user begins like the first one.
+        val third = chat.ask("Go home", "NEXT")
+        assertEquals(names(first) to system(first), names(third) to system(third))
+    }
+
     /** What was kept goes out with each picture, so the conversation holds it once and not once for each round. */
     @Test fun onlyTheNewestRequestIsWhole() {
         val chat = chat()
@@ -174,7 +204,7 @@ class ServerChatTest {
 
     /** Everything that touches an app, writes, asks or talks waits for the whole answer. */
     @Test fun onlyHarmlessActionsStartEarly() {
-        val all = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }
+        val all = List(ServerChat.ALL.length()) { ServerChat.ALL.getJSONObject(it).getJSONObject("function").getString("name") }
         val ran = (all + "made_up").filter { name ->
             val got = mutableListOf<ToolCall>()
             val request = ServerChat.Request({ got.add(it) }) { true }
@@ -294,9 +324,9 @@ class ServerChatTest {
 
     /** On a locked phone, a new tool is refused until someone adds it here on purpose. */
     @Test fun whatSeesOrTouchesTheScreenIsRefusedWithoutOne() {
-        val all = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+        val all = List(ServerChat.ALL.length()) { ServerChat.ALL.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
         // The last ones need no screen, but nobody has tried them on a locked phone yet.
-        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp",
+        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp", "steps",
             "set_alarm", "set_timer", "media", "volume", "flashlight", "calendar_read", "calendar_add"), all - ServerChat.BLIND_TOOLS)
         assertEquals("These are no tools any more", emptySet<String>(), ServerChat.BLIND_TOOLS - all)
         assertEquals(setOf("reply", "done", "close"), ServerChat.HARMLESS)

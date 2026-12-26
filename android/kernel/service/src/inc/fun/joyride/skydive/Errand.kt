@@ -15,7 +15,7 @@ internal class Errand {
         private const val PART = 160
         private val LIST = setOf("plan", "mark")
         // What can show that a part of the task is done.
-        private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen")
+        private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen", "steps")
         // These say themselves whether they worked, so no picture has to show it.
         private val SURE = QuickActions.NAMES + "calendar_read"
         // What can stand beside a name in a part that is only a text to that person.
@@ -296,14 +296,15 @@ internal class Errand {
      */
     fun after(call: ToolCall, outcome: String, first: Boolean, over: Boolean, announced: Boolean, told: String) {
         if (call.name in LIST) return
-        if (call.name !in COMMAND) aside = false
+        if ((if (call.name == "steps") Steps.tools(call) else listOf(call.name)).any { it !in COMMAND }) aside = false
         val counted = pressed && call.name in PROOF && outcome == "done"
         if (counted) pressed = false
         // There can be another way to send it, and only one that worked counts.
         if (call.name in PROOF && outcome == "done") unsent.clear()
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
-            counted -> acted = true
+            // The other steps of the same plan show something too.
+            counted -> { acted = true; if (Steps.tools(call).size > 1) shows = true }
             call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) { if (call.name == "calendar_read") found++ else sure++ }
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true

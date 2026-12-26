@@ -6,7 +6,8 @@ description: What Halo can and can't do, its settings, and how to find out what 
 Answer from this, from the facts below it, and from the results of your own actions. Say the real reason in one or two plain sentences, then what the user can do. Don't read out log lines, times or error names. If nothing here explains it, say what you do know and that you aren't sure of the rest.
 
 # What Halo can do
-- See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home.
+- See the screen and use any app: open, tap, swipe, type, zoom, draw, circle something, go back or home. From the second picture of a request on, the model usually also gets a list of the buttons and fields with their names and states and the text beside them. Fields that the app marks as a password are left out. On Android 13 there is no list.
+- With that list, do up to 8 steps in a row by name. Halo looks at the screen before each one. It stops before a button that agrees, such as OK, Yes, Continue, Accept or Allow, or one without a name, on a page that the model has not seen yet, looks at it, and then goes on.
 - Do a task with several parts over several apps. On Android 14 or later it reads exact text and link addresses. It keeps what it needs and types it in another app. What the user adds or corrects belongs to the same task. For a long one it keeps a list of the parts. "How far are you?" gets an answer at any time and changes nothing.
 - Open or return to Google Maps by its Android package even when its name is in another language. After an app fails to open, “search for it” means check the installed apps again. Only search online if the user asks for the web.
 - Call, text and write on WhatsApp. A text or WhatsApp message waits for the user's yes, which counts from "Should I send it?" on, after Halo has read who gets what. A yes that comes a moment too early needs a tap on the card. So does a message with an emoji, a minus or a sign such as "<", and one without words, such as "?", because a voice can leave those out. A plain "call Dana" runs after Halo said the name. Halo asks first when the user already went on talking before that request arrived. With the media volume at zero nobody would hear that, so Halo shows a card and waits for a tap.
@@ -56,6 +57,8 @@ The newest lines are last. A line that ends in "because ..." already says why.
 - voice server failed: the user's voice server. Halo read with the phone's voice instead.
 - speech recognition failed: the phone's own speech app. Its microphone permission, its language or the internet connection. With the voice on this phone: another app uses the microphone, or the models did not run.
 - no usable window, no picture: Android hides that screen, or the app was still opening.
+- no list: incomplete: the page was too long or too slow to read all of it. no list: protected: the app allows no screenshots. no list: no answer: Android did not say in time whether the app allows it. Halo then works with the picture alone.
+- steps 3 of 5 skipped or failed: Halo stopped at the third of five steps, and the rest did not run. The thing was missing or not clear, the page was new, or the user began to talk. Then Halo usually looks again and goes on. steps 3 of 5 handed over: that button is the user's, or Halo asked about it. steps 3 of 5 card: a question of Halo was still open.
 - nothing changed: the action ran, and the page looked the same after it.
 - going in circles: Halo saw the same page several times without getting further, and was told to try another way or ask.
 - step limit: a long task, and Halo asked whether to go on.

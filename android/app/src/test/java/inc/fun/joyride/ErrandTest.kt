@@ -26,6 +26,30 @@ class ErrandTest {
         assertEquals(listOf("Plum cake: 35 minutes"), errand.kept)
     }
 
+    /** The press that the user agreed to counts for one part, and the rest of the plan can show another one. */
+    @Test fun aPlanWithAnAgreedPressShowsMoreThanThePress() {
+        for ((steps, more) in listOf("""[{"do":"tap","find":"Send"}]""" to false, """[{"do":"tap","find":"Send"},{"do":"tap","find":"Robert"}]""" to true)) {
+            errand.begin("send it and open the chat with Robert", more = false)
+            errand.plan(listOf("send it", "open the chat with Robert"))
+            errand.did("the button that sends the message was pressed")
+            after("steps", "done", """{"steps":$steps}""")
+            errand.looked(changed = true)
+            assertNull(steps, errand.mark(1, "done"))
+            assertEquals(steps, more, errand.mark(2, "done") == null)
+        }
+    }
+
+    /** Going back in the middle of copying is done, and the copying is not, whichever tool does it. */
+    @Test fun aPlanThatOnlyGoesBackLeavesTheTaskOpen() {
+        for ((step, open) in listOf("back" to true, "scroll_down" to false)) {
+            copying()
+            errand.begin(errand.words + "\nThen the user said: go back", more = true, command = true)
+            after("steps", "done", """{"steps":[{"do":"$step"}]}""")
+            after("done", "finished")
+            assertEquals(step, open, errand.open)
+        }
+    }
+
     @Test fun anAnnouncedCallOrTextIsTheEnd() {
         for (name in listOf("call", "sms", "whatsapp")) {
             copying()

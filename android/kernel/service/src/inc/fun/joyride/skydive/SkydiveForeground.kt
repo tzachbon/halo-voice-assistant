@@ -430,7 +430,8 @@ class SkydiveForeground : android.app.Service() {
         }
     }
     // How often the user began to talk. A press they agreed to waits for a look at the screen, and "no, wait" can come in between.
-    private var talked = 0
+    internal var talked = 0
+        private set
     private var talking = false
     // What [talked] was at the user's last yes, or -1 when they tapped it in the middle of a sentence.
     private var yesAt = 0
@@ -499,6 +500,8 @@ class SkydiveForeground : android.app.Service() {
     }
     private val late = Runnable { answer(Card.Answer.LATE) }
     internal val carding get() = card != null
+    /** The package of the app that Halo opened last. */
+    internal val opened get() = actions.opened
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {
@@ -722,6 +725,8 @@ class SkydiveForeground : android.app.Service() {
         return if (method == "pinch") ((1..9).map { screen.width() * it / 10 } + SkydiveGesture.fingers(x.toFloat(), screen.width(), p.optBoolean("in")).map { it.first.toInt() }).map { it to y }
             else listOf(x to y)
     }
+    /** Whether a touch at this pixel of the screen would go to Halo itself. */
+    internal fun covers(x: Int, y: Int): Boolean = controls?.run { panel(x.toFloat(), y.toFloat()) || covers(x.toFloat(), y.toFloat()) } != false
     /** How far down the title of a chat can stand. */
     internal val titleHeight get() = screen.height() / 5
     /** Ends a drawing. */

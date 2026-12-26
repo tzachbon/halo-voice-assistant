@@ -23,15 +23,19 @@ import inc.`fun`.joyride.StartWidget
 class SkydiveWindows : AccessibilityService() {
     companion object {
         // The most that Halo reads of one window.
-        private const val NODES = 800
+        internal const val NODES = 800
         // An app that is busy answers slowly, once for every node. What Halo can't read in this time belongs to the user.
-        private const val READ_MS = 3_000L
+        internal const val READ_MS = 3_000L
         // The most that a model gets of one page.
         private const val LONGEST = 8_000
         // Where Chrome and web views put the address of a link.
         private const val ADDRESS = "AccessibilityNodeInfo.targetUrl"
         var instance: SkydiveWindows? = null
             private set
+        // In Chrome and most others, Samsung Internet and Firefox.
+        private val BARS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
+        /** Whether [node] is where a browser shows its address. */
+        internal fun address(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfterLast('/') in BARS
         private fun web(address: String) = address.length < 1_000 && (address.startsWith("https://") || address.startsWith("http://"))
         private const val NO_FOCUS = "nothing has the focus"
         private const val NO_CONTENT = "app without content"
@@ -136,7 +140,7 @@ class SkydiveWindows : AccessibilityService() {
      * seen, such as the one around Google's pay button. It also doesn't cut off what stands in there, so a message that is half scrolled away
      * would begin above the title. So a part in such a box ends where the visible part around it does.
      */
-    private class Spot(val node: AccessibilityNodeInfo, val inside: Spot?, val place: Int = 0) {
+    internal class Spot(val node: AccessibilityNodeInfo, val inside: Spot?, val place: Int = 0) {
         val seen = node.isVisibleToUser
         private val boxed: Boolean = inside != null && (inside.boxed || !inside.seen)
         val at = Rect().also(node::getBoundsInScreen)
@@ -176,8 +180,6 @@ class SkydiveWindows : AccessibilityService() {
     // What the parts of a Jetpack Compose page offer.
     private val COMPOSE = "androidx.compose.ui.semantics.id"
 
-    // In Chrome and most others, Samsung Internet and Firefox.
-    private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
 
     /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
     internal data class Chat(val window: Int, val typed: String, val heading: String?,
@@ -196,7 +198,7 @@ class SkydiveWindows : AccessibilityService() {
             val node = spot.node
             val text = node.text?.toString()?.trim().orEmpty()
             // The address of a browser says where this goes, and nobody wrote it.
-            val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
+            val address = address(node)
             if (node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
             // A back button drawn as a letter or a sign, such as "‹" or "←", is no title.
             else if (LiveTurns.titles(text)) {
@@ -393,7 +395,7 @@ class SkydiveWindows : AccessibilityService() {
     }
 
     /** The texts of a button, and whether the user can see or hear them. Null when the app did not say it in time. */
-    private fun label(node: AccessibilityNodeInfo, end: Long): Pair<List<String>, Boolean>? {
+    internal fun label(node: AccessibilityNodeInfo, end: Long): Pair<List<String>, Boolean>? {
         fun own(it: AccessibilityNodeInfo) = it.contentDescription?.toString()?.trim().orEmpty().ifEmpty { it.text?.toString()?.trim().orEmpty() }
         own(node).let { if (it.isNotEmpty()) return listOf(it) to true }
         val words = mutableListOf<String>()

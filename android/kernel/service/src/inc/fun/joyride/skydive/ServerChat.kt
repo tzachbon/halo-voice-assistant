@@ -34,7 +34,7 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
     val complete get() = ServerChat.fields(name).all { it == "message" || it == "next" || text(it).isNotEmpty() }
 }
 
-/** The conversation with an OpenAI-compatible server. Only the newest picture is kept. */
+/** The conversation with an OpenAI-compatible server. Only the newest picture and list are kept. */
 internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
     class Refused(val status: Int) : IOException()
 
@@ -69,8 +69,11 @@ internal open class ServerChat(private val address: String, private val key: Str
         }
     }
 
-    /** The request to send for [text] and the screen as a base64 JPEG. Later requests repeat only [brief] of it. */
-    fun ask(text: String, picture: String?, brief: String = text): JSONObject {
+    /**
+     * The request to send for [text] and the screen as a base64 JPEG. Later requests repeat only [brief] of it. [list] is what is on the screen, and
+     * with [steps] the model can do several things in a row. Without the two, nothing about them is in the request.
+     */
+    fun ask(text: String, picture: String?, brief: String = text, list: String? = null, steps: Boolean = list != null): JSONObject {
         newest?.put("text", this.brief)
         this.brief = brief
         cut(sent)
@@ -79,15 +82,17 @@ internal open class ServerChat(private val address: String, private val key: Str
         // ponytail: a long session forgets its oldest turns. Summarize them if people miss that.
         while (messages.length() > MOST || (messages.length() > 1 && messages.getJSONObject(1).optString("role") != "user")) messages.remove(1)
         val parts = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        if (!list.isNullOrEmpty()) parts.put(JSONObject().put("type", "text").put("text", list))
         fun user(content: JSONArray) = JSONObject().put("role", "user").put("content", content)
         // An interrupted request can still be writing its body, and the history gets shorter later. So each send has its own copy, and history no picture.
         val outgoing = JSONArray(messages.toString())
+        if (steps) outgoing.getJSONObject(0).run { put("content", getString("content") + Steps.PROMPT) }
         messages.put(user(JSONArray().put(JSONObject().put("type", "text").put("text", text).also { newest = it })))
         if (picture != null) parts.put(JSONObject().put("type", "image_url")
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         outgoing.put(user(parts))
         // In pieces, so a harmless first action can start before the rest is written.
-        return JSONObject().put("model", model).put("stream", !plain).put("messages", outgoing).put("tools", TOOLS).put("tool_choice", "auto").apply {
+        return JSONObject().put("model", model).put("stream", !plain).put("messages", outgoing).put("tools", if (steps) ALL else TOOLS).put("tool_choice", "auto").apply {
             if (!plain) for ((name, value) in EXTRAS) put(name, value)
         }
     }
@@ -124,7 +129,7 @@ internal open class ServerChat(private val address: String, private val key: Str
     }
 
     /** Every call needs a result before the next request. */
-    fun result(call: ToolCall, outcome: String) {
+    open fun result(call: ToolCall, outcome: String) {
         if (call.id.isEmpty()) return
         val message = JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", outcome)
         messages.put(message)
@@ -313,15 +318,17 @@ A workflow is a task that the user taught you once and can ask for by its name. 
         val FEW: JSONArray by lazy { JSONArray(List(TOOLS.length(), TOOLS::getJSONObject).filter { it.getJSONObject("function").getString("name") in HARMLESS }) }
 
         /** The name of an action for the log, never a word that a server made up. */
-        fun known(name: String) = if (List(TOOLS.length()) { TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.contains(name)) name else "other"
+        fun known(name: String) = if (List(ALL.length()) { ALL.getJSONObject(it).getJSONObject("function").getString("name") }.contains(name)) name else "other"
 
         /** What the action [name] needs. */
         fun fields(name: String): List<String> {
-            val tool = List(TOOLS.length()) { TOOLS.getJSONObject(it).getJSONObject("function") }.firstOrNull { it.getString("name") == name }
+            val tool = List(ALL.length()) { ALL.getJSONObject(it).getJSONObject("function") }.firstOrNull { it.getString("name") == name }
             val required = tool?.getJSONObject("parameters")?.getJSONArray("required") ?: return emptyList()
             return List(required.length(), required::getString)
         }
 
+        /** With the one that only comes with a list, at the end, so the rest of the request begins the same. */
+        val ALL: JSONArray by lazy { JSONArray(TOOLS.toString()).put(Steps.TOOL) }
         val TOOLS: JSONArray = JSONArray(listOf(
             tool("tap", "Tap a point", "x" to "integer", "y" to "integer"),
             tool("tap_critical", "Tap a button that sends, submits, posts, pays, orders, books, calls, cancels or deletes", "x" to "integer", "y" to "integer"),
