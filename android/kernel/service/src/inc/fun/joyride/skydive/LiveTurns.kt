@@ -204,6 +204,8 @@ internal class LiveTurns(
     var passed: (Turn) -> Unit = {}
     /** A sentence of the user ended again, with other words. */
     var revised: () -> Unit = {}
+    /** Whether some words are a plain no to the card on the screen, also while its question is still being read. */
+    var denies: (Turn, String) -> Boolean = { _, _ -> false }
     /** Whether some words of the user only ask how far Halo is with something. */
     var observes: (String) -> Boolean = { false }
     // Whether the user has said anything yet. What the voice model asks before that is its greeting.
@@ -509,7 +511,7 @@ internal class LiveTurns(
             }
             return mine.turn.leave()
         }
-        val answer = !mixed && mine.turn.answers(open()) || pending()
+        val answer = !mixed && (mine.turn.answers(open()) || denies(mine.turn, text)) || pending()
         if (answer || text.isNotEmpty() && closes(text)) {
             mine.used = true
             // The rest of the question that they just answered, or stopped just before it opened.

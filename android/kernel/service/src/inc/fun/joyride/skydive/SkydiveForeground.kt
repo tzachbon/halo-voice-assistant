@@ -554,6 +554,8 @@ class SkydiveForeground : android.app.Service() {
     }
     private val late = Runnable { answer(Card.Answer.LATE) }
     internal val carding get() = card != null
+    /** The card that is open, to tell it from another one. */
+    internal val shownCard: Any? get() = card
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {
@@ -623,6 +625,8 @@ class SkydiveForeground : android.app.Service() {
     internal fun yesToCard(turn: Turn): ((String) -> Boolean)? = carded?.takeIf { turn.question == null || turn.question === it }?.let { asked -> { asked.agreed(it) } }
     /** The call or message that the card is about, also while Halo still reads the question. Only a no can come that early. */
     internal fun contact(turn: Turn): Question? = carded?.takeIf { it.contacts && (turn.question == null || turn.question === it) }
+    /** What the open card asks, when [speech] is only a no to it and [turn] began while it was there. A yes has to wait until all of it was read. A "stop" means more than the card. */
+    internal fun denied(turn: Turn, speech: String): Question? = carded?.takeIf { turn.card != null && turn.card === card && !Consent.halts(speech) && it.refused(speech) }
     internal fun remind() = say(Phrases.needsTap, own = true)
 
     /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
@@ -764,6 +768,7 @@ class SkydiveForeground : android.app.Service() {
         turns.passed = ::passed
         turns.revised = ::revised
         turns.observes = ::onlyLooks
+        turns.denies = { turn, speech -> denied(turn, speech) != null }
     }
     /** A sentence of the user ended again with other words, such as "no, Robert instead" after "yes". Halo asks about Send again. */
     internal fun revised() { agreed = "" }

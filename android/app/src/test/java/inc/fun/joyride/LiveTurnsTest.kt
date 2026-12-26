@@ -2280,6 +2280,23 @@ class LiveTurnsTest {
         }
     }
 
+    /** The card is there, and its question is still being read. A plain no goes to it at once, and not through the sorter. A yes does not. */
+    @Test fun aNoToTheCardWaitsForNothing() {
+        onCard = { it == "yes" }
+        turns.denies = { turn, text -> turn.id == newest && text in listOf("no", "לא") }
+        word = "TALK"
+        for (no in listOf("no", "לא")) {
+            requests.clear()
+            user(no)
+            assertEquals(listOf(no), requests.map { it.said })
+            assertNull(requests.single().lane)
+        }
+        requests.clear()
+        onCard = { it == "yes" }
+        user("yes")
+        assertTrue("$work", requests.isEmpty())
+    }
+
     /** The yes to a message, and the message is in its chat already. Only other words can have been a no, and not another sign. */
     @Test fun aYesWithOtherWordsIsReported() {
         var revised = 0

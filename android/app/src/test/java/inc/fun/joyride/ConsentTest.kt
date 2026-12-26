@@ -237,7 +237,7 @@ class ConsentTest {
     /** It names the message or the call, so it can be about only that. */
     @Test fun aNoCanNameTheMessage() {
         for (words in listOf("don't send it", "no, don't text her", "please don't send it", "אל תשלח", "לא, אל תשלחי את זה")) assertTrue(words, Consent.forbids(words, false))
-        for (words in listOf("don't call her", "no, don't call", "אל תתקשר")) assertTrue(words, Consent.forbids(words, true) && !Consent.forbids(words, false))
+        for (words in listOf("don't call her", "no, don't call", "אל תתקשר", "don't dial", "no, don't phone her", "please don't ring him", "אל תחייג", "לא, אל תחייגי אליה")) assertTrue(words, Consent.forbids(words, true) && !Consent.forbids(words, false))
         for (words in listOf("no, don't", "don't", "don't do it", "please don't do that", "wait, don't", "לא, אל")) for (call in listOf(true, false)) assertTrue(words, Consent.forbids(words, call))
         for (words in listOf("no", "stop", "cancel", "never mind", "no, stop", "send it", "don't send it, call her", "", "stop, don't send it", "cancel, don't call", "don't, stop", "don't stop", "don't cancel it")) for (call in listOf(true, false)) assertFalse(words, Consent.forbids(words, call))
     }

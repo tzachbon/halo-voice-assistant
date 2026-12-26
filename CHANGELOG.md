@@ -8,7 +8,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - New: choose who answers your questions, ChatGPT or your own server, under **Settings → Providers → Conversation**. Until you choose, it is the provider that also does the work.
 - New: from your watch, Halo can also control music, volume and the flashlight, read your calendar and add to it after your yes, while your phone is locked. Alarms and timers still need the phone unlocked.
 - Changed: with ChatGPT's voice, work begins when you finish your sentence. A drawing starts about a second later than before.
-- Changed: after Halo has read something from outside, such as a web page or your calendar, it asks before each call and before it remembers something new, until the session ends.
+- Changed: after Halo has read something from outside, such as a web page or your calendar, it asks before each call and before it remembers something new, until the session ends. If Halo reads any events coming up in the next 24 hours when a session starts, it asks before every call and every new note for that whole session.
 - Changed: with ChatGPT's voice, a small ChatGPT model also gets most of your sentences as text, with the request that Halo works on and the two lines said before it, to tell whether it is work for Halo.
 - Changed: with ChatGPT's voice, only a stop alone ends a task, such as “stop” or “never mind”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say “go on” or ask for something.
 - Safer: with ChatGPT's voice, “stop”, “never mind” and “don't call Dana” also end a contact search and an agreed press on Send. The other voices don't hear you while Halo works.

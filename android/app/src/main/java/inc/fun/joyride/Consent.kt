@@ -7,8 +7,11 @@ import inc.`fun`.joyride.skydive.Critical
  * call and message back and waits for a yes. Only a plain "call Dana" runs without that question.
  */
 internal object Consent {
+    // Whatever asks for a call also takes one back.
+    private const val DIAL = "call|phone|ring|dial"
+    private const val DIAL_HEBREW = "תתקשר|תתקשרי|התקשר|התקשרי|להתקשר|תחייג|תחייגי|חייג|חייגי|לחייג"
     private val call = Regex("^(?:(?:hey|hi|ok|okay|halo|please|can you|could you|היי|בבקשה|אתה יכול|את יכולה|תוכל|תוכלי) )*" +
-        "(?:(?:call|phone|ring|dial) (?:my )?|(?:תתקשר|תתקשרי|התקשר|התקשרי|להתקשר|תחייג|תחייגי|חייג|חייגי|לחייג) (?:ל ?|אל ))" +
+        "(?:(?:$DIAL) (?:my )?|(?:$DIAL_HEBREW) (?:ל ?|אל ))" +
         "(.+?)(?: (?:please|now|right now|for me|בבקשה|עכשיו))*$")
 
     private const val ASK = "^(?:(?:hey|hi|ok|okay|halo|please|and|also|can you|could you|i want you to|היי|הלו|בבקשה|וגם|אתה יכול|את יכולה|תוכל|תוכלי) )*"
@@ -128,7 +131,7 @@ internal object Consent {
         "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
     private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "her", "him", "them",
         "yes", "yeah", "ok", "okay", "actually", "save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
-    private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
+    private val calling = "$DIAL|$DIAL_HEBREW".split('|').toSet()
     private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",

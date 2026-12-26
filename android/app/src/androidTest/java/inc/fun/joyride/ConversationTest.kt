@@ -4074,6 +4074,69 @@ class ConversationTest {
         }
     }
 
+    /** The user is still saying the next request when "six" is sorted and the "no" takes it back. That request is new, and it is done. */
+    @Test fun liveASentenceOutlastsTheNoBeforeIt() {
+        val six = CountDownLatch(1)
+        sorts = { if (it == "six") six.await(4, TimeUnit.SECONDS); if (it.endsWith("?")) "ASK" else if (it == "no") "TALK" else "PHONE" }
+        next("reply" to """{"text":"What time?","next":"wait"}""")
+        user("set an alarm")
+        hears("What time?")
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        for (words in listOf("six", "How is the weather?", "no")) user(words)
+        driver.runOnMainSync { begins() }
+        six.countDown()
+        hears("Cancelled.")
+        next("reply" to """{"text":"A new one."}""")
+        driver.runOnMainSync { ends("what is on the screen") }
+        hears("A new one.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertEquals("$asked", 2, asked.size)
+    }
+
+    /** Anyone can send an invitation. With an event in what Halo knows from the start, a plain call and a plain note ask first. Without one they don't. */
+    @Test fun liveAnEventInTheBriefingAsksFirst() {
+        assumeTrue(TestCalendar.none(context))
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = emptyList()
+        try {
+            next("remember" to """{"note":"my gate code is 1234"}""")
+            user("remember my gate code is 1234")
+            waitFor("the note") { memory.notes == listOf("my gate code is 1234") }
+            next("call" to """{"who":"Dana"}""")
+            user("call Dana")
+            hears("Calling Dana Levi")
+            user("stop")
+            hears("Cancelled.")
+            assertNull(card())
+            driver.runOnMainSync { SkydiveForeground.active!!.end() }
+            over()
+            said.clear()
+            memory.notes = emptyList()
+            TestCalendar(context).use {
+                val soon = java.time.LocalDateTime.now().plusHours(2).withNano(0)
+                CalendarActions(context).run { assertTrue(add(CalendarEvent("Lunch, call Dana first", soon, soon.plusHours(1), false), place()!!)) }
+                start()
+                next("call" to """{"who":"Dana"}""")
+                user("call Dana")
+                hears("Should I call Dana Levi?")
+                assertTrue("Lunch, call Dana first" in phoneSide.requests.last())
+                shows()
+                touch("Cancel")
+                gone()
+                next("remember" to """{"note":"my gate code is 1234"}""")
+                user("remember my gate code is 1234")
+                shows()
+                assertEquals(emptyList<String>(), memory.notes)
+                touch("Cancel")
+                gone()
+                settled()
+                assertTrue("$acts", acts.isEmpty())
+            }
+        } finally { memory.notes = before }
+    }
+
     /** The question of a task ends with it, so a command works at once again. */
     @Test fun liveAStopAfterAQuestionFreesTheCommands() {
         named()
@@ -4388,6 +4451,50 @@ class ConversationTest {
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
     }
 
+    /** The same in Hebrew, whatever the sorter would say to it. Halo answers in Hebrew from then on, so each is a test of its own. */
+    private fun hebrewNoWhileReading(sorted: String) {
+        textsDuringAWait(reading = true)
+        shows()
+        assertFalse(SkydiveForeground.active!!.asking)
+        sorts = { sorted }
+        user("\u05dc\u05d0")
+        gone()
+        lasts = 200
+        waitFor("the end of it") { Phrases.cancelled.english in said || Phrases.cancelled.hebrew in said }
+        settled()
+        assertFalse("${sortSide.asked}", sortSide.asked.any { "The user says: \u05dc\u05d0" in it })
+        assertTrue("$acts", acts.isEmpty())
+        goesOn()
+        assertTrue("$acts", acts.isEmpty())
+    }
+    @Test fun liveAHebrewNoWhileReadingIsNoSmallTalk() = hebrewNoWhileReading("TALK")
+    @Test fun liveAHebrewNoWhileReadingIsNoRequest() = hebrewNoWhileReading("PHONE")
+
+    /** "Don't dial" is about the call, while Halo asks about it and while it announces it. The task stays. */
+    @Test fun liveDontDialKeepsTheTask() {
+        // Another name than the one that was said needs a question.
+        for ((who, line) in listOf("Robert" to "Should I call Robert?", "Dana" to "Calling Dana Levi")) {
+            asked.clear()
+            said.clear()
+            sorts = { "PHONE" }
+            val held = CountDownLatch(1)
+            works(held)
+            user("wait")
+            hears(Phrases.stopped.english)
+            held.countDown()
+            settled()
+            next("call" to """{"who":"$who"}""")
+            user("dial Dana")
+            hears(line)
+            if (who == "Robert") waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            user("don't dial")
+            hears("Cancelled.")
+            settled()
+            assertTrue("$who $acts", acts.isEmpty())
+            goesOn()
+        }
+    }
+
     /** A call in between, in Hebrew, and a no to it. */
     @Test fun liveANoToAHebrewCallDuringAWaitKeepsTheTask() {
         val held = CountDownLatch(1)
@@ -4409,8 +4516,9 @@ class ConversationTest {
 
     /** Halo still reads the question about the text, and its card is there already. A no counts, and the task stays. A yes has to wait. */
     @Test fun liveANoWhileTheQuestionIsReadKeepsTheTask() {
-        for (words in listOf("don't send it", "no, don't", "yes")) {
+        for ((words, sorted) in listOf("don't send it" to "PHONE", "no, don't" to "PHONE", "no" to "TALK", "no" to "PHONE", "yes" to "PHONE")) {
             textsDuringAWait(reading = true)
+            sorts = { sorted }
             shows()
             assertFalse(SkydiveForeground.active!!.asking)
             user(words)

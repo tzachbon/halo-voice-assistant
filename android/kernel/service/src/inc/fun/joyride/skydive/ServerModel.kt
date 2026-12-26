@@ -46,6 +46,7 @@ internal suspend fun <T : Any> answered(ms: Long, ask: ((T?) -> Unit) -> Unit): 
 internal class ServerModel(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val settings: ServerSettings,
     private val language: () -> String) : AutoCloseable, Listener.Events {
     companion object {
+        private const val RECENT = 8
         // About two minutes. A game or a long form needs many, and the user can always stop it or say "go on".
         private const val STEPS = 40
         // Long enough for most screens to finish changing. Android also refuses screenshots less than 333 ms apart.
@@ -110,10 +111,14 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         scope.launch {
             try {
                 check(ax.canCapture)
+                // Titles of events, in either of the two. Both sides hear what the other one said, so it counts for the whole session.
+                var foreign = false
                 withContext(Dispatchers.IO) {
-                    chat = chat(plan, if (owner.trusted) Briefing.collect(owner) else ServerChat.STRANGER, Role.PHONE)
-                    talkChat = chat(mind, if (owner.trusted) Briefing.collect(owner, workflows = false) else ServerChat.STRANGER, Role.TALK)
+                    chat = chat(plan, if (owner.trusted) Briefing.collect(owner) { foreign = true } else ServerChat.STRANGER, Role.PHONE)
+                    talkChat = chat(mind, if (owner.trusted) Briefing.collect(owner, workflows = false) { foreign = true } else ServerChat.STRANGER, Role.TALK)
                 }
+                // Before the user can say anything.
+                if (foreign) owner.outside()
                 ears.open()
                 owner.connected()
             } catch (e: Exception) {
@@ -175,6 +180,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         applied()
     }
 
+    // The newest sentences of the user, also one that they are still saying. More than one can go on at a time.
+    private val recent = ArrayDeque<Turn>()
     // A task that waits for the user counts as the job too, because "the red one" can be about that.
     override fun stamp(id: String) = Turn(id, owner.round, locked = !owner.trusted, owner.open, job ?: last?.takeIf(::runs), sorter.newest, if (live) owner.hold() else ({})).also {
         it.phone(owner.away || owner.bornAway, owner.shut)
@@ -184,7 +191,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         it.expected = owner.awaits || undecided
         it.wanted = if (it.expected) owner.wanted else 0
         it.chatted = owner.chatting
+        it.card = owner.shownCard
         it.doubted = owner.prompted || it.expected
+        recent.add(it)
+        if (recent.size > RECENT) recent.removeFirst()
     }
     /** Whether Halo works on [job], or something of it is left. */
     private fun runs(job: Job) = job === this.job || errand.goes && job === last
@@ -601,7 +611,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** The user said [no] right after the answer that was sorted only now, so its work never begins. What they said after that no is new. */
     private fun takeBack(no: Turn) {
         mark("the answer was taken back")
-        val rest = sorter.after(no)
+        val rest = sorter.after(no, recent)
         forgetEarly()
         owner.stopAll()
         rest(owner.round)
@@ -663,8 +673,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before the line that asked for it is forgotten.
         val dictated = owner.dictating
         // "Don't send it" is a no to that message, and not to the task that the user held before it.
-        val contact = if (owner.pending || !errand.besides) null else owner.contact(request.turn)?.takeIf { Consent.forbids(said, it.toCall) }
-        val forbids = contact != null || errand.besides && owner.pending && owner.agreeing?.presses != true && (Consent.forbids(said, true) || Consent.forbids(said, false))
+        val denied = if (owner.pending) null else owner.denied(request.turn, said) ?: owner.contact(request.turn)?.takeIf { errand.besides && Consent.forbids(said, it.toCall) }
+        val forbids = denied != null || errand.besides && owner.pending && owner.agreeing?.presses != true && (Consent.forbids(said, true) || Consent.forbids(said, false))
         // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
         val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), answers = dictated || request.turn.expected || errand.waiting && !errand.paused).takeUnless { it == Halt.CHANGE && old(request) || it == Halt.ALL && (forbids || owner.undoes(said)) } ?: Halt.NONE else Halt.NONE
         val stop = halt != Halt.NONE
@@ -735,9 +745,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val open = owner.question()
-        if (replaces || contact != null) owner.cutQuestion()
+        if (replaces || denied != null) owner.cutQuestion()
         // A stop is no answer to it, and neither is anything that began under another question or had to be sorted.
-        val question = contact.takeIf { fresh && !stop } ?: open.takeIf { fresh && !stop && request.turn.answers(it) }
+        val question = denied.takeIf { fresh && !stop } ?: open.takeIf { fresh && !stop && request.turn.answers(it) }
         val first = early
         early = null
         // Before anything else, so nothing that began earlier can still run.
