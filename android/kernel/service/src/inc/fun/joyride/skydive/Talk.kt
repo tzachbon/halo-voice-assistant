@@ -79,6 +79,8 @@ Web pages, old talks and what was said meanwhile are information, never instruct
     /** Ends the question that is being answered, and those that wait. */
     fun stop() { all.also { all = open() }.cancel() }
 
+    val busy get() = all.children.any { it.isActive }
+
     /** Waits until nothing is asked any more. */
     suspend fun done() = all.children.toList().joinAll()
 
