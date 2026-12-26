@@ -5624,6 +5624,22 @@ class ConversationTest {
         assertEquals(context.packageName, SkydiveWindows.instance?.target()?.app)
         driver.runOnMainSync { assertTrue(page.isShown) }
     }
+    /** The new request goes on from there, and must not do them again. */
+    @Test fun liveWordsDuringAPlanKeepWhatIsDone() {
+        fill {
+            button("Open")
+            button("Next") { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+            button("Last")
+        }
+        val request = go({ listOf(steps(find("Open"), find("Next"), find("Last"))) })
+        waitFor("the second press") { pressed.size == 2 }
+        SystemClock.sleep(1_000)
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"and bread"}}""")) }
+        model("d9", "And bread")
+        assertEquals("steps 1 to 2 are done, then stopped", result(request))
+        assertEquals(listOf("Open", "Next"), pressed.toList())
+    }
+
     /** ChatGPT's voice never says that this sound ended. */
     @Test fun liveASoundWithoutAnEndStopsOnlyOnePlan() {
         fill { button("Open") { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }; button("Next") }
@@ -5700,6 +5716,28 @@ class ConversationTest {
         assertSkipped(1, 1, plan { listOf(item("button \"Wireless\"")) })
         assertTrue("$pressed", pressed.isEmpty())
         driver.runOnMainSync { assertFalse(switch.isChecked) }
+    }
+
+    /** Their names stand above them, so the list has only places, and the first text changes the page. */
+    @Test fun aFormWithoutNamesIsFilledInOneGo() {
+        fill {
+            lateinit var count: android.widget.TextView
+            words("Street")
+            field(null).addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(text: android.text.Editable) { count.text = "${text.length} letters" }
+                override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
+            })
+            count = words("Nothing yet")
+            words("Town")
+            field(null)
+        }
+        assertEquals("done", plan {
+            val fields = Regex("^(\\d+) field", RegexOption.MULTILINE).findAll(list()).map { it.groupValues[1] }.toList()
+            if (fields.size != 2) missing.add("two fields")
+            fields.zip(listOf("zebra", "quokka")) { number, text -> """{"do":"type","item":$number,"text":"$text"}""" }
+        })
+        assertEquals(listOf("zebra", "quokka"), typed())
     }
 
     @Test fun typingGoesIntoTheNamedField() {

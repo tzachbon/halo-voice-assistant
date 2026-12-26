@@ -67,12 +67,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
     /** The app that the last look showed. */
     private var app: String? = null
 
-    /** How many steps were done. */
-    var done = 0
-        private set
-
-    /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw, and [hit] what a tap just before pressed. */
-    suspend fun run(plan: JSONArray?, seen: ServerModel.Picture?, hit: Pair<Item, ScreenList>?): Pair<String, String> {
+    /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw, and [hit] what a tap just before pressed.
+     * [done] learns after each step how many are done, because the user can end the plan at any time. */
+    suspend fun run(plan: JSONArray?, seen: ServerModel.Picture?, hit: Pair<Item, ScreenList>?, done: (Int) -> Unit): Pair<String, String> {
         val steps = try { read(plan, seen?.list) } catch (e: IllegalArgumentException) { return "failed, ${e.message}" to "" }
         // A sound that is over again counts as well.
         val before = owner.talked
@@ -93,7 +90,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val into = (if (i == 0) hit else pressed.lastOrNull().takeIf { steps[i - 1].act == TAP })?.takeIf { step.act == TYPE && step.item == null && step.find == null }
             val (outcome, reason) = One(step, seen, into, fresh && i == 0 && aim == null && (step.find == null || list == null), aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }, steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
             // At the end of a list there is nothing to scroll, and the next step can still work.
-            if (outcome == DONE || reason == END && i < steps.lastIndex) { done++; continue }
+            if (outcome == DONE || reason == END && i < steps.lastIndex) { done(i + 1); continue }
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
             // The model must not do those again.
             return if (outcome == STOPPED || outcome == CARD) STOPPED to (if (i == 0) reason else "steps 1 to $i are done, and at step ${i + 1} " + reason.ifEmpty { "the user has to go on" }) else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
@@ -271,6 +268,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val button = glance.buttons.first()
             if (if (thing.role == ScreenList.FIELD) button != null else button == null || button.window != now.window || button.label != thing.label ||
                     button.spot.run { Spot(left, top, right, bottom) } != thing.spot) return no(COVERED)
+            // A touch only gives it the focus.
+            if (thing.role == ScreenList.FIELD) return true
             // A longer second line must not hide what the button says. A name that only the app knows says nothing to anyone.
             if (button?.shown != false && !confirms(thing.label) && !confirms(thing.title)) return true
             val known = seen?.list ?: return never(NO_LIST)

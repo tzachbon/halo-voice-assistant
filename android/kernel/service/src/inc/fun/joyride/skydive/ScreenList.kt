@@ -112,8 +112,10 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     /** The one thing of this kind in this state. Null when there are several. */
     fun only(role: String, state: String = ""): Item? = all.singleOrNull { it.role == role && (state.isEmpty() || state in it.state.split(", ")) }
 
-    /** The one list that scrolls up or down. Rows that only go sideways don't count, unless there is nothing else. */
-    fun scroller(): Item? = all.filter { it.role == LIST && "scrolls" in it.state }.let { if (it.isEmpty()) only(LIST) else it.singleOrNull() }
+    /** The one list that scrolls up or down. Rows that only go sideways don't count, unless there is nothing else, and neither does a box around the list, such as one with a title that folds away. */
+    fun scroller(): Item? = all.filter { it.role == LIST && "scrolls" in it.state }.let { lists ->
+        if (lists.isEmpty()) only(LIST) else lists.filter { outer -> lists.none { outer.key in it.around } }.singleOrNull()
+    }
 
     /** The same thing as [old], which is in the earlier list [from]. A row that the app uses again for something else is not the same. */
     fun again(old: Item, from: ScreenList): Item? {

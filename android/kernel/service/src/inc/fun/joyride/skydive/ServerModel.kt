@@ -629,7 +629,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             } } finally {
                 // An interrupted answer would otherwise make the server refuse the next request.
                 if (told < calls.size) errand.lost()
-                for (call in calls.drop(told)) chat.result(call, "stopped, because the user said something else")
+                for ((i, call) in calls.drop(told).withIndex())
+                    chat.result(call, (if (i == 0 && call.name == "steps" && taken > 0) "steps 1 to $taken are done, then " else "") + "stopped, because the user said something else")
             }
             // Nothing of the task is left to do now but that button. When the model says nothing about it, Halo does.
             if (over && obstacle.blocked) calls.lastOrNull { it.name == "reply" || it.name == "done" }?.let { end ->
@@ -858,8 +859,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
                 }
-                val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen, hit)
-                taken = plan.done
+                val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen, hit) { taken = it }
                 // What the user says now can end the request, so no new one starts meanwhile.
                 // Sometimes nothing comes of a sound.
                 withTimeoutOrNull(UNHEARD_MS) { while (spoke && owner.talked != unheard) delay(BETWEEN_MS) } ?: run { unheard = owner.talked }
