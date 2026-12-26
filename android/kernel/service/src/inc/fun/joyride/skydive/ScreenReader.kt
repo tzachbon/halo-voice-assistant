@@ -127,7 +127,10 @@ internal object ScreenReader {
         fun scrolls(way: AccessibilityAction, other: AccessibilityAction) = role == ScreenList.LIST && (way in can || !sideways && other in can)
         @Suppress("DEPRECATION")
         return listOfNotNull(
-            if (!shows.isCheckable) null else if (shows.isChecked) "on" else "off",
+            if (!shows.isCheckable) null
+            // Another tap on that changes nothing.
+            else if ("RadioButton" in shows.className?.toString().orEmpty()) "chosen".takeIf { shows.isChecked }
+            else if (shows.isChecked) "on" else "off",
             "selected".takeIf { node.isSelected },
             "focused".takeIf { role == ScreenList.FIELD && node.isFocused },
             "scrolls down".takeIf { scrolls(AccessibilityAction.ACTION_SCROLL_DOWN, AccessibilityAction.ACTION_SCROLL_FORWARD) },

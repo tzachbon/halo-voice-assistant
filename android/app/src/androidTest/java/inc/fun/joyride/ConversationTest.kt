@@ -5239,6 +5239,54 @@ class ConversationTest {
         }
     }
 
+    /** Also on a page that the model has not seen yet. */
+    @Test fun aBoxThatAnEarlierStepTickedOnANewPageStays() {
+        lateinit var box: android.widget.CheckBox
+        fill {
+            button("Open") {
+                page.removeAllViews()
+                box = android.widget.CheckBox(page.context).apply { text = "Milk" }.also(page::addView)
+                page.button("Select all") { box.isChecked = true }
+            }
+        }
+        assertSkipped(3, 3, plan { listOf(find("Open"), find("Select all"), find("Milk")) })
+        rest()
+        driver.runOnMainSync { assertTrue(box.isChecked) }
+    }
+
+    /** Choosing it again undoes nothing. */
+    @Test fun aRadioOptionCanBeChosenAgain() {
+        lateinit var group: android.widget.RadioGroup
+        fill {
+            group = android.widget.RadioGroup(context).also(::addView)
+            for (name in listOf("Small", "Large")) group.addView(android.widget.RadioButton(context).apply { text = name; id = View.generateViewId() })
+        }
+        fun small() = group.getChildAt(0).id
+        onMain { group.check(small()) }
+        assertEquals("done", plan { listOf(find("Large"), find("Small")) })
+        driver.runOnMainSync { assertEquals(small(), group.checkedRadioButtonId) }
+    }
+
+    /** The field that was tapped is only a picture of one, as in the settings of Android. */
+    @Test fun aTextAfterATapThatOpensASearchPageGoesThere() {
+        lateinit var box: android.app.Dialog
+        lateinit var real: EditText
+        fill {
+            field("Search").setOnFocusChangeListener { _, on ->
+                if (on) {
+                    real = EditText(page.context).apply { hint = "Search everywhere" }
+                    box = android.app.Dialog(page.context).apply { setContentView(real); show() }
+                    real.requestFocus()
+                }
+            }
+        }
+        val result = plan { listOf(find("Search"), """{"do":"type","text":"zebra"}""") }
+        rest()
+        var text = ""
+        driver.runOnMainSync { text = real.text.toString(); box.dismiss() }
+        assertEquals(listOf("done", "zebra", listOf("")), listOf(result, text, typed()))
+    }
+
     /** The model wanted to leave the page that it saw. */
     @Test fun backDoesNotCloseADialogThatCameAfterThePlanBegan() {
         lateinit var box: android.app.Dialog

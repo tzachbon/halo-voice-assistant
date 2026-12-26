@@ -215,6 +215,15 @@ class ScreenListTest {
         assertNull(page(more, item("button", "Pay", 0, spot = Spot(0, 0, 100, 100))).at(50, 50))
     }
 
+    /** "Select all" ticks a box too. Another tap on it would untick it, and another one on a tab would do nothing. */
+    @Test fun onlyWhatATapWouldUndoCountsAsTurned() {
+        for ((role, before, now, turned) in listOf(listOf("checkbox", "off", "on", true), listOf("checkbox", "on", "off", true), listOf("button", "", "selected", true),
+            listOf("tab", "selected", "", false), listOf("field", "", "selected, focused", false), listOf("checkbox", "chosen", "", false), listOf("checkbox", "on", "on", false))) {
+            val thing = item(role as String, "Milk", 0, now as String)
+            assertEquals("$role $before, then $now", turned, page(thing).turned(thing, page(item(role, "Milk", 0, before as String))))
+        }
+    }
+
     /** Such as the name in Google's Contacts, which keeps its place under the bar with Save. */
     @Test fun whatIsScrolledOutOfItsListIsNotThere() {
         val save = item("button", "Save", 0, spot = Spot(400, 0, 500, 100))

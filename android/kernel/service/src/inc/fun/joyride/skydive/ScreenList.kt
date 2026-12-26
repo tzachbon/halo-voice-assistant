@@ -18,8 +18,8 @@ internal class Word(val spot: Spot, val text: String, val sent: Boolean)
  */
 internal class Item(val role: String, val label: String, val state: String, val enabled: Boolean, val spot: Spot, val key: Any, val around: Collection<Any> = emptyList(),
     val title: String = label) {
-    /** What another tap would undo. */
-    val chosen get() = state.split(", ").filter { it == "on" || it == "off" || it == "selected" }
+    /** What another tap would undo. That is nothing for a tab or a field, and a radio option has none of these words. */
+    val chosen get() = if (role == "tab" || role == ScreenList.FIELD) emptyList() else state.split(", ").filter { it == "on" || it == "off" || it == "selected" }
 }
 
 /**
@@ -120,6 +120,9 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
         if (clean(old.label).isEmpty() || now.size > 1 || from.like().size > 1) return now.singleOrNull { it.key == old.key && it.spot == old.spot }
         return now.singleOrNull()?.takeIf { old.role != LIST || it.key == old.key }
     }
+
+    /** Whether [thing] in this list was turned on, off or chosen since [before]. */
+    fun turned(thing: Item, before: ScreenList) = before.all.any { it.chosen != thing.chosen && again(it, before) === thing }
 
     private fun smallest(x: Int, y: Int, list: Boolean) = if (covered(x, y)) null else all.filter { (it.role == LIST) == list && reaches(it, x, y) }.minByOrNull { it.spot.area }
     // ponytail: this also refuses a round button that floats over a list, and the model taps that by its point. Compare getDrawingOrder if that happens a lot.

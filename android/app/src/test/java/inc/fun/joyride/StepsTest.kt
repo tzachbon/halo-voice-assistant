@@ -162,6 +162,13 @@ class StepsTest {
         assertTrue(keyboard.ready)
         field = "Note"
         assertFalse(keyboard.ready)
+        // It was open before Halo saw any field.
+        field = null
+        val late = keyboard()
+        late.acting()
+        field = "Title"
+        late.looked()
+        assertTrue(late.ready)
     }
 
     /** Letters that no phone shows could hide a text for someone else. */

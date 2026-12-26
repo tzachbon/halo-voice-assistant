@@ -38,7 +38,7 @@ internal class Keyboard(private val field: () -> Any?, private val inputs: () ->
         note()
     }
     /** A new picture came. A field that still waits goes on waiting. */
-    fun looked() { if (unsure || settled) { unsure = false; note() } }
+    fun looked() { if (unsure || settled || before == null) { unsure = false; note() } }
 }
 
 /** One step of a plan. It aims at an [item] of the list that the model got, at a name to [find], or at neither. */
@@ -86,7 +86,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             if (i > 0) delay(pause)
             // A text without a target is for the field that was just tapped, wherever the focus went.
             val into = (if (i == 0) hit else pressed.lastOrNull().takeIf { steps[i - 1].act == TAP })?.takeIf { step.act == TYPE && step.item == null && step.find == null && it.first.role == ScreenList.FIELD }
-            val (outcome, reason) = One(step, seen, into, fresh && i == 0 && aim == null, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }, steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
+            val (outcome, reason) = One(step, seen, into, fresh && i == 0 && aim == null && (step.find == null || list == null), aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }, steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
             if (outcome == DONE) { done++; continue }
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
             return if (outcome == STOPPED || outcome == CARD) STOPPED to reason else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
@@ -178,7 +178,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 step.item != null -> list.again(step.item, seen!!.list!!)
                 step.find != null -> step.named(list).also { if (it.size > 1) never("several things are called ${step.find}") }.singleOrNull()
                 step.scrolls -> list.only(ScreenList.LIST)
-                into != null -> list.again(into.first, into.second)
+                into != null -> list.only(ScreenList.FIELD, FOCUSED)?.takeIf { list.window != into.second.window || it.key == into.first.key }
                 else -> list.only(ScreenList.FIELD, FOCUSED)
             }
             if (over) return null
@@ -196,13 +196,11 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             return null
         }
 
-        /** Whether [thing] was turned on, off or chosen since the first look or the model's picture, and not by a press on it. An earlier step can do that, such as "Select all". */
+        /** Whether [thing] was turned on, off or chosen since the first look, the model's picture or an earlier step, and not by a press on it. An earlier step can do that, such as "Select all". */
         private fun turned(thing: Item, list: ScreenList): Boolean {
             if (first?.first?.let { it.chosen != thing.chosen } == true) return true
-            val known = seen?.list ?: return false
             if (pressed.any { (old, from) -> list.again(old, from) === thing }) return false
-            val old = step.item ?: step.find?.let { step.named(known).singleOrNull() } ?: return false
-            return list.again(old, known) === thing && old.chosen != thing.chosen
+            return (listOfNotNull(seen?.list) + pressed.map { it.second }).any { list.turned(thing, it) }
         }
 
         /** Slowly along the middle of the part that the keyboard leaves free. */

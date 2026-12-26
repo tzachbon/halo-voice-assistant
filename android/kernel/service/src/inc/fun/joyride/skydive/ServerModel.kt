@@ -591,6 +591,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // The first action can run while the answer is still coming.
             opening = false
             pressed.clear()
+            hit = null
             val (whole, started) = answer(body, seen)
             val calls = chat.read(whole)
             begun = null
@@ -608,10 +609,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val before = ahead?.told ?: owner.told
                 why = ahead?.why.orEmpty()
                 taken = 0
-                val last = calls.getOrNull(i - 1)?.let { if (it.name == "steps") Steps.tools(it).lastOrNull() else it.name }
-                hit = pressed.lastOrNull().takeIf { last == "tap" || last == "tap_critical" }
+                val presses = pressed.size
+                val acts = moves
                 typing = calls.getOrNull(i + 1)?.let { it.name == "type_text" || Steps.types(it) } == true
                 val outcome = if (dropped) "skipped" else ahead?.outcome ?: act(call, seen)
+                // A note in between, such as mark, changes nothing on the screen.
+                if (moves != acts) hit = pressed.lastOrNull().takeIf { pressed.size > presses && (call.name != "steps" || Steps.tools(call).lastOrNull() == "tap") }
                 if (call.name == "steps") ran.addAll(Steps.tools(call).take(taken)) else if (outcome == "done") ran.add(call.name)
                 if (!dropped && errand.task == mine) errand.after(call, outcome, round == 0, over, owner.pending, if (owner.told == before) "" else owner.told)
                 // Without it, the model could not tell the user what the problem was.
@@ -754,7 +757,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private val pressed = mutableListOf<Pair<Item, ScreenList>>()
     // How many steps of the plan that ran last were done.
     private var taken = 0
-    // What the call just before pressed, when that was a tap.
+    // What the last call that touched the screen pressed, when it ended with a tap.
     private var hit: Pair<Item, ScreenList>? = null
     private val keyboard = Keyboard({ ax.target()?.editor }, { ax.inputs }, { ax.connected })
     // The sound that the user began with this count of SkydiveForeground.talked led to nothing.
