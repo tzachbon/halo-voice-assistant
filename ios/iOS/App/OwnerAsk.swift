@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
 
 /// A step Skydive won't take without its owner's yes. Only a person answers.
@@ -7,8 +8,13 @@ struct OwnerAsk: Equatable, Identifiable, Sendable {
     /// Skydive's own words, on one line and shortened. Shown, never stored.
     let text: String
 
+    /// Halo's own question, with nothing left out.
+    init(whole: String) { id = UUID(); text = whole; long = whole.count > 140 }
+    /// More than a notification shows, so it is shown in Halo.
+    let long: Bool
     init(_ command: [String: Any], id: UUID = UUID()) {
         self.id = id
+        long = false
         func line(_ key: String) -> String {
             let words = (command[key] as? String ?? "").unicodeScalars
                 .map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) }
@@ -25,6 +31,9 @@ struct OwnerAsk: Equatable, Identifiable, Sendable {
         text = whole.isEmpty ? "Take the next step on this screen." : whole.count > 240 ? String(whole.prefix(239)) + "…" : whole
     }
 }
+
+/// Halo's check stopped a step before it reached the phone.
+struct TouchStop: Error { let why: String }
 
 /// Whether a call may end without its owner asking for it.
 struct CallLine {

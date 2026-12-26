@@ -92,7 +92,9 @@ enum ScreenMatch {
                 if let words = at.words {
                     if ButtonWords.of(words) || ButtonWords.grants(words) {
                         let read = ButtonWords.words(words)
-                        guard there.contains(where: { e in ButtonWords.words(e.label) == read || e.cell && TapGuard.pieces(e.label).contains { ButtonWords.words($0) == read } }) else { return .unknown("iOS names something else there") }
+                        guard there.contains(where: { e in ButtonWords.words(e.label) == read || e.cell && TapGuard.pieces(e.label).contains { ButtonWords.words($0) == read }
+                            // What Halo typed, such as "book a hotel"
+                            || e.field && e.frame!.contains(p) && agrees(words, e.value ?? "") }) else { return .unknown("iOS names something else there") }
                     } else if !letters(ButtonWords.words(words)).isEmpty {
                         let hint = sure && there.contains { $0.field && $0.frame!.contains(p) }
                         // The value beside a label belongs to the row, when the row shows its own name.
@@ -114,7 +116,7 @@ enum ScreenMatch {
         }
         return .fits
     }
-    private static let unconfirmed = "nothing on this screen confirms what iOS names"
+    static let unconfirmed = "nothing on this screen confirms what iOS names"
 }
 extension ScreenMatch.Result {
     /// Why not, in fixed words. Nil when it fits.

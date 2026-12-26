@@ -32,6 +32,12 @@ import Foundation
     var onHangup: (() -> Void)?
     var onTrouble: ((String) -> Void)?
     var talking: (() -> Bool)?
+    var onPicture: ((CGImage) -> Void)?
+    var noisy: (() -> Bool)?
+    var issuedAt = 0.0
+    private(set) var flagged = false
+    /// Why Halo's check stopped the last step.
+    private var stopped: String?
 
     private var key = ""
     private var capture: PhoneCapture?
@@ -56,6 +62,7 @@ import Foundation
     private var pump: Task<Void, Never>?
     private var line = CallLine()
     private var asked: (id: UUID, yes: Bool?)?
+    private var askedAt = 0.0
 
     /// Everything said and done, in words. Pictures are never kept.
     private(set) var history = [[String: Any]]()
@@ -167,6 +174,16 @@ import Foundation
         guard all.contains(where: { $0.isLetter || $0.isNumber }) else { return }
         guard let words = echo.user(all, began: heard.began, loud: microphone.lastLoud) else {
             if heard.final { counters["echo", default: 0] += 1; early?.gate.shut(); early = nil }
+            return
+        }
+        if heard.final, let asked, asked.yes == nil, let yes = YesNo.answer(words) {
+            // A yes while Halo still reads the question out can be its own voice. The question stays open.
+            let after = SpeechChoice.aloud ? echo.read(since: askedAt, at: heard.began) && echo.silent(since: heard.began) : heard.began > askedAt + 1
+            if yes, after, noisy?() == true {
+                let words = "Something else is playing, so please tap Allow."
+                expect(words)
+                onAnswer?(words)
+            } else if !yes || after { counters["answered", default: 0] += 1; answer(asked.id, yes) }
             return
         }
         if heard.final {
@@ -294,7 +311,7 @@ import Foundation
                 }
                 var result = await carryOut(step, words: words, first: outcomes.isEmpty, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
                 // The owner spoke while it was on its way. "It didn't arrive" would make the model do it again.
-                if Task.isCancelled, !result.ok, moved > 0 { result = Outcome(ok: false, note: "Interrupted while it was being done, so it may have happened. Look at the screen before doing it again.") }
+                if Task.isCancelled, !result.ok, issuedAt > 0, stopped == nil { result = Outcome(ok: false, note: "Interrupted while it was being done, so it may have happened. Look at the screen before doing it again.") }
                 outcomes.append(result)
                 return !Task.isCancelled
             }
@@ -393,7 +410,18 @@ import Foundation
     private func carryOut(_ step: ServerAnswer.Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
         let known = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"].contains(step.name)
         counters[known ? step.name : "other", default: 0] += 1
-        func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(ok: ok, note: note) }
+        flagged = PhoneMove.critical(step.arguments)
+        stopped = nil
+        issuedAt = 0
+        defer { flagged = false }
+        /// `moved` is when the phone got the last gesture. Nothing moved when Halo's check stopped it.
+        func send(_ gestures: [Gesture]) async -> Bool {
+            issuedAt = 0
+            let ok = await deliver(gestures)
+            if issuedAt > 0 { moved = issuedAt }
+            return ok
+        }
+        func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(ok: ok, note: ok ? note : stopped.map { "Halo did not do it: \($0)." } ?? note) }
         switch PhoneMove.read(step.name, step.arguments.isEmpty ? "{}" : step.arguments, size: server.pixels ? shown?.size ?? (1000, 1000) : (1000, 1000)) {
         case .refused(let why): return outcome(false, why)
         case .ignore: over = true; ignored = true; return outcome(true)
@@ -402,7 +430,7 @@ import Foundation
             over = true
             return outcome(true, "The owner got it.")
         case .confirm(let question):
-            let yes = await consent(question)
+            let yes = await consent(OwnerAsk(["text": question]))
             if Task.isCancelled { return outcome(false, "The owner answered in words. See their next message.") }
             return outcome(true, yes ? "The owner allows it." : "The owner says no. Don't do it.")
         case .hangUp(let quoted):
@@ -411,41 +439,39 @@ import Foundation
         case .look(let seconds): patience = seconds; return outcome(true)
         case .tap(let x, let y):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
-            moved = now
-            return await deliver([.tap(x, y)]) ? outcome(true) : outcome(false, "The tap didn't arrive.")
+            let ok = await send([.tap(x, y)])
+            return ok ? outcome(true) : outcome(false, "The tap didn't arrive.")
         case .hold(let x, let y, let seconds):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
-            moved = now
-            return await deliver([.hold(x, y, seconds)]) ? outcome(true) : outcome(false, "It didn't arrive.")
+            let ok = await send([.hold(x, y, seconds)])
+            return ok ? outcome(true) : outcome(false, "It didn't arrive.")
         case .taps(let points):
             for (index, point) in points.enumerated() {
                 if let why = outdated(point.x, point.y, first: first && index == 0) {
                     counters["moved", default: 0] += 1
                     return outcome(false, index == 0 ? why : "Only the first \(index) taps were done. " + why)
                 }
-                moved = now
-                guard await deliver([.tap(point.x, point.y)]) else { return outcome(false, "Only the first \(index) taps arrived.") }
+                guard await send([.tap(point.x, point.y)]) else { return Outcome(ok: false, note: "Only the first \(index) taps arrived." + (stopped.map { " Halo did not do the next one: \($0)." } ?? "")) }
             }
             return outcome(true)
         case .gestures(let gestures):
-            var at = now
             if gestures.contains(where: \.navigation) { jumped = true }
-            let ok = await deliver(gestures) { at = $0 }
-            moved = at
+            let ok = await send(gestures)
             return ok ? outcome(true) : outcome(false, step.name == "open_app" ? "No app opened under that name. Try search." : "It didn't arrive.")
         }
     }
 
-    private func deliver(_ gestures: [Gesture], each: (Double) -> Void = { _ in }) async -> Bool {
+    private func deliver(_ gestures: [Gesture]) async -> Bool {
         for gesture in gestures {
             // Nothing was sent yet, so waiting for a repair is safe.
             if !gesture.navigation {
                 let limit = now + 6
                 while alive, clear?() == false, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(60)) }
             }
-            each(now)
             guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }
-            guard (try? await perform(gesture)) == true else { counters["undelivered", default: 0] += 1; return false }
+            do { if try await perform(gesture) { continue } } catch let stop as TouchStop { stopped = stop.why; counters["stopped", default: 0] += 1; return false } catch {}
+            counters["undelivered", default: 0] += 1
+            return false
         }
         return true
     }
@@ -463,9 +489,9 @@ import Foundation
         return "The screen changed there before the tap. Look at the new screen."
     }
 
-    private func consent(_ question: String) async -> Bool {
-        let request = OwnerAsk(["text": question])
+    func consent(_ request: OwnerAsk) async -> Bool {
         asked = (request.id, nil)
+        askedAt = now
         // FlightLive reads it out like this.
         expect("Is this OK? " + request.text)
         defer { asked = nil; onAsked?(request) }
@@ -512,6 +538,7 @@ import Foundation
     private func picture(after step: Double? = nil) async -> [String: Any]? {
         guard let capture, let image = capture.latestFrame, ScreenFrame.hasContrast(image) else { return nil }
         let view = view
+        onPicture?(image)
         guard let photo = await Task.detached(priority: .userInitiated, operation: { ScreenPatch.photo(image, tall: 1024) }).value else { return nil }
         shown = (image, view, (Double(photo.width), Double(photo.height)))
         counters["pictures", default: 0] += 1

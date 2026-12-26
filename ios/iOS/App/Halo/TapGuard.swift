@@ -15,9 +15,10 @@ enum TapGuard {
     static let unread = "Halo could not read the screen"
     static let password = "this is a password field"
     static let changed = "the page changed after the picture"
+    static let unfocused = "no field is ready to type in"
     private static let settings = "com.apple.Preferences"
     // ponytail: Safari's names, to be checked on the phone. Other browsers only lose Return in the address field.
-    private static let addresses: Set<String> = ["URL", "TabBarItemTitle", "Address"]
+    private static let addresses: Set<String> = ["URL", "TabBarItemTitle"]
 
     /// Nil: go on and press.
     static func judge(_ step: TouchRequest, now: ScreenReading?, front: Front, screen: CGSize) -> Outcome? {
@@ -29,7 +30,7 @@ enum TapGuard {
             return typing(step, now)
         case .enter:
             if let stop = secret(now) { return stop }
-            return enter(step, now, front, screen, named: nil) ?? typing(step, now)
+            return enter(step, now, front, screen, named: returnKey(now)) ?? typing(step, now)
         case let .tap(x, y), let .hold(x, y, _):
             return touch(step, now, front, screen, CGPoint(x: x * screen.width, y: y * screen.height))
         case let .drag(x, y, a, b, _):
@@ -45,22 +46,39 @@ enum TapGuard {
         // Without a known field, any password field on the page could be the one.
         return (focused.isEmpty ? now.elements : focused).contains(where: \.secure) ? .left(password) : nil
     }
-    private static func focus(_ reading: ScreenReading?) -> [String] {
-        (reading?.elements ?? []).filter { $0.focused && $0.field }.map { "\($0.type) \($0.id) \($0.label)" }
+    private static func title(_ field: ScreenElement) -> String { "\(field.type) \(field.id) \(field.label)" }
+    static func focus(_ reading: ScreenReading?) -> [String] {
+        (reading?.elements ?? []).filter { $0.focused && $0.field }.map(title)
+    }
+    /// The field that a tap there gets ready to type in, called as `focus` calls it
+    static func field(at p: CGPoint, _ now: ScreenReading, _ screen: CGSize) -> [String] {
+        now.reachable(at: p, screen: screen).map { now.elements[$0] }.filter { $0.field && $0.frame?.contains(p) ?? false }.map(title)
     }
     private static func typing(_ step: TouchRequest, _ now: ScreenReading) -> Outcome? {
         let field = focus(now)
-        if field.isEmpty { return .failed("no field is ready to type in") }
+        if field.isEmpty { return .failed(unfocused) }
         return focus(step.seen) == field ? nil : .failed(changed)
     }
     /// Return sends in a chat, and only starts a search or a new line elsewhere.
     private static func enter(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, named: String?) -> Outcome? {
         let field = now.elements.first { $0.focused && $0.field }
+        if let named, users([named], front.app), !ButtonWords.writes(named) { return .left("“\(named)” is the user's to press") }
         if !(named.map(ButtonWords.of) ?? false), let field {
             if field.search || addresses.contains(field.id) { return nil }
             if field.type == 52, !now.elements.contains(where: { $0.pressable && !$0.key && sendsHere($0, now) }) { return nil }
         }
+        // In a form, Return can press the button of the page, such as "Place order".
+        if field?.type != 52, let other = now.elements.indices.lazy.compactMap({ i -> String? in
+            let e = now.elements[i]
+            // The name can be a text on the button. A row of a list is what someone wrote.
+            return !e.pressable || e.key ? nil : (e.cell ? [e.label] : names(i, now)).first { users([$0], front.app) && !ButtonWords.writes($0) }
+        }).first { return .left("Return could press “\(other)”, and that is the user's") }
         return send(step, now, front, screen, button: named ?? "Send")
+    }
+    /// The name of the Return key, when it is one that matters. Its picture can say anything.
+    private static func returnKey(_ now: ScreenReading) -> String? {
+        guard let corner = corner(now) else { return nil }
+        return now.elements.first { e in (e.key || e.pressable) && ButtonWords.of(e.label) && e.frame.map { corner.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? false }?.label
     }
     private static func sendsHere(_ e: ScreenElement, _ now: ScreenReading) -> Bool {
         ButtonWords.writes(e.label) || !e.named && ButtonWords.writes(split(e.id))
@@ -99,8 +117,13 @@ enum TapGuard {
             return typing(step, now)
         }
         let button = under(p, now, reach, app: front.app)
+        // Letting go sends what was recorded, without a question.
+        if case .hold = step.gesture, !now.home, let button, now.elements[button.index].pressable, !now.elements[button.index].cell, button.texts.contains(where: records) { return .left("holding this can record and send a voice message") }
         var critical = false
-        if let button {
+        // Without anything written, "Reply" only opens a field.
+        let opens = button.map { $0.texts.count == 1 && Set(ButtonWords.words($0.texts[0])).isSubset(of: ["reply", "all", "to", "השב", "השבה", "לכולם"]) && !ButtonWords.words($0.texts[0]).isEmpty } ?? false
+            && filled(now).isEmpty && !now.elements.contains { $0.focused && $0.field }
+        if let button, !opens {
             let first = button.texts.first ?? ""
             let sends = button.texts.count == 1 && ButtonWords.writes(first)
             critical = users(button.texts, front.app)
@@ -111,15 +134,20 @@ enum TapGuard {
                 critical = true
             } else if critical { return .left("“\(first)” is the user's to press") }
         }
-        if step.flagged && !critical { return .left("this button is the user's to press") }
+        if step.flagged && !critical && !opens { return .left("this button is the user's to press") }
         return same(step, now, front, screen, p, strict: critical || step.flagged || step.agreed != nil)
     }
 
+    private static func records(_ text: String) -> Bool {
+        let words = ButtonWords.words(text)
+        return words.contains { ["voice", "audio", "record", "recording", "mic", "microphone", "קולית", "קולי", "הקלטה", "הקלט", "להקליט", "מיקרופון"].contains($0) } || words.joined(separator: " ").contains("to talk")
+    }
     /// Keys that only take back a letter
     private static let erasing: Set<String> = ["delete", "מחק", "מחיקה", "למחוק"]
     private struct Button { let texts: [String]; let index: Int }
+    /// Without a name the app could be Settings.
     static func users(_ texts: [String], _ app: String?) -> Bool {
-        ButtonWords.of(texts) || app == settings && ButtonWords.grants(texts.first ?? "")
+        ButtonWords.of(texts) || (app == settings || app == nil) && ButtonWords.grants(texts.first ?? "")
     }
     /// The button that a touch at `p` means. A critical one counts also when another lies over it.
     private static func under(_ p: CGPoint, _ now: ScreenReading, _ reach: [Int], app: String?, margin: CGFloat = 10) -> Button? {
@@ -135,7 +163,9 @@ enum TapGuard {
         }
         let around = now.parents(of: first)
         let all = hit.filter { !around.contains($0) }.map { Button(texts: called($0, now, reach), index: $0) }
-        if let critical = all.first(where: { users($0.texts, app) }) { return critical }
+        // Of two in one place, Send is the one that a yes could press.
+        let critical = all.filter { users($0.texts, app) }
+        if let button = critical.first(where: { !ButtonWords.writes($0.texts.first ?? "") }) ?? critical.first { return button }
         // "Pay now" right under the finger counts, whatever the button around it is called. In a row of a list it is what someone wrote.
         if !now.elements[first].cell, let text = there.first(where: { !now.elements[$0].pressable && area($0) <= area(first) }), users([now.elements[text].label], app) {
             return Button(texts: [now.elements[text].label], index: text)
@@ -211,16 +241,22 @@ enum TapGuard {
         let texts = filled(now)
         guard texts.count == 1 else { return .left(texts.isEmpty ? "Halo can't see what this would send" : "more than one field is filled in") }
         if now.elements.contains(where: { $0.named && ButtonWords.money($0.label) }) || ButtonWords.money(texts[0]) { return .left("there is an amount of money on this page") }
+        if ButtonWords.numbered(texts[0]) { return .left("only a number is written there, and that could be an amount") }
         let draft = Draft(app: front.app ?? "\(front.pid)", heading: heading(now), text: texts[0], button: button)
         guard let yes = step.agreed else { return .asked(draft) }
         let fits = yes.app == draft.app && yes.heading == draft.heading && yes.text == draft.text && (yes.button == nil ? ButtonWords.sends(button) : yes.button == button)
-        return fits ? nil : .left("this is not what the user agreed to")
+        if fits { return nil }
+        // Only the top of the page is different. It can be another person, or "online" that went away, so the user is asked again.
+        // ponytail: knows no words for a status. Leave those out of the heading if the second question annoys.
+        return yes.app == draft.app && yes.text == draft.text && yes.heading != draft.heading ? .asked(draft) : .left("this is not what the user agreed to")
     }
 
     // MARK: Drags
 
     private static func drag(_ step: TouchRequest, _ now: ScreenReading, _ front: Front, _ screen: CGSize, _ from: CGPoint, _ to: CGPoint) -> Outcome? {
         if now.row(at: from, screen: screen).contains(where: ButtonWords.slides) { return .left("this slide is the user's") }
+        // iOS presses the key on which the finger is lifted.
+        if keyboard(now)?.contains(from) ?? false { return .left("a drag on the keyboard can press a key") }
         // A short one can be taken for a tap.
         if hypot(to.x - from.x, to.y - from.y) < 10 { return touch(step, now, front, screen, from) }
         let reach = now.reachable(at: from, screen: screen)
@@ -229,12 +265,17 @@ enum TapGuard {
             if users(called(i, now, reach), front.app) { return .left("this drag begins and ends on a button that is the user's") }
         }
         let across = to.x - from.x
-        let back = front.rightToLeft ? from.x > screen.width - 20 && across < 0 : from.x < 20 && across > 0
-        if !back, abs(across) > abs(to.y - from.y), abs(across) > screen.width / 2,
+        if !back(from, to, screen, front.rightToLeft), abs(across) > abs(to.y - from.y), abs(across) > screen.width / 2,
            reach.contains(where: { now.elements[$0].cell && now.elements[$0].frame.map { $0.contains(from) && $0.width >= screen.width * 0.8 } ?? false }) {
             return .left("a swipe across a row can delete it")
         }
         return step.flagged ? .left("this drag is the user's") : nil
+    }
+
+    /// The way back to the page before, from the edge of the screen. On a phone in Hebrew some apps are mirrored and some are not, and the
+    /// wrong way deletes a row. So there it counts as any other drag, and in a list the model has to use the button.
+    static func back(_ from: CGPoint, _ to: CGPoint, _ screen: CGSize, _ rightToLeft: Bool) -> Bool {
+        !rightToLeft && abs(to.x - from.x) > abs(to.y - from.y) && from.x < 20 && to.x > from.x
     }
 
     // MARK: Changes since the picture

@@ -10,7 +10,7 @@ import Darwin
 ///
 ///     xcrun devicectl device process launch --device <id> <bundle id> -- -selfcheck link
 enum SelfCheck: String {
-    case link, tap, check, pair, speed, server
+    case link, tap, check, pair, speed, server, touch
     static var requested: Self? {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-selfcheck"), args.indices.contains(index + 1) else { return nil }
@@ -27,6 +27,7 @@ struct SelfCheckView: View {
         NavigationStack {
             if kind == .tap { FlightView(model: model) }
             else if kind == .speed { SpeedCheckView(done: save).ignoresSafeArea() }
+            else if kind == .touch { TouchPage() }
             else if kind != .link { LiveView(model: live, setup: model) }
             else {
                 List(lines, id: \.self) { Text($0).font(.footnote.monospaced()) }.navigationTitle("Self check")
@@ -58,6 +59,8 @@ struct SelfCheckView: View {
                 }
                 save(["done": true, "title": model.title, "fault": model.fault?.label ?? "none",
                       "seconds": Int((ContinuousClock.now - start).components.seconds)])
+            } else if kind == .touch {
+                await TouchPage.run()
             } else if kind == .server {
                 let trouble = await connect()
                 save(["done": true, "saved": trouble == nil, "note": trouble ?? "Ready"])
@@ -94,6 +97,86 @@ struct SelfCheckView: View {
 private func save(_ value: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys]) else { return }
     try? data.write(to: URL.documentsDirectory.appending(path: "selfcheck.json"), options: [.atomic])
+}
+
+/// Halo's own check before a touch, on this iPhone: a page with an ordinary button and three that are the user's.
+/// Nothing on it does anything. Then it only reads Apple's Settings and the Home Screen, and writes down counts.
+private struct TouchPage: View {
+    @MainActor static var hits = [String]()
+    static let names = ["Open", "Send", "Pay now", "Delete"]
+    @State private var note = "I'm late"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            ForEach(["Running shoes", "Winter jacket", "Blue trousers", "Woolen scarf", "Leather gloves"], id: \.self) { Text($0).font(.title3) }
+            TextField("Message", text: $note).textFieldStyle(.roundedBorder)
+            ForEach(Self.names, id: \.self) { name in Button(name) { Self.hits.append(name) }.font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 50).background(.blue.opacity(0.15)) }
+        }
+        .padding(24).navigationTitle("Touch check")
+    }
+    private static func picture() -> CGImage? {
+        guard let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow else { return nil }
+        return UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }.cgImage
+    }
+    static func run() async {
+        hits = []
+        var out: [String: Any] = ["done": false]
+        func finish() { out["done"] = true; save(out) }
+        save(out)
+        guard let pairing = try? PairStore.read() else { out["error"] = "not paired"; finish(); return }
+        let grace = UIApplication.shared.beginBackgroundTask(withName: "Touch check")
+        defer { UIApplication.shared.endBackgroundTask(grace) }
+        let path = FlightPath(), tunnel = RecoveryTunnel()
+        let link = FlightConnector(route: tunnel, driver: FlightDriver(), path: path, host: .init(check: {}, waitActive: { _ in }, say: { _ in }))
+        do {
+            try await tunnel.start()
+            try await link.open(pairing)
+            let driver = link.driver, screen = UIScreen.main.bounds.size
+            await driver.prepare()
+            func now() -> Double { ProcessInfo.processInfo.systemUptime }
+            func numbers(_ reading: ScreenReading?, _ start: Double) -> [String: Any] {
+                ["ms": Int((now() - start) * 1000), "complete": reading?.complete == true, "home": reading?.home == true, "gaps": reading?.gaps ?? ["no answer"], "elements": reading?.elements.count ?? 0]
+            }
+            let check = TouchCheck<CGImage>(.init(look: { await driver.elements() },
+                front: { let front = await driver.current(budget: 600); return front?.valid == true ? front?.pid : nil }, app: { await driver.app(of: $0) },
+                frame: { picture() }, gray: { ScreenSame.Gray($0) }, text: { await ScreenText.read($0, screen: screen, words: .near($1)) }, view: { 0 },
+                sleep: { try? await Task.sleep(for: .seconds($0)) }), screen: screen)
+            var began = now()
+            let first = await driver.elements()
+            out["page"] = numbers(first, began)
+            out["app"] = first == nil ? "" : (await driver.app(of: first!.pid) ?? "") == Bundle.main.bundleIdentifier ? "Halo" : "another or none"
+            if let image = picture() { check.saw(image) }
+            var results = [String: Any]()
+            func tap(_ name: String, agreed: Draft? = nil) async -> Draft? {
+                guard let place = first?.elements.first(where: { $0.label == name && $0.pressable })?.frame else { results[name] = "not found"; return nil }
+                let touch = Gesture.tap(place.midX / screen.width, place.midY / screen.height), start = now()
+                let stop = await check.judge(touch, agreed: agreed), ms = Int((now() - start) * 1000)
+                var said = "goes on"
+                if case let .left(why) = stop { said = "left: " + why } else if case let .failed(why) = stop { said = "failed: " + why } else if case .asked = stop { said = "asked" }
+                let before = hits.count
+                if stop == nil { _ = await driver.issue(touch, before: now() + 1.5); try? await Task.sleep(for: .milliseconds(500)) }
+                results[name + (agreed == nil ? "" : " after a yes")] = ["said": said, "ms": ms, "pressed": hits.count > before] as [String: Any]
+                out["touches"] = results
+                save(out)
+                if case let .asked(draft) = stop { return draft }
+                return nil
+            }
+            for name in names { if let draft = await tap(name) { _ = await tap(name, agreed: draft) } }
+            // Only counts. Nothing is touched there.
+            for (name, step, app) in [("settings", Gesture.open("Settings"), "com.apple.Preferences"), ("homeScreen", .home, "")] {
+                _ = await driver.issue(step, app: app, before: now() + 3)
+                try? await Task.sleep(for: .seconds(2))
+                var reads = [[String: Any]]()
+                for _ in 0..<3 { began = now(); reads.append(numbers(await driver.elements(), began)) }
+                out[name] = reads
+                save(out)
+            }
+            if let own = Bundle.main.bundleIdentifier { _ = await driver.issue(.open("Halo"), app: own, before: now() + 3) }
+        } catch { out["error"] = (error as? FlightFault)?.label ?? "\(error)" }
+        await link.driver.close()
+        _ = await link.route.close()
+        path.close()
+        finish()
+    }
 }
 
 @MainActor private final class SelfCheckRun {
