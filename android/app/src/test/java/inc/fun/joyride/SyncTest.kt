@@ -148,6 +148,25 @@ class SyncTest {
         assertEquals(copy("Sam", "note"), phone.here)
     }
 
+    /** The mark says that the copy is gone, and nothing about who may delete the login. So a sync that finds it reads, asks Firebase whether the login is there, and stops. */
+    @Test fun findingTheMarkOnlyReadsAndAsks() {
+        for (login in listOf("there", "gone", "unknown")) {
+            val store = Store(copy("Sam", "note"))
+            store.cloud.delete()
+            val calls = mutableListOf<String>()
+            val phone = Phone(copy("Sam", "note"), copy("Sam", "note"))
+            val cloud = CloudCopy("p", "sam", { calls += "ask"; if (login == "unknown") throw java.io.IOException() else login == "there" }) { path, body -> calls += path; store.post(path, body) }
+            if (login == "unknown") assertThrows(java.io.IOException::class.java) { phone.sync { cloud } }
+            else assertEquals(if (login == "there") Outcome.HALF else Outcome.GONE, phone.sync { cloud })
+            assertEquals(login, listOf(":batchGet", "ask"), calls)
+            assertEquals("Everything here stays", copy("Sam", "note"), phone.here)
+            // Without an answer the login counts as there, and the warning is known already.
+            assertEquals(login, if (login == "gone") null else "sam", phone.login)
+            assertEquals(login, login != "gone", phone.half)
+            assertTrue(login, loses(null, phone))
+        }
+    }
+
     /** This phone was in sync, so logging out looked harmless. Then the user is deleted elsewhere, and the sync before the log out can't reach anything. */
     @Test fun theOnlyCopyIsNotTakenForASyncedOne() {
         val store = Store()
