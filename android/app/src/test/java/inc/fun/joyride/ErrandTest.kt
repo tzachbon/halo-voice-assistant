@@ -518,6 +518,71 @@ class ErrandTest {
         }
     }
 
+    /** The text to Dana failed, and a note about her was saved. That finishes the part about the note, and never the text or a call. */
+    @Test fun aSavedNoteAboutSomeoneIsNotTheirText() {
+        for (use in listOf<() -> Unit>({ errand.proved() }, { errand.adding("Lunch with Dana")(true) })) {
+            errand.begin("text Dana, call Dana and remember that she is vegetarian", more = false)
+            errand.plan(listOf("text Dana", "call Dana", "remember that Dana is vegetarian", "set a timer"))
+            after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+            errand.sending()(false)
+            // A timer is no note.
+            after("set_timer", "done")
+            assertNotNull(errand.mark(3, "done", blind = true))
+            use()
+            assertNotNull(errand.mark(1, "done", blind = true))
+            assertNotNull(errand.mark(2, "done", blind = true))
+            assertNull(errand.mark(3, "done", blind = true))
+            assertNull(errand.mark(4, "done", blind = true))
+            assertEquals(2 to 4, errand.done)
+        }
+    }
+
+    /** The user adds a text while one part is left. The text goes out, and that part is still to do. */
+    @Test fun anAddedTextDoesNotFinishTheLastPart() {
+        errand.begin("copy the bread and turn on dark mode", more = false)
+        errand.plan(listOf("the bread", "turn on dark mode"))
+        works()
+        assertNull(errand.mark(1, "done"))
+        errand.begin(errand.words + "\nThen the user said: and text Dana", more = true)
+        errand.said("and text Dana")
+        after("sms", "stopped", """{"who":"Dana"}""", announced = true)
+        assertTrue(errand.sending()(true))
+        assertEquals(1 to 2, errand.done)
+        assertTrue(errand.known, "2. turn on dark mode (now)" in errand.known)
+    }
+
+    /** The timer worked and the tap did not. The part of the tap can't use up what the timer showed, whichever the model marks first. */
+    @Test fun aTimerFinishesOnlyItsOwnPart() {
+        for ((tool, part) in listOf("set_timer" to "set a timer for ten minutes", "set_timer" to "לשים טיימר", "set_alarm" to "an alarm for seven", "flashlight" to "turn on the flashlight", "volume" to "volume to half")) {
+            errand.begin("two things", more = false)
+            errand.plan(listOf("open the notes", part, "the bread"))
+            after(tool, "done")
+            after("tap", "failed")
+            errand.looked(changed = false)
+            assertNotNull(part, errand.mark(1, "done"))
+            assertNull(part, errand.mark(2, "done"))
+            assertNotNull(part, errand.mark(3, "done"))
+            // No part that is left names it now, so the model decides which one it was.
+            after(tool, "done")
+            assertNull(part, errand.mark(3, "done"))
+        }
+        // Two timers finish two parts.
+        errand.begin("two timers", more = false)
+        errand.plan(listOf("a timer for the bread", "a timer for the soup", "open the notes"))
+        after("set_timer", "done")
+        after("set_timer", "done")
+        assertNotNull(errand.mark(3, "done"))
+        assertNull(errand.mark(1, "done"))
+        assertNull(errand.mark(2, "done"))
+        // Only one of the two parts says that it is a timer.
+        errand.begin("two timers", more = false)
+        errand.plan(listOf("a timer for the bread", "ten minutes for the eggs"))
+        after("set_timer", "done")
+        after("set_timer", "done")
+        assertNull(errand.mark(2, "done"))
+        assertNull(errand.mark(1, "done"))
+    }
+
     /** The user went on with something else, or ended it, before Android said what came of the text. */
     @Test fun aLateResultChangesNoOtherTask() {
         for (next in listOf({ errand.begin("open the clock", more = false) }, { errand.close() })) {
