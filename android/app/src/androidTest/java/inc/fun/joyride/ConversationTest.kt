@@ -5169,6 +5169,27 @@ class ConversationTest {
         }
     }
 
+    /** It has the focus already, so no tap comes first that would notice it. */
+    @Test fun withoutAListATextStillGoesIntoTheRowOfThePicture() {
+        val named = { find("Note", ""","text":"zebra"""", "type") }
+        for (step in listOf(named, { """{"do":"type","text":"zebra"}""" })) for (changed in listOf(false, true)) {
+            lateinit var row: android.widget.TextView
+            lateinit var note: EditText
+            fill { row = row("Milk") { note = field("Note") } }
+            onMain { note.requestFocus() }
+            SystemClock.sleep(1_000)
+            val window = (page.context as MainActivity).window
+            onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+            try {
+                val result = plan { listOf(step()).also { if (changed) onMain { row.text = "Beer" } } }
+                rest()
+                assertTrue("There was a list", bodies.all { list(it).isEmpty() })
+                if (changed) assertSkipped(1, 1, result) else assertEquals("done", result)
+                assertEquals(listOf(if (changed) "" else "zebra"), typed())
+            } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
+        }
+    }
+
     /** Nobody sees what the app calls it, so it is like a button without a name. */
     @Test fun aButtonWithoutAVisibleNameOnAnUnseenPageWaitsForALook() {
         lateinit var question: android.widget.TextView
@@ -5462,6 +5483,21 @@ class ConversationTest {
         }
     }
 
+    /** It has nothing to do with the tap before it. Nobody can tell that, so the model has to look first. */
+    @Test fun aLaterBackDoesNotCloseADialogEither() {
+        val back = """{"do":"back"}"""
+        for (one in listOf(true, false)) {
+            lateinit var box: android.app.Dialog
+            fill {
+                button("Open") { main.postDelayed({ box = android.app.Dialog(page.context).apply { setContentView(Button(page.context).apply { text = "Inside" }); show() } }, 100) }
+            }
+            val request = if (one) go({ listOf(steps(find("Open"), back)) }) else go({ listOf(steps(find("Open")), steps(back)) })
+            val result = result(request, if (one) 0 else 1)
+            assertEquals("skipped at step ${if (one) "2 of 2" else "1 of 1"}: another window opened or the user touched the screen", result)
+            driver.runOnMainSync { assertTrue(box.isShowing); box.dismiss() }
+        }
+    }
+
     /** The menu takes the focus for a moment, and the app does not connect the field again. */
     @Test fun aTextAfterAMenuStillGoesIntoItsField() {
         lateinit var note: EditText
@@ -5521,6 +5557,24 @@ class ConversationTest {
         val request = go({ listOf("open_app" to """{"name":"Elsewhere"}""", steps(find("Open"))) })
         assertEquals("skipped", result(request, 1))
         assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** The same when the model sends the rest as a plan of its own. */
+    @Test fun aSecondPlanOfAnAnswerKnowsWhatTheFirstOneDid() {
+        for (second in listOf("""{"do":"back"}""", find("Marzipan"))) {
+            fill {
+                field("Note").addTextChangedListener(object : android.text.TextWatcher {
+                    override fun afterTextChanged(text: android.text.Editable) { page.context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                    override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
+                })
+            }
+            val request = go({ listOf(steps(find("Note", ""","text":"zebra"""", "type")), steps(second)) })
+            assertEquals("done", result(request))
+            waitFor("the settings") { SkydiveWindows.instance?.target()?.app == "com.android.settings" }
+            assertEquals("skipped at step 1 of 1: another app came to the front", result(request, 1))
+            assertEquals("com.android.settings", SkydiveWindows.instance?.target()?.app)
+        }
     }
 
     /** The user went there, or a call came in. */
@@ -5852,6 +5906,51 @@ class ConversationTest {
             }
             if (one) assertSkipped(2, 2, plan { listOf(find("Note"), type) }) else assertSkipped(1, 1, result(go({ listOf("tap" to field(note), steps(type)) }), 1))
             assertEquals(listOf(""), typed())
+        }
+    }
+
+    /** The app puts new views beside the same field, so only the words can tell. */
+    @Test fun aFieldBesideANewButtonStaysEmpty() {
+        for (heading in listOf(false, true)) {
+            fill {
+                fun entry(name: String): View = if (heading) android.widget.TextView(context).apply { text = name; minWidth = 300 } else Button(context).apply { text = name; counts() }
+                val box = LinearLayout(context).apply { orientation = if (heading) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }.also(::addView)
+                box.addView(entry("Milk"))
+                box.field("Note").setOnFocusChangeListener { _, on -> if (on) { box.removeViewAt(0); box.addView(entry("Beer"), 0) } }
+            }
+            assertSkipped(1, 1, plan { listOf(find("Note", ""","text":"zebra"""", "type")) })
+            assertEquals("$heading", listOf(""), typed())
+        }
+    }
+
+    /** Nobody sees what would be typed there. The other window takes no focus, so the field keeps it. */
+    @Test fun aCoveredFieldGetsNoText() {
+        lateinit var note: EditText
+        fill { note = field("Note") }
+        onMain { note.requestFocus() }
+        SystemClock.sleep(1_000)
+        val at = spot(note)
+        val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        val cover = Button(page.context).apply { text = "Cover" }
+        for (step in listOf({ item("field \"Note\"", ""","text":"zebra"""", "type") }, { """{"do":"type","text":"zebra"}""" })) {
+            val result = plan {
+                listOf(step()).also {
+                    onMain {
+                        windows.addView(cover, android.view.WindowManager.LayoutParams(at.width(), at.height(), android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT).apply {
+                            gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
+                            x = at.left
+                            y = at.top
+                            setFitInsetsTypes(0)
+                        })
+                    }
+                }
+            }
+            rest()
+            driver.runOnMainSync { assertTrue(note.isFocused); windows.removeViewImmediate(cover) }
+            assertSkipped(1, 1, result)
+            assertEquals(listOf(""), typed())
+            SystemClock.sleep(500)
         }
     }
 

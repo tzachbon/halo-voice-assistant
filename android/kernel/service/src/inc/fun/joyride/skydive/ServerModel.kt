@@ -592,6 +592,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             opening = false
             pressed.clear()
             hit = null
+            trail.clear()
             val (whole, started) = answer(body, seen)
             val calls = chat.read(whole)
             begun = null
@@ -761,6 +762,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var taken = 0
     // What the last call that touched the screen pressed, when it ended with a tap.
     private var hit: Pair<Item, ScreenList>? = null
+    private val trail = Trail()
     private val keyboard = Keyboard({ ax.target()?.editor }, { ax.inputs }, { ax.connected })
     // The sound that the user began with this count of SkydiveForeground.talked led to nothing.
     private var unheard = -1
@@ -830,6 +832,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "open_app" -> {
                 moves++
                 opening = true
+                // The plan after it begins in that app.
+                trail.clear()
                 if (run(command("open", "name"))) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { at(seen!!, a) }.also { if (it == "done") pressed(seen!!, a) }
@@ -856,7 +860,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (opening && !opened()) return "skipped".since("the app that you opened is not in front")
                 // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
                 if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
-                val plan = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, keyboard, { spoke && owner.talked != unheard }, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->
+                val plan = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, keyboard, trail, { spoke && owner.talked != unheard }, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
                 }
@@ -1039,7 +1043,11 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             return "skipped".since("another window is in that place now")
         // Nothing may be awaited between this and the dispatch.
         val judged = if (last == null) glance else (last() ?: return "skipped").glance
-        keyboard.acting()
+        ax.target().let { there ->
+            keyboard.actingIn(there?.editor)
+            // A circle changes nothing in the app.
+            if (method != "skydive_ink") trail.note(method, there)
+        }
         val ran = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.

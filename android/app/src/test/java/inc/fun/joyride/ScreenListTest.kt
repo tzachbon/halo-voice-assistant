@@ -199,6 +199,19 @@ class ScreenListTest {
             assertEquals(name, same, bar(name).again(field, bar("Search")) != null)
     }
 
+    /** With new views, nothing but the words can tell. */
+    @Test fun aFieldBesideOrBelowSomethingNewIsAnotherOne() {
+        val field = item("field", "Note", 100, key = 1)
+        fun beside(vararg names: String) = page(field, *names.mapIndexed { i, name -> item("button", name, 100, x = 400 + 100 * i, key = "$name view") }.toTypedArray())
+        assertNull(beside("Beer").again(field, beside("Milk")))
+        // A menu goes away, and a cross comes.
+        for (now in listOf(beside(), beside("Milk", "Send"), beside("Clear"), beside("Back"))) assertNotNull(now.again(field, beside("Milk")))
+        fun below(text: String, up: Int = 0) = item("field", "Note", 100 - up, key = 1).let { it to page(it, words = listOf(word(text, 50, x = 200))) }
+        val (old, before) = below("Milk")
+        assertNotNull(below("Milk").second.again(old, before))
+        assertNull(below("Beer").second.again(old, before))
+    }
+
     /** Its name stands above it, and "Business" turns "First name" into "Company". */
     @Test fun aFieldWithoutANameIsAnotherOneWhenTheTextAboveChanges() {
         val field = item("field", "", 100, key = 1)

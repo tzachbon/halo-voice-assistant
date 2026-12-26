@@ -34,9 +34,25 @@ internal class Keyboard(private val field: () -> Any?, private val inputs: () ->
     // A menu has no field, and leaves the connection of the page as it is.
     private fun note(now: Any?) { before = now ?: before.takeIf { inputs() == count }; count = inputs() }
     /** Runs directly before Halo does anything on the screen. */
-    fun acting() { val now = field(); unsure = unsure || !settled(now); note(now) }
+    fun acting() = actingIn(field())
+    /** The same for someone who knows the field with the focus. */
+    fun actingIn(now: Any?) { unsure = unsure || !settled(now); note(now) }
     /** A new picture came. A field that still waits goes on waiting. */
     fun looked() { val now = field(); if (unsure || settled(now) || before == null) { unsure = false; note(now) } }
+}
+
+/** What Halo did last in this answer, and the window and app it did that in. Every action leaves this, so a later plan of the same answer knows it too. */
+internal class Trail {
+    var method: String? = null
+        private set
+    var app: String? = null
+        private set
+    var window: Int? = null
+        private set
+    fun note(method: String?, there: SkydiveWindows.Target?) { this.method = method; app = there?.app; window = there?.id }
+    fun clear() = note(null, null)
+    /** A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in. */
+    val leads get() = method == "click" || method == "press_key"
 }
 
 /** One step of a plan. It aims at an [item] of the list that the model got, at a name to [find], or at neither. */
@@ -54,13 +70,10 @@ internal class Step(val act: String, val item: Item?, val find: String?, val tex
  * everything that this answer has pressed, each with the list it was in.
  */
 internal class Steps(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val pause: Long, private val fresh: Boolean,
-    private val pressed: MutableList<Pair<Item, ScreenList>>, private val keyboard: Keyboard, private val spoke: () -> Boolean,
+    private val pressed: MutableList<Pair<Item, ScreenList>>, private val keyboard: Keyboard, private val trail: Trail, private val spoke: () -> Boolean,
     private val look: suspend () -> ServerModel.Picture?,
     /** What came of it, and why. */
     private val input: suspend (method: String, seen: ServerModel.Picture, aimed: Boolean, last: Last, fill: JSONObject.() -> Unit) -> Pair<String, String>) {
-
-    /** The app that the last look showed. */
-    private var app: String? = null
 
     /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw, and [hit] what a tap just before pressed.
      * [done] learns after each step how many are done, because the user can end the plan at any time. */
@@ -69,7 +82,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         // A sound that is over again counts as well.
         val before = owner.talked
         // Another app can come to the front already during the first look.
-        app = if (fresh) ax.target()?.app else null
+        if (trail.window == null) trail.note(null, ax.target())
         // As long as nothing has acted, everything has to be as the model saw it.
         val list = seen?.list?.takeIf { fresh }
         val aim = list?.let { steps.first().run { item ?: if (blind) it.only(ScreenList.FIELD, FOCUSED) else named(it).singleOrNull() } }
@@ -84,7 +97,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             // A text without a target is only for the very field that was tapped just before, or for the one that had the focus in the model's picture. Nobody guesses another one.
             val into = (if (i == 0) hit else pressed.lastOrNull().takeIf { steps[i - 1].act == TAP })?.takeIf { step.blind && it.first.role == ScreenList.FIELD }
             val (outcome, reason) = if (step.blind && into == null && !(fresh && i == 0)) SKIPPED to UNCLEAR
-                else One(step, seen, into, fresh && i == 0 && step.item == null && (step.find == null || list == null), aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }, steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
+                else One(step, seen, into, fresh && i == 0 && step.item == null && (step.find == null || list == null), aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }) { spoke() || owner.talked != before }.run()
             // At the end of a list there is nothing to scroll, and the next step can still work.
             if (outcome == DONE || reason == END && i < steps.lastIndex) { done(i + 1); continue }
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
@@ -96,12 +109,12 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
 
     /**
      * [aim] is the thing in the model's list that the first step is about, and [saw] is what the plan knows from that list.
-     * [last] is the step before, and what this answer did before the plan counts as a tap. With [bound], nothing else ties the step to the model's picture,
+     * With [bound], nothing else ties the step to the model's picture,
      * so the window must not have changed since.
      */
     private inner class One(private val step: Step, private val seen: ServerModel.Picture?, private val into: Pair<Item, ScreenList>?, private val bound: Boolean, private val aim: Item?, private val saw: List<Item>,
         /** What the model's picture showed, when only that can tell whether the thing is still the same. */ private val texts: List<Texts>?,
-        private val last: String?, private val talking: () -> Boolean) {
+        private val talking: () -> Boolean) {
         /** What the look before the last check found, and in which list. While the model never saw the thing, each look finds it anew, because a page can still be loading. */
         private var first: Pair<Item, ScreenList>? = null
         /** What another tap would have undone at the first look. */
@@ -119,6 +132,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             var end = Long.MAX_VALUE
             var looks = 0
             var crossed = false
+            var app = trail.app
             while (true) {
                 if (end != Long.MAX_VALUE && !over) delay(pause)
                 if (talking()) return SKIPPED to "the user is talking"
@@ -128,10 +142,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 val picture = look() ?: return SKIPPED to "Halo could not see the screen"
                 if (bound && own == null && picture.epoch != seen?.epoch) return SKIPPED to WINDOW
                 val there = ax.target()?.app
-                // A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in.
                 // ponytail: nobody can tell the two apart directly after a tap, so there one change of the app is accepted.
                 if (app != null && there != null && there != app) {
-                    if (crossed || last != TAP && last != BACK) return SKIPPED to "another app came to the front"
+                    if (crossed || !trail.leads) return SKIPPED to "another app came to the front"
                     crossed = true
                 }
                 if (there != null) app = there
@@ -145,6 +158,12 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                     if (first == null) first = thing to list
                     if (chosen == null) chosen = thing.chosen
                     if (!thing.enabled) { no(DISABLED); continue }
+                    // Without a list, only the texts of the model's picture can tell whether this is still the same row. Then that goes for a field with the focus as well.
+                    if (texts != null && own == null) {
+                        val (x, y) = list.point(thing.spot)
+                        if (texts.any { it.cut }) { never(NO_LIST); continue }
+                        if (!step.scrolls && !Texts.alike(owner.row(texts, x, y), owner.row(picture.texts, x, y), SystemClock.uptimeMillis() - seen!!.at)) { no(OTHER); continue }
+                    }
                     if (step.scrolls) {
                         if ((if (step.act == DOWN) "scrolls down" else "scrolls up") !in thing.state) {
                             never(if ("scrolls" in thing.state) END else "Halo can't tell whether this list scrolls that way, so swipe")
@@ -156,10 +175,6 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                     } else {
                         focusing = step.act == TYPE
                         val (x, y) = list.point(thing.spot)
-                        if (texts != null) {
-                            if (texts.any { it.cut }) { never(NO_LIST); continue }
-                            if (!Texts.alike(owner.row(texts, x, y), owner.row(picture.texts, x, y), SystemClock.uptimeMillis() - seen!!.at)) { no(OTHER); continue }
-                        }
                         act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(picture.texts, x, y)).put("critical", step.critical))
                             .also { if (it.first == DONE) { pressed.add(thing to list); if (focusing) own = thing to list } }
                     }
@@ -240,14 +255,15 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             if (talking()) return false
             if (owner.carding) return false
             if (owner.generation != picture.epoch) return no(WINDOW)
-            if (step.act == BACK) return true
+            // Back closes whatever is in front, so that has to be the window of the last action. Nobody can tell a dialog that this opened from one that came by itself.
+            if (step.act == BACK) return ax.target()?.id == trail.window || never(WINDOW)
             if (now == null) return no(UNREAD)
             val thing = thing(now) ?: return false
             if (!thing.enabled) return no(DISABLED)
-            // An app can use a field again for another row, and then only its row says so. That was compared above.
-            if (method == "type_text") return if (now.only(ScreenList.FIELD, FOCUSED) !== thing || thing.key != first!!.first.key) no(ELSEWHERE) else keyboard.ready || no(SLOW)
-            if (glance!!.texts.any { it.cut } || glance.buttons.any { it?.known == false }) return no(UNREAD)
-            val way = way(method, p)
+            val types = method == "type_text"
+            if (!types && (glance!!.texts.any { it.cut } || glance.buttons.any { it?.known == false })) return no(UNREAD)
+            // Nobody sees a text that goes into a covered field, so its middle has to be free like that of a button.
+            val way = if (types) listOf(thing.spot.x to thing.spot.y) else way(method, p)
             // Reading took a while, and another app can have come to that place while the focus stayed.
             if (way.any { (x, y) -> ax.window(x, y) != now.window }) return no(COVERED)
             if (way.any { (x, y) -> owner.covers(x, y) }) return no("one of Halo's own controls is in that place")
@@ -258,8 +274,10 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             }
             val (x, y) = way.first()
             if (now.at(x, y) !== thing) return no(COVERED)
+            // An app can use a field again for another row, and then only its row says so. That was compared above.
+            if (types) return if (now.only(ScreenList.FIELD, FOCUSED) !== thing || thing.key != first!!.first.key) no(ELSEWHERE) else keyboard.ready || no(SLOW)
             // The gate judges this button, so it has to be the thing. Android names none for a field.
-            val button = glance.buttons.first()
+            val button = glance!!.buttons.first()
             if (if (thing.role == ScreenList.FIELD) button != null else button == null || button.window != now.window || button.label != thing.label ||
                     button.spot.run { Spot(left, top, right, bottom) } != thing.spot) return no(COVERED)
             // A touch only gives it the focus.
