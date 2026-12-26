@@ -5172,10 +5172,10 @@ class ConversationTest {
     /** It has the focus already, so no tap comes first that would notice it. */
     @Test fun withoutAListATextStillGoesIntoTheRowOfThePicture() {
         val named = { find("Note", ""","text":"zebra"""", "type") }
-        for (step in listOf(named, { """{"do":"type","text":"zebra"}""" })) for (changed in listOf(false, true)) {
+        for (above in listOf(false, true)) for (step in listOf(named, { """{"do":"type","text":"zebra"}""" })) for (changed in listOf(false, true)) {
             lateinit var row: android.widget.TextView
             lateinit var note: EditText
-            fill { row = row("Milk") { note = field("Note") } }
+            fill { if (above) { row = words("Milk"); note = field("Note") } else row = row("Milk") { note = field("Note") } }
             onMain { note.requestFocus() }
             SystemClock.sleep(1_000)
             val window = (page.context as MainActivity).window
@@ -5898,14 +5898,22 @@ class ConversationTest {
     /** The same after a tap of its own. */
     @Test fun aFieldThatIsReusedAfterATapStaysEmpty() {
         val type = """{"do":"type","text":"zebra"}"""
-        for (one in listOf(true, false)) {
+        for (way in 1..5) {
             lateinit var note: EditText
             fill {
                 lateinit var name: android.widget.TextView
                 name = row("Milk") { note = field("Note").apply { setOnFocusChangeListener { _, focused -> if (focused) name.text = "Beer" } } }
             }
-            if (one) assertSkipped(2, 2, plan { listOf(find("Note"), type) }) else assertSkipped(1, 1, result(go({ listOf("tap" to field(note), steps(type)) }), 1))
-            assertEquals(listOf(""), typed())
+            val named = find("Note", ""","text":"zebra"""", "type")
+            when (way) {
+                1 -> assertSkipped(2, 2, plan { listOf(find("Note"), type) })
+                2 -> assertSkipped(1, 1, result(go({ listOf("tap" to field(note), steps(type)) }), 1))
+                3 -> assertSkipped(2, 2, plan { listOf(find("Note"), named) })
+                4 -> assertSkipped(1, 1, result(go({ listOf(steps(find("Note")), steps(named)) }), 1))
+                // A text of its own checks no row.
+                5 -> assertEquals("skipped", result(go({ listOf(steps(find("Note")), "type_text" to """{"text":"zebra"}""") }), 1))
+            }
+            assertEquals("way $way", listOf(""), typed())
         }
     }
 

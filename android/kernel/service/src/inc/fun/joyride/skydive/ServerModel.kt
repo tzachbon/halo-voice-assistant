@@ -852,7 +852,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             "zoom" -> input("pinch", seen, true) { put("x", a.getInt("x")).put("y", a.getInt("y")).put("in", a.getBoolean("in")) }
             "go_home" -> input("press_key", seen, false) { put("key", "home_screen") }
-            "type_text" -> input("type_text", seen, false) { put("text", a.getString("text").replace(ToolCall.tags, "")) }.also { if (it == "done") pages.clear() }
+            "type_text" -> if (trail.planned) "skipped".since("the steps before it can have changed what that field is for, so type with steps or look first") else input("type_text", seen, false) { put("text", a.getString("text").replace(ToolCall.tags, "")) }.also { if (it == "done") pages.clear() }
             "go_back" -> input("press_key", seen, false) { put("key", "back") }
             "steps" -> {
                 if (seen == null) return "failed".since(BLIND)
@@ -864,6 +864,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
                 }
+                trail.planned = true
                 val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen, hit) { taken = it }
                 // What the user says now can end the request, so no new one starts meanwhile.
                 // Sometimes nothing comes of a sound.

@@ -206,6 +206,10 @@ class ScreenListTest {
         assertNull(beside("Beer").again(field, beside("Milk")))
         // A menu goes away, and a cross comes.
         for (now in listOf(beside(), beside("Milk", "Send"), beside("Clear"), beside("Back"))) assertNotNull(now.again(field, beside("Milk")))
+        // The same two views, and what one said the other says now.
+        fun two(first: String, second: String) = page(field, item("button", first, 100, x = 400, key = 2), item("button", second, 100, x = 500, key = 3))
+        assertNotNull(two("Dana", "Robert").again(field, two("Dana", "Robert")))
+        assertNull(two("Robert", "Dana").again(field, two("Dana", "Robert")))
         fun below(text: String, up: Int = 0) = item("field", "Note", 100 - up, key = 1).let { it to page(it, words = listOf(word(text, 50, x = 200))) }
         val (old, before) = below("Milk")
         assertNotNull(below("Milk").second.again(old, before))

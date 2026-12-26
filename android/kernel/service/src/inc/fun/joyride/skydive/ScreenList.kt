@@ -92,14 +92,17 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     private fun about(item: Item) = listOfNotNull(title(item)).plus(row(item)).filterNot { word ->
         item.role == FIELD && items.any { it.role != LIST && it.role != FIELD && it.key !in item.around && it.spot.contains(word.spot) }
     }.joinToString("\n") { it.text }
-    /** The names of the things beside a field. */
-    private fun company(field: Item) = items.filter { it.role != LIST && it.key != field.key && it.key !in field.around && field.spot.y in it.spot.top until it.spot.bottom }.map { clean(it.label) }.filter(String::isNotEmpty)
+    /** The things beside a field that have a name. */
+    private fun company(field: Item) = items.filter { it.role != LIST && it.key != field.key && it.key !in field.around && field.spot.y in it.spot.top until it.spot.bottom && clean(it.label).isNotEmpty() }
     /**
      * Whether what stands beside or above this field says something else than for [old] in [from]. Then the app uses the row for something new, with the same
      * views or with others. A button that only went away, or came, says nothing. Neither does a text above that was scrolled away.
      */
     private fun renamed(field: Item, old: Item, from: ScreenList): Boolean {
-        val (was, now) = from.company(old) to company(field)
+        val (before, after) = from.company(old) to company(field)
+        // Two buttons that swap their names keep the same words.
+        if (after.any { now -> plain(now.label) !in LEAVES && before.any { it.key == now.key && clean(it.label) != clean(now.label) } }) return true
+        val (was, now) = before.map { clean(it.label) } to after.map { clean(it.label) }
         if (was.any { it !in now } && now.any { it !in was && plain(it) !in LEAVES }) return true
         return from.over(old).any { (gap, text) -> over(field).any { (other, new) -> kotlin.math.abs(gap - other) <= 8 && !Texts.alike(text, new, made - from.made) } }
     }
