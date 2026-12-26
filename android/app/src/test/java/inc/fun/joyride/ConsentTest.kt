@@ -1,5 +1,6 @@
 package inc.`fun`.joyride
 
+import inc.`fun`.joyride.skydive.Halt
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -115,6 +116,23 @@ class ConsentTest {
             assertFalse(other, Consent.halts(other))
         // More words that would turn it around.
         for (other in listOf("don't stop", "no, don't cancel it", "don't forget that I'm vegan", "forget my address", "אל תפסיק", "אל תשכח", "אל על", "no, call Robert", "")) assertFalse(other, Consent.halts(other))
+    }
+
+    /** It begins like a stop and goes on, so it changes the task. None of these words agrees to anything. */
+    @Test fun aCorrectionThatBeginsLikeAStopEndsNoTask() {
+        for (words in listOf("don't add milk, add oat milk", "Cancel my dentist appointment", "stop the music", "don't call Dana, text her", "never mind the soup, only the cakes",
+            "\u05d0\u05dc \u05ea\u05db\u05ea\u05d5\u05d1 \u05d7\u05dc\u05d1, \u05ea\u05db\u05ea\u05d5\u05d1 \u05d7\u05dc\u05d1 \u05e1\u05d5\u05d9\u05d4")) {
+            assertEquals(words, Halt.CHANGE, Halt.of(words, dropped = false, answers = false))
+            // Halo asked for something, so this is the answer.
+            assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = true))
+            for (call in listOf(true, false)) assertFalse(words, Consent.agrees(words, call, listOf("Dana")) || Consent.lets(words, "Texting Dana Levi", call))
+            assertFalse(words, Consent.plainCall("Dana", words) || Consent.presses(words))
+        }
+        for (words in listOf("stop", "cancel", "never mind", "don't send it", "please don't send it", "no, wait", "call Dana, no, stop", "\u05d0\u05dc \u05ea\u05e9\u05dc\u05d7"))
+            for (answers in listOf(true, false)) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = answers))
+        for (words in listOf("wait", "hold on", "wait, please", "okay, wait", "\u05e8\u05d2\u05e2")) for (dropped in listOf(true, false)) assertEquals(words, Halt.PAUSE, Halt.of(words, dropped, answers = false))
+        assertEquals(Halt.ALL, Halt.of("no", dropped = true, answers = false))
+        for (words in listOf("no", "add bread", "don't forget the milk", "don't stop", "")) assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
     }
 
     /** Then nothing is left to do. After "stop the music" there is. */

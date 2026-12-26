@@ -116,6 +116,8 @@ internal class Errand {
         private set
     /** What was under way got cancelled, because the user wants it in another way or nobody knows what they said. */
     fun reopen() { if (underway) { open = true; underway = false } }
+    /** The user said "wait". It goes on with whatever they say next. */
+    fun pause() { if (open) waiting = true }
     /** Whether it is closed only because its call or text was about to go out. Nobody knows yet whether it did. */
     var underway = false
         private set(value) { field = value; if (value) latest++ }

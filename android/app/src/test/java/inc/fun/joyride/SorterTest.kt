@@ -60,11 +60,46 @@ class SorterTest {
             asked.single().answer(word)
             assertTrue(word, started.isEmpty())
             assertEquals(listOf(turn.id), left)
-            // The voice has usually answered by now, so this comes too late.
+            // The voice has usually answered by the time the user goes on, so from then on it comes too late.
+            assertFalse(sorter.silent(turn.id))
+            begins()
             assertTrue(sorter.silent(turn.id))
             sorter.handed(turn.id)
             assertTrue(started.isEmpty())
         }
+    }
+
+    /** The voice hands it over after all, so it has no answer. Then it was no small talk. */
+    @Test fun smallTalkThatIsHandedOverLaterIsAQuestion() {
+        val turn = says("tell me about Rome")
+        asked.single().answer("TALK")
+        assertTrue(started.isEmpty())
+        sorter.handed(turn.id)
+        sorter.handed(turn.id)
+        assertEquals(listOf(Lane.ASK), lanes)
+        assertEquals("tell me about Rome", started.single().said)
+        assertFalse(sorter.silent(turn.id))
+        // Not after a stop.
+        reset()
+        val old = says("how are you")
+        asked.single().answer("TALK")
+        sorter.clear()
+        sorter.handed(old.id)
+        assertTrue(started.isEmpty())
+    }
+
+    /** Halo asked for it, so nobody has to say where it belongs. It still waits for the sentence before it. */
+    @Test fun anExpectedAnswerIsNotSorted() {
+        says("open the clock")
+        val turn = begins()
+        sorter.sort(Request(turn, null, "I love you"), emptyList(), Lane.PHONE) { started.add(it) }
+        assertEquals(1, asked.size)
+        assertTrue(started.isEmpty())
+        asked.single().answer("PHONE")
+        assertEquals(1, asked.size)
+        assertEquals(listOf("open the clock", "I love you"), started.map { it.said })
+        assertEquals(listOf(Lane.PHONE, Lane.PHONE), lanes)
+        assertEquals(2, left.size)
     }
 
     /** The voice waits for an answer, so it gets one. */

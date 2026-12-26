@@ -116,9 +116,10 @@ class TalkTest {
         sent[0](answer("", pastTalks, usePhone))
         assertTrue("$log", log.isEmpty())
         assertEquals(2, sent[1].results.size)
-        assertTrue(sent[1].results[0], "locked" in sent[1].results[0])
-        sent[1](answer("Unlock your phone first."))
-        assertEquals(listOf("said Unlock your phone first."), log)
+        // Only a watch without a PIN locks a question here.
+        for (result in sent[1].results) assertTrue(result, "no PIN" in result)
+        sent[1](answer("Your watch needs a PIN first."))
+        assertEquals(listOf("said Your watch needs a PIN first."), log)
         assertTrue(passed.isEmpty())
     }
 

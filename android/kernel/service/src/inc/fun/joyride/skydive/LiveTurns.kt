@@ -218,6 +218,8 @@ internal class LiveTurns(
         var muted = false
         // Whether Halo gave it up already. Its end can still come.
         var left = false
+        // Whether the user took it back before its words arrived.
+        var back = false
     }
     // The newest one. When the next one begins, nothing starts from an older one any more.
     private var now: Sentence? = null
@@ -240,6 +242,8 @@ internal class LiveTurns(
     private val known = mutableSetOf<String>()
     private val ended = mutableSetOf<String>()
     private val ahead = mutableSetOf<String>()
+    // Those that arrived too late for anything.
+    private val dropped = mutableSetOf<String>()
 
     /** A line of Halo's that the voice model reads now. */
     private class Reading(val line: String, val message: Boolean, val told: (Boolean) -> Unit) {
@@ -465,9 +469,9 @@ internal class LiveTurns(
                 if (id.isEmpty() || item.optString("target", "client") != "client") return
                 val turn = item.optString("user_bidi_turn_id")
                 // At once, so no line of Halo's can end up with the wrong one.
-                append(id, SILENT, if (silent(turn)) NOTHING else HAS)
+                append(id, SILENT, if (turn in dropped || silent(turn)) NOTHING else HAS)
                 if (turn.isNotEmpty() && turn !in known) ahead.add(turn)
-                val mine = now?.takeIf { turn.isNotEmpty() && it.turn.id == turn } ?: return
+                val mine = (older + listOfNotNull(now)).firstOrNull { turn.isNotEmpty() && it.turn.id == turn } ?: return
                 val words = mine.words
                 // It can arrive before the sentence is over, and the end can still take everything back.
                 if (words == null) mine.turn.handed = true else if (words.isEmpty()) missing(mine) else handed(turn)
@@ -477,6 +481,8 @@ internal class LiveTurns(
 
     private fun heard(mine: Sentence, text: String) {
         mine.words = text
+        // "Call Dana", "no, wait", and only then the words of the first one.
+        if (text.isNotEmpty() && (closes(text) || Consent.drops(text))) for (each in older) each.back = true
         // An announced call or text hears it also when the user began before that, such as "actually, call Robert".
         val answer = mine.turn.answers(open()) || pending()
         if (answer || text.isNotEmpty() && closes(text)) {
@@ -562,16 +568,18 @@ internal class LiveTurns(
         val cancels = !mine.left
         mine.left = true
         if (now !== mine) {
-            if (mine.turn.id.isNotEmpty()) gone.add(mine.turn.id)
+            if (mine.turn.id.isNotEmpty()) { gone.add(mine.turn.id); dropped.add(mine.turn.id) }
             said.close(Said.Who.YOU, mine.turn.id, mine.heard.toString())
         }
         if (cancels && pending()) work(Request(mine.turn, null, "", late = true))
+        // The voice model was told that Halo has it.
+        else if (now !== mine && !mine.muted && !mine.back && mine.turn.handed) missing(mine)
         mine.turn.leave()
         // What the user is saying now keeps its own hold.
         if (!speaks) talks(false)
     }
 
-    /** These words come after the user already began to say something else. They can stop something, but never start or agree to it. [mine] is null when nobody waited for them. */
+    /** These words come after the user already began to say something else. They can stop something or be a request, but never agree to anything. [mine] is null when nobody waited for them. */
     private fun late(mine: Sentence?, id: String, text: String) {
         mine?.let(older::remove)
         val turn = mine?.turn ?: stamp(id).also { it.unseen() }
@@ -579,11 +587,23 @@ internal class LiveTurns(
         // After a goodbye an announced text would still go out, while the user is already saying something else.
         val bye = pending() && Consent.closes(text)
         // They only asked how far Halo is, so what waits still goes out. A later yes could be about that question.
-        if (!stop && observes(text)) unsettle()
+        val asks = !stop && observes(text)
+        if (asks) unsettle()
         else if (stop || open() != null || pending()) {
             turn.after = unfinished?.turn ?: word?.turn
+            // "Don't add milk, add oat milk" stops at once, and the rest is a request.
+            if (stop && !bye && Consent.corrects(text)) {
+                turn.overtake()
+                return work(Request(turn, null, text, late = true))
+            }
             work(Request(turn, null, if (stop && !bye) text else "", late = true))
         }
+        if (mine != null && (asks || !stop && open() == null && !pending() && text.isNotEmpty() && !mine.back && turn.after == null)) {
+            turn.overtake()
+            return sort(Request(turn, null, text))
+        }
+        if (id.isNotEmpty()) dropped.add(id)
+        if (mine != null && text.isEmpty() && !mine.back && turn.handed && turn.after == null) missing(mine)
         turn.leave()
     }
 

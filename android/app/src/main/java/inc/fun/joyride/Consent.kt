@@ -165,6 +165,12 @@ internal object Consent {
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
     fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
 
+    /** Whether [speech] begins like a stop and goes on, such as "don't add milk, add oat milk". That changes what Halo does, and ends nothing. */
+    fun corrects(speech: String) = halts(speech) && !onlyHalts(speech)
+
+    /** Whether [speech] is only a "wait", without any no. */
+    fun pauses(speech: String) = Names.words(speech).let { said -> hold.matches(said.joinToString(" ")) && said.none { it in no && it != "wait" && it != "רגע" } }
+
     // "Don't stop" is only made of words that also say no, and it means the opposite.
     private val goes = Regex("(?:^| )(?:dont|don t|do not|never|אל) (?:stop|cancel|wait|forget|תבטל|תבטלי|תשכח|תשכחי|תעזוב|תעזבי)(?: |$)")
 

@@ -3402,6 +3402,84 @@ class ConversationTest {
         }
     }
 
+    /** It begins like a stop, and it changes the task. Nothing was cancelled, so Halo doesn't say so. */
+    @Test fun liveACorrectionThatBeginsLikeAStopKeepsTheTask() {
+        for ((waits, words) in listOf(true to "don't add milk, add oat milk", false to "don't add milk, add oat milk",
+            false to "\u05d0\u05dc \u05ea\u05db\u05ea\u05d5\u05d1 \u05d7\u05dc\u05d1, \u05ea\u05db\u05ea\u05d5\u05d1 \u05d7\u05dc\u05d1 \u05e1\u05d5\u05d9\u05d4")) {
+            said.clear()
+            asked.clear()
+            val held = CountDownLatch(1)
+            if (waits) copying() else works(held)
+            val before = asked.size
+            next("reply" to """{"text":"Oat milk it is.","next":"done"}""")
+            user(words)
+            if (!waits) waitFor("the change to begin") { SkydiveForeground.active?.unsettled == false }
+            held.countDown()
+            waitFor("the changed task, $words") { asked.size > before }
+            hears("Oat milk it is.")
+            for (part in listOf("is not finished", "copy the oven times", words)) assertTrue("$part in ${asked.last()}", part in asked.last())
+            assertFalse(asked.last(), "already cancelled" in asked.last())
+            assertFalse("$said", Phrases.cancelled.english in said || Phrases.cancelled.hebrew in said || Phrases.stopped.english in said)
+        }
+    }
+
+    /** Nothing runs, so there is nothing to cancel, and the model must not hear that there was. */
+    @Test fun liveCancellingSomethingOnThePhoneIsARequest() {
+        next("reply" to """{"text":"It is off your calendar.","next":"done"}""")
+        user("Cancel my dentist appointment")
+        hears("It is off your calendar.")
+        assertFalse(asked.last(), "already cancelled" in asked.last())
+        assertFalse("$said", Phrases.cancelled.english in said)
+    }
+
+    /** "Wait" holds the task, and the next words go on with it. */
+    @Test fun liveAWaitKeepsTheTask() {
+        val held = CountDownLatch(1)
+        works(held)
+        user("wait")
+        hears(Phrases.stopped.english)
+        held.countDown()
+        settled()
+        assertEquals(1, asked.size)
+        // Nobody has to sort it, because Halo waits for it.
+        sorts = { "TALK" }
+        next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+        user("okay, now the rest")
+        hears("All of them are written down.")
+        for (part in listOf("is not finished", "copy the oven times into my notes")) assertTrue("$part in ${asked.last()}", part in asked.last())
+    }
+
+    /** Halo asked what to write, or the model asked in its own words. So it is the message, whatever the sorter would say. */
+    @Test fun liveAnExpectedAnswerSkipsTheSorter() {
+        sorts = { if (it == "text Dana") "PHONE" else "TALK" }
+        for ((question, words) in listOf(null to "I love you", "What should I write to her?" to "don't call me tonight")) {
+            said.clear()
+            next(if (question == null) "sms" to """{"who":"Dana","message":""}""" else "reply" to """{"text":"$question","next":"wait"}""")
+            user("text Dana")
+            hears(question ?: Phrases.whatMessage.english)
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            next("reply" to """{"text":"Got it.","next":"done"}""")
+            user(words)
+            hears("Got it.")
+            assertTrue(asked.last(), words in asked.last() && "text Dana" in asked.last())
+            assertFalse("$said", Phrases.cancelled.english in said)
+            assertFalse("${sortSide.asked}", sortSide.asked.any { "The user says: $words" in it })
+        }
+    }
+
+    /** The user went on before the words of the first request arrived. Both are done. */
+    @Test fun liveARequestThatArrivesLateIsDone() {
+        next("reply" to """{"text":"Copied."}""")
+        waitFor("Halo to listen") { hearing != null }
+        turn("turn.created", "a", "")
+        turn("turn.created", "b", "")
+        turn("turn.done", "a", "copy the oven times")
+        hears("Copied.")
+        next("reply" to """{"text":"No new mail."}""")
+        turn("turn.done", "b", "and read the mail")
+        hears("No new mail.")
+    }
+
     /** A button that only the model warned about stays refused for its task. After a stop there is no such task any more. */
     @Test fun liveAStopForgetsTheRefusedButtons() {
         page()

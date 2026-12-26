@@ -370,6 +370,8 @@ class SkydiveForeground : android.app.Service() {
         private set
     // Contacts that are being looked up now.
     private var looking = 0
+    /** Whether something that the user can still take back is on its way: a contact search, a card, or an announced call or text. */
+    internal val underway get() = looking > 0 || card != null || pending
     // Halo is about to close, so no call or message can begin.
     private var leaving = false
     private val waiting = Any()
@@ -1081,10 +1083,10 @@ class SkydiveForeground : android.app.Service() {
         if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 
-    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. */
-    private fun cancel(stopped: Boolean = true) {
+    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. [silent]: nobody hears about it. [held]: the task only waits. */
+    private fun cancel(stopped: Boolean = true, silent: Boolean = false, held: Boolean = false) {
         // Something can be out already, such as a message, and then "Cancelled" would be wrong.
-        val line = if (busy && !pending && looking == 0 && card == null) Phrases.stopped else Phrases.cancelled
+        val line = if ((busy || held) && !underway) Phrases.stopped else Phrases.cancelled
         peer?.halt()
         agreeing = null
         agreed = ""
@@ -1094,9 +1096,11 @@ class SkydiveForeground : android.app.Service() {
         confirmation.drop()
         if (stopped) round++
         // This one replaces the announcement that is still being read.
-        told = shown(line)
-        spoken.urgent { utter(line) }
-        caption(told)
+        if (!silent) {
+            told = shown(line)
+            spoken.urgent { utter(line) }
+            caption(told)
+        }
         // Last, because this lets go of what waited for those sentences.
         if (stopped) peer?.forget()
     }
@@ -1110,6 +1114,12 @@ class SkydiveForeground : android.app.Service() {
         spoken.hush()
         cancel()
         peer?.over()
+    }
+    /** The same, but the task stays. With [change] it goes on in another way, so what the user said before that still counts, and nobody hears about it unless something was [undone]. */
+    internal fun steer(change: Boolean, undone: Boolean) {
+        if (active !== this) return
+        spoken.hush()
+        cancel(stopped = !change, silent = change && !undone, held = true)
     }
 
     /** How often Halo's panel appeared or went away. A tap belongs to one of these states. */

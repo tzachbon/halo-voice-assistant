@@ -37,7 +37,7 @@ class LiveTurnsTest {
     private val asks = Asking { 0 }
     private val sorter = Sorter({ _, done -> done(word); {} }, { _, _ -> }, 5_000, { 0 }, { round }, { false }, {})
     private val turns = LiveTurns({ id -> Turn(id, round, false, card, null, sorter.newest) { holding.remove(id) }.also { holding.add(id); it.phone(locked, shut); sorter.began() } },
-        { card }, { pending }, { Consent.closes(it) || Consent.halts(it) || works && asks.drops(it, live = true) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), ::act) },
+        { card }, { pending }, { Consent.closes(it) || Consent.halts(it) || works && asks.drops(it, live = true) }, { act(it); if (it.said.isNotEmpty()) it.turn.leave() }, { if (it.turn.old(round)) act(it) else sorter.sort(it, emptyList(), start = ::act) },
         sorter::handed, sorter::silent, said, { again++ }, sent::add, { ms, run -> timers.add(ms to run) }, { talks = it; if (it) began++ else rested++ },
         { turn -> onCard?.takeIf { turn.question == null || turn.question === shown } }, { reminded++ }, waitingForApp = { missing }) { idle++ }
     init { turns.begins = asks::began }
@@ -392,6 +392,61 @@ class LiveTurnsTest {
         assertEquals(Triple("no", null, true), requests.single().run { Triple(said, lane, late) })
     }
 
+    /** "Copy the oven times", and quickly "and read the mail". The words of the first one arrive late, and it is still a request. It agrees to nothing. */
+    @Test fun aRequestThatArrivesLateIsNotLost() {
+        for (handed in listOf(false, true)) for (over in listOf(false, true)) {
+            val case = "$handed $over"
+            word = "PHONE"
+            requests.clear()
+            sent.clear()
+            begins()
+            val old = newest
+            begins()
+            if (handed) model("d$count", "Copy the oven times", old)
+            if (over) ends("and read the mail")
+            ends("copy the oven times", old)
+            if (!over) ends("and read the mail")
+            assertEquals(case, setOf("copy the oven times", "and read the mail"), requests.map { it.said }.toSet())
+            assertEquals(case, 2, requests.size)
+            val late = requests.single { it.said == "copy the oven times" }
+            assertTrue(case, late.turn.overtaken && late.turn.doubted && !late.late)
+            assertFalse(case, requests.single { it !== late }.turn.doubted)
+            assertTrue(case, holding.isEmpty())
+            if (handed) assertEquals(case, listOf("d${count}"), closed())
+        }
+    }
+
+    /** Its words never come, and the voice model was told that Halo has it. So Halo asks, and later says that it has nothing. */
+    @Test fun aRequestWhoseWordsNeverComeIsAskedFor() {
+        begins()
+        val old = newest
+        model("d1", "Copy the oven times", old)
+        user("hm")
+        assertEquals(0, again)
+        fire(10_000)
+        assertEquals(1, again)
+        model("d2", "Copy the oven times", old)
+        assertEquals("Halo has nothing to add here. If you have not answered this yet, answer it yourself now.",
+            sent.last { it.optString("delegation_item_id") == "d2" }.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(requests.isEmpty())
+    }
+
+    /** It stops what is about to happen at once, and the rest of it is a request. */
+    @Test fun aLateCorrectionStopsAndIsNotLost() {
+        for (waits in listOf(false, true)) {
+            requests.clear()
+            begins()
+            val old = newest
+            begins()
+            pending = waits
+            ends("don't call Dana, text her", old)
+            val late = requests.single()
+            assertEquals("$waits", "don't call Dana, text her" to true, late.said to late.late)
+            assertTrue("$waits", late.turn.overtaken && late.turn.doubted)
+            ends("hm")
+        }
+    }
+
     /** The user took it back while nothing ran. Neither a late handover nor its late words bring it back. */
     @Test fun whatWasTakenBackNeverComesBack() {
         for (no in listOf("no, wait", "no", "\u05dc\u05d0, \u05e8\u05d2\u05e2")) for (late in listOf(false, true)) for (sorted in listOfNotNull("", "TALK", "PHONE".takeIf { late })) {
@@ -510,10 +565,12 @@ class LiveTurnsTest {
             turn("turn.created", "a $late")
             turn("turn.created", "b $late")
             turn("turn.done", "a $late", late)
-            assertEquals(listOf("" to true), requests.map { it.said to it.late })
+            // A stop is one also while something waits.
+            val first = if (late == "no, wait") late else ""
+            assertEquals(listOf(first to true), requests.map { it.said to it.late })
             assertEquals(0, rested)
             turn("turn.done", "b $late", newest)
-            assertEquals(listOfNotNull("", newest.ifEmpty { null }), requests.map { it.said })
+            assertEquals(listOfNotNull(first, newest.ifEmpty { null }), requests.map { it.said })
             assertEquals(1, rested)
             // It is over, so it is not part of what comes next.
             turn("turn.created", "c $late")
