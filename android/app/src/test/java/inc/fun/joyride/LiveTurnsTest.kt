@@ -614,14 +614,14 @@ class LiveTurnsTest {
             assertTrue("$words $work", work.isEmpty())
         }
         // Or when it began already. The new words take its place, and what comes of them needs a yes.
-        for (words in listOf("call Robert", "how far are you?")) {
+        for ((first, words) in listOf("call Dana" to "call Robert", "call Dana" to "how far are you?", "call Dana" to "", "call 441234567890" to "call +441234567890")) {
             work.clear()
             turn("turn.created", "e$words")
-            turn("turn.done", "e$words", "call Dana")
+            turn("turn.done", "e$words", first)
             handover("f$words", "e$words", "Call Dana")
             turn("turn.done", "e$words", words)
             assertEquals("$work", 2, work.size)
-            assertTrue("$work", work.last().first.startsWith("$words\n") && work.last().second.isEmpty())
+            assertTrue("$work", work.last().first.startsWith(words.ifEmpty { "(Nobody knows" }) && work.last().second.isEmpty())
         }
     }
 

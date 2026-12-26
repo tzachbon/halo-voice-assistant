@@ -354,7 +354,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
         when {
             pending() -> { work("", ""); if (talking) talks(true) }
             // This takes the place of what the old words began, so a call that is being prepared for them stops.
-            started && text.isNotEmpty() -> work("$text\n(These words correct the user's last request. Leave out what they no longer ask for.)", "")
+            started -> work(if (text.isEmpty()) "(Nobody knows any more what the user's last request was. Do nothing for it, and ask them to say it again.)"
+                else "$text\n(These words correct the user's last request. Leave out what they no longer ask for.)", "")
             Consent.objects(text) && closes(text) -> work(text, "")
         }
     }
@@ -368,7 +369,9 @@ internal class LiveTurns(private val asking: () -> Boolean,
             val text = it.optString("transcript").trim()
             if (id.isEmpty()) return@let
             val before = came.put("$what $id", text) ?: return@let
-            if (what == "turn.done" && Names.words(before) != Names.words(text)) corrected(id, text)
+            // Only capitals and the end can differ, because "+44" is another number than "44".
+            fun plain(words: String) = words.lowercase().trimEnd('.', '!')
+            if (what == "turn.done" && plain(before) != plain(text)) corrected(id, text)
             return
         }
         when (what) {
