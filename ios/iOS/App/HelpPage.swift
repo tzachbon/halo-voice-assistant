@@ -31,14 +31,14 @@ struct HelpPage: View {
             FlightSection(title: "Good to know") {
                 HelpTopic(title: "Action button", icon: "button.programmable", hue: .mint, words: "\(ActionButton.steps)")
                 HelpTopic(title: "Control Center", icon: "switch.2", hue: .sky, words: "\(ControlButton.steps)")
-                HelpTopic(title: "What OpenAI receives", icon: "eye.fill", hue: .lilac,
-                    words: "Your entire screen and your voice during a call, including app switches and notifications. Halo can also control this iPhone until the call ends. Keep sensitive information offscreen.")
+                HelpTopic(title: "What Halo shares", icon: "eye.fill", hue: .lilac,
+                    words: "During a call, your provider sees your entire screen, including app switches and notifications. ChatGPT also gets your voice. Your own server gets your words as text. Either one gets what you saved under Memory and Workflows. Halo can also control this iPhone until the call ends. Keep sensitive information offscreen.")
                 HelpTopic(title: "Pairing", icon: "link", hue: .sky,
                     words: "On trusted Wi-Fi, tap Pair this iPhone and allow Local Network. In Settings → Privacy & Security → Developer Mode, select Halo. If Developer Mode isn’t listed, wait 10 seconds while Halo is pairing and reopen Settings. If you need to turn it on, restart, confirm after unlocking and pair again.")
                 HelpTopic(title: "The one-time download", icon: "arrow.down", hue: .mint,
                     words: "If iOS needs Apple’s control files, Halo downloads 20.5 MB and installs them. Keep the app open until it finishes. Speak replies also gets its voice once, 28 MB.")
                 HelpTopic(title: "Signing in", icon: "person.fill", hue: .rose,
-                    words: "Tap Connect ChatGPT once the controls are verified. Safari may show Codex, because this independent app uses an experimental sign-in. No Skydive in your plan? Tap Use OpenRouter instead.")
+                    words: "Tap Connect ChatGPT once the controls are verified. Safari may show Codex, because this independent app uses an experimental sign-in. No Skydive in your plan? Tap Use your own server instead.")
                 HelpTopic(title: "Your own VPN", icon: "lock.shield.fill", hue: .lilac,
                     words: "iOS runs one VPN at a time, so Halo Local replaces yours during a call. Reconnect yours afterward if needed. If your VPN app can return 10.7.0.1 to this iPhone, Halo uses it instead and leaves it connected. Clash, sing-box and Surge support this. Fix a problem has the setting.")
                 HelpTopic(title: "Cellular data", icon: "cellularbars", hue: .sky,

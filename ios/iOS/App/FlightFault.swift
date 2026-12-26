@@ -208,7 +208,7 @@ extension FlightFault {
         message: "Halo can’t hear you without the microphone.",
         steps: ["Tap Open Settings and turn on Microphone."], fix: .appSettings)
     static let noMedia = Self(code: 72, title: "Halo isn’t getting your screen",
-        message: "The screen or microphone stopped reaching OpenAI.",
+        message: "The screen or the microphone stopped arriving.",
         steps: ["Start again, turn on Microphone and choose Share Entire Screen.",
                 "Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected."])
     static func service(_ message: String, by name: String = "ChatGPT") -> Self {
@@ -217,7 +217,7 @@ extension FlightFault {
                      "If you normally use a VPN, Halo Local replaced it for this call. Open the guide from Details to share one VPN instead."])
     }
     static func account(_ message: String, at name: String = "ChatGPT") -> Self {
-        Self(code: 74, title: "\(name) needs attention", message: message, fix: .signIn)
+        Self(code: 74, title: "\(name.prefix(1).uppercased() + name.dropFirst()) needs attention", message: message, fix: .signIn)
     }
     static func refused(_ trouble: ServiceTrouble) -> Self {
         let message: String, steps: [String]

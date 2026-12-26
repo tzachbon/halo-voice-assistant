@@ -1,6 +1,5 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import Foundation
-
-enum RouterVault { static func read() -> String? { nil } }
 
 /// What a model asks for, turned into gestures. No model, network or phone.
 @main enum MoveChecks {
@@ -53,24 +52,6 @@ enum RouterVault { static func read() -> String? { nil } }
         // An app named first can open before the sentence ends.
         precondition(PhoneMove.opening("Open Notes and") == "notes" && PhoneMove.opening("In the Maps app, how long") == "maps")
         for early in ["Open Notes", "Open the last photo in my library and", "In a minute remind me", "What's in Maps, and"] { precondition(PhoneMove.opening(early) == nil, early) }
-        // OpenRouter's list: only models that see and use tools, and how they count.
-        let list = RouterCatalog.read(Data(#"{"data":[{"id":"openai/x","name":"OpenAI: X","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},"supported_parameters":["tools"],"pricing":{"prompt":"0.000001","completion":"0.000005"},"reasoning":{"mandatory":true,"supported_efforts":["high","low"]}},{"id":"a/blind","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"supported_parameters":["tools"]}]}"#.utf8))
-        precondition(list.count == 1 && list[0].name == "X" && list[0].maker == "OpenAI" && list[0].pixels && list[0].reasoning == #"{"effort":"low"}"#)
-        precondition(RouterSetup.Preset.allCases.allSatisfy { $0.model.passed != nil } && Set(RouterModel.tested.map(\.id)).count == RouterModel.tested.count)
-        // The owner's settings win over ours, and can't break how answers are read.
-        var own = RouterSetup(hands: RouterSetup.Preset.fastest.model)
-        precondition(own.options(for: own.hands)["service_tier"] as? String == "priority" && own.changes == 0)
-        own.tuning.thinking = .high
-        own.tuning.json = "{\u{201C}stream\u{201D}: false, \"top_p\": 0.5, \"provider\": {\"sort\": \"price\"}}"
-        let sent = own.options(for: own.hands), provider = sent["provider"] as? [String: String]
-        precondition((sent["reasoning"] as? [String: String])?["effort"] == "high" && sent["stream"] as? Bool == true && sent["top_p"] as? Double == 0.5)
-        precondition(provider?["sort"] == "price" && provider?["data_collection"] == "deny" && own.changes == 2)
-        own.tuning.json = "{\"top_p\":"
-        precondition(own.options(for: own.hands)["top_p"] == nil && own.changes == 1)
-        precondition(try! JSONDecoder().decode(RouterSetup.self, from: JSONEncoder().encode(own)) == own)
-        // A name can carry how it runs, and an unlisted one still says who made it.
-        precondition(RouterCatalog.find("openai/x:nitro", in: list)?.id == "openai/x:nitro" && RouterCatalog.find("openai/y", in: list) == nil)
-        precondition(RouterModel.named("acme/seer").maker == "Acme")
         print("Passed model steps, typing, goodbyes and instant commands")
     }
 }

@@ -1,14 +1,16 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 #if DEBUG
 import SwiftUI
 import Darwin
 
 /// Development builds only. Exercises the real connection on an already paired
 /// phone and writes numbers to Documents/selfcheck.json. It shares no screen or
-/// sound, contacts no server, and its only input is the tap on its own target.
+/// sound, and its only input is the tap on its own target. Only `server` contacts
+/// one: the server of the user in Documents/server.json, with a drawn keypad.
 ///
 ///     xcrun devicectl device process launch --device <id> <bundle id> -- -selfcheck link
 enum SelfCheck: String {
-    case link, tap, check, pair, speed
+    case link, tap, check, pair, speed, server
     static var requested: Self? {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-selfcheck"), args.indices.contains(index + 1) else { return nil }
@@ -56,10 +58,36 @@ struct SelfCheckView: View {
                 }
                 save(["done": true, "title": model.title, "fault": model.fault?.label ?? "none",
                       "seconds": Int((ContinuousClock.now - start).components.seconds)])
+            } else if kind == .server {
+                let trouble = await connect()
+                save(["done": true, "saved": trouble == nil, "note": trouble ?? "Ready"])
             } else {
                 await SelfCheckRun { lines.append($0) }.all()
             }
         }
+    }
+    /// Takes over the address, model and key of the user's server, so that nobody has to
+    /// type them on the phone. The file is deleted before anything else happens. Returns what went wrong.
+    private func connect() async -> String? {
+        struct Handed: Decodable { let address, model, key: String }
+        let file = URL.documentsDirectory.appending(path: "server.json")
+        let data = try? Data(contentsOf: file)
+        do { if data != nil { try FileManager.default.removeItem(at: file) } } catch { return "The file could not be deleted." }
+        guard let data, let handed = try? JSONDecoder().decode(Handed.self, from: data) else { return "No readable server.json." }
+        guard let address = OwnServer.clean(handed.address), !handed.model.isEmpty, !handed.key.isEmpty else { return "It needs an https address, a model and a key." }
+        guard live.phase == .idle, !live.signingIn else { return "Halo is busy." }
+        var server = OwnServer(address: address, model: handed.model)
+        switch await RouterProbe.run(server, key: handed.key) {
+        case .hit: break
+        case .turned(let pixels): server.pixels = pixels
+        case .missed: return "The model missed the key it should tap."
+        case .failed(let why): return why
+        }
+        do { try ServerKey.write(handed.key, .answers) } catch { return (error as? GlideError)?.message ?? "The key could not be saved." }
+        server.save(.answers)
+        live.served()
+        try? await PhoneEars.prepare()
+        return live.brain.routed && live.signedIn ? nil : "Saved, but not in use."
     }
 }
 

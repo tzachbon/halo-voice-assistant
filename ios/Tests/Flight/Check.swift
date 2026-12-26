@@ -18,7 +18,7 @@ import XCTest
     func button(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         let element = app.buttons[name].firstMatch
         XCTAssertTrue(element.waitForExistence(timeout: 6), name)
-        if !element.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !element.isHittable { app.swipeUp() }
         XCTAssertTrue(element.isHittable && element.isEnabled, name)
         return element
     }
@@ -124,11 +124,12 @@ import XCTest
         visible(app,"Independent app. Sign-in may say Codex.")
         XCTAssertFalse(app.buttons["test.closeLogin"].exists)
         capture(app,"connect")
-        // The other account explains itself before anything opens.
+        // The other provider is the user's own server.
         button(app,"flight.connect.other").tap()
-        button(app,"router.connect")
-        capture(app,"openrouter")
-        button(app,"router.done").tap()
+        button(app,"server.save").tap()
+        visible(app,"Enter an https address and a model name.")
+        capture(app,"server")
+        button(app,"server.done").tap()
         button(app,"flight.connect").tap()
         button(app,"test.closeLogin").tap()
         button(app,"flight.connect")
@@ -151,47 +152,72 @@ import XCTest
         XCTAssertTrue(button(app, "flight.keyboard").label.contains("On-screen keyboard"))
     }
 
-    /// The choice, what it means and the model behind it have to agree.
-    func testChoosingYourAI() {
+    /// The same settings as on Android: who powers Halo, and what goes where.
+    func testProviders() {
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
-        button(app, "settings.brain").tap()
-        visible(app, "OpenAI hears you and sees your screen.")
-        capture(app, "ai-skydive")
-        button(app, "ai.mix").tap()
-        visible(app, "Balanced")
-        capture(app, "ai-mix")
-        app.sliders["ai.tradeoff"].adjust(toNormalizedSliderPosition: 0)
-        visible(app, "Fastest")
-        app.sliders["ai.tradeoff"].adjust(toNormalizedSliderPosition: 1)
-        visible(app, "Most careful")
-        app.swipeUp()
-        capture(app, "ai-mix-lower")
-        button(app, "ai.hands").tap()
-        visible(app, "Tested on an iPhone screen")
-        capture(app, "ai-models")
-        app.navigationBars["Sees and taps"].buttons.firstMatch.tap()
-        button(app, "ai.advanced").tap()
-        button(app, "ai.model.test").tap()
-        let elapsed = 1.2.formatted(.number.precision(.fractionLength(1)))
-        visible(app, "Hit the target in \(elapsed) s.")
-        capture(app, "ai-advanced")
-        // Half a sentence of JSON is left out rather than sent.
-        let json = app.descendants(matching: .any)["ai.json"].firstMatch
-        for _ in 0..<3 where !json.isHittable { app.swipeUp() }
-        json.tap()
-        json.typeText("{\"top_p\":")
-        visible(app, "Not valid JSON yet, so it’s left out.")
-        json.typeText("0.9}")
-        XCTAssertTrue(app.staticTexts["Not valid JSON yet, so it’s left out."].waitForNonExistence(timeout: 4))
-        app.swipeDown()
-        app.swipeUp()
-        capture(app, "ai-advanced-lower")
-        app.navigationBars["Advanced"].buttons.firstMatch.tap()
-        visible(app, "1 changed")
-        button(app, "ai.done").tap()
-        visible(app, "Your own mix with Claude Opus 5.6")
-        capture(app, "ai-settings")
+        button(app, "settings.providers")
+        capture(app, "settings-top")
+        button(app, "settings.providers").tap()
+        visible(app, "Who should power Halo?")
+        XCTAssertTrue(app.staticTexts["providers.shared"].label.contains("with ChatGPT"))
+        capture(app, "providers")
+        // Nothing is chosen before there is a server that works.
+        button(app, "providers.self").tap()
+        let address = app.textFields["server.address"].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 6))
+        address.tap()
+        address.typeText("https://example.com/v1")
+        button(app, "server.check").tap()
+        visible(app, "Connected. 2 models.")
+        let model = app.textFields["server.model"].firstMatch
+        model.tap()
+        model.typeText("blind")
+        button(app, "server.save").tap()
+        visible(app, "The model missed the key it should tap. It may not suit Halo.")
+        // Behind the last letter
+        model.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        model.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "example-model")
+        button(app, "server.save").tap()
+        button(app, "providers.server")
+        XCTAssertTrue(app.staticTexts["providers.shared"].label.hasPrefix("Your server gets"))
+        capture(app, "providers-self")
+        button(app, "providers.done").tap()
+        visible(app, "Self-hosted")
+        visible(app, "The one you speak")
+        capture(app, "settings-self")
+    }
+    func testMemoryAndWorkflows() {
+        let app = open("--test-paired", "--test-signed-in")
+        button(app, "flight.settings").tap()
+        button(app, "settings.memory").tap()
+        let notes = app.descendants(matching: .any)["memory.notes"].firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 6))
+        notes.tap()
+        notes.typeText("Allergic to peanuts")
+        capture(app, "memory")
+        button(app, "memory.save").tap()
+        visible(app, "1 note")
+        button(app, "settings.workflows").tap()
+        button(app, "workflows.add").tap()
+        let title = app.textFields["workflow.title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 6))
+        title.tap()
+        title.typeText("Lunch")
+        let steps = app.descendants(matching: .any)["workflow.steps"].firstMatch
+        steps.tap()
+        steps.typeText("Open the food app and order my usual")
+        button(app, "workflow.save").tap()
+        visible(app, "Lunch")
+        capture(app, "workflows")
+        button(app, "workflows.done").tap()
+        button(app, "settings.workflows")
+        button(app, "settings.reset").tap()
+        button(app, "Run setup again").tap()
+        button(app, "welcome.skip").tap()
+        button(app, "flight.verify").tap()
+        button(app, "flight.finish")
+        button(app, "flight.connect.other")
     }
     func testForegroundTouch() {
         let app = open("--test-paired")

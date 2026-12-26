@@ -7,15 +7,16 @@
 | Install | [Release page](https://github.com/tzachbon/halo-voice-assistant/releases/latest) or Obtainium | Only by building it yourself |
 | Start | Power button | Control Center or Action button, then **Share Entire Screen** every time |
 | Tap, type, swipe, open apps | Yes | Yes |
-| Your own server | Yes | No, OpenRouter only |
+| Your own server | Yes, chosen separately for vision and voice | Yes, for both together |
 | Asks before Send, leaves Pay and Delete to you | Yes, by the button's name | **No.** Only the model decides |
-| Memory, workflows, calls and texts by contact | Yes | Not yet |
+| Memory and workflows | Yes, also by voice | Yes, on their pages in Settings |
+| Calls and texts by contact | Yes | Not yet |
 
 ## What it needs
 
 - An iPhone with iOS 27 or later, and Developer Mode
 - A Mac with Xcode 27.3 and a **paid** Apple developer account. The app contains a local VPN, and Apple doesn't let free accounts sign one.
-- For now, a ChatGPT account with Skydive access, or OpenRouter
+- A ChatGPT account with Skydive access, or your own server with an OpenAI-compatible `/chat/completions` API and a model that accepts pictures and tools. The server has to be reachable without another VPN
 
 At every start, iOS asks what to share. Choose **Share Entire Screen**. The local VPN only connects the iPhone to itself, but iOS turns off any other VPN, such as Tailscale, during setup, connection checks and sessions. The exception is a VPN that can carry the connection itself, see [Keep your own VPN](Docs/Troubleshooting.md#keep-your-own-vpn).
 
@@ -28,12 +29,14 @@ See [Docs/Development.md](Docs/Development.md). Every pull request that changes 
 During a session:
 
 - **OpenAI** gets your voice, what you write to Halo, and your entire screen, with notifications and every app you switch to. The sign-in can appear as Codex.
-- **With OpenRouter instead**, your voice goes to ElevenLabs. Pictures of your screen, your words and the steps go to the company that runs the model you chose. All of it passes through OpenRouter.
+- **With your own server instead**, it gets your words as text and pictures of your screen. The iPhone turns your voice into text itself. A voice server, if you connect one, gets Halo's English answers.
+- Either one also gets what you saved under **Memory** and **Workflows**.
 
 Outside a session:
 
 - **OpenAI** is contacted when you sign in and to keep the sign-in valid.
-- **OpenRouter** is contacted when you connect it, and for its list of models and your balance. **Test** sends the chosen model a drawn keypad and your own extra instructions, never your screen.
+- **Your own server** is contacted when you check or save it. Saving sends the model a drawn keypad, never your screen.
+- **Apple** gets a download request for speech recognition in your language, if you use your own server.
 - **GitHub**, or jsDelivr if GitHub can't be reached, gets a download request if the iPhone still needs Apple's control files. **Apple** then gets device identifiers to approve them.
 - **Hugging Face** gets a download request if you turn on **Speak replies**. The voice then runs on the iPhone.
 

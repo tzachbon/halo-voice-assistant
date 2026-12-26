@@ -14,6 +14,28 @@ swiftc -O -swift-version 5 -parse-as-library "$work/Never.swift" Tests/Halo/Word
 if "$work/never" "$cases" > "$work/log" 2>&1; then echo "The checks did not notice rules that never find anything" >&2; exit 1; fi
 echo "With broken rules: $(tail -1 "$work/log")"
 
+swiftc -swift-version 5 -parse-as-library iOS/App/Halo/{OwnServer,HaloMemory,ServerAnswer,Hearing}.swift Tests/Halo/Own.swift -o "$work/own"
+"$work/own"
+{ printf 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n'; sed -n '/^final class StayPut/,/^}$/p' iOS/App/Halo/ServerLink.swift; } > "$work/StayPut.swift"
+swiftc -swift-version 5 -parse-as-library "$work/StayPut.swift" Tests/Halo/Redirect.swift -o "$work/redirect"
+python3 -c '
+import http.server, socketserver
+class Away(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(302 if self.path == "/start" else 200)
+        if self.path == "/start": self.send_header("Location", "/other")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+    def log_message(self, *_): pass
+# HTTPServer looks up the name of this computer first, which can take half a minute.
+server = socketserver.TCPServer(("127.0.0.1", 0), Away)
+print(server.server_address[1], flush=True)
+server.serve_forever()' > "$work/port" &
+away=$!
+trap 'kill $away 2>/dev/null; rm -rf "$work"' EXIT
+for _ in $(seq 100); do [ -s "$work/port" ] && break; sleep 0.1; done
+"$work/redirect" "$(cat "$work/port")"
+
 # The check before a touch, with made-up screens
 H=iOS/App/Halo
 { printf 'import Foundation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n'; sed -n '/^enum Gesture:/,/^}$/p' iOS/App/Channel.swift; } > "$work/Gesture.swift"
@@ -32,6 +54,30 @@ broken() {
   if "$work/broken" > "$work/log" 2>&1; then echo "The checks did not notice: $1" >&2; exit 1; fi
   echo "With $1: $(tail -1 "$work/log")"
 }
+# The whole call to the user's own server, with a scripted server and a made-up phone. $1 is the file to test
+call() {
+  { printf 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n'; sed '/^import /d; /networkServiceType/d' "$1"; } > "$work/Router.swift"
+  sed '/^extension SoloAudio/d; /^extension PhoneSession/,$d' iOS/App/PhoneCall.swift > "$work/PhoneCall.swift"
+  { echo 'import Foundation'; sed -n '/^extension OwnServer {/,/^}$/p' iOS/App/RouterProbe.swift; } > "$work/Body.swift"
+  { printf '#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\n'; sed '/^import CoreGraphics$/d' iOS/App/PhoneMove.swift; } > "$work/PhoneMove.swift"
+  cp iOS/App/KeyboardLayouts.json "$work/"
+  swiftc -swift-version 5 -parse-as-library iOS/App/{LaunchName,TypingLayout,FlightPolicy,OwnerAsk}.swift $H/{OwnServer,HaloMemory,ServerAnswer,Hearing}.swift \
+    "$work"/{Gesture,PhoneCall,Body,PhoneMove,Router}.swift Tests/Halo/Call.swift -o "$work/call"; }
+call iOS/App/RouterCall.swift
+"$work/call"
+# $1 names what is broken, $2 the change
+mistaken() {
+  sed -E "$2" iOS/App/RouterCall.swift > "$work/Broken.swift"
+  if cmp -s iOS/App/RouterCall.swift "$work/Broken.swift"; then echo "Nothing was broken: $1" >&2; exit 1; fi
+  call "$work/Broken.swift"
+  if "$work/call" > "$work/log" 2>&1; then echo "The checks of a call did not notice: $1" >&2; exit 1; fi
+  echo "Noticed: $1"
+}
+mistaken 'an interrupted step that counts as not done' 's/if Task\.isCancelled, !result\.ok, moved > 0/if false/'
+mistaken 'steps that are forgotten after an interruption' 's/defer \{ write\(\) \}//'
+mistaken 'its own voice as an answer' 's/loud: microphone\.lastLoud/loud: .infinity/'
+mistaken 'thoughts that are read out' 's/if answer\.steps\.isEmpty, answer\.cut, !plain/if false/'
+mistaken 'the wrong reason at the start' 's/catch \{ gone = true; throw error \}/catch { throw error }/'
 broken 'a guard that always presses' TapGuard 's/^(    static func judge\(.*-> Outcome\? \{)$/\1 if screen.width > 0 { return nil }/'
 broken 'a reading that always fits the picture' ScreenMatch 's/^(    static func check\(_ text.*-> Result \{)$/\1 if screen.width > 0 { return .fits }/'
 broken 'words that always agree' ScreenMatch 's/^(    static func agrees\(.*-> Bool \{)$/\1 if read.count >= 0 { return true }/'

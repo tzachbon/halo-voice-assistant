@@ -4,7 +4,7 @@ import SwiftUI
 import UserNotifications
 
 /// What to do once the page has closed. Setup needs the screen to itself.
-enum SettingsStep { case signIn, router, pair, test, check, guide, forget }
+enum SettingsStep { case signIn, chatGPT, pair, test, check, guide, forget, again, erase, reading }
 
 enum ActionButton {
     static let steps = "In iPhone Settings, open Action Button, swipe to Controls and choose Halo. Press it from any app to start a call and again to end it. You can also say “Hey Siri, start Halo.”"
@@ -17,6 +17,16 @@ enum ControlButton {
 /// How answers sound. Kept on this phone.
 enum SpeechChoice {
     static let speaks = "flight.speaks", better = "flight.betterVoice", listens = "flight.listensWhileSpeaking"
+    static let pace = "halo.speed"
+    /// The same three as on Android.
+    enum Speed: String, CaseIterable, Identifiable {
+        case slow, normal, fast
+        var id: String { rawValue }
+        var rate: Float { self == .slow ? 0.8 : self == .fast ? 1.3 : 1 }
+        /// Apple's own voices speed up more than their number says.
+        var spoken: Float { self == .slow ? 0.85 : self == .fast ? 1.12 : 1 }
+    }
+    static var speed: Speed { UserDefaults.standard.string(forKey: pace).flatMap(Speed.init) ?? .normal }
     static var aloud: Bool { UserDefaults.standard.bool(forKey: speaks) }
     /// The microphone stays open while Halo speaks.
     static var open: Bool { UserDefaults.standard.object(forKey: listens) as? Bool ?? true }
@@ -25,17 +35,21 @@ enum SpeechChoice {
 struct SettingsPage: View {
     let paired: Bool
     let signedIn: Bool
+    let chatGPT: Bool
     let canSignIn: Bool
     let brain: Brain
     let use: (Brain) -> Void
+    /// The user saved a server.
+    let served: () -> Void
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
     let close: () -> Void
     @Environment(\.scenePhase) private var scene
     @State private var microphone = AVAudioApplication.shared.recordPermission
     @State private var alerts: UNAuthorizationStatus?
-    @State private var choosing = false
-    @State private var mix = RouterSetup.saved
+    @State private var open: Panel?
+    @State private var memory = HaloMemory.saved()
+    private enum Panel: String, Identifiable { case providers, memory, workflows; var id: String { rawValue } }
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
     /// iOS hasn't asked yet, or hasn't said.
     private var unknown: Bool { alerts == nil || alerts == .notDetermined }
@@ -43,15 +57,18 @@ struct SettingsPage: View {
     var body: some View {
         FlightPage(title: "Settings", close: close) {
             SettingsSummary(paired: paired, signedIn: signedIn, muted: microphone == .denied, brain: brain)
-            FlightSection {
+            // The same groups, names and order as on Android. What only an iPhone has comes with "On this iPhone".
+            SettingsVoice(hears: brain.routed)
+            FlightSection(title: "Answers") {
+                Page(title: "Providers", note: "\(brain.title)", icon: "sparkles", hue: .lilac, id: "settings.providers") { open = .providers }
+                Page(title: "Memory", note: "\(memory.notes.isEmpty ? "Empty" : memory.notes.count == 1 ? "1 note" : "\(memory.notes.count) notes")",
+                    icon: "bookmark.fill", hue: .rose, id: "settings.memory") { open = .memory }
+                Page(title: "Workflows", note: "\(memory.workflows.isEmpty ? "None" : "\(memory.workflows.count)")",
+                    icon: "list.bullet.rectangle.fill", hue: .sky, id: "settings.workflows") { open = .workflows }
+            }
+            FlightSection(title: "On this iPhone") {
                 Status(title: "This iPhone", icon: "iphone", hue: .sky, state: paired ? "Paired" : "Pair", good: paired,
                     id: "settings.pair") { go(.pair) }
-                Button { choosing = true } label: {
-                    FlightRow(title: "Your AI", note: "\(brain.routed ? "Your own mix with \(mix.hands.name)" : "ChatGPT")", icon: "sparkles", hue: .lilac) { RowArrow() }
-                }
-                .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
-                Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
-                    id: "account") { go(canSignIn ? .signIn : paired ? .guide : .pair) }
                 Status(title: "Microphone", note: microphone == .undetermined ? "iOS asks when you start your first call" : nil,
                     icon: "mic.fill", hue: .rose, state: microphone == .granted ? "On" : microphone == .denied ? "Turn on" : nil,
                     good: microphone == .granted ? true : microphone == .denied ? false : nil, leaves: true, id: "settings.mic",
@@ -61,9 +78,6 @@ struct SettingsPage: View {
                     state: alerts == .authorized ? "On" : unknown ? nil : "Turn on",
                     good: alerts == .authorized ? true : unknown ? nil : false, leaves: true, id: "notifications",
                     action: AppSettings.notifications)
-            }
-            SettingsVoice()
-            FlightSection {
                 KeyboardChoice()
                 DisclosureGroup { Text(ActionButton.steps) } label: {
                     FlightRow(title: "Action button", note: "Start a call with one press", icon: "button.programmable", hue: .sky)
@@ -75,12 +89,17 @@ struct SettingsPage: View {
                 .disclosureGroupStyle(FlightDisclosure()).accessibilityIdentifier("flight.control")
                 Switch(title: "Replace another VPN", note: "For calls from Control Center", icon: "network", hue: .mint, on: $switchVPN)
             }
+            SettingsAccount(paired: paired, signedIn: signedIn, brain: brain, go: go,
+                connect: { go(canSignIn ? .signIn : paired ? .guide : .pair) }, signOut: signOut)
             if paired {
                 FlightSection(title: "Something not working?",
                     footer: "Checks use a local VPN that may disconnect another VPN. No screen sharing or call.") {
                     Step(title: "Check connection", note: "See if this iPhone can be controlled", icon: "antenna.radiowaves.left.and.right",
                         hue: .sky, id: "check") { go(.check) }
                     Step(title: "Test one tap", note: "Watch Halo tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
+                    #if DEBUG
+                    Step(title: "Reading test", note: "See if Halo can read button names", icon: "text.viewfinder", hue: .mint, id: "reading") { go(.reading) }
+                    #endif
                     Step(title: "Pair again", note: "If iOS stopped accepting this pairing", icon: "link", hue: .mint, id: "settings.repair") { go(.pair) }
                     Step(title: "Setup guide", note: "Go through setup from the start", icon: "list.bullet", hue: .rose, id: "guide") { go(.guide) }
                     Outside(title: "Fix a problem", note: "Look up a code such as MD-31", icon: "wrench.and.screwdriver.fill", hue: .sky,
@@ -93,7 +112,6 @@ struct SettingsPage: View {
                         link: FlightFault.guide)
                 }
             }
-            SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: signOut)
             FlightSection(title: "About") {
                 Outside(title: "Halo on GitHub", note: "Code, help and privacy", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
                     link: URL(string: "https://github.com/tzachbon/halo-voice-assistant")!)
@@ -103,8 +121,12 @@ struct SettingsPage: View {
             Text("Halo \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
                 .frame(maxWidth: .infinity).textSelection(.enabled)
         }
-        .sheet(isPresented: $choosing, onDismiss: { mix = .saved }) {
-            YourAIPage(brain: brain, use: use) { choosing = false }
+        .sheet(item: $open, onDismiss: { memory = .saved() }) { panel in
+            switch panel {
+            case .providers: ProvidersPage(brain: brain, chatGPT: chatGPT, use: use, served: served, signIn: { go(.chatGPT) }) { open = nil }
+            case .memory: MemoryPage { open = nil }
+            case .workflows: WorkflowsPage { open = nil }
+            }
         }
         .task(id: scene) {
             guard scene == .active else { return }
@@ -221,13 +243,23 @@ private struct KeyboardChoice: View {
 }
 
 private struct SettingsVoice: View {
+    /// This iPhone turns the voice into text, so it needs to know the language.
+    let hears: Bool
+    @AppStorage(SpeechChoice.pace) private var pace = SpeechChoice.Speed.normal.rawValue
     @AppStorage(SpeechChoice.speaks) private var speaks = false
     @AppStorage(SpeechChoice.listens) private var listens = true
     var body: some View {
         FlightSection(title: "Voice") {
+            if hears { HearsRow() }
             SpeakSwitch()
             if speaks {
                 Switch(title: "Listen while speaking", note: "Talk over the answers any time", icon: "ear.fill", hue: .rose, on: $listens)
+                FlightRow(title: "Speaking speed", icon: "gauge.with.needle.fill", hue: .lilac) {
+                    Picker("Speaking speed", selection: $pace) {
+                        ForEach(SpeechChoice.Speed.allCases) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+                    }
+                    .labelsHidden().pickerStyle(.menu).tint(FlightPalette.action).accessibilityIdentifier("settings.speed")
+                }
             }
         }
     }
@@ -256,6 +288,19 @@ struct Switch: View {
         FlightRow(title: title, note: note, icon: icon, hue: hue) {
             Toggle(title, isOn: $on).labelsHidden().tint(FlightPalette.sea)
         }
+    }
+}
+
+private struct Page: View {
+    let title: LocalizedStringKey
+    let note: LocalizedStringKey
+    let icon: String
+    let hue: FlightHue
+    let id: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { FlightRow(title: title, note: note, icon: icon, hue: hue) { RowArrow() } }
+            .buttonStyle(RowButton()).accessibilityIdentifier(id)
     }
 }
 
@@ -288,40 +333,53 @@ private struct Outside: View {
     }
 }
 
-private struct SettingsPrivacy: View {
+private struct SettingsAccount: View {
     let paired: Bool
     let signedIn: Bool
     let brain: Brain
-    let forget: () -> Void
+    let go: (SettingsStep) -> Void
+    let connect: () -> Void
     let signOut: () -> Void
     @State private var leaving = false
     @State private var removing = false
+    @State private var resetting = false
     var body: some View {
-        FlightSection(title: "Account and privacy",
-            footer: brain.routed
-                ? "What your calls send and cost is under Your AI. Halo is an independent app."
+        FlightSection(title: "Account",
+            footer: brain.routed ? "Halo is an independent app."
                 : "Calls use your ChatGPT allowance. Halo is an independent app. Its experimental sign-in may appear as Codex.") {
+            Status(title: brain.routed ? "Your server" : "ChatGPT", icon: "person.fill", hue: .mint, state: signedIn ? (brain.routed ? "Ready" : "Signed in") : "Connect",
+                good: signedIn, id: "account", action: connect)
             Outside(title: "Privacy", note: "What is shared, and with whom", icon: "hand.raised.fill", hue: .lilac,
                 link: URL(string: "https://github.com/tzachbon/halo-voice-assistant/tree/main/ios#what-it-shares")!)
-            if signedIn {
+            if signedIn, !brain.routed {
                 Button { leaving = true } label: {
-                    FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
+                    FlightRow(title: "Sign out", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                .confirmationDialog("Sign out of Halo?", isPresented: $leaving, titleVisibility: .visible) {
+                .confirmationDialog("Sign out of ChatGPT?", isPresented: $leaving, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive, action: signOut)
                 }
             }
             if paired {
                 Button { removing = true } label: {
-                    FlightRow(title: "Remove pairing", icon: "trash.fill", hue: .rose)
+                    FlightRow(title: "Remove pairing", icon: "link", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.forget")
                 .confirmationDialog("Remove the pairing and local VPN?", isPresented: $removing, titleVisibility: .visible) {
-                    Button("Remove pairing", role: .destructive, action: forget)
+                    Button("Remove pairing", role: .destructive) { go(.forget) }
                 } message: {
                     Text("Halo can’t control this iPhone until you pair again.")
                 }
+            }
+            Button { resetting = true } label: {
+                FlightRow(title: "Reset Halo", icon: "arrow.counterclockwise", hue: .rose)
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("settings.reset")
+            .confirmationDialog("Reset Halo", isPresented: $resetting, titleVisibility: .visible) {
+                Button("Run setup again") { go(.again) }
+                Button("Erase everything", role: .destructive) { go(.erase) }
+            } message: {
+                Text("Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You pair and connect again. This can’t be undone.")
             }
         }
     }

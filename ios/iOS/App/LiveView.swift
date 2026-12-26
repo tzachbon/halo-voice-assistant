@@ -15,6 +15,9 @@ struct LiveView: View {
     @State private var page: AuthorizationPage?
     @State private var afterSheet: SettingsStep?
     @State private var showTest = false
+    #if DEBUG
+    @State private var reading = false
+    #endif
     @AppStorage("flight.completedSetup") private var completedSetup = false
     @AppStorage("halo.welcomed") private var welcomed = false
     @State private var pendingCheck = false
@@ -27,7 +30,7 @@ struct LiveView: View {
     private enum Panel: String, Identifiable {
         case settings = "Settings"
         case help = "How it works"
-        case router = "OpenRouter"
+        case server = "Connect your server"
         var id: String { rawValue }
     }
 
@@ -44,7 +47,9 @@ struct LiveView: View {
         return !completedSetup || !setup.paired || !model.signedIn || model.needsPairing || setup.repairSuggested
     }
     /// The first pages, once and only before pairing.
-    private var welcoming: Bool { !welcomed && guided && idle && !setup.paired && setup.fault == nil && model.fault == nil }
+    private var welcoming: Bool { guided && idle && (again || !welcomed && !setup.paired && setup.fault == nil && model.fault == nil) }
+    /// The user asked for the setup once more.
+    @State private var again = false
     private var live: Bool { model.phase == .live }
     private var interrupted: Bool { idle && model.fault != nil }
     private var level: Double {
@@ -82,7 +87,7 @@ struct LiveView: View {
             VStack(spacing: 0) {
                 if !welcoming { header.padding(.horizontal, 18).padding(.top, 6) }
                 if welcoming {
-                    HaloWelcome { withAnimation(reduced ? nil : .smooth(duration: 0.32)) { welcomed = true } }
+                    HaloWelcome { withAnimation(reduced ? nil : .smooth(duration: 0.32)) { welcomed = true; again = false } }
                 } else if guided {
                     FlightGuide(
                         model: model, device: setup, covered: covered,
@@ -90,7 +95,7 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true }, server: { sheet = .server })
                 } else {
                     ScrollView {
                         VStack(spacing: 32) {
@@ -133,22 +138,20 @@ struct LiveView: View {
                 switch panel {
                 case .settings:
                     SettingsPage(
-                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
-                        brain: model.brain, use: model.use,
+                        paired: setup.paired, signedIn: model.signedIn, chatGPT: model.account.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
+                        brain: model.brain, use: model.use, served: model.served,
                         go: { step in
                             afterSheet = step
                             sheet = nil
                         }, signOut: model.signOut, close: { sheet = nil })
                 case .help: HelpPage { sheet = nil }
-                case .router:
-                    RouterPage(connect: {
-                        afterSheet = .router
-                        sheet = nil
-                    }, paste: { key in
-                        let trouble = await model.connect(key: key)
-                        if trouble == nil { sheet = nil }
-                        return trouble
-                    }, close: { sheet = nil })
+                case .server:
+                    FlightPage(title: "Connect your server", id: "server.done", close: { sheet = nil }) {
+                        ServerForm(kind: .answers) {
+                            model.served()
+                            sheet = nil
+                        }
+                    }
                 }
             }
             .preferredColorScheme(.dark)
@@ -205,6 +208,9 @@ struct LiveView: View {
         ) { login in
             LoginSheet(url: login.url).ignoresSafeArea()
         }
+        #if DEBUG
+        .sheet(isPresented: $reading) { ReadingPage(live: model) }
+        #endif
     }
 
     private var header: some View {
@@ -420,12 +426,16 @@ struct LiveView: View {
             primary("Open Settings", icon: "gearshape", id: "settings.open", perform: AppSettings.open)
         } else if interrupted, let fault = model.fault, fault.fix == .pair {
             primary("Pair again", icon: "link", id: "repair", perform: setup.pair)
+        } else if interrupted, model.brain.routed, model.fault?.fix == .signIn {
+            primary("Check your server", icon: "server.rack", id: "server") { sheet = .server }
         } else if !setup.paired {
             primary("Pair this iPhone", icon: "iphone", id: "pair", perform: setup.pair)
         } else if shouldCheck {
             primary("Check connection", icon: "checkmark.circle", id: "verify", perform: model.checkConnection)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") { model.signIn() }
+            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") {
+                if model.brain.routed { sheet = .server } else { model.signIn() }
+            }
         } else if micDenied {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
@@ -458,9 +468,9 @@ struct LiveView: View {
             } else if idle && shouldCheck {
                 Text("This check uses a local VPN, which may disconnect yours.")
             } else if idle && !model.signedIn {
-                Text("Independent app. Sign-in may say Codex.")
+                if !model.brain.routed { Text("Independent app. Sign-in may say Codex.") }
             } else if idle && !micDenied {
-                Text(model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
+                Text(model.brain.routed ? "Your server sees your screen and gets your words during a call."
                     : "OpenAI sees your screen and hears you during a call.")
             }
         }.font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).frame(maxWidth: 325)
@@ -490,15 +500,27 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
-        case .router: model.signIn(.mix)
+        case .signIn: if model.brain.routed { sheet = .server } else { model.signIn() }
+        case .chatGPT: model.signIn(.skydive)
         case .pair: setup.pair()
         case .guide:
             model.pairingChanged()
             completedSetup = false
         case .check: model.checkConnection()
         case .test: showTest = true
+        case .reading:
+            #if DEBUG
+            reading = true
+            #endif
+            break
         case .forget: setup.forget()
+        case .again:
+            model.pairingChanged()
+            completedSetup = false
+            again = true
+        case .erase:
+            model.erase()
+            if setup.paired { setup.forget() }
         case nil: break
         }
     }

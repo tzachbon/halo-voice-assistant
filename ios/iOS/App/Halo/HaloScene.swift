@@ -232,7 +232,7 @@ struct HaloWelcome: View {
                 sheet("Watch me work", "I look at your screen and use the apps you already have. Talk to me or stop me at any time.") {
                     HaloScene(kind: .work, paused: page != 1).frame(height: 220)
                 }.tag(1)
-                sheet("You start every session", "iOS asks for your microphone and screen each time. The AI you connect hears you and sees your whole screen until you stop.") {
+                sheet("You start every session", "iOS asks for your microphone and screen each time. The provider you choose gets what you say and sees your whole screen until you stop.") {
                     HaloScene(kind: .share, paused: page != 2).frame(height: 220)
                 }.tag(2)
             }
