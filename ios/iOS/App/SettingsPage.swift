@@ -47,7 +47,7 @@ struct SettingsPage: View {
                 Status(title: "This iPhone", icon: "iphone", hue: .sky, state: paired ? "Paired" : "Pair", good: paired,
                     id: "settings.pair") { go(.pair) }
                 Button { choosing = true } label: {
-                    FlightRow(title: "Your AI", note: "\(brain.routed ? "Your own mix with \(mix.hands.name)" : "Skydive by OpenAI")", icon: "sparkles", hue: .lilac) { RowArrow() }
+                    FlightRow(title: "Your AI", note: "\(brain.routed ? "Your own mix with \(mix.hands.name)" : "ChatGPT")", icon: "sparkles", hue: .lilac) { RowArrow() }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
@@ -128,7 +128,7 @@ private struct SettingsSummary: View {
     }
     var body: some View {
         HStack(spacing: 16) {
-            FlightCloud(symbol: paired && signedIn && !muted ? "checkmark" : nil, paused: true).frame(width: 74, height: 74)
+            FlightCloud(symbol: paired && signedIn && !muted ? "checkmark" : nil, paused: true).frame(width: 84, height: 84)
             VStack(alignment: .leading, spacing: 3) {
                 Text(words.title).font(.title2.weight(.bold)).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 Text(words.note).font(.subheadline).foregroundStyle(FlightPalette.detail)
@@ -320,7 +320,7 @@ private struct SettingsPrivacy: View {
                 .confirmationDialog("Remove the pairing and local VPN?", isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove pairing", role: .destructive, action: forget)
                 } message: {
-                    Text("Skydive can’t control this iPhone until you pair again.")
+                    Text("Halo can’t control this iPhone until you pair again.")
                 }
             }
         }

@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 #if !targetEnvironment(simulator)
 #error("Never build the isolated Flight doubles on a device")
 #endif
@@ -33,6 +34,11 @@ struct SelfCheckView: View {
         }
     }
 }
+/// The reading test needs a real iPhone, so it is not part of this target.
+struct ReadingPage: View {
+    let live: FlightLive
+    var body: some View { Text("Reading test") }
+}
 /// Stills of screens that otherwise need taps to reach.
 enum SelfCheck {
     static var requested: Int? {
@@ -67,6 +73,7 @@ enum RouterProbe {
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil
     var report: String { FlightPath.sample(fault) }
     var status = ""
+    let restoreData = false
     var level: Float = 0
     var events = 0
     var activeSeconds = 0
@@ -86,6 +93,8 @@ enum RouterProbe {
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
+        // An earlier test with a paired iPhone has been past the first pages. A new user hasn't.
+        if !args.contains("--test-paired") { UserDefaults.standard.removeObject(forKey: "halo.welcomed") }
         // Setup left unfinished by an earlier test starts a check by itself.
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
@@ -101,7 +110,7 @@ enum RouterProbe {
         }
         UserDefaults.standard.set(completed, forKey:"flight.completedSetup")
         switch state {
-        case "guest", "paired", "ready": break
+        case "welcome", "guest", "paired", "ready": break
         case "warming":
             phase = .waking
             status = "Starting the local connection…"

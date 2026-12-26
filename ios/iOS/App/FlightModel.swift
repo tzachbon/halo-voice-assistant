@@ -170,7 +170,7 @@ final class TestRun:@unchecked Sendable {
     }
     func test(){
         guard !busy,!pairing,paired,center() != nil else {
-            if !busy && !pairing {title="Show the target";info="Leave the blue target visible and try again."}
+            if !busy && !pairing {title="Show the target";info="Leave the target visible and try again."}
             return
         }
         busy=true;hit=false;touched=false;armed=false;fault=nil;title="Preparing";info="Stay in Halo."

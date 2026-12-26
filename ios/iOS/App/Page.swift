@@ -1,16 +1,15 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 import SwiftUI
 
 /// The shared pieces of every page: one card, one row, one layout.
 extension View {
     func flightCard(radius: CGFloat = 26) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(.white.opacity(0.82), in: shape)
-            .overlay(shape.stroke(.white, lineWidth: 1))
-            .shadow(color: FlightPalette.ink.opacity(0.05), radius: 14, y: 6)
+        return background(FlightPalette.card, in: shape).overlay(shape.stroke(.white.opacity(0.08), lineWidth: 1))
     }
 }
 
-/// A sheet with the app's own sky, a title and a way out.
+/// A sheet with the app's own background, a title and a way out.
 struct FlightPage<Content: View, Bottom: View>: View {
     let title: LocalizedStringKey
     var id = "flight.done"
@@ -27,7 +26,7 @@ struct FlightPage<Content: View, Bottom: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .modifier(PageBottom(bar: bottom))
-            .background { FlightSky(calm: true) }
+            .background { FlightSky() }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -88,15 +87,14 @@ struct FlightSection<Content: View>: View {
     }
 }
 
-/// The icon's own colors, so every row belongs to the same app.
 enum FlightHue {
     case mint, sky, lilac, rose
-    fileprivate var colors: [Color] {
+    fileprivate var color: Color {
         switch self {
-        case .mint: [Color(red: 0.76, green: 0.99, blue: 0.93), Color(red: 0.56, green: 0.93, blue: 0.93)]
-        case .sky: [Color(red: 0.78, green: 0.94, blue: 1), Color(red: 0.60, green: 0.80, blue: 1)]
-        case .lilac: [Color(red: 0.89, green: 0.87, blue: 1), Color(red: 0.74, green: 0.73, blue: 1)]
-        case .rose: [Color(red: 1, green: 0.90, blue: 0.97), Color(red: 0.98, green: 0.76, blue: 0.93)]
+        case .mint: FlightPalette.sea
+        case .sky: Color(red: 0.38, green: 0.78, blue: 1)
+        case .lilac: FlightPalette.action
+        case .rose: Color(red: 1, green: 0.52, blue: 0.76)
         }
     }
 }
@@ -114,11 +112,9 @@ struct FlightRow<Trailing: View>: View {
         let layout = type.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
         HStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(FlightPalette.ink)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(hue.color)
                 .frame(width: 34, height: 34)
-                .background(
-                    LinearGradient(colors: hue.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(hue.color.opacity(0.18), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
             layout {
                 VStack(alignment: .leading, spacing: 2) {

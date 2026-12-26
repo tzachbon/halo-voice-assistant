@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Full, interaction-driven suite: bash Tests/Flight/run.sh
@@ -8,11 +9,11 @@ if [[ "${1:-}" == "--preview" ]]; then
     mode=preview
     shift
     if [[ $# == 0 ]]; then
-        set -- guest paired prepare preparing finished connect ready warming listening reply
+        set -- welcome guest paired prepare preparing finished connect ready warming listening reply
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|tap-fault|report) ;;
+            guest|welcome|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|tap-fault|report) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -31,6 +32,7 @@ echo "Flight UI logs and screenshots in $d"
 mkdir "$d/App" "$d/Checks"
 cp Tests/Flight/Check.swift "$d/Checks/"
 cp iOS/App/{App,Brain,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
+cp iOS/App/Halo/HaloScene.swift iOS/App/Halo/HaloRing.metal "$d/App/"
 cp iOS/App/{CallControl.swift,TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
@@ -134,7 +136,8 @@ if [[ "$mode" == preview ]]; then
         echo "Capturing $state"
         args=(--test-preview "$state")
         case "$state" in
-            guest) ;;
+            welcome) ;;
+            guest) args+=(-halo.welcomed YES) ;;
             connect) args+=(--test-paired) ;;
             tap-fault) args=(--test-paired --test-tap-fault --test-open-tap) ;;
             report) args=(--test-paired --test-signed-in --test-preview fault-31 --test-open-report) ;;
@@ -171,8 +174,27 @@ for test in json.loads((p/'manifest.json').read_text()):
 print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
-for state in guest help connect openrouter asking question settings tap target fault report reconnect ready sharing; do
+for state in welcome welcome-work welcome-share guest help connect openrouter asking question settings tap target fault report reconnect ready sharing; do
     test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
+done
+# The same app once more on a small iPhone with large text. These pictures are for looking at.
+cleanupFlightSim
+sim=$(xcrun simctl create 'Flight small check' com.apple.CoreSimulator.SimDeviceType.iPhone-13-mini com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+xcrun simctl boot "$sim"
+xcrun simctl bootstatus "$sim" >>boot.log
+xcrun simctl ui "$sim" content_size accessibility-medium
+xcrun simctl install "$sim" "$d/Derived/Build/Products/Debug-iphonesimulator/Flight.app"
+for state in welcome guest paired connect ready sharing asking; do
+    args=(--test-preview "$state")
+    case "$state" in
+        welcome) ;;
+        guest) args+=(-halo.welcomed YES) ;;
+        paired|connect) args+=(--test-paired) ;;
+        *) args+=(--test-paired --test-signed-in) ;;
+    esac
+    xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log
+    sleep 4
+    xcrun simctl io "$sim" screenshot "screenshots/small-$state.png" >/dev/null
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test.log >results.txt
 cat results.txt

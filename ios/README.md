@@ -27,7 +27,7 @@ See [Docs/Development.md](Docs/Development.md). Every pull request that changes 
 
 During a session:
 
-- **OpenAI** gets your voice, what you write to Skydive, and your entire screen, with notifications and every app you switch to. The sign-in can appear as Codex.
+- **OpenAI** gets your voice, what you write to Halo, and your entire screen, with notifications and every app you switch to. The sign-in can appear as Codex.
 - **With OpenRouter instead**, your voice goes to ElevenLabs. Pictures of your screen, your words and the steps go to the company that runs the model you chose. All of it passes through OpenRouter.
 
 Outside a session:

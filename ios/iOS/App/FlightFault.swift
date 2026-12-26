@@ -205,13 +205,13 @@ extension FlightFault {
         Self(code: 70, title: "Session ended", message: message)
     }
     static let microphone = Self(code: 71, title: "Microphone is off",
-        message: "Skydive can’t hear you without the microphone.",
+        message: "Halo can’t hear you without the microphone.",
         steps: ["Tap Open Settings and turn on Microphone."], fix: .appSettings)
-    static let noMedia = Self(code: 72, title: "Skydive isn’t getting your screen",
+    static let noMedia = Self(code: 72, title: "Halo isn’t getting your screen",
         message: "The screen or microphone stopped reaching OpenAI.",
         steps: ["Start again, turn on Microphone and choose Share Entire Screen.",
                 "Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected."])
-    static func service(_ message: String, by name: String = "Skydive") -> Self {
+    static func service(_ message: String, by name: String = "ChatGPT") -> Self {
         Self(code: 73, title: "Couldn’t reach \(name)", message: message,
              steps: ["Check your internet connection and try again.",
                      "If you normally use a VPN, Halo Local replaced it for this call. Open the guide from Details to share one VPN instead."])
@@ -232,24 +232,24 @@ extension FlightFault {
                         "In the EEA, the UK and Switzerland, only Business Premium includes it.",
                         "To use another account, sign out in Halo and connect ChatGPT again."]).traced(trouble.note)
         case .setup:
-            message = "Skydive didn’t accept how Halo started the call."
+            message = "ChatGPT didn’t accept how Halo started the call."
             steps = ["Update Halo, then try again.",
                      "If it’s up to date, tap Details and send the report."]
         case .expired:
-            message = "The call reached the longest time Skydive allows."
+            message = "The call reached the longest time ChatGPT allows."
             steps = ["Tap Try again to start a new one."]
         case .backlog, .unacknowledged, .rejected, .other:
-            message = "Skydive reported a problem and couldn’t continue. Your setup is fine."
+            message = "ChatGPT reported a problem and couldn’t continue. Your setup is fine."
             steps = ["Tap Try again.", "If it keeps happening, tap Details and send the report."]
         }
-        return Self(code: 75, title: "Skydive stopped the call", message: message, steps: steps).traced(trouble.note)
+        return Self(code: 75, title: "ChatGPT stopped the call", message: message, steps: steps).traced(trouble.note)
     }
 
     /// OpenAI answered the request to start a call with something else.
     static func declined(_ status: Int, _ reply: Data) -> Self {
         let event = (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
         guard !(500...599).contains(status) else {
-            return Self.service("Skydive isn’t available right now. OpenAI had a problem starting the call.").traced("HTTP \(status)")
+            return Self.service("ChatGPT isn’t available right now. OpenAI had a problem starting the call.").traced("HTTP \(status)")
         }
         let trouble = ServiceTrouble(event, status: status)
         return Self.refused(trouble).traced("HTTP \(status) \(trouble.note)")

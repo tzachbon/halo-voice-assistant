@@ -1,3 +1,4 @@
+// Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
 // Adapted for iPhone input from JuanQuenga/skydive-ios / GlideCommands.swift,
 // commit 10456012c84261a648005dc594c07bde4c5a5370 (Apache-2.0).
 // Copyright 2026 Raynan Wuyep and cell-use contributors.
@@ -487,7 +488,7 @@ enum PilotReply {
             switch self {
             case .question: return "Question"
             case .answer: return "Answer"
-            case .note: return "Skydive"
+            case .note: return "Halo"
             }
         }
     }

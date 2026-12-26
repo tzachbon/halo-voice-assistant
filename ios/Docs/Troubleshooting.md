@@ -475,13 +475,13 @@ The message says what ended the call. Start again when you’re ready.
 
 **Microphone is off**
 
-Skydive can’t hear you without the microphone.
+Halo can’t hear you without the microphone.
 
 1. Tap Open Settings and turn on Microphone.
 
 ### MD-72
 
-**Skydive isn’t getting your screen**
+**Halo isn’t getting your screen**
 
 The screen or microphone stopped reaching OpenAI.
 
@@ -492,7 +492,7 @@ To use a VPN during a call, see [Keep your own VPN](#keep-your-own-vpn).
 
 ### MD-73
 
-**Couldn’t reach Skydive**
+**Couldn’t reach ChatGPT**
 
 Halo couldn’t start or keep a session with OpenAI. The app shows the reason.
 
@@ -511,9 +511,9 @@ Connect ChatGPT again. Pairing and setup stay as they are.
 
 ### MD-75
 
-**Skydive stopped the call**
+**ChatGPT stopped the call**
 
-Skydive reported a problem that ended the call, or refused to start it. The app shows what it can tell from the error. Pairing and setup aren’t affected.
+ChatGPT reported a problem that ended the call, or refused to start it. The app shows what it can tell from the error. Pairing and setup aren’t affected.
 
 1. If the message mentions a limit, check your Skydive usage in ChatGPT and start again after it resets.
 2. Otherwise tap Try again. If it keeps happening, send the report from Details.
