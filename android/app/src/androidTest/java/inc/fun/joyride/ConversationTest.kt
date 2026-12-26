@@ -133,6 +133,8 @@ class ConversationTest {
     private val bodies = CopyOnWriteArrayList<String>()
     /** What came of each call, by its ID. */
     private val outcomes = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Runs on the main thread as soon as the model learns what came of a call. */
+    @Volatile private var learned: () -> Unit = {}
     private fun parts(body: String) = JSONObject(body).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content")
         .let { all -> List(all.length(), all::getJSONObject) }
 
@@ -152,7 +154,7 @@ class ConversationTest {
     @Volatile private var blind = false
     /** What the server or the ChatGPT plan would answer. */
     private fun fake(address: String, key: String, model: String, briefing: String): ServerChat = object : ServerChat(address, key, model, briefing) {
-        override fun result(call: ToolCall, outcome: String) { super.result(call, outcome); outcomes[call.id] = outcome }
+        override fun result(call: ToolCall, outcome: String) { super.result(call, outcome); outcomes[call.id] = outcome; learned() }
         override fun send(body: JSONObject, wanted: ServerChat.Request): JSONObject {
             val messages = body.getJSONArray("messages")
             // The body itself changes later.
@@ -5278,42 +5280,70 @@ class ConversationTest {
         driver.runOnMainSync { assertEquals(small(), group.checkedRadioButtonId) }
     }
 
-    /** The field that was tapped is only a picture of one, as in the settings of Android. */
-    @Test fun aTextAfterATapThatOpensASearchPageGoesThere() {
-        lateinit var box: android.app.Dialog
-        lateinit var real: EditText
-        fill {
-            field("Search").setOnFocusChangeListener { _, on ->
-                if (on) {
-                    real = EditText(page.context).apply { hint = "Search everywhere" }
-                    box = android.app.Dialog(page.context).apply { setContentView(real); show() }
-                    real.requestFocus()
-                }
-            }
-        }
-        val result = plan { listOf(find("Search"), """{"do":"type","text":"zebra"}""") }
-        rest()
-        var text = ""
-        driver.runOnMainSync { text = real.text.toString(); box.dismiss() }
-        assertEquals(listOf("done", "zebra", listOf("")), listOf(result, text, typed()))
-    }
-
-    /** The same in one window, as the search bar of Google's Contacts. */
-    @Test fun aTextAfterATapOnASearchBarGoesIntoTheFieldThatOpened() {
-        for (one in listOf(true, false)) {
+    /** The field that was tapped is only a picture of one, as in the settings of Android. The real one needs its name. */
+    @Test fun aSearchPageThatATapOpensNeedsTheNameOfItsField() {
+        for (named in listOf(false, true)) {
+            lateinit var box: android.app.Dialog
+            lateinit var real: EditText
             fill {
                 field("Search").setOnFocusChangeListener { _, on ->
-                    if (on && page.all().filterIsInstance<EditText>().count() == 1) main.post { page.field("Search everywhere").requestFocus() }
+                    if (on) {
+                        real = EditText(page.context).apply { hint = "Search everywhere" }
+                        box = android.app.Dialog(page.context).apply { setContentView(real); show() }
+                        real.requestFocus()
+                    }
                 }
             }
-            assertEquals("done", plan { if (one) listOf(find("Search", ""","text":"zebra"""", "type")) else listOf(find("Search"), """{"do":"type","text":"zebra"}""") })
-            assertEquals(listOf("", "zebra"), typed())
+            val result = plan { listOf(find("Search"), if (named) find("Search everywhere", ""","text":"zebra"""", "type") else """{"do":"type","text":"zebra"}""") }
+            rest()
+            var text = ""
+            driver.runOnMainSync { text = real.text.toString(); box.dismiss() }
+            if (named) assertEquals("done", result) else assertSkipped(2, 2, result)
+            assertEquals(if (named) "zebra" else "", text)
+            assertEquals(listOf(""), typed())
         }
     }
 
-    /** Such as "Add label" in a note. The page needs a while, or never comes. */
-    @Test fun aTextAfterAButtonWaitsForTheFieldThatItOpens() {
-        for (opens in listOf(true, false)) {
+    /** The tap on "Note" opens a field for someone else in the same window. Only its own name may lead there. */
+    @Test fun aTextNeverGoesIntoAFieldThatCameWithTheTap() {
+        val type = """{"do":"type","text":"zebra"}"""
+        fun note() = fill {
+            field("Note").setOnFocusChangeListener { _, on ->
+                if (on && page.all().filterIsInstance<EditText>().count() == 1) main.post { page.field("Recipient").requestFocus() }
+            }
+        }
+        note()
+        assertSkipped(1, 1, plan { listOf(find("Note", ""","text":"zebra"""", "type")) })
+        assertEquals(listOf("", ""), typed())
+        note()
+        assertSkipped(2, 2, plan { listOf(find("Note"), type) })
+        assertEquals(listOf("", ""), typed())
+        note()
+        assertEquals("done", plan { listOf(find("Note"), find("Recipient", ""","text":"zebra"""", "type")) })
+        assertEquals(listOf("", "zebra"), typed())
+    }
+
+    /** The search of Android's settings comes to the front with a field that has the focus. */
+    @Test fun aTextNeverGoesIntoAnotherAppThatCameWithTheTap() {
+        val search = Intent("android.settings.APP_SEARCH_SETTINGS")
+        assumeTrue("No search in the settings of this phone", search.resolveActivity(context.packageManager) != null)
+        fill { field("Search").setOnFocusChangeListener { _, on -> if (on) page.context.startActivity(search) } }
+        val result = plan { listOf(find("Search"), """{"do":"type","text":"zebra"}""") }
+        rest()
+        // A search that never had a field with the focus would prove nothing.
+        var there: AccessibilityNodeInfo? = null
+        waitFor("the search with its field") {
+            there = SkydiveWindows.instance?.windows?.firstOrNull { it.isFocused }?.root?.takeIf { it.packageName != context.packageName }?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            there?.isEditable == true
+        }
+        assertFalse("zebra" in there!!.text?.toString().orEmpty())
+        assertSkipped(2, 2, result)
+        assertEquals(listOf(""), typed())
+    }
+
+    /** Such as "Add label" in a note. The page needs a while, or never comes, and the note still has the focus. */
+    @Test fun aTextAfterAButtonNeedsTheNameOfItsField() {
+        for ((opens, named) in listOf(true to true, true to false, false to true, false to false)) {
             lateinit var note: EditText
             fill {
                 note = field("Note")
@@ -5321,10 +5351,11 @@ class ConversationTest {
             }
             onMain { note.requestFocus() }
             SystemClock.sleep(1_000)
-            val result = plan { listOf(find("Add label"), """{"do":"type","text":"zebra"}""") }
+            val result = plan { listOf(find("Add label"), if (named) find("Label", ""","text":"zebra"""", "type") else """{"do":"type","text":"zebra"}""") }
             rest()
-            if (opens) assertEquals("done", result) else assertSkipped(2, 2, result)
-            assertEquals(if (opens) listOf("", "zebra") else listOf(""), typed())
+            SystemClock.sleep(2_000)
+            if (opens && named) assertEquals("done", result) else assertSkipped(2, 2, result)
+            assertEquals(if (opens) listOf("", if (named) "zebra" else "") else listOf(""), typed())
         }
     }
 
@@ -5640,6 +5671,24 @@ class ConversationTest {
         assertEquals(listOf("Open", "Next"), pressed.toList())
     }
 
+    /** Nothing of the second plan ran yet. */
+    @Test fun liveWordsBetweenTwoPlansClaimNothingForTheSecond() {
+        fill { button("Open"); button("Next"); button("Last") }
+        learned = {
+            // In the pause after the first plan.
+            if (pressed.size == 2) main.post {
+                learned = {}
+                event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+                event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"and bread"}}"""))
+                event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d9").put("target", "client").put("content", LiveTurns.content("And bread"))))
+            }
+        }
+        val request = go({ listOf(steps(find("Open"), find("Next")), steps(find("Last"))) })
+        assertEquals("done", result(request))
+        assertEquals("stopped", result(request, 1))
+        assertEquals(listOf("Open", "Next"), pressed.toList())
+    }
+
     /** ChatGPT's voice never says that this sound ended. */
     @Test fun liveASoundWithoutAnEndStopsOnlyOnePlan() {
         fill { button("Open") { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }; button("Next") }
@@ -5755,6 +5804,20 @@ class ConversationTest {
             }
             assertSkipped(1, 1, plan { listOf(if (number) item("field \"Note\"", ""","text":"zebra"""", "type") else find("Note", ""","text":"zebra"""", "type")) })
             assertEquals(listOf("Note"), touched.toList())
+            assertEquals(listOf(""), typed())
+        }
+    }
+
+    /** The same after a tap of its own. */
+    @Test fun aFieldThatIsReusedAfterATapStaysEmpty() {
+        val type = """{"do":"type","text":"zebra"}"""
+        for (one in listOf(true, false)) {
+            lateinit var note: EditText
+            fill {
+                lateinit var name: android.widget.TextView
+                name = row("Milk") { note = field("Note").apply { setOnFocusChangeListener { _, focused -> if (focused) name.text = "Beer" } } }
+            }
+            if (one) assertSkipped(2, 2, plan { listOf(find("Note"), type) }) else assertSkipped(1, 1, result(go({ listOf("tap" to field(note), steps(type)) }), 1))
             assertEquals(listOf(""), typed())
         }
     }

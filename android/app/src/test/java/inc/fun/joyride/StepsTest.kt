@@ -171,20 +171,15 @@ class StepsTest {
         assertTrue(late.ready)
     }
 
-    /** Behind a menu, the field of the page is on no list, and it gets the focus back when the menu closes. */
-    @Test fun aFieldThatHadTheFocusIsNoNewOne() {
-        val keyboard = keyboard()
-        keyboard.acting()
-        field = null
-        keyboard.looked()
-        keyboard.acting()
-        // A dialog connects its own field, and then the count changes.
-        inputs++
-        keyboard.looked()
-        assertTrue(keyboard.knows("Title"))
-        assertFalse(keyboard.knows("Label"))
-        keyboard.forget()
-        assertFalse(keyboard.knows("Title"))
+    /** Each reading asks Android for the windows, on the thread that draws. */
+    @Test fun eachActionReadsTheFocusOnce() {
+        var reads = 0
+        val keyboard = Keyboard({ reads++; field }, { inputs }, { connected })
+        for (act in listOf(keyboard::looked, keyboard::acting, keyboard::acting)) {
+            reads = 0
+            act()
+            assertEquals(1, reads)
+        }
     }
 
     /** Letters that no phone shows could hide a text for someone else. */

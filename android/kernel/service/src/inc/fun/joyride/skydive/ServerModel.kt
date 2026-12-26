@@ -570,7 +570,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The user could have cleared the way.
         obstacle.reset(another = !more)
         owner.forget(another = !more)
-        if (!more) { workflow = ""; chat.another(); keyboard.forget() }
+        if (!more) { workflow = ""; chat.another() }
         pages.clear()
         counting = null
         // What the model learns with each picture. It does not have to be in the conversation more than once.
@@ -604,11 +604,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val ran = mutableListOf<String>()
             val free = !obstacle.blocked
             try { for ((i, call) in calls.withIndex()) {
+                // Before the pause, because the user can talk in it.
+                taken = 0
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val ahead = started.takeIf { i == 0 }
                 val before = ahead?.told ?: owner.told
                 why = ahead?.why.orEmpty()
-                taken = 0
                 val presses = pressed.size
                 val acts = moves
                 typing = calls.getOrNull(i + 1)?.let { it.name == "type_text" || Steps.types(it) } == true

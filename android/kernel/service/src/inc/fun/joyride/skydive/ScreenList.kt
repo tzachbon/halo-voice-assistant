@@ -132,9 +132,6 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
     /** Whether [thing] in this list was turned on, off or chosen since [before]. */
     fun turned(thing: Item, before: ScreenList) = before.all.any { it.chosen != thing.chosen && again(it, before) === thing }
 
-    /** Whether the app showed the view with this [key] here. */
-    fun has(key: Any) = items.any { it.key == key }
-
     private fun smallest(x: Int, y: Int, fits: (Item) -> Boolean) = if (covered(x, y)) null else all.filter { fits(it) && reaches(it, x, y) }.minByOrNull { it.spot.area }
     // ponytail: this also refuses a round button that floats over a list, and the model taps that by its point. Compare getDrawingOrder if that happens a lot.
     /** What a touch would press or type into. Nobody knows that where two things overlap and neither is in the other, such as a bar over a list. */
