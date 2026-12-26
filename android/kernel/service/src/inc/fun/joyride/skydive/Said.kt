@@ -91,6 +91,15 @@ internal class Said {
             .takeLastWhile { left -= it.toString().length; left >= 0 }
     }
 
+    /**
+     * What the user began to say after the sentence with this [id], and null for what still goes on. Only the voice model gives an ID. The other
+     * voices hear nothing while Halo works.
+     */
+    fun later(id: String): List<String?> {
+        val at = if (id.isEmpty()) -1 else lines.indexOfLast { it.who == Who.YOU && it.id == id }
+        return if (at < 0) emptyList() else lines.drop(at + 1).filter { it.who == Who.YOU }.map { it.text }
+    }
+
     /** The newest finished lines that began before the user's sentence with this [id], at most [count]. */
     fun before(id: String, count: Int): List<Line> {
         val end = lines.indexOfLast { it.who == Who.YOU && it.id == id }

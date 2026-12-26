@@ -50,11 +50,13 @@ class ErrandTest {
     /** The user said "wait". Everything of the task is still there for their next words. */
     @Test fun aPausedTaskGoesOnWithTheNextWords() {
         copying()
+        assertFalse("It waits for an answer", errand.paused)
         errand.pause()
-        assertTrue(errand.open && errand.waiting && errand.goes)
+        assertTrue(errand.open && errand.waiting && errand.goes && errand.paused)
+        assertTrue(errand.progress(), "told Halo to wait" in errand.progress() && "answer" !in errand.progress())
         assertEquals(listOf("Plum cake: 35 minutes"), errand.kept)
         errand.begin(errand.words + "\nThen the user said: okay, go on", more = true)
-        assertTrue("copy the oven times into my notes" in errand.words && !errand.waiting)
+        assertTrue("copy the oven times into my notes" in errand.words && !errand.waiting && !errand.paused)
         assertEquals(1, errand.kept.size)
         // Without a task there is nothing to hold.
         errand.close()
@@ -511,6 +513,10 @@ class ErrandTest {
         after("set_timer", "done")
         assertNotNull(errand.mark(1, "done"))
         assertNull(errand.mark(2, "done"))
+        // Opening something else sends nothing.
+        for (tool in listOf("open_app", "swipe", "type_text")) after(tool, "done")
+        errand.looked(changed = true)
+        assertNotNull(errand.mark(1, "done"))
         // Its Send button was pressed after a yes, so it went out another way.
         after("tap_critical", "stopped")
         errand.did("pressed")
