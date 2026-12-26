@@ -623,6 +623,8 @@ class SkydiveForeground : android.app.Service() {
     private var carded: Question? = null
     /** A yes that began under another card is about that one. */
     internal fun yesToCard(turn: Turn): ((String) -> Boolean)? = carded?.takeIf { turn.question == null || turn.question === it }?.let { asked -> { asked.agreed(it) } }
+    /** The call or message that the card is about, also while Halo still reads the question. Only a no can come that early. */
+    internal fun contact(turn: Turn): Question? = carded?.takeIf { it.contacts && (turn.question == null || turn.question === it) }
     internal fun remind() = say(Phrases.needsTap, own = true)
 
     /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
@@ -774,6 +776,15 @@ class SkydiveForeground : android.app.Service() {
     private var delivered = false
     /** Whether a voice that nobody reported yet could take that yes back, for a tap that was [due] then. */
     internal fun unsure(due: Long) = agreed.isNotEmpty() && unreported.left(due) > 0
+    /** What the voice's sentences mean here. The device tests connect their stand-in with it too, so nothing can be missing there. */
+    internal fun hears(turns: LiveTurns) {
+        turns.simple = ::simple
+        turns.asked = { asked("?") }
+        turns.begins = ::begins
+        turns.passed = ::passed
+        turns.revised = ::revised
+        turns.observes = ::onlyLooks
+    }
     /** A sentence of the user ended again with other words, such as "no, Robert instead" after "yes". Halo asks about Send again. */
     internal fun revised() { agreed = "" }
     // The last call or text that the user said yes to.
@@ -1211,6 +1222,8 @@ class SkydiveForeground : android.app.Service() {
     internal fun asksAgain(turn: Turn) = questions.again(turn.wanted)
     /** They were. */
     internal fun met(turn: Turn) = questions.met(turn.wanted)
+    /** Whether Halo or its voice asked something with a question mark, and nobody has said anything since. */
+    internal val chatting get() = questions.waits
     /** The number of the question that needs an answer now. */
     internal val wanted: Int get() = questions.number
     /** The task is over, so nobody waits for its answer any more. */

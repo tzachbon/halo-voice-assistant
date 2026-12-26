@@ -45,14 +45,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, { owner.missingApp != null }, owner::announcementText) {
         update()
         owner.silent()
-    }.also {
-        it.simple = owner::simple
-        it.asked = { owner.asked("?") }
-        it.begins = owner::begins
-        it.passed = owner::passed
-        it.revised = owner::revised
-        it.observes = owner::onlyLooks
-    }
+    }.also(owner::hears)
 
     /** What comes from the call, wherever it runs. */
     private val news = object : CallLine.Events {

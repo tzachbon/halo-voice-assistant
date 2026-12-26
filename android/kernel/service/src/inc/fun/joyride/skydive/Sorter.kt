@@ -1,5 +1,7 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
+
 /**
  * Asks a small model where each finished sentence of the user belongs, one after the other. Its word is only a hint about where work
  * goes, and never the user's yes. When it fails, only a handover from the voice model starts the sentence, and only until the user goes on.
@@ -47,6 +49,30 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
 
     /** What is still being sorted. */
     val open: List<Request> get() = queue.map { it.request }
+
+    /**
+     * [answer] is what Halo needed. What was said after it, and can only have been about the voice's own question, is no answer any more. Returns
+     * the first plain no after it, which takes it back. Nobody could tell that before, because the no could have been the answer too.
+     */
+    fun takesBack(answer: Request): Turn? {
+        val number = answer.turn.wanted
+        if (!answer.turn.expected) return null
+        val later = queue.filter { it.turn.wanted == number && it.turn.number > answer.turn.number }
+        for (each in later) if (each.turn.chatted) each.turn.expected = false
+        // Someone who says no twice means the same.
+        return if (Consent.drops(answer.said)) null else later.firstOrNull { !it.turn.chatted && Consent.drops(it.request.said) }?.turn
+    }
+
+    /** Takes out what the user said after [turn], so that a stop doesn't reach it. The returned function puts it back for the round that counts then. */
+    fun after(turn: Turn): (Int) -> Unit {
+        val later = queue.drop(queue.indexOfFirst { it.turn === turn } + 1)
+        queue.removeAll(later.toSet())
+        return { round -> for (each in later) {
+            each.turn.goesOn(round)
+            each.turn.expected = false
+            queue.add(each)
+        } }
+    }
 
     /** Whether Halo has nothing to say to the sentence with this ID, so the voice model has to answer it. */
     fun silent(id: String) = id in nothing || queue.any { it.over && it.turn.id == id }

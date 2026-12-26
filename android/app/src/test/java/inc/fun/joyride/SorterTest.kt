@@ -146,6 +146,45 @@ class SorterTest {
         assertFalse(asking.needs)
     }
 
+    /** "Six", "How is the weather?" and "no" are all there before "six" is sorted. The no takes the six back, and what comes after it is new. */
+    @Test fun aNoBeforeTheAnswerIsSortedTakesItBack() {
+        var number = 0
+        fun says(said: String, wanted: Int = 1, chatted: Boolean = false) = begins().also {
+            it.number = ++number
+            it.expected = true
+            it.wanted = wanted
+            it.chatted = chatted
+        }.let { turn -> Request(turn, null, said).also { sorter.sort(it, emptyList()) { sorted -> started.add(sorted) } } }
+        reset()
+        val six = says("six")
+        val weather = says("How is the weather?")
+        val no = says("no")
+        val next = says("what is on the screen")
+        asked.single().answer("PHONE")
+        assertSame(no.turn, sorter.takesBack(six))
+        val rest = sorter.after(no.turn)
+        assertEquals(listOf(weather, no), sorter.open)
+        round++
+        sorter.clear()
+        rest(round)
+        assertEquals(listOf(next), sorter.open)
+        assertFalse(next.turn.old(round) || next.turn.expected)
+        // The voice asked "Anything else?", or it is the answer to another question. The next one is no plain no, and the last answer was a no itself.
+        for ((answer, later) in listOf("six" to { says("no", chatted = true) }, "six" to { says("no", wanted = 2) }, "six" to { says("no, seven") }, "no" to { says("no") })) {
+            reset()
+            val first = says(answer)
+            val second = later()
+            assertNull("$answer ${second.said}", sorter.takesBack(first))
+            assertEquals(!second.turn.chatted, second.turn.expected)
+        }
+        // Its words came late, and it was said before the answer.
+        reset()
+        val early = says("no")
+        val answer = says("six")
+        assertNull(sorter.takesBack(answer))
+        assertTrue(early in sorter.open)
+    }
+
     /** Halo goes on with the rest of a sentence, and only then its words change. */
     @Test fun aLaterDoubtReachesTheRestOfASentence() {
         val first = begins()

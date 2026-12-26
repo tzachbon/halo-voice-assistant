@@ -130,6 +130,15 @@ class ErrandTest {
             // Nothing new was asked for, so the next no is about the task.
             assertFalse(errand.decline())
         }
+        // A call in between, in any words.
+        for (own in listOf("call Dana", "phone Dana", "ring Dana", "תתקשרי לדנה", "תתקשר לדנה", "תחייג לדנה", "תחייגי לדנה")) {
+            copying()
+            errand.pause()
+            errand.begin(errand.words + "\nThen the user said: $own", more = true)
+            errand.said(own)
+            after("call", "stopped", """{"who":"Dana"}""")
+            assertTrue(own, errand.decline() && errand.open && "copy the oven times into my notes" in errand.words)
+        }
         // The text is what the task is about, or the user said "go on" before it.
         errand.begin("text Dana I'm late", more = false)
         errand.said("text Dana I'm late")

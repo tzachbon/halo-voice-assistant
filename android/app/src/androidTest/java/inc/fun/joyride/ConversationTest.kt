@@ -233,7 +233,7 @@ class ConversationTest {
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
                 init { signedIn.add(null); turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") }; it.begins = owner::begins; it.passed = owner::passed; it.observes = owner::onlyLooks } }
+                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, { owner.missingApp != null }, owner::announcementText, owner::silent).also(owner::hears) }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<Pair<String, Boolean>>()
                 private fun utter(text: String, question: Boolean) {
@@ -2907,12 +2907,66 @@ class ConversationTest {
         for (part in listOf("is not finished", "draw a horse")) assertTrue("$part in ${asked.last()}", part in asked.last())
     }
 
+    /** The drawing waits, and the task before it was stopped. Nothing that Halo kept for that one goes out again, not even in the history. */
+    @Test fun liveATaskThatWaitsBeginsWithoutTheOldOne() {
+        for (holds in listOf("open Google Maps", "wait")) {
+            asked.clear()
+            acts.clear()
+            said.clear()
+            sortSide.asked.clear()
+            sorts = { "PHONE" }
+            copying()
+            user("stop")
+            hears("Cancelled.")
+            settled()
+            val held = CountDownLatch(1)
+            sorts = { if (it == "draw a horse") held.await(4, TimeUnit.SECONDS); "PHONE" }
+            user("draw a horse")
+            waitFor("the sorter") { sortSide.asked.any { "The user says: draw a horse" in it } }
+            user(holds)
+            if (holds == "wait") hears(Phrases.stopped.english) else SystemClock.sleep(500)
+            held.countDown()
+            settled()
+            assertEquals(holds, if (holds == "wait") emptyList<String>() else listOf("open Google Maps"), acts.toList())
+            assertEquals("$holds $asked", 1, asked.size)
+            next("reply" to """{"text":"A horse."}""")
+            user("now the horse")
+            hears("A horse.")
+            for (part in listOf("is not finished", "draw a horse")) assertTrue("$holds: $part in ${asked.last()}", part in asked.last())
+            assertFalse("$holds: ${phoneSide.requests.last()}", "Plum cake" in phoneSide.requests.last())
+        }
+    }
+
+    /** The side that answers questions hands "draw a horse" over only when Maps is open already. Maps stays, and the drawing waits. */
+    @Test fun liveMapsOutlastsALateHandover() {
+        val held = CountDownLatch(1)
+        sorts = { if (it == "draw a horse") "ASK" else "PHONE" }
+        talks("", "use_phone" to """{"change":false}""", held = held)
+        user("draw a horse")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        user("open Google Maps")
+        waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        held.countDown()
+        settled()
+        assertEquals(listOf("open Google Maps"), acts.toList())
+        assertTrue("$asked", asked.isEmpty())
+        next("reply" to """{"text":"A horse."}""")
+        user("now the horse")
+        hears("A horse.")
+        assertTrue(asked.last(), "draw a horse" in asked.last())
+    }
+
     /** The user taught Halo what Maps means, so the model gets both, and Halo opens nothing by itself. */
     @Test fun liveATaughtMapsKeepsAnOlderRequest() {
         val memory = Memory(context)
         val before = memory.notes
+        // The model gets the notes at the beginning of a session.
+        driver.runOnMainSync { SkydiveForeground.active!!.end() }
+        over()
         memory.notes = listOf("When I say Google Maps, I mean Waze")
         try {
+            start()
             val held = CountDownLatch(1)
             sorts = { if (it == "draw a horse") held.await(4, TimeUnit.SECONDS); "PHONE" }
             next("reply" to """{"text":"One."}""")
@@ -2922,6 +2976,7 @@ class ConversationTest {
             user("open Google Maps")
             held.countDown()
             waitFor("both") { asked.any { "draw a horse" in it && "open Google Maps" in it } }
+            assertTrue(phoneSide.requests.last(), "I mean Waze" in phoneSide.requests.last())
             settled()
             assertTrue("$acts", acts.isEmpty())
         } finally { memory.notes = before }
@@ -4057,6 +4112,55 @@ class ConversationTest {
         assertFalse("$said", Phrases.stopped.english in said || Phrases.cancelled.english in said)
     }
 
+    /** The "no" comes before Halo knows that "six" is the answer. No alarm, and what the user says after that is new. After "Anything else?", the no is for the voice. */
+    @Test fun liveANoBeforeTheAnswerIsSortedStopsIt() {
+        for (case in listOf("no", "more", "voice")) {
+            asked.clear()
+            acts.clear()
+            said.clear()
+            talkSide.asked.clear()
+            sortSide.asked.clear()
+            val six = CountDownLatch(1)
+            val weather = CountDownLatch(1)
+            sorts = {
+                if (it == "six") six.await(4, TimeUnit.SECONDS) else if (it.endsWith("?")) weather.await(3, TimeUnit.SECONDS)
+                if (it.endsWith("?")) "ASK" else if (it == "no") "TALK" else "PHONE"
+            }
+            next("reply" to """{"text":"What time?","next":"wait"}""")
+            user("set an alarm")
+            hears("What time?")
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            user("six")
+            user("How is the weather?")
+            if (case == "voice") driver.runOnMainSync { talk("turn.created"); talk("Anything else?"); talk("turn.done") }
+            if (case == "voice") talks("Sunny.")
+            user("no")
+            if (case == "more") { next("reply" to """{"text":"A new one."}"""); user("what is on the screen") }
+            if (case == "voice") next("set_alarm" to """{"hour":6,"minute":0}""", "done" to "{}")
+            SystemClock.sleep(300)
+            assertEquals(1, asked.size)
+            six.countDown()
+            if (case == "voice") {
+                waitFor("the alarm") { acts.size == 1 }
+                weather.countDown()
+                hears("Sunny.")
+                assertFalse("$said", "Cancelled." in said)
+                assertEquals("$asked", 2, asked.size)
+                settled()
+                continue
+            }
+            hears("Cancelled.")
+            weather.countDown()
+            if (case == "more") {
+                hears("A new one.")
+                assertFalse(asked.last(), "is not finished" in asked.last() || asked.last().lines().any { "set an alarm" in it && !it.startsWith("> ") })
+            }
+            settled()
+            assertTrue("$case $acts", acts.isEmpty())
+            assertEquals("$case $asked", if (case == "more") 2 else 1, asked.size)
+        }
+    }
+
     /** The question of a task ends with it, so a command works at once again. */
     @Test fun liveAStopAfterAQuestionFreesTheCommands() {
         named()
@@ -4352,7 +4456,7 @@ class ConversationTest {
     }
 
     /** Halo copies something, the user holds it and asks for a text to Dana. The question about it is open. */
-    private fun textsDuringAWait() {
+    private fun textsDuringAWait(reading: Boolean = false, message: String = "I'm late") {
         asked.clear()
         acts.clear()
         said.clear()
@@ -4363,11 +4467,52 @@ class ConversationTest {
         hears(Phrases.stopped.english)
         held.countDown()
         settled()
-        next("sms" to """{"who":"Dana","message":"I'm late"}""")
-        user("text Dana I'm late")
-        hears(question)
+        next("sms" to """{"who":"Dana","message":"$message"}""")
+        if (reading) lasts = 4_000
+        user("text Dana $message")
+        hears("A text to Dana Levi: $message. Should I send it?")
+        if (reading) return
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
     }
+
+    /** A call in between, in Hebrew, and a no to it. */
+    @Test fun liveANoToAHebrewCallDuringAWaitKeepsTheTask() {
+        val held = CountDownLatch(1)
+        works(held)
+        user("wait")
+        hears(Phrases.stopped.english)
+        held.countDown()
+        settled()
+        next("call" to """{"who":"Robert"}""")
+        user("\u05ea\u05ea\u05e7\u05e9\u05e8\u05d9 \u05dc\u05e8\u05d5\u05d1\u05e8\u05d8")
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        user("\u05dc\u05d0")
+        gone()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        goesOn()
+    }
+
+    /** Halo still reads the question about the text, and its card is there already. A no counts, and the task stays. A yes has to wait. */
+    @Test fun liveANoWhileTheQuestionIsReadKeepsTheTask() {
+        for (words in listOf("don't send it", "no, don't", "yes")) {
+            textsDuringAWait(reading = true)
+            shows()
+            assertFalse(SkydiveForeground.active!!.asking)
+            user(words)
+            if (words == "yes") { SystemClock.sleep(500); assertTrue("$acts", acts.isEmpty()); touch("Cancel") } else hears("Cancelled.")
+            gone()
+            lasts = 200
+            settled()
+            assertTrue("$words $acts", acts.isEmpty())
+            goesOn()
+            assertTrue(asked.last(), "said no to sms to Dana" in asked.last())
+            settled()
+            assertTrue("$words $acts", acts.isEmpty())
+        }
+    }
+
     /** "Go on", whatever the sorter would say to it. */
     private fun goesOn() {
         sorts = { "TALK" }
@@ -4380,7 +4525,7 @@ class ConversationTest {
 
     /** A no to the text is no no to the task. A stop is. */
     @Test fun liveANoToATextDuringAWaitKeepsTheTask() {
-        for (no in listOf("no", "don't send it", "", "yes")) {
+        for (no in listOf("no", "don't send it", "no, don't", "don't do it", "", "yes")) {
             textsDuringAWait()
             if (no.isEmpty()) { shows(); touch("Cancel"); gone() } else user(no)
             if (no == "yes") { waitFor("the announcement") { SkydiveForeground.active?.pending == true }; user("no") }
@@ -4417,11 +4562,16 @@ class ConversationTest {
         textTakes = 4_000
         for (held in listOf(false, true)) for (arrives in listOf(true, false)) {
             textArrives = arrives
-            if (held) textsDuringAWait() else {
+            // Halo ignores the same text within ten seconds.
+            val message = "I'm late, $held $arrives"
+            if (held) textsDuringAWait(message = message) else {
                 asked.clear()
                 acts.clear()
                 said.clear()
-                liveTextDana()
+                next("sms" to """{"who":"Dana","message":"$message"}""")
+                user("text Dana $message")
+                hears("A text to Dana Levi: $message. Should I send it?")
+                waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
             }
             user("yes")
             waitFor("the text") { acts.size == 1 }
@@ -4430,7 +4580,7 @@ class ConversationTest {
             hears(if (arrives) "Sent." else Phrases.notSent("Dana Levi").english)
             settled()
             assertTrue("$held $arrives $said", said.none { it == Phrases.cancelled.english || it == Phrases.idle.english })
-            assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+            assertEquals(listOf("sms 0501111111 $message"), acts.toList())
             // The stop still ends the task.
             startsNew("what is on the screen")
         }
@@ -4444,15 +4594,16 @@ class ConversationTest {
             acts.clear()
             said.clear()
             textArrives = arrives
+            val message = "I'm late, $arrives"
             val held = CountDownLatch(1)
             works(held)
             user("wait")
             hears(Phrases.stopped.english)
             held.countDown()
             settled()
-            next("sms" to """{"who":"Dana","message":"I'm late"}""")
-            user("text Dana I'm late")
-            hears(question)
+            next("sms" to """{"who":"Dana","message":"$message"}""")
+            user("text Dana $message")
+            hears("A text to Dana Levi: $message. Should I send it?")
             waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
             user("yes")
             waitFor("the text") { acts.size == 1 }
@@ -4466,7 +4617,7 @@ class ConversationTest {
             hears("All of them are written down.")
             settled()
             assertEquals("$arrives", 3, asked.size)
-            assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+            assertEquals(listOf("sms 0501111111 $message"), acts.toList())
         }
     }
 
