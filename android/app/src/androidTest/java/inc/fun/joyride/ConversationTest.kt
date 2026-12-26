@@ -4061,16 +4061,16 @@ class ConversationTest {
         }
     }
 
-    private val maps get() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+    private val mapsApp get() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
         android.content.pm.PackageManager.ResolveInfoFlags.of(0)).singleOrNull { it.loadLabel(context.packageManager).toString() == "Maps" }?.activityInfo?.packageName
     private fun knowsMaps() {
         named()
-        assumeTrue("No Maps on this phone", maps != null)
+        assumeTrue("No Maps on this phone", mapsApp != null)
     }
-    private fun inMaps() = waitFor("Maps") { front == maps }
+    private fun inMaps() = waitFor("Maps") { front == mapsApp }
     private fun leaveMaps() {
         shell("input keyevent KEYCODE_HOME")
-        waitFor("the home screen") { front.let { it != null && it != maps } }
+        waitFor("the home screen") { front.let { it != null && it != mapsApp } }
         SystemClock.sleep(700)
     }
     private fun sorted(said: String) = sortSide.asked.any { "The user says: $said" in it }
@@ -4136,7 +4136,7 @@ class ConversationTest {
         next("sms" to """{"who":"Dana","message":"Open Maps"}""")
         user("open Maps")
         hears("A text to Dana Levi: Open Maps. Should I send it?")
-        assertNotEquals(maps, front)
+        assertNotEquals(mapsApp, front)
         opens()
         user("no")
         hears("Cancelled.")
@@ -4150,7 +4150,7 @@ class ConversationTest {
         held.countDown()
         hears("All of them are in.")
         hears("I like it too.")
-        assertNotEquals(maps, front)
+        assertNotEquals(mapsApp, front)
         assertTrue("$acts", acts.isEmpty())
     }
 
@@ -4189,7 +4189,7 @@ class ConversationTest {
         waits("then open Maps")
         assertFalse("${sortSide.asked}", sorted("then open Maps"))
         SystemClock.sleep(1_500)
-        assertNotEquals(maps, front)
+        assertNotEquals(mapsApp, front)
         assertTrue(SkydiveForeground.active!!.working)
         next("open_app" to """{"name":"Maps"}""", "done" to "{}")
         held.countDown()
