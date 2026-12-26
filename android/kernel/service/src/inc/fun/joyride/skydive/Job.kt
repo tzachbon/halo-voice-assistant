@@ -42,7 +42,9 @@ internal enum class Lane {
  * What was true when the user began to speak: [round] grows with every stop, [question] was open, and [job] was running.
  * Words count only for what the user knew when they said them.
  */
-internal class Turn(id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
+internal class Turn(id: String, private var round: Int,
+    /** Nothing personal and no action is allowed, because this could be anyone. */
+    locked: Boolean, val question: Any?, val job: Job?,
     /** The sentence that was still being sorted then. */
     private val before: Turn? = null,
     /** From here on, these words hold back no call and no text any more. Only the first time counts. */
@@ -59,10 +61,17 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     var away = false
         private set
     private var shut = false
-    /** [away] is true now, and [shut] was true at any time in this session. */
-    fun phone(away: Boolean, shut: Boolean) { this.away = away; this.shut = shut }
+    /** See the constructor. It only ever gets stricter. */
+    var locked = locked
+        private set
+    private var alone = false
+    /** [away] is true now, and [shut] was true at any time in this session. [alone]: no watch shows that it is the user. */
+    fun phone(away: Boolean, shut: Boolean, alone: Boolean = false) { this.away = away; this.shut = shut; this.alone = alone }
     /** Nobody saw these words begin, so they could be from before an unlock. On a phone that was never locked, nothing is. */
-    fun unseen() { away = shut }
+    fun unseen() {
+        away = shut
+        if (shut && alone) locked = true
+    }
     /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
     var number = 0
     /** Whether they arrived only after the user began to say the next thing. */
@@ -105,8 +114,8 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     /** The user began to say this only after the stop that [now] comes from. */
     fun goesOn(now: Int) { round = now }
 
-    /** Whether these words can answer the question that is [open] now. A yes that began under one card can't answer the next one. */
-    fun answers(open: Any?) = open != null && open === question
+    /** Whether these words can answer the question that is [open] now. A yes that began under one card can't answer the next one, and nobody agrees to anything from a locked phone. */
+    fun answers(open: Any?) = !locked && open != null && open === question
 }
 
 /**

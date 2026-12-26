@@ -5,6 +5,7 @@ import android.os.Looper
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.ChatLogin
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.io.IOException
@@ -26,8 +27,15 @@ Halo can see the screen and use the phone, but only through the work you hand ov
 After a handover, say so in a few words and go on talking about anything else the user brings up. Never say that it is done before you are told. Never say on your own that you can't see the screen or can't do something on the phone: hand it over. Never guess about the phone. After an app could not be opened, "search for it" means that app on the phone, so hand it over, and never take it for a web search unless the user asks for the web. When asked about progress, use Halo's latest task update. If details are missing, ask Halo for status without restarting the task. Never infer completion or say you know nothing while Halo is working.
 Halo itself decides when to ask before it calls, sends or presses Send, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. Never turn a message around: "I'm late" stays "I'm late". After a question, wait for the user, and do not ask it again."""
 
-        fun body(sdp: String): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL).put("instructions", PROMPT)
-            .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")))
+        /** With what was said [before], when it goes on with a talk. */
+        fun body(sdp: String, before: List<Said.Line> = emptyList()): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL).put("instructions", PROMPT)
+            .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")).apply {
+                if (before.isNotEmpty()) put("initial_items", JSONArray(before.map { line ->
+                    val you = line.who == Said.Who.YOU
+                    JSONObject().put("type", "message").put("role", if (you) "user" else "assistant").put("content", JSONArray().put(JSONObject()
+                        .put("type", if (you) "input_text" else "output_text").put("text", line.text)))
+                }))
+            })
     }
 
     override val steady get() = true
@@ -66,14 +74,16 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
                 update()
             }
         }
-        override fun lost() { main.post { if (!closed) owner.end("Connection lost") } }
+        override fun lost() { main.post { if (closed) return@post; if (leaving) turns.finish() else owner.end("Connection lost") } }
     }
     // The watch holds the call itself, so the sound never crosses the connection between the two.
     private val call: CallLine = owner.wrist?.also { it.begin(owner.watch, news) } ?: LivePeer(owner.applicationContext, news, ::loud) { Diary.note("live link $it") }
 
     private fun send(event: JSONObject) { if (!closed) call.send(event) }
 
-    override suspend fun open() {
+    private var before = emptyList<Said.Line>()
+    override suspend fun open(before: List<Said.Line>) {
+        this.before = before
         val offer = call.offer()
         val answer = withContext(Dispatchers.IO) { Outside.now.trade?.invoke(offer) ?: signal(offer) }
         if (closed) throw CancellationException()
@@ -100,7 +110,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
             request.setRequestProperty("OpenAI-Alpha", "quicksilver=v2")
             request.setRequestProperty("originator", "halo")
             credentials.authorize(request)
-            request.outputStream.use { it.write(body(sdp).toString().toByteArray()) }
+            request.outputStream.use { it.write(body(sdp, before).toString().toByteArray()) }
             // The answer to a refusal can repeat the request, so only its number is kept.
             if (request.responseCode / 100 != 2) throw Refused(request.responseCode)
             return String(request.inputStream.use { it.readNBytes(131_072) }).also { if (!it.startsWith("v=0")) throw IOException() }
@@ -119,6 +129,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     private fun update() {
         if (closed) return
+        if (leaving) return call.sound(mic = false, speaker = !turns.silenced)
         // Nothing that was already on its way is heard either.
         call.sound(mic = wanted, speaker = !turns.quiet && (wanted || owner.muted == true))
     }
@@ -141,6 +152,13 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         } })
         return true
     }
+    private var leaving = false
+    override fun leave(then: () -> Unit) {
+        leaving = true
+        wanted = false
+        turns.leave { update(); then() }
+        update()
+    }
     override val reading get() = turns.talking
     override val asks get() = turns.busy
     override val overdue get() = turns.overdue
@@ -153,6 +171,8 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     override fun close() {
         if (closed) return
+        // Whatever it was still saying is over, so its line has an end.
+        if (leaving) turns.finish()
         send(JSONObject().put("type", "session.close"))
         closed = true
         call.close()

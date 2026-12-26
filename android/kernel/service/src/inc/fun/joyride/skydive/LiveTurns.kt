@@ -30,7 +30,7 @@ internal class LiveTurns(
     /** The voice model waits for something, but the sentence had no words. */
     private val again: () -> Unit,
     private val send: (JSONObject) -> Unit,
-    private val later: (Long, () -> Unit) -> Unit,
+    private val timer: (Long, () -> Unit) -> Unit,
     /** Whether the user talks now. */
     private val talks: (Boolean) -> Unit,
     /** Whether some words are a yes to the card that is on the screen, or null when there is none that this sentence can be about. */
@@ -191,6 +191,69 @@ internal class LiveTurns(
                 else all.last().append(next)
             }
             return all.map { it.toString() }
+        }
+    }
+
+    private fun later(ms: Long, run: () -> Unit) = timer(ms) { if (!left) run() }
+
+    // Another voice session takes the place of this one. From then on, only the end of what is being said still counts.
+    private var left = false
+    private var after: (() -> Unit)? = null
+    // The last thing that it may say is said, and its sound can still be playing.
+    private var spoken = false
+    private var named = false
+    /** Whether nobody may hear it any more. */
+    val silenced get() = left && after == null
+
+    /**
+     * The phone was locked, so a new voice session takes over that knows only what was really said. What this one is saying goes on to its
+     * end, and [then] runs. A line that it has not begun is never heard, and nothing more comes of anything that it reports.
+     */
+    fun leave(then: () -> Unit) {
+        if (left) return
+        val hidden = quiet
+        left = true
+        held.clear()
+        reading = null
+        last = null
+        word?.turn?.leave?.invoke()
+        word = null
+        due = null
+        // Also those whose words are still on their way. They are from before the lock.
+        for (each in older + listOfNotNull(unfinished)) {
+            each.words = ""
+            said.close(Said.Who.YOU, each.turn.id, each.heard.toString())
+            each.turn.leave()
+        }
+        older.clear()
+        after = then
+        val mine = talk
+        // It began before the lock, also when its line begins only now.
+        if (mine != null && mine.id.isEmpty()) said.begun("")
+        if (mine == null || hidden || mine.unheard || mine.words.isBlank()) finish() else still(mine)
+    }
+    private fun still(mine: Talk) {
+        val length = mine.words.length
+        timer(STILL_MS) { if (mine.words.length == length) finish() }
+    }
+    /** What it was saying is over, or its connection is. Only for one that takes its [leave]. */
+    fun finish() {
+        val then = after ?: return
+        after = null
+        talk?.let(::lose)
+        then()
+    }
+    private fun ending(event: JSONObject) {
+        val turn = event.optJSONObject("turn")
+        when (event.optString("type")) {
+            "output_transcript.added" -> if (spoken) finish() else talk?.let { it.words.append(event.words); still(it) }
+            // The next line, and nobody may hear that one.
+            "turn.created" -> if (turn?.optString("role") != "user") {
+                // Its first words come before its ID, so the first one can still be this line.
+                if (talk?.id?.isEmpty() == true && !named) named = true else finish()
+            }
+            // Its last words can still be playing.
+            "turn.done" -> if (turn?.optString("role") != "user") { spoken = true; timer(TAIL_MS) { finish() } }
         }
     }
 
@@ -418,9 +481,11 @@ internal class LiveTurns(
     }
 
     fun event(event: JSONObject) {
+        if (left) return if (after != null) ending(event) else Unit
         when (event.optString("type")) {
             "input_transcript.added" -> if (word == null && unfinished == null) {
                 begins()
+                if (left) return
                 talks(true)
                 val mine = Word(stamp("")).also { word = it }
                 mine.heard.append(event.words)
@@ -430,14 +495,17 @@ internal class LiveTurns(
                 val id = event.getJSONObject("turn").optString("id")
                 // The service sent it again.
                 if (id.isNotEmpty() && id in known) return
+                // Before the stamp, so that it always counts this sentence too.
+                if (word == null) begins()
+                // Halo noticed only now that the phone is locked.
+                if (left) return
                 if (unfinished != null) tangled = true
                 unfinished?.takeUnless { it.left }?.let { mine ->
                     older.add(mine)
                     later(LOST_MS) { if (older.remove(mine)) abandon(mine) }
                 }
                 greeted = true
-                // Before the stamp, so that it always counts this sentence too.
-                if (word == null) { begins(); talks(true) }
+                if (word == null) talks(true)
                 now = Sentence(word?.turn?.also { it.named(id) } ?: stamp(id)).also { it.muted = word?.muted == true; it.left = word?.left == true }
                 known.add(id)
                 if (ahead.remove(id)) now!!.turn.handed = true
@@ -459,6 +527,7 @@ internal class LiveTurns(
                     // Two sentences without an ID overlap, so nobody knows which of them these words are from.
                     if (id.isEmpty() && tangled) mine?.turn?.overtake()
                     reading?.let(::expire)
+                    if (mine == null && before == null) said.unseen(id)
                     said.close(Said.Who.YOU, id, text)
                     if (mine != null) heard(mine, text) else late(before, id, text)
                     // Until here, late words of the question could still turn it around.

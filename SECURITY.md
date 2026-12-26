@@ -18,6 +18,7 @@ Examples of what to report:
 - A watch or another app reaches Halo on the phone while **Settings → Halo on your watch** is off, or one that isn't yours reaches it at all.
 - A watch without a PIN or pattern, or one that is locked, gets anything personal or makes Halo act on the phone.
 - On a locked phone, a session from the watch shows, reads or touches the screen, or does so after you unlock it without a new request.
+- In a talk without a watch, Halo does anything on a locked phone but talk and search the web, or tells what it knows from your phone, memory, calendar, workflows or an earlier talk, or repeats what it answered before the lock. After the unlock, words that were said to the locked phone make Halo call, send or tap something. A talk that was running goes on after the lock by design, and what the user said in it stays known there, but not what Halo answered. A web search there can give away those words of the user, and nothing else that Halo knows. The README says so, and the user can turn it off.
 - The ChatGPT sign-in, a server's API key or a kept talk leaks out of the app, or Halo's memory goes anywhere the README doesn't name.
 - Someone reads, changes or deletes the cloud copy of another Halo user. [`firestore.rules`](firestore.rules) must prevent that.
 - Halo opens, changes or deletes your kept talks by itself, or a talk comes back after you deleted it.

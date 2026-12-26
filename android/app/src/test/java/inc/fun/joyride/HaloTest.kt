@@ -107,6 +107,15 @@ class HaloTest {
         assertTrue(Phrases.firstCall("Cohen, Dana").let { it.english.startsWith("Hey Cohen, Dana, you") && it.hebrew.startsWith("היי Cohen, Dana, ") })
     }
 
+    /** The facts at the start say what time it was then, and a talk can last two hours. */
+    @Test fun aRequestSaysTheTimeOnceTheFactsAreOld() {
+        val start = ZonedDateTime.of(2026, 12, 22, 23, 58, 0, 0, java.time.ZoneId.of("Asia/Jerusalem"))
+        for (seconds in listOf(0L, 299, 300)) assertEquals("", Briefing.later(start, start.plusSeconds(seconds)))
+        assertEquals("(When this request began, it was Wednesday, 23 December 2026, 00:03 (Asia/Jerusalem).)\n\n", Briefing.later(start, start.plusSeconds(301)))
+        // The user or the network can also set the clock back.
+        assertTrue("22 December 2026, 22:58" in Briefing.later(start, start.minusHours(1)))
+    }
+
     @Test fun theBriefingTellsEmptyFromUnknownAndKeepsTitlesOnOneLine() {
         val now = ZonedDateTime.parse("2026-12-22T14:05:00+02:00[Asia/Jerusalem]")
         val alarm = now.plusHours(17).toInstant().toEpochMilli()

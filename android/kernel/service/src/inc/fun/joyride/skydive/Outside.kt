@@ -5,6 +5,7 @@ import android.os.Handler
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.QuickActions
+import java.time.ZonedDateTime
 
 /** Turns speech into text. */
 internal interface Ears : AutoCloseable {
@@ -13,8 +14,8 @@ internal interface Ears : AutoCloseable {
 
     /** True when it hears the user also while Halo works or talks. */
     val steady get() = false
-    /** Runs before the session starts. */
-    suspend fun open() {}
+    /** Runs before the session starts. A voice of its own learns what was said [before]. */
+    suspend fun open(before: List<Said.Line> = emptyList()) {}
     /** Only for one that also talks. See [ServerModel]. */
     fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = false
     /** Whether its voice talks now, or is about to. */
@@ -24,6 +25,8 @@ internal interface Ears : AutoCloseable {
     /** Whether it still waits for the words of an older sentence. */
     val overdue get() = false
     fun cut() {}
+    /** Another one takes its place. It hears nothing more, and what it is saying goes on to its end. [then] runs after that. */
+    fun leave(then: () -> Unit) = then()
     /** The user agreed to something by touch. */
     fun tapped() {}
     /** Something it should know but not say. */
@@ -45,6 +48,14 @@ internal class Outside(
     val trade: ((String) -> String)? = null,
     /** How long a sentence of the user waits to be sorted, in milliseconds. */
     val sorting: Long = Role.SORT.limit,
+    /** How long a talk stays open while nobody speaks and nothing runs, in milliseconds. True when there is no screen that shows that Halo still listens. */
+    val quiet: (Boolean) -> Long = { if (it) Quiet.AWAY_MS else 600_000L },
+    /** At a lock, how long the old voice may go on with its line, and then how long the new one may take to start, in milliseconds. */
+    val handover: () -> Long = { 10_000L },
+    /** How long one can last in any case. */
+    val longest: () -> Long = { Quiet.LONGEST_MS },
+    /** What time it is. */
+    val clock: () -> ZonedDateTime = ZonedDateTime::now,
     /** Finds old talks by words and day, in place of the ones that Halo kept. */
     val talks: (suspend (String, String) -> String)? = null
 ) {

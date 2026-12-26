@@ -28,12 +28,14 @@ class TalkTest {
     private val chat = ServerChat("https://example.com/v1", "", "some-model", "\n- Battery: 80%", Role.TALK)
     private var found: CompletableDeferred<String>? = null
     private var breaks = false
+    /** What runs once the user hears the first words of each answer. */
+    private val reads = mutableListOf<() -> Unit>()
     private val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { chat }, { body ->
         // Halo closes the connection on a stop, and that can look like a broken one.
         try { Sent(body).also(sent::add).answer.await() } catch (e: CancellationException) { throw if (breaks) IOException() else e }
     }, { round },
         { "" }, { log.add("marked") }, { words, day -> log.add("looked up $words, $day"); found?.await() ?: "We talked about Rome." },
-        { text, sources -> log.add("said $text" + sources.joinToString("") { " (${it.title}, ${it.url})" }) }, { log.add("phone"); passed.add(it) }, { _, e -> log.add("failed ${e.javaClass.simpleName}") })
+        { text, sources, heard -> reads.add(heard); log.add("said $text" + sources.joinToString("") { " (${it.title}, ${it.url})" }) }, { log.add("phone"); passed.add(it) }, { _, e -> log.add("failed ${e.javaClass.simpleName}") })
 
     private fun question(said: String, locked: Boolean = false, moved: Boolean = false) = Request(Turn("t", round, locked, null, null), Lane.ASK, said, moved)
     private fun answer(text: String, vararg calls: Pair<String, String>, more: JSONObject.() -> Unit = {}) = JSONObject().put("choices", JSONArray().put(JSONObject()
@@ -112,15 +114,42 @@ class TalkTest {
         assertEquals(listOf("said Warm."), log)
     }
 
+    /** At a lock, these are asked again. An answer that still waits for its turn is not heard. */
+    @Test fun aQuestionIsOpenUntilItsAnswerIsHeard() {
+        assertTrue(talk.open.isEmpty())
+        talk.ask(question("one"))
+        talk.ask(question("two"))
+        assertEquals(listOf("one", "two"), talk.open.map { it.said })
+        sent[0](answer("First."))
+        assertEquals(listOf("one", "two"), talk.open.map { it.said })
+        reads.single()()
+        assertEquals(listOf("two"), talk.open.map { it.said })
+        sent[1].answer.completeExceptionally(IOException())
+        assertTrue(talk.open.isEmpty())
+        talk.ask(question("three"))
+        sent[2](answer("Third."))
+        talk.stop()
+        assertTrue(talk.open.isEmpty())
+    }
+
+    /** The phone can be open, so unlocking it would not help. */
+    @Test fun aWatchWithoutAPinHearsWhatIsMissing() {
+        talk.watch = true
+        talk.ask(question("What did we say about Rome?", locked = true))
+        sent[0](answer("", pastTalks))
+        assertEquals("failed, because the watch has no PIN or pattern. Answer without it, or say that the watch needs one", sent[1].results.single())
+        assertTrue("$log", log.isEmpty())
+    }
+
     @Test fun aLockedQuestionNeverReachesThePhoneOrOldTalks() {
         talk.ask(question("What did we say about Rome?", locked = true))
+        assertFalse("tools" in sent[0].body.toString())
         sent[0](answer("", pastTalks, usePhone))
         assertTrue("$log", log.isEmpty())
         assertEquals(2, sent[1].results.size)
-        // Only a watch without a PIN locks a question here.
-        for (result in sent[1].results) assertTrue(result, "no PIN" in result)
-        sent[1](answer("Your watch needs a PIN first."))
-        assertEquals(listOf("said Your watch needs a PIN first."), log)
+        for (result in sent[1].results) assertTrue(result, "the phone is locked" in result)
+        sent[1](answer("Unlock your phone first."))
+        assertEquals(listOf("said Unlock your phone first."), log)
         assertTrue(passed.isEmpty())
     }
 
@@ -332,7 +361,7 @@ class TalkTest {
     @Test fun noTitleOrAddressReachesThePhoneSide() {
         val said = Said()
         val quotes = Quotes(said)
-        val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { chat }, { Sent(it).also(sent::add).answer.await() }, { round }, { "" }, {}, { _, _ -> "" }, { text, sources ->
+        val talk = Talk(CoroutineScope(Dispatchers.Unconfined + SupervisorJob()), { chat }, { Sent(it).also(sent::add).answer.await() }, { round }, { "" }, {}, { _, _ -> "" }, { text, sources, _ ->
             said.cite(listOf(text), sources)
             said.close(Said.Who.HALO, "a", text)
         }, {}, { _, _ -> })

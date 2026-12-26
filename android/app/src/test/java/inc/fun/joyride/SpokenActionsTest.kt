@@ -27,6 +27,25 @@ class SpokenActionsTest {
 
     private fun read(ok: Boolean = true) = told.also { told = {} }(ok)
 
+    /** The phone was locked. Not even what has to be heard comes later, because a name can be in it. */
+    @Test fun nothingFromBeforeALockRunsOrIsSaid() {
+        actions.add("a", line("one")) { log.add("did one") }
+        read()
+        val sentence = actions.talking()
+        advance(SpokenActions.CANCEL_MS)
+        actions.result(keep = true) { log.add("sent") }
+        actions.reply("An answer.") { log.add(it) }
+        actions.clear()
+        assertFalse(actions.pending || actions.unsettled)
+        sentence()
+        actions.idle()
+        advance(60_000)
+        assertEquals(listOf("say one"), log)
+        // What comes after it is said.
+        actions.reply("Another.") { log.add(it) }
+        assertEquals("Another.", log.last())
+    }
+
     @Test fun anActionWaitsUntilItWasReadAloudAndLeavesTimeToCancel() {
         actions.add("a", line("one")) { log.add("did one") }
         advance(60_000)

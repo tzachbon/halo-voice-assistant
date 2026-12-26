@@ -121,7 +121,7 @@ class ConversationTest {
     // What happens right after that first part, before the question can open.
     @Volatile private var meanwhile: (() -> Unit)? = null
     /** What GPT-Live reports while it talks. */
-    private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
+    private fun talk(what: String, to: LiveTurns = turns!!) = to.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
 
     /** What WhatsApp shows once Halo opened a chat there. The page of these tests plays that part. */
@@ -230,8 +230,16 @@ class ConversationTest {
         val direct = Outside().live
         Outside.now = Outside(
             live = if (real) direct else { owner, events -> object : Ears {
-                init { signedIn.add(null); turns = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
-                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") }; it.begins = owner::begins; it.passed = owner::passed; it.observes = owner::onlyLooks } }
+                private val mine = LiveTurns(events::stamp, { owner.open }, { owner.pending }, owner::urgent, { if (it.said.isEmpty()) events.nothing() else events.heard(it) }, events::finished, events::handed, events::silent, owner.said, owner::again, sent::add, { ms, run -> main.postDelayed(run, ms) }, { if (it) events.began() else events.rested() },
+                    owner::yesToCard, owner::remind, owner::goOn, owner::voiceSaid, { owner.missingApp != null }, owner::announcementText, owner::silent).also { it.simple = owner::simple; it.asked = { owner.asked("?") }; it.begins = owner::begins; it.passed = owner::passed; it.observes = owner::onlyLooks }
+                init { signedIn.add(null); turns = mine }
+                override suspend fun open(before: List<Said.Line>) {
+                    opened.add(before.map { "$it" })
+                    if (opened.size > 1) dead?.let { throw it }
+                    // Like a blocked connection, which goes on although it was cancelled.
+                    if (opened.size > 1) hangs?.let { gate -> kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() } }
+                }
+                override fun leave(then: () -> Unit) { hearing = null; mine.leave(then) }
                 // It says one thing after the other.
                 private val lines = ArrayDeque<Pair<String, Boolean>>()
                 private fun utter(text: String, question: Boolean) {
@@ -244,13 +252,13 @@ class ConversationTest {
                     val text = " $line"
                     // It says the first half at once, and the rest at the end.
                     val part = if (until.isNotEmpty() && until in text) text.indexOf(until) + until.length else text.length / 2
-                    talk("turn.created")
-                    talk(text.take(part))
+                    talk("turn.created", mine)
+                    talk(text.take(part), mine)
                     if (question) meanwhile?.also { meanwhile = null }?.invoke()
                     main.postDelayed({
-                        talk(text.drop(part))
+                        talk(text.drop(part), mine)
                         ended++
-                        if (loses) loses = false else talk("turn.done")
+                        if (loses) loses = false else talk("turn.done", mine)
                         // Empty when that ended the session.
                         lines.removeFirstOrNull()
                         if (lines.isNotEmpty()) voice()
@@ -258,21 +266,21 @@ class ConversationTest {
                 }
                 override val steady get() = true
                 override fun listen(language: String, switch: Boolean) { hearing = events }
-                override fun cancel() { hearing = null; turns!!.rest() }
+                override fun cancel() { hearing = null; mine.rest() }
                 override fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?): Boolean {
                     endedBefore.add(ended)
                     said.add(line)
-                    turns!!.read(line, message, told)
+                    mine.read(line, message, told)
                     utter(if (misread && told != null) "Something about that?" else line, told != null)
                     return true
                 }
-                override val reading get() = turns!!.talking
-                override val asks get() = turns!!.busy
-                override val overdue get() = turns!!.overdue
-                override fun cut() = turns!!.cut()
-                override fun tapped() = turns!!.tapped()
-                override fun note(text: String) { notes.add(text); turns!!.note(text) }
-                override fun close() { hearing = null; lines.clear() }
+                override val reading get() = mine.talking
+                override val asks get() = mine.busy
+                override val overdue get() = mine.overdue
+                override fun tapped() = mine.tapped()
+                override fun cut() = mine.cut()
+                override fun note(text: String) { notes.add(text); mine.note(text) }
+                override fun close() { hearing = null; lines.clear(); mine.finish() }
             } },
             ears = { _, events -> assertFalse("The phone's recognizer can send sound out", own); heard(events) },
             own = { _, events -> assertTrue(own); heard(events) },
@@ -289,9 +297,27 @@ class ConversationTest {
                 override fun shutdown() {}
             } },
             plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
-            phone = { TestPhone(it) }, quick = ::testActions, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) })
+            phone = { TestPhone(it) }, quick = ::testActions, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) },
+            quiet = { away -> if (away) quietAway else quietFor }, handover = { handoverFor }, longest = { longestFor }, clock = { java.time.ZonedDateTime.now().plusMinutes(older) })
         start()
     }
+
+    /** How long a talk stays open in silence. Halo looks every 5 seconds. */
+    @Volatile private var quietFor = Outside().quiet(false)
+    /** The same while the screen is locked. */
+    @Volatile private var quietAway = Outside().quiet(true)
+    /** What each voice session knew when it began. */
+    private val opened = CopyOnWriteArrayList<List<String>>()
+    /** Holds back every other voice session. */
+    @Volatile private var hangs: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** How long each of the two voices has at a lock. */
+    @Volatile private var handoverFor = Outside().handover()
+    /** Why no other voice session can begin. */
+    @Volatile private var dead: Exception? = null
+    /** How many minutes ago everything before this seems to be. */
+    @Volatile private var older = 0L
+    /** How long one lasts in any case. It counts for the next session. */
+    @Volatile private var longestFor = Outside().longest()
 
     /** What is found in old talks, in place of the ones that Halo kept. */
     @Volatile private var oldTalk: String? = null
@@ -321,6 +347,10 @@ class ConversationTest {
     private var begun = false
 
     @After fun end() {
+        // Every other test on this device needs an open phone, also when something here fails.
+        try { tidy() } finally { if (locks) unlock() }
+    }
+    private fun tidy() {
         // A skipped test changed nothing, so there is nothing to put back.
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
@@ -7576,5 +7606,693 @@ class ConversationTest {
             for (key in listOf("welcomed", "finished", "providers", "asked_assistant")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
             editor.commit()
         }
+    }
+
+    // When a talk ends by itself. Every limit is a few seconds here.
+
+    /** With this limit, silence ends the session at one of the next two looks. */
+    private val short = 3_000L
+    /** Longer than two looks. */
+    private fun twoLooks() = SystemClock.sleep(11_000)
+    private fun pill(text: Int): Boolean {
+        var there = false
+        driver.runOnMainSync { there = WindowInspector.getGlobalWindowViews().any { it.isAttachedToWindow && (it as? android.widget.TextView)?.text?.toString() == context.getString(text) } }
+        return there
+    }
+    private fun anotherSession() {
+        quietFor = Outside().quiet(false)
+        driver.runOnMainSync { SkydiveForeground.active?.end() }
+        over()
+        said.clear()
+        phoneSide.asked.clear()
+        start()
+    }
+
+    /** Halo keeps the phone awake only behind a locked screen. */
+    private fun assertAsleep() = assertFalse("The wake lock is still held", "halo:" in shell("dumpsys power").substringAfter("Wake Locks:").substringBefore("Suspend Blockers"))
+
+    @Test fun liveActivityGoesPastTheOldLimit() {
+        sorts = { "TALK" }
+        user("nice weather today")
+        quietFor = 7_000
+        // Three times as long as the limit.
+        for (i in 1..7) {
+            SystemClock.sleep(3_000)
+            assertNotNull("after sentence $i", SkydiveForeground.active)
+            user("and it was sunny on day $i")
+        }
+        over()
+        assertAsleep()
+        assertTrue("$asked", asked.isEmpty())
+    }
+
+    /** Neither the phone side nor the conversation side says a word while it works, and nobody else does. */
+    @Test fun liveAJobIsNotSilence() {
+        questionsAreTalk()
+        val job = CountDownLatch(1)
+        answers.add { job.await(30, TimeUnit.SECONDS); answer("reply" to """{"text":"There are two apps."}""") }
+        user("count the apps")
+        waitFor("the phone request") { asked.size == 1 }
+        quietFor = short
+        twoLooks()
+        assertNotNull(SkydiveForeground.active)
+        assertTrue("$said", said.isEmpty())
+        quietFor = Outside().quiet(false)
+        job.countDown()
+        hears("There are two apps.")
+        said.clear()
+        val question = CountDownLatch(1)
+        talks("Warm.", held = question)
+        user("What is Rome like?")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        quietFor = short
+        twoLooks()
+        assertNotNull(SkydiveForeground.active)
+        assertTrue("$said", said.isEmpty())
+        question.countDown()
+        hears("Warm.")
+        over()
+        assertAsleep()
+    }
+
+    @Test fun liveAnOpenCardIsNotSilence() {
+        liveTextDana()
+        quietFor = short
+        twoLooks()
+        assertNotNull(SkydiveForeground.active)
+        assertNotNull(card())
+        touch("Cancel")
+        over()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Also with noises, and also when the user turned the microphone off and forgot about it. */
+    @Test fun liveSilenceEndsATalk() {
+        sorts = { "TALK" }
+        user("nice weather today")
+        quietFor = short
+        waitFor("the end in spite of noises") {
+            driver.runOnMainSync {
+                SkydiveForeground.active?.run {
+                    heard(DoubleArray(5))
+                    heard(DoubleArray(5) { 1.0 })
+                }
+            }
+            SkydiveForeground.active == null
+        }
+        assertTrue(pill(R.string.pill_timeout))
+        anotherSession()
+        driver.runOnMainSync { SkydiveForeground.active!!.setMicrophoneMuted(true) }
+        assertEquals(true, SkydiveForeground.active!!.muted)
+        quietFor = short
+        over()
+        assertAsleep()
+    }
+
+    @Test fun aSelfHostedTalkEndsInSilenceToo() {
+        next("reply" to """{"text":"It is ten."}""")
+        say("tell me the time")
+        hears("It is ten.")
+        quietFor = short
+        over()
+        assertTrue(pill(R.string.pill_timeout))
+    }
+
+    /** Also in the middle of a job. */
+    @Test fun liveTwoHoursEndEverything() {
+        longestFor = 25_000
+        val from = SystemClock.uptimeMillis()
+        anotherSession()
+        val held = CountDownLatch(1)
+        answers.add { held.await(60, TimeUnit.SECONDS); answer("done" to "{}") }
+        try {
+            user("count the apps")
+            waitFor("the phone request") { asked.size == 1 }
+            while (SkydiveForeground.active != null && SystemClock.uptimeMillis() - from < 50_000) SystemClock.sleep(30)
+            over()
+            assertTrue("${SystemClock.uptimeMillis() - from}", SystemClock.uptimeMillis() - from >= longestFor)
+            assertTrue(pill(R.string.pill_longest))
+            assertAsleep()
+        } finally { held.countDown() }
+    }
+
+    /** Halo's own voice is a call to Android too. Setting the mode of a real call needs a permission that only the shell has. */
+    @Test fun liveAPhoneCallEndsTheTalk() {
+        val sound = context.getSystemService(android.media.AudioManager::class.java)!!
+        fun mode(next: Int) {
+            sound.mode = next
+            waitFor("the audio mode $next") { sound.mode == next }
+        }
+        automation.adoptShellPermissionIdentity("android.permission.MODIFY_PHONE_STATE")
+        try {
+            for (other in listOf(android.media.AudioManager.MODE_IN_COMMUNICATION, android.media.AudioManager.MODE_RINGTONE)) {
+                mode(other)
+                SystemClock.sleep(1_000)
+                assertNotNull("$other", SkydiveForeground.active)
+            }
+            fun ended() = File(context.getExternalFilesDir(null), "halo-log.txt").readLines().count { "Your phone is in a call." in it }
+            val before = ended()
+            mode(android.media.AudioManager.MODE_IN_CALL)
+            over()
+            waitFor("the reason in the log") { ended() == before + 1 }
+            // Nor does one go on that starts during a call. Android gives the microphone only to an app in front.
+            shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+            waitFor("Halo's app") { front == context.packageName }
+            context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+            waitFor("the refusal in the log") { ended() == before + 2 }
+            assertNull(SkydiveForeground.active)
+        } finally {
+            sound.mode = android.media.AudioManager.MODE_NORMAL
+            automation.dropShellPermissionIdentity()
+        }
+    }
+
+    /** Both sides got the time at the start, and that can be two hours ago. Only the beginning of a request says it, and not each picture. */
+    @Test fun liveAnOldSessionTellsTheTime() {
+        questionsAreTalk()
+        val words = "When this request began, it was"
+        fun both(): Pair<List<String>, String> {
+            val from = asked.size
+            next("go_home" to "{}")
+            next("reply" to """{"text":"It is ten."}""")
+            user("go home and tell me the time")
+            hears("It is ten.")
+            said.clear()
+            talks("Warm.")
+            user("What is Rome like?")
+            hears("Warm.")
+            said.clear()
+            return asked.drop(from) to talkSide.asked.last()
+        }
+        both().let { (phone, talk) -> assertFalse("$phone $talk", phone.any { words in it } || words in talk) }
+        older = 6
+        both().let { (phone, talk) ->
+            assertEquals("$phone", listOf(true, false), phone.map { words in it })
+            assertTrue(talk, talk.startsWith("($words") && talk.endsWith("What is Rome like?"))
+        }
+    }
+
+    /** Otherwise the search would keep the session busy. What it finds later calls nobody. */
+    @Test fun liveASearchForAContactIsGivenUp() {
+        val held = CountDownLatch(1).also { lookup = it }
+        val before = lookups
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        waitFor("the search") { lookups > before }
+        hears(Phrases.lookupFailed.english)
+        held.countDown()
+        lookup = null
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    // A talk that goes on while the phone is locked. It sets a PIN, and [end] takes it away again.
+
+    private var locks = false
+    private val shut get() = context.getSystemService(android.app.KeyguardManager::class.java)!!.isKeyguardLocked
+    /** Setting it takes seconds, so a test that locks in the middle of a line does this first. */
+    private fun pin() {
+        locks = true
+        shell("svc power stayon false")
+        shell("locksettings clear --old 1234")
+        shell("locksettings set-pin 1234")
+    }
+    private fun lock(ready: Boolean = false) {
+        if (!ready) pin()
+        shell("input keyevent 223")
+        waitFor("a locked phone") { shut }
+    }
+    private fun unlock() {
+        try {
+            // Android needs a moment to forget the PIN, and until then it asks for it instead.
+            val end = SystemClock.uptimeMillis() + 60_000
+            while (shut || !context.getSystemService(android.os.PowerManager::class.java)!!.isInteractive) {
+                assertTrue("The phone stays locked: ${shell("locksettings verify")}", SystemClock.uptimeMillis() < end)
+                shell("locksettings clear --old 1234")
+                shell("input keyevent 224")
+                SystemClock.sleep(500)
+                shell("wm dismiss-keyguard")
+                SystemClock.sleep(1_000)
+            }
+        } finally { shell("svc power stayon true") }
+    }
+    /** Locks the phone, and waits for the new voice. */
+    private fun locked() {
+        val voices = opened.size
+        lock()
+        waitFor("a new voice") { opened.size == voices + 1 && hearing != null }
+        assertTrue(SkydiveForeground.active!!.away)
+    }
+    private fun unlocked() {
+        unlock()
+        waitFor("the unlock to be noticed") { SkydiveForeground.active?.away == false }
+    }
+    private fun borders(): Int {
+        var there = 0
+        driver.runOnMainSync { there = WindowInspector.getGlobalWindowViews().filter { it.isAttachedToWindow }.flatMap { it.all() }.count { it is AuraView } }
+        return there
+    }
+
+    @Test fun liveATalkGoesOnWhileLocked() {
+        questionsAreTalk()
+        talks("Warm in May.")
+        user("What is Rome like?")
+        knows("Warm in May.")
+        locked()
+        assertTrue(SkydiveForeground.active!!.staysAwake)
+        // What Halo said before the lock can hold anything, so nobody learns it there.
+        assertEquals(listOf("You: What is Rome like?"), opened.last())
+        talks("Hot.")
+        user("And in July?")
+        hears("Hot.")
+        assertTrue(talkSide.asked.last(), "> You: What is Rome like?" in talkSide.asked.last() && "Warm in May." !in talkSide.asked.last())
+        assertTrue("$asked", asked.isEmpty())
+        // After the unlock, the phone side learns nothing of what was said meanwhile, and the other side whose words they can be.
+        unlocked()
+        next("reply" to """{"text":"There are two apps."}""")
+        user("count the apps")
+        hears("There are two apps.")
+        assertTrue(asked.last(), "> Halo: Warm in May." in asked.last() && "July" !in asked.last() && "Hot." !in asked.last())
+        talks("Mild.")
+        user("And in March?")
+        hears("Mild.")
+        assertTrue(talkSide.asked.last(), "> Someone at the locked phone, maybe not the user: And in July?" in talkSide.asked.last() && "> Halo: Warm in May." in talkSide.asked.last())
+        driver.runOnMainSync { SkydiveForeground.active!!.end() }
+        over()
+        assertAsleep()
+    }
+
+    /** One is being answered, and one is not sorted yet. Both are asked again without anything personal. */
+    @Test fun liveAQuestionSurvivesTheLockAndTheUnlock() {
+        questionsAreTalk()
+        val first = CountDownLatch(1)
+        talks("Never said.", held = first)
+        user("What is Rome like?")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        val sorting = CountDownLatch(1)
+        sorts = { sorting.await(4, TimeUnit.SECONDS); "ASK" }
+        user("And in July?")
+        waitFor("the sorter") { sortSide.asked.size == 2 }
+        val again = CountDownLatch(1)
+        talks("Warm.", held = again)
+        talks("Hot.")
+        locked()
+        first.countDown()
+        sorting.countDown()
+        waitFor("the question again") { talkSide.asked.size == 2 }
+        assertTrue(talkSide.asked[1], talkSide.asked[1].endsWith("What is Rome like?"))
+        unlocked()
+        again.countDown()
+        hears("Warm.")
+        hears("Hot.")
+        assertFalse("$said", "Never said." in said)
+        assertTrue(talkSide.requests.drop(1).all { Lock.STRANGER.trim().take(40) in it })
+    }
+
+    @Test fun liveUnlockingBringsTheScreenBack() {
+        assertEquals(1, borders())
+        locked()
+        assertEquals(0, borders())
+        unlocked()
+        waitFor("Halo's border") { borders() == 1 }
+        assertAsleep()
+        // With a picture, or [fake] would refuse it.
+        next("reply" to """{"text":"There are two apps."}""")
+        user("count the apps")
+        hears("There are two apps.")
+        assertEquals(1, asked.size)
+    }
+
+    @Test fun liveTheSwitchOffEndsItAtTheLock() {
+        Look(context).talkLocked = false
+        try {
+            lock()
+            over()
+            assertAsleep()
+        } finally { look.edit().remove("talk_locked").commit() }
+    }
+
+    @Test fun aSelfHostedVoiceEndsAtTheLock() {
+        lock()
+        over()
+        assertAsleep()
+    }
+
+    @Test fun liveNoNewVoiceEndsTheSession() {
+        dead = IOException()
+        lock()
+        over()
+        assertAsleep()
+    }
+
+    /** Also when the request for the new voice can't be stopped. */
+    @Test fun liveAVoiceThatHangsEndsTheSession() {
+        handoverFor = 3_000
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { hangs = it }
+        try {
+            lock()
+            over()
+            assertAsleep()
+        } finally { gate.complete(Unit) }
+        settled()
+        assertNull(SkydiveForeground.active)
+        assertNull(hearing)
+    }
+
+    /** The second lock comes while the voice of the first one still starts. */
+    @Test fun liveTwoQuickLocksKeepOneTalk() {
+        questionsAreTalk()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { hangs = it }
+        handoverFor = 60_000
+        lock()
+        waitFor("the first new voice") { opened.size == 2 }
+        unlocked()
+        hangs = null
+        locked()
+        assertEquals(3, opened.size)
+        gate.complete(Unit)
+        settled()
+        talks("Warm.")
+        user("What is Rome like?")
+        hears("Warm.")
+        assertEquals("$said", 1, said.count { it == "Warm." })
+        assertTrue(SkydiveForeground.active!!.staysAwake)
+    }
+
+    /** From then on, the user's words are their own again. */
+    @Test fun liveAnUnlockWhileTheNewVoiceStarts() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { hangs = it }
+        handoverFor = 60_000
+        lock()
+        waitFor("the new voice") { opened.size == 2 }
+        unlocked()
+        assertAsleep()
+        assertNull(hearing)
+        gate.complete(Unit)
+        waitFor("Halo to listen") { hearing != null }
+        next("reply" to """{"text":"There are two apps."}""")
+        user("count the apps")
+        hears("There are two apps.")
+    }
+
+    @Test fun liveNothingIsTouchedWhileLocked() {
+        val notes = Memory(context).notes
+        locked()
+        for (request in listOf("call Dana", "text Dana I'm late", "open the clock", "go home", "remember that I like tea", "make your pointer Comet")) {
+            said.clear()
+            user(request)
+            hears(Phrases.unlockFirst.english)
+        }
+        settled()
+        assertTrue("$asked", asked.isEmpty())
+        assertTrue("$acts", acts.isEmpty())
+        assertEquals(notes, Memory(context).notes)
+        assertNull(card())
+    }
+
+    /** Each of these would have happened a moment later. */
+    @Test fun liveNothingFromBeforeTheLockHappens() {
+        // Halo looks for a contact.
+        val held = CountDownLatch(1).also { lookup = it }
+        val before = lookups
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        waitFor("the search") { lookups > before }
+        locked()
+        held.countDown()
+        lookup = null
+        // Something ended, and nobody hears what it was.
+        hears(Phrases.lockStopped.english)
+        settled()
+        unlocked()
+        // A card is open, and a yes comes right after the lock.
+        liveTextDana()
+        locked()
+        assertNull(card())
+        user("yes")
+        settled()
+        unlocked()
+        next("done" to "{}")
+        user("yes")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        // A call was announced, and its line is still being said.
+        pin()
+        lasts = 4_000
+        said.clear()
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        hears("Calling Robert")
+        lock(ready = true)
+        waitFor("a new voice") { opened.size == 4 }
+        lasts = 200
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNotNull(SkydiveForeground.active)
+    }
+
+    /** Something ended at the lock, so the new voice says so once. After the unlock, nothing of it goes on, and the next request is a new one. */
+    private fun endsForGood(vararg words: String) {
+        hears(Phrases.lockStopped.english)
+        settled()
+        assertEquals("$said", 1, said.count { it == Phrases.lockStopped.english })
+        unlocked()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertNull(card())
+        answers.clear()
+        val from = asked.size
+        next("done" to "{}")
+        user("what is on the screen")
+        waitFor("the next request") { asked.size == from + 1 }
+        for (part in words.toList() + "not finished") assertFalse("$part in ${asked.last()}", part in unquoted(asked.last()))
+    }
+    /** Locks the phone at once, after [pin]. */
+    private fun quickly() {
+        val voices = opened.size
+        lock(ready = true)
+        waitFor("a new voice") { opened.size == voices + 1 && hearing != null }
+    }
+
+    @Test fun liveAnAnnouncedTextEndsAtTheLock() {
+        pin()
+        liveTextDana()
+        lasts = 3_000
+        user("yes")
+        hears("Texting Dana Levi")
+        quickly()
+        lasts = 200
+        endsForGood("text Dana")
+    }
+
+    @Test fun liveAnAgreedPressEndsAtTheLock() {
+        pin()
+        page()
+        next(tap("Send"))
+        user("send it")
+        model("d1", "Send it")
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        // Halo hears a voice, so the press waits three seconds for its words.
+        driver.runOnMainSync(::voice)
+        user("yes")
+        quickly()
+        hears(Phrases.lockStopped.english)
+        settled()
+        unlocked()
+        settled()
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** One runs and one waits, and then the user says "wait", so both only wait. */
+    @Test fun liveWhatWaitsEndsAtTheLock() {
+        for (holds in listOf(false, true)) {
+            val held = CountDownLatch(1)
+            anew()
+            thinksOfAText(held)
+            waits()
+            if (holds) user("wait")
+            locked()
+            held.countDown()
+            endsForGood("text Dana", second)
+        }
+    }
+
+    /** It is sorted again as words from a locked phone, and that word can come after the unlock. */
+    @Test fun liveASentenceThatIsStillSortedDoesNothingAfterTheLock() {
+        val sorting = CountDownLatch(1)
+        sorts = { sorting.await(4, TimeUnit.SECONDS); "PHONE" }
+        pin()
+        user("call Robert")
+        waitFor("the sorter") { sortSide.asked.size == 1 }
+        quickly()
+        unlocked()
+        sorting.countDown()
+        hears(Phrases.unlockFirst.english)
+        settled()
+        assertTrue("$acts $asked", acts.isEmpty() && asked.isEmpty())
+    }
+
+    @Test fun liveOpenMapsOnALockedPhoneOpensNothing() {
+        locked()
+        user("open Google Maps")
+        hears(Phrases.unlockFirst.english)
+        // Said there, and sorted only after the unlock.
+        val sorting = CountDownLatch(1)
+        sorts = { sorting.await(60, TimeUnit.SECONDS); "PHONE" }
+        said.clear()
+        driver.runOnMainSync { begins() }
+        unlocked()
+        driver.runOnMainSync { ends("return to Google Maps") }
+        sorting.countDown()
+        hears(Phrases.unlockFirst.english)
+        settled()
+        assertTrue("$acts $asked", acts.isEmpty() && asked.isEmpty())
+        // From now on it is the user again.
+        sorts = { "PHONE" }
+        user("open Google Maps")
+        waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
+    }
+
+    /** Nobody sees that Halo listens, so a dark screen counts like a lock, also without one. */
+    @Test fun liveADarkScreenWithoutALockCountsToo() {
+        questionsAreTalk()
+        shell("locksettings clear --old 1234")
+        shell("locksettings set-disabled true")
+        shell("svc power stayon false")
+        try {
+            shell("input keyevent 223")
+            waitFor("a new voice") { opened.size == 2 && hearing != null }
+            assertFalse("This phone has a lock", shut)
+            user("call Robert")
+            hears(Phrases.unlockFirst.english)
+            shell("input keyevent 224")
+            waitFor("the screen to be noticed") { SkydiveForeground.active?.away == false }
+            assertAsleep()
+            next("reply" to """{"text":"There are two apps."}""")
+            user("count the apps")
+            hears("There are two apps.")
+            assertTrue("$acts", acts.isEmpty())
+        } finally {
+            shell("locksettings set-disabled false")
+            unlock()
+        }
+    }
+
+    /** What the phone side says about the screen waits behind a line. */
+    @Test fun liveAnAnswerThatWaitsIsNeverSaid() {
+        questionsAreTalk()
+        pin()
+        lasts = 4_500
+        talks("Warm in May.")
+        user("What is Rome like?")
+        hears("Warm in May.")
+        next("reply" to """{"text":"The page says Trombone."}""")
+        user("read the page")
+        waitFor("the phone request") { asked.size == 1 }
+        SystemClock.sleep(300)
+        lock(ready = true)
+        waitFor("a new voice") { opened.size == 2 }
+        lasts = 200
+        settled()
+        assertFalse("$said", said.any { "Trombone" in it })
+        assertEquals(listOf("You: What is Rome like?", "You: read the page"), opened.last())
+    }
+
+    /** A model can name any tool, also one that it was not given, and its answer can come after the unlock. */
+    @Test fun liveNothingAskedWhileLockedHappensAfterTheUnlock() {
+        questionsAreTalk()
+        oldTalk = "Pelican"
+        locked()
+        val held = CountDownLatch(1)
+        talks("", "past_talks" to """{"words":"Rome","day":""}""", "use_phone" to """{"change":false}""", held = held)
+        talks("Unlock it first.")
+        user("What did we say about Rome?")
+        waitFor("the question") { talkSide.asked.size == 1 }
+        unlocked()
+        held.countDown()
+        hears("Unlock it first.")
+        assertFalse(talkSide.results, "Pelican" in talkSide.results)
+        assertTrue("$asked", asked.isEmpty())
+        // The voice asks for work for a sentence from the locked phone.
+        model("d1", "Call Dana")
+        settled()
+        assertTrue("$asked", asked.isEmpty())
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    @Test fun liveALockedRequestHasNothingPrivate() {
+        questionsAreTalk()
+        val memory = Memory(context)
+        val before = memory.notes
+        val name = memory.name
+        val secrets = listOf("Zelda", "walnuts", "Trombone", "Pelican", "pesto", "cook book", "(Halo's latest task update")
+        try {
+            memory.name = "Zelda"
+            memory.notes = listOf("allergic to walnuts")
+            anotherSession()
+            next("reply" to """{"text":"The page says Trombone lessons."}""")
+            user("read the page")
+            knows("Trombone")
+            oldTalk = "Halo: The Pelican was in Rome."
+            talks("", "past_talks" to """{"words":"Rome","day":""}""")
+            talks("You saw a Pelican there, and better leave out the pesto.")
+            user("What did we say about Rome?")
+            knows("Pelican")
+            assertTrue(talkSide.requests.last().let { "Zelda" in it && "walnuts" in it })
+            // A task is still open, and the conversation side was told about it.
+            next("reply" to """{"text":"Which cook book is it?","next":"wait"}""")
+            user("copy the Gazebo recipe")
+            hears("Which cook book is it?")
+            locked()
+            notes.clear()
+            val from = talkSide.requests.size
+            val sorted = sortSide.requests.size
+            talks("Hot.")
+            user("What is July like?")
+            hears("Hot.")
+            val all = talkSide.requests.drop(from) + sortSide.requests.drop(sorted) + opened.last()
+            for (secret in secrets) assertFalse("$secret in $all", all.any { secret in it })
+            // The user's own words from before the lock cross it.
+            assertTrue(talkSide.requests.last(), "You: read the page" in talkSide.requests.last())
+            assertFalse("$notes", notes.any { "task update" in it || "Gazebo" in it })
+            assertFalse(talkSide.requests.last(), "use_phone\"" in talkSide.requests.last())
+        } finally {
+            memory.notes = before
+            memory.name = name
+        }
+    }
+
+    @Test fun liveTheLockScreenShowsNothingOfTheTalk() {
+        questionsAreTalk()
+        talks("Warm in May.")
+        user("What is Rome like?")
+        knows("Warm in May.")
+        locked()
+        val note = context.getSystemService(android.app.NotificationManager::class.java)!!.activeNotifications.single { it.id == 1 }.notification
+        assertEquals(android.app.Notification.VISIBILITY_PUBLIC, note.visibility)
+        assertEquals(setOf(R.string.stop_session, R.string.mute).map(context::getString).toSet(), note.actions.map { it.title.toString() }.toSet())
+        assertEquals(context.getString(R.string.session_locked), note.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        assertFalse(note.extras.toString(), "Rome" in note.extras.toString() || "Warm" in note.extras.toString())
+        assertEquals(0, borders())
+        picture("lock-screen")
+        // Anyone can turn the microphone off there, and nobody can turn it on.
+        fun buttons() = context.getSystemService(android.app.NotificationManager::class.java)!!.activeNotifications.single { it.id == 1 }.notification.actions.map { it.title.toString() }
+        val mute = note.actions.single { it.title.toString() == context.getString(R.string.mute) }.actionIntent
+        mute.send()
+        waitFor("the mute") { SkydiveForeground.active?.muted == true }
+        waitFor("only Stop") { buttons() == listOf(context.getString(R.string.stop_session)) }
+        mute.send()
+        SystemClock.sleep(1_000)
+        assertEquals(true, SkydiveForeground.active?.muted)
+        unlocked()
+        waitFor("Unmute") { context.getString(R.string.unmute) in buttons() }
+    }
+
+    @Test fun liveSilenceEndsALockedTalk() {
+        locked()
+        // The other limit doesn't count here.
+        quietAway = short
+        over()
+        assertAsleep()
     }
 }

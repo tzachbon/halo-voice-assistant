@@ -1846,6 +1846,129 @@ class LiveTurnsTest {
             assertTrue(part, part in prompt)
     }
 
+    // The phone was locked, and another voice takes over.
+
+    private var over = 0
+    private fun speaks(id: String, vararg words: String) {
+        turns.event(JSONObject().put("type", "turn.created").put("turn", JSONObject().put("id", id).put("role", "assistant")))
+        for (each in words) says(each)
+    }
+    private fun says(words: String) = turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", words)))
+    private fun stops(id: String) = turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", id).put("role", "assistant")))
+
+    @Test fun aLineThatIsBeingSaidIsFinishedAfterTheLock() {
+        speaks("a1", "Rome is")
+        turns.leave { over++ }
+        assertFalse(turns.silenced)
+        says(" warm.")
+        stops("a1")
+        assertEquals(0, over)
+        fire(1_000)
+        assertEquals(1, over)
+        assertTrue(turns.silenced)
+        assertEquals(listOf("Halo: Rome is warm."), lines)
+        fire(5_000)
+        assertEquals(1, over)
+    }
+
+    /** Its first words come before its name, and the lock right between them. What it says is from before the lock. */
+    @Test fun aLineThatBeganBeforeTheLockStaysFromBefore() {
+        var locked = false
+        val said = Said(locked = { locked })
+        val mine = another(said)
+        fun words(text: String) = mine.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
+        fun event(type: String) = mine.event(JSONObject().put("type", type).put("turn", JSONObject().put("id", "a1").put("role", "assistant")))
+        words("You have")
+        locked = true
+        mine.leave { over++ }
+        event("turn.created")
+        words(" two messages.")
+        event("turn.done")
+        fire(1_000)
+        assertEquals(1, over)
+        assertEquals(listOf("Halo: You have two messages."), said.since(0, 1_000).map { "$it" })
+        assertEquals(emptyList<Said.Line>(), said.recent())
+    }
+
+    /** It can be about the screen. */
+    @Test fun aLineThatWasSentButNotBegunIsNeverHeard() {
+        turns.read("You have two messages.")
+        turns.leave { over++ }
+        assertEquals(1, over)
+        assertTrue(turns.silenced)
+        speaks("a1", "You have two messages.")
+        stops("a1")
+        assertEquals(emptyList<String>(), lines)
+        assertEquals(1, over)
+    }
+
+    @Test fun theLineAfterTheOneThatIsBeingSaidIsNotHeard() {
+        for (words in listOf(true, false)) {
+            val from = over
+            val id = "a$words"
+            val mine = another()
+            fun event(type: String, turn: String) = mine.event(JSONObject().put("type", type).put("turn", JSONObject().put("id", turn).put("role", "assistant")))
+            fun words(text: String) = mine.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
+            event("turn.created", id)
+            words("Rome is warm.")
+            mine.leave { over++ }
+            event("turn.done", id)
+            assertFalse(mine.silenced)
+            // Its words can come before its name.
+            if (words) words("You have two messages.") else event("turn.created", "next")
+            assertTrue(mine.silenced)
+            assertEquals(from + 1, over)
+        }
+        assertFalse(lines.any { "messages" in it })
+    }
+    private fun another(said: Said = this.said) = LiveTurns({ Turn(it, 0, false, null, null) }, { null }, { false }, { false }, {}, {}, {}, { false }, said, {}, {}, { ms, run -> timers.add(ms to run) }, {}, { null }, {}) {}
+
+    /** The end of a line can get lost, and the new voice must not wait for it. */
+    @Test fun aLineWithoutAnEndHoldsNothingUp() {
+        speaks("a1", "Rome is")
+        turns.leave { over++ }
+        assertEquals(0, over)
+        fire(5_000)
+        assertEquals(1, over)
+        assertEquals(listOf("Halo: Rome is"), lines)
+    }
+
+    /** The user already says the next thing, and the words of the first one are still on their way. Both are from before the lock. */
+    @Test fun anOlderSentenceHoldsNothingAfterTheLock() {
+        begins("t1")
+        begins("t2")
+        assertTrue(turns.overdue)
+        turns.leave { over++ }
+        assertFalse(turns.overdue)
+        assertTrue("$holding", holding.isEmpty())
+        ends("call Dana", "t1")
+        ends("yes", "t2")
+        for (ms in listOf(1_000L, 3_000L, 5_000L, 10_000L)) fire(ms)
+        assertTrue("$work", requests.isEmpty())
+    }
+
+    /** Only its end arrived, after an unlock. The side that uses the phone must not take those words for the user's. */
+    @Test fun aSentenceThatNobodySawBeginIsMarked() {
+        for (shut in listOf(true, false)) {
+            val said = Said(shut = { shut })
+            another(said).event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", "u1").put("role", "user").put("transcript", "bring the money")))
+            assertEquals(listOf(shut), said.since(0, 1_000).map { it.locked })
+        }
+    }
+
+    /** A yes, a request or a handover that the old voice still reports. */
+    @Test fun nothingComesOfWhatTheOldVoiceReports() {
+        begins()
+        turns.leave { over++ }
+        assertTrue(holding.isEmpty())
+        ends("yes")
+        model("d1", "Call Dana")
+        user("call Dana")
+        for (ms in listOf(1_000L, 3_000L, 5_000L, 10_000L)) fire(ms)
+        assertTrue("$work", requests.isEmpty())
+        assertTrue(sent.isEmpty())
+    }
+
     /** An announcement in other words can take longer than Halo waits for one that never comes. The time to cancel begins after its last word. */
     @Test fun aLineInOtherWordsIsHeardToItsEnd() {
         val line = "Texting Dana"

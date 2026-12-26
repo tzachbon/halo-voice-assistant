@@ -54,6 +54,9 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
     /** The newest sentence that is still being sorted. */
     val newest: Turn? get() = queue.lastOrNull()?.turn
 
+    /** The sentences that are not sorted yet, oldest first. */
+    val open: List<Request> get() = queue.map { it.request }
+
     /** Whether Halo has nothing to say to the sentence with this ID, so the voice model has to answer it. */
     fun silent(id: String) = id in nothing || queue.any { it.over && it.turn.id == id }
 

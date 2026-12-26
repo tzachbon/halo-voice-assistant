@@ -39,6 +39,23 @@ internal class Description : SdpObserver {
     suspend fun await() = withTimeout(10_000) { result.await() }
 }
 
+/**
+ * Calls can overlap, when one takes the place of another. They share the sound of this device, so the last one that lets go of it puts
+ * back the audio mode from before the first one. Main thread only.
+ */
+internal class SharedSound {
+    private val calls = mutableSetOf<Any>()
+    private var before = 0
+
+    /** [call] uses the sound from now on. [mode] is the audio mode just before that. */
+    fun take(call: Any, mode: Int) {
+        if (calls.isEmpty()) before = mode
+        calls.add(call)
+    }
+    /** [call] is over. Returns the mode to put back, or null when that is not up to this one. */
+    fun leave(call: Any): Int? = if (calls.remove(call) && calls.isEmpty()) before else null
+}
+
 /** A call with GPT-Live through the microphone and speaker of this device. */
 internal class LivePeer(private val context: Context, private val events: CallLine.Events,
     /** What the microphone records, on another thread. */
@@ -46,6 +63,7 @@ internal class LivePeer(private val context: Context, private val events: CallLi
     /** For a watch: it has no echo canceller of its own, and must not start a mobile network just for this. */
     private val software: Boolean = false, private val note: (String) -> Unit = {}) : CallLine {
     companion object {
+        private val shared = SharedSound()
         // WebRTC sets itself up once for the whole app.
         private var initialized = false
         @Synchronized private fun initialize(context: Context) {
@@ -58,7 +76,6 @@ internal class LivePeer(private val context: Context, private val events: CallLi
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-live") }.asCoroutineDispatcher()
     private val sound = context.getSystemService(AudioManager::class.java)!!
-    private val before = sound.mode
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var source: AudioSource? = null
@@ -134,6 +151,7 @@ internal class LivePeer(private val context: Context, private val events: CallLi
 
     /** Echo cancelling needs call mode, which would otherwise play from the earpiece. */
     private fun speaker() {
+        shared.take(this, sound.mode)
         sound.mode = AudioManager.MODE_IN_COMMUNICATION
         val private = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET)
@@ -157,9 +175,11 @@ internal class LivePeer(private val context: Context, private val events: CallLi
         closed = true
         mic?.setEnabled(false)
         device?.setSpeakerMute(true)
-        // ponytail: one call at a time. If a second one starts before this one is closed, this must leave the sound to it.
-        sound.clearCommunicationDevice()
-        sound.mode = before
+        // Another call can have the sound by now, and one that never connected changed nothing.
+        shared.leave(this)?.let {
+            sound.clearCommunicationDevice()
+            sound.mode = it
+        }
         CoroutineScope(worker).launch {
             runCatching {
                 channel?.unregisterObserver()
