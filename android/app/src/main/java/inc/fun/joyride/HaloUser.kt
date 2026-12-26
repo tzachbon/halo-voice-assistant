@@ -68,12 +68,14 @@ internal class PhoneCopy(private val context: Context) : Here {
     fun own(uid: String) { if (owner != uid && !foreign(uid)) take(uid) }
     /** Whether what is here may go to the cloud of [uid]. Never while a deletion or the clearing of this phone isn't finished. */
     fun syncs(uid: String) = !foreign(uid) && !deleting && !leaving
-    /** [uid] is not used here any more, and what is here stays with whoever logs in next. A deletion of [uid] that failed ends with it.
-     * Android can end Halo before it logs out, so it also writes down that this login is given up. */
-    fun release(uid: String) { if (owner == uid) write { remove("uid").remove("last").remove("deleting").remove("half").remove("agreed").putString("given_up", uid) } }
+    /**
+     * The user wants another address than that of [uid]. What is here can have been synced with it, so it stays theirs and the next person is asked, see [foreign].
+     * A deletion that isn't finished stays known too. Android can end Halo before it logs out, so this login counts as logged out from here on.
+     */
+    fun giveUp(uid: String) = write { remove("last").remove("agreed").putString("given_up", uid) }
     fun gaveUp(uid: String) = store.getString("given_up", null) == uid
     /** Someone has just logged in. That can be the login that was given up before. When it ends, a deletion is worth telling again. */
-    fun arrive() = store.edit().remove("last").remove("given_up").remove("told").apply()
+    fun arrive() = store.edit().remove("ended").remove("half").remove("last").remove("given_up").remove("told").apply()
 
     /**
      * The user says here that the address of [uid] is theirs. For a mistyped one, a stranger can open the link.
@@ -159,6 +161,8 @@ internal class HaloUser(private val context: Context) {
     private val verified get() = byGoogle || current?.isEmailVerified == true
     /** The same, and the user said here that it was them. */
     val confirmed get() = current?.let { phone.confirmed(it.uid, byGoogle, it.isEmailVerified) } == true
+    /** Someone opened the mail, and nobody said here that it was them. Such as after an update from a Halo that didn't ask. */
+    val unclaimed get() = verified && !confirmed && !foreign
     val foreign get() = current?.uid?.let(phone::foreign) == true
     val settled get() = confirmed && !foreign
     /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. Someone else can't. */
@@ -222,7 +226,6 @@ internal class HaloUser(private val context: Context) {
         val uid = auth.currentUser!!.uid
         // They typed the password of a confirmed address. One that was given up here is asked about again.
         val agrees = verified && !phone.gaveUp(uid)
-        phone.seen()
         phone.arrive()
         if (agrees) phone.agree(uid)
         phone.own(uid)
@@ -252,8 +255,7 @@ internal class HaloUser(private val context: Context) {
      * When it can't be written down, they stay logged in, and still nothing is synced, see [PhoneCopy.agree].
      */
     suspend fun discard() = turn.withLock {
-        // Nothing was synced with that address, so this is still their own data and nobody has to be asked.
-        phone.release(current!!.uid)
+        phone.giveUp(current!!.uid)
         auth.signOut()
         phone.askAgain()
     }

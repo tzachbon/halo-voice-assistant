@@ -31,6 +31,7 @@
     <string name="user_unsure_help">Your login ended, and Halo doesn’t know whether your Halo user is deleted. What is on this phone stays. To finish, log in to it again, then choose Delete my Halo user under Settings, Halo user. If it is deleted already, continuing with Google makes a new one. If you can’t log in any more, Reset Halo, Erase everything clears this phone. It is in Settings, and below the login.</string>
     <string name="user_clearing">Halo couldn’t finish clearing this phone. Some of it may be gone already. Free up some storage, then try again. Erase everything clears all of Halo through Android instead, and also takes back its permissions.</string>
     <string name="user_clear_again">Try again</string>
+    <string name="user_unclaimed_help">Nothing is synced until you say that your email address is yours. Go to Settings, Halo user, Confirm your email, and tap “I opened the link”.</string>
     <string name="user_too_long_help">Your phones together remember more than Halo can hold, so nothing is synced. Shorten the list under Memory.</string>
     <string name="user_ended">Your login ended, for example because the password was changed or the user was deleted on another phone. Nothing is synced until you log in again in Settings. What is on this phone stays.</string>
     <string name="user_synced">Name, memory and look are synced.</string>
@@ -59,5 +60,5 @@
     <string name="user_foreign_help">The memory, workflows and servers on this phone came with another Halo user. You are now logged in as %1$s.</string>
     <string name="user_foreign_keep">It’s mine, keep it</string>
     <string name="user_foreign_clear">Clear it</string>
-    <string name="user_address_stays">You are logged out of %1$s. It stays registered, because it could have been confirmed on another phone. To delete it, log in with it and choose Delete my Halo user in Settings.</string>
+    <string name="user_address_stays">You are logged out of %1$s. It stays registered, because it could have been confirmed on another phone. To delete it, log in with it and choose Delete my Halo user in Settings. If something is on this phone, Halo asks whether to keep it when you log in with another address.</string>
 </resources>

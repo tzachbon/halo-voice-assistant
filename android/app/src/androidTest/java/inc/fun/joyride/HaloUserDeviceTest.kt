@@ -210,7 +210,7 @@ class HaloUserDeviceTest {
             val disk = start.toMutableMap<String, Any?>()
             val store = Store(disk).apply { room = 0 }
             // "Use another address" stops here, before it logs out.
-            assertThrows(IllegalStateException::class.java) { on(store).release("typo") }
+            assertThrows(IllegalStateException::class.java) { on(store).giveUp("typo") }
             // A sync comes before the next try, also after a restart that brings the login back.
             for ((where, now) in listOf("in memory" to on(store), "after a restart" to on(Store(disk)))) {
                 now.own("typo")
@@ -220,27 +220,42 @@ class HaloUserDeviceTest {
         }
         val disk = mutableMapOf<String, Any?>("uid" to "typo", "deleting" to true)
         val store = Store(disk).apply { room = 0 }
-        assertThrows(IllegalStateException::class.java) { on(store).release("typo") }
-        assertThrows("The second try fails too", IllegalStateException::class.java) { on(store).release("typo") }
+        assertThrows(IllegalStateException::class.java) { on(store).giveUp("typo") }
+        assertThrows("The second try fails too", IllegalStateException::class.java) { on(store).giveUp("typo") }
         store.room = Int.MAX_VALUE
-        on(store).release("typo")
+        on(store).giveUp("typo")
         // Android can end Halo right here, before it logs out.
         assertTrue("The next start knows that this login is given up", on(Store(disk)).run { gaveUp("typo") && !gaveUp("right") })
+        assertTrue("The deletion isn't forgotten", on(Store(disk)).run { deleting && !leaving && owner == "typo" })
         on(Store(disk.toMutableMap())).run {
             arrive()
             assertFalse("They log in with it again after all", gaveUp("typo"))
         }
-        assertTrue("The right address may sync", on(store).run { own("right"); syncs("right") })
-        on(store).release("right")
-        on(Store(disk)).run {
-            assertFalse(deleting || leaving)
-            assertNull(owner)
-            assertFalse("The right address is not another person", foreign("right"))
-        }
         assertEquals(listOf("likes tea"), Memory(context).notes)
-        val other = mutableMapOf<String, Any?>("uid" to "someone", "last" to "{}")
-        on(Store(other)).release("typo")
-        assertEquals("What belongs to someone else stays theirs", mapOf("uid" to "someone", "last" to "{}"), other)
+    }
+
+    /** Whoever logs in next is asked, whether or not something is known about an older sync. It can be gone after a login or a deletion. */
+    @Test fun anotherAddressAsksWhoseDataThisIs() {
+        live()
+        // The first is an update from a Halo that never asked for the address, and had synced.
+        for (start in listOf(mapOf("uid" to "first", "last" to "{}"), mapOf("uid" to "first"), mapOf("uid" to "first", "agreed" to "first"), mapOf("uid" to "first", "deleting" to true))) {
+            val store = Store(start.toMutableMap<String, Any?>())
+            on(store).giveUp("first")
+            on(store).run {
+                assertFalse("They have to say again that it is theirs", confirmed("first", google = false, verified = true))
+                arrive()
+                own("second")
+                agree("second")
+                assertTrue("$start", foreign("second") && !syncs("second") && owner == "first")
+                take("second")
+                assertTrue("It's mine, keep it", syncs("second") && !deleting && confirmed("second", google = false, verified = true))
+            }
+        }
+        Memory(context).run { name = ""; notes = emptyList() }
+        empty()
+        val store = Store(mutableMapOf("uid" to "typo"))
+        on(store).giveUp("typo")
+        on(store).run { arrive(); own("right"); assertTrue("Nothing is here, so nobody is asked", syncs("right") && owner == "right") }
     }
 
     /** That Firebase knows the address isn't enough, because a stranger can have opened the link. Only what the user says here counts, and losing it uploads nothing. */
@@ -286,19 +301,9 @@ class HaloUserDeviceTest {
         phone.take("first")
         phone.startDeleting()
         assertTrue(phone.deleting && !phone.half)
-        // They correct the address instead, so nothing here may be cleared at the next start.
-        phone.release("first")
-        assertFalse(phone.deleting || HaloUser(context).unfinished)
-        assertEquals(listOf("likes tea"), Memory(context).notes)
-    }
-
-    @Test fun aCorrectedAddressIsNotAnotherPerson() {
-        live()
-        phone.own("typo")
-        phone.release("typo")
-        assertFalse(phone.foreign("right"))
-        phone.own("right")
-        assertEquals("right", phone.owner)
+        // They take another address instead, so nothing here may be cleared at the next start.
+        phone.giveUp("first")
+        assertFalse(HaloUser(context).unfinished)
         assertEquals(listOf("likes tea"), Memory(context).notes)
     }
 

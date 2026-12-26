@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.first
 import java.net.UnknownHostException
 
 /** What Home says about the last sync, once nothing else is there and no session runs. It goes away with the problem. */
-internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?, half: Boolean = false, deleting: Boolean = false, unsure: Boolean = false): Int? = when {
+internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?, half: Boolean = false, deleting: Boolean = false, unsure: Boolean = false, unclaimed: Boolean = false): Int? = when {
     live || message.isNotEmpty() -> null
     // Before the end of the login alone, because more is left to do.
     unsure -> R.string.user_unsure_help
@@ -46,6 +46,7 @@ internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: Clo
     half -> R.string.user_half_help
     // The deletion began, and nobody knows whether the copy is gone.
     deleting -> R.string.user_pending_help
+    unclaimed -> R.string.user_unclaimed_help
     outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
     else -> null
 }
@@ -352,7 +353,7 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                val notice = notice(message, live, user.ended, HaloUser.outcome, user.half, user.deleting, user.unsure)
+                val notice = notice(message, live, user.ended, HaloUser.outcome, user.half, user.deleting, user.unsure, user.unclaimed)
                 if (!widgetStart && !live && !pendingStart && message.isEmpty() && notice == null && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }

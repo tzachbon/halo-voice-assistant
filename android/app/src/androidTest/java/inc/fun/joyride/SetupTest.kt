@@ -357,16 +357,17 @@ class SetupTest {
             }
             // Someone who had to log in from the start gets the login first, and not Home.
             if (HaloUser(context).available) {
-                setup.edit().remove("asked_user").commit()
+                setup.edit().remove("asked_user").putBoolean("needs_user", true).commit()
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     scenario.awaitText(context.getString(R.string.user_title))
-                    scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().any { it.text.startsWith(context.getString(R.string.user_unsure_help)) })
+                    scenario.onActivity { a -> assertTrue("There is no way around it", a.controls().filterIsInstance<Button>().none { it.text == context.getString(R.string.user_later) })
+                        assertTrue(a.controls().filterIsInstance<TextView>().any { it.text.startsWith(context.getString(R.string.user_unsure_help)) })
                         a.button(context.getString(R.string.reset)).performClick() }
                     scenario.awaitDialog { android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<Button>().lastOrNull { it.isShown && it.text.toString() == context.getString(R.string.reset_erase) } }
                 }
             }
         } finally {
-            phone.release("first")
+            context.getSharedPreferences("halo_user", Context.MODE_PRIVATE).edit().clear().commit()
             Memory(context).run { name = ""; notes = emptyList() }
         }
     }

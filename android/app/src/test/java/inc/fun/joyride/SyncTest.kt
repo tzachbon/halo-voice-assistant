@@ -455,10 +455,12 @@ class SyncTest {
     }
 
     @Test fun homeSaysWhatIsWrongForAsLongAsItIs() {
-        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false, deleting: Boolean = false, unsure: Boolean = false) = notice(message, live, ended, outcome, half, deleting, unsure)
+        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false, deleting: Boolean = false, unsure: Boolean = false, unclaimed: Boolean = false) = notice(message, live, ended, outcome, half, deleting, unsure, unclaimed)
         assertNull("The session comes first", home("Listening", live = true, ended = true, outcome = Outcome.TOO_LONG))
         assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
         assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
+        assertEquals("An update that asks for the address", R.string.user_unclaimed_help, home(unclaimed = true))
+        assertEquals("The deletion comes first", R.string.user_pending_help, home(unclaimed = true, deleting = true))
         assertEquals(R.string.user_half_help, home(half = true))
         assertEquals("What an older sync found is over", R.string.user_half_help, home(half = true, outcome = Outcome.TOO_LONG))
         assertEquals("The answer to the mark never came", R.string.user_pending_help, home(deleting = true, outcome = Outcome.TOO_LONG))
