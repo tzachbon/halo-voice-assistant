@@ -4804,6 +4804,27 @@ class ConversationTest {
         }
     }
 
+    /** Nothing was held, and Halo only wants to know which one. A stop with the name ends the call at once, and nobody has to sort it. The last one is Hebrew, because Halo answers in it from then on. */
+    @Test fun liveAStopAtWhichOneEndsAPlainCall() {
+        twoDanas = true
+        for (no in listOf("don't call Dana, stop everything", "stop, don't call Dana Levi or Dana Cohen", "\u05d0\u05dc \u05ea\u05ea\u05e7\u05e9\u05e8\u05d9 \u05dc\u05d3\u05e0\u05d4, \u05e2\u05e6\u05e8\u05d9 \u05d4\u05db\u05dc")) {
+            asked.clear()
+            said.clear()
+            sortSide.asked.clear()
+            sorts = { "PHONE" }
+            next("call" to """{"who":"Dana"}""")
+            user("call Dana")
+            waitFor("which one") { said.any { "Which one?" in it } }
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            user(no)
+            waitFor("the end of it") { said.any { it in listOf(Phrases.cancelled.english, Phrases.stopped.english, Phrases.cancelled.hebrew, Phrases.stopped.hebrew) } }
+            settled()
+            assertEquals("$no $asked", 1, asked.size)
+            assertFalse("${sortSide.asked}", sortSide.asked.any { "The user says: $no" in it })
+            assertTrue("$no $acts", acts.isEmpty())
+        }
+    }
+
     /** The same when only the message is missing. */
     @Test fun liveANoToTheQuestionForTheMessageKeepsTheTask() {
         holdsCopying()

@@ -296,6 +296,14 @@ class ConsentTest {
         assertFalse(Consent.names("don't send it to her", about))
     }
 
+    /** Both of them, and that is still no request. */
+    @Test fun aRefusalCanNameTwo() {
+        val both = setOf("dana", "levi", "cohen")
+        for (words in listOf("don't call Dana Levi or Dana Cohen", "אל תתקשרי לדנה או לכהן")) assertTrue(words, Consent.forbids(words, true, both + setOf("דנה", "כהן")))
+        for (words in listOf("don't call Dana Levi or Dana Cohen, stop", "stop everything, don't call Dana Levi or Dana Cohen")) assertTrue(words, Consent.ceases(words, both))
+        for (words in listOf("don't call Dana or Robert", "don't call Dana, or text her", "call Dana or Levi")) assertFalse(words, Consent.refuses(words, true, both))
+    }
+
     /** A stop with only a "don't" after it leaves nothing to do. With anything else after it, that is what they want. */
     @Test fun aStopWithADontIsAStop() {
         for (words in listOf("stop, don't send it", "stop, don't call Dana", "stop, don't text Dana Levi", "cancel, don't send the message", "never mind, don't send it to Dana", "please stop, don't call her", "stop, don't call Dana, don't text her", "עצרי, אל תשלחי", "תעצור, אל תתקשר לדנה")) {

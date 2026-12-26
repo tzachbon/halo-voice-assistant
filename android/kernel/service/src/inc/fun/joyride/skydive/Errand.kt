@@ -33,11 +33,14 @@ internal class Errand {
         private fun reaches(text: String) = Names.words(text).any { it in Obstacle.messaging || Critical.of(it) }
         /** Whether the user's words [text] ask for a call or a message. */
         fun contacts(text: String) = reaches(text) || Consent.calls(text)
-        /** Whether both can be the same person. The model says "Dana Levi" for "Dana" sometimes. */
+        /** Whether both can be the same person. The model says "Dana Levi" for "Dana" sometimes. "Levi" alone can be anyone of that family. */
         private fun same(one: String, other: String): Boolean {
-            val (a, b) = Names.words(one).toSet() to Names.words(other).toSet()
-            return a.isNotEmpty() && b.isNotEmpty() && (a.containsAll(b) || b.containsAll(a))
+            val (a, b) = Names.words(one) to Names.words(other)
+            return a.isNotEmpty() && b.isNotEmpty() && a[0] == b[0] && (a.containsAll(b) || b.containsAll(a))
         }
+        // What follows these is what a message says, or where something is from, and not who gets it.
+        private val ABOUT = setOf("that", "about", "because", "על")
+        private val FROM = setOf("of", "from", "של")
         // What a user can want in the middle of something else.
         private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add")
 
@@ -119,7 +122,7 @@ internal class Errand {
         held = 0
         revised = false
         corrected = false
-        for (each in listOf(notes, spoken, parts, ran, sent, unsent)) each.clear()
+        for (each in listOf(notes, spoken, parts, ran, sent, got, unsent, paid)) each.clear()
     }
 
     /** The user said no to it, and then nothing of it stays. Or it is under way. */
@@ -200,6 +203,7 @@ internal class Errand {
     val named get() = Names.words(unclear).toSet()
     /** Whether [said] names more than one of them, such as "don't call Dana Levi, Dana Cohen". Then the last one is who they want. */
     fun picks(said: String): Boolean {
+        if (Names.words(said).any { it == "or" || it == "או" }) return false
         val all = Names.words(said).map { if (it in named) it else it.removePrefix("ל") }.filter { Consent.names(it, named) }
         return all.size > 1 && " ${all.joinToString(" ")} " !in " ${Names.words(unclear).joinToString(" ")} "
     }
@@ -249,11 +253,26 @@ internal class Errand {
     private var contact = ""
     private var whom = ""
     // What a tool did for a part that names it, such as "timer", until that part is marked.
-    // Also who got a text that no part was marked for yet, and whose text Android did not send. Only for people that a part names.
     private val sent = mutableListOf<String>()
+    // Who got a message that no part was marked for yet, and whose text Android did not send.
+    private val got = mutableListOf<String>()
     private val unsent = mutableSetOf<String>()
+    // Parts that are surely the text that went out, although the list has only the first name.
+    private val paid = mutableSetOf<Part>()
     /** Whether [part] is about [who]. "לדנה" is "to דנה". */
     private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
+    /** Whether [part] is a message to [who]. "Open the page of Dana" is none, and "text Robert that Dana is late" is one to Robert. A part can also be only a name. */
+    private fun takes(part: Part, who: String): Boolean {
+        val name = Names.words(who)
+        val all = Names.words(part.text)
+        if (name.isEmpty() || !Obstacle.reaches(part.text, calls = false) && !all.all { it in TEXTING || it in name || it.removePrefix("ל") in name }) return false
+        var from = false
+        val to = all.takeWhile { it !in ABOUT }.filter { word ->
+            if (word in FROM) from = true else if (word == "to" || word == "and" || word.startsWith("ל") && word.length > 2) from = false
+            !from
+        }
+        return name.all { it in to || "ל$it" in to }
+    }
     /**
      * Whether a text to [who] that failed can be the one of [part]. The list can say "text Dana" for "Dana Levi", unless another text on it has the
      * whole name. This only ever holds a part back. "Text Levi" can be someone else, so what went out counts only by the whole name, see [names].
@@ -262,6 +281,24 @@ internal class Errand {
         Names.words(who).any { word -> word !in TEXTING && Names.words(part.text).let { word in it || "ל$word" in it } }
     /** Whether [part] can be a text or a call. */
     private fun reaches(part: Part) = reaches(part.text)
+    /**
+     * A message to [who] went out. It counts for the part with that name, or for the one whose text failed before. While another message is left, or
+     * when it came in [between], it counts for nothing else: "text Levi" can be someone else than Dana Levi, and the model then has to look once more.
+     */
+    private fun arrived(who: String, between: Boolean) {
+        val name = Names.words(who)
+        // "Text Dana" and "text Dana Levi" on one list are two people, so one is no second try for the other.
+        val again = unsent.filter { old -> Names.words(old) == name || !between && same(old, who) && !(parts.any { takes(it, who) } && parts.any { takes(it, old) && !takes(it, who) }) }
+        unsent.removeAll(again.toSet())
+        val short = left.filter { part -> reaches(part) && Names.words(part.text).let { all -> all.all { it.removePrefix("ל").let { word -> it in TEXTING || word in name } } && all.any { it.removePrefix("ל") == name.firstOrNull() } } }
+        when {
+            parts.any { takes(it, who) } -> got.add(who)
+            again.any { old -> parts.any { takes(it, old) } } -> got.add(again.first { old -> parts.any { takes(it, old) } })
+            !between && short.size == 1 -> paid.add(short[0])
+            between || left.any { reaches(it) || names(it, who) } -> got.add(who)
+            else -> sure++
+        }
+    }
     /** The only part that is left, when it is surely a text to [who] and to nobody else. */
     private fun last(who: String) = left.singleOrNull()?.takeIf { part -> names(part, who) &&
         Names.words(part.text).all { it in TEXTING || it in Names.words(who) || it.removePrefix("ל") in Names.words(who) } }
@@ -281,11 +318,12 @@ internal class Errand {
         if (part.state == State.DONE) return if (state == "done") null else "that part is done already"
         when (state) {
             "done" -> {
-                val mine = sent.filter { names(part, it) }.distinct()
+                val mine = got.filter { takes(part, it) }.distinct()
+                val thing = sent.firstOrNull { names(part, it) }
                 // What went out for exactly this part says more than a failure that only sounds like it.
-                val lacks = unsent.any { it !in mine && (names(part, it) || mine.isEmpty() && lacks(part, it)) }
+                val lacks = unsent.any { old -> mine.none { same(it, old) } && (names(part, old) || mine.isEmpty() && lacks(part, old)) }
                 if (lacks && (saved == 0 || reaches(part))) return "that call or message did not go out, and what else worked does not count for it"
-                if (lacks) saved-- else if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (saved > 0) saved-- else if (found > 0) found-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
+                if (lacks) saved-- else if (mine.isNotEmpty()) mine.forEach(got::remove) else if (thing != null) sent.remove(thing) else if (paid.remove(part)) {} else if (sure > 0) sure-- else if (saved > 0) saved-- else if (found > 0) found-- else if (!proven) return if (blind && got.isNotEmpty() && reaches(part)) "a message went out, but not to exactly the name in this part. Leave the part as it is, and tell the user who got the message" else if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
                 part.state = State.DONE
             }
             "failed" -> part.state = State.FAILED
@@ -329,10 +367,10 @@ internal class Errand {
      */
     fun did(what: String, who: String = "") {
         ran.add(line(what))
-        sure++
         pressed = true
-        if (who.isNotBlank()) unsent.removeAll { same(it, who) }
-        else unsent.singleOrNull()?.let { one -> if (left.none { reaches(it) && !names(it, one) }) unsent.clear() }
+        if (who.isNotBlank()) return arrived(who, midway)
+        sure++
+        unsent.singleOrNull()?.let { one -> if (left.none { reaches(it) && !names(it, one) }) unsent.clear() }
     }
 
     /**
@@ -343,19 +381,18 @@ internal class Errand {
         val mine = task
         val number = ++latest
         val who = whom
+        val between = midway
         val what = contact.ifEmpty { "a message was handed to Android" }
         ran.add(what)
         return result@{ ok ->
             if (mine != task) return@result false
             // A second try that didn't go out changes nothing.
-            if (!ok) { ran.remove(what); unsent.add(who) } else unsent.removeAll { same(it, who) }
-            // It counts only for the part that names this person. Without such a part, the model has to know which one it was.
-            fun count() { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
+            if (!ok) { ran.remove(what); unsent.add(who) }
             // The user went on meanwhile, maybe with another text. The model learns it with the next picture, and marks the part.
-            if (!underway || number != latest) { if (ok) count(); return@result false }
+            if (!underway || number != latest) { if (ok) arrived(who, between); return@result false }
             underway = false
             val last = last(who)
-            if (ok && last != null) last.state = State.DONE else if (ok) count()
+            if (ok && last != null) { last.state = State.DONE; unsent.removeAll { same(it, who) } } else if (ok) arrived(who, between)
             open = !ok || left.isNotEmpty() || midway
             if (!ok && midway) words += "\n(That message did not go out, and the user knows. Don't send it again, unless they ask for it.)"
             // The model looks once whether anything is left.

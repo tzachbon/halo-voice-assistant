@@ -266,6 +266,11 @@ class ErrandTest {
         after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
         assertTrue(errand.sending()(true))
         assertEquals(0 to 1, errand.done)
+        assertNotNull("Levi got nothing", errand.mark(1, "done"))
+        // The picture after a real look counts, as always.
+        after("read_screen", "The text of the page.")
+        errand.looked(changed = false)
+        assertNull(errand.mark(1, "done"))
         for (others in listOf(listOf("open the page of Dana Levi"), listOf("remember that Dana Levi is late"), emptyList())) {
             errand.begin("text her", more = false)
             errand.plan(listOf("text Dana") + others)
@@ -279,11 +284,89 @@ class ErrandTest {
         }
     }
 
+    /** What a message shows once it is out: that its own person got it. */
+    @Test fun aMessageCountsForItsPersonOnly() {
+        fun sends(who: String, vararg parts: String, held: Boolean = false) {
+            errand.begin("do it all", more = false)
+            errand.said("do it all")
+            errand.plan(parts.toList())
+            if (held) { errand.pause(); errand.begin(errand.words + "\nThen the user said: text $who", more = true); errand.said("text $who") }
+            after("sms", "stopped", """{"who":"$who"}""", announced = true)
+            errand.sending()(true)
+        }
+        // The first name alone is that person, when the task itself sent it and nothing else is in the part.
+        sends("Dana Levi", "text Dana", "the bread")
+        assertNotNull(errand.mark(2, "done"))
+        assertNull(errand.mark(1, "done"))
+        for ((who, part) in listOf("Dana Levi" to "text Levi", "Dana Levi" to "text Dana Cohen", "Dana Levi" to "text Robert")) for (held in listOf(true, false)) {
+            sends(who, part, "the bread", held = held)
+            for (i in 1..2) assertNotNull("$who $part $held $i", errand.mark(i, "done"))
+        }
+        // In between, the short name can be another one too, and it says nothing about the rest of what they held.
+        sends("Dana Levi", "text Dana", "the bread", held = true)
+        for (i in 1..2) assertNotNull("$i", errand.mark(i, "done"))
+        sends("Robert", "the bread", "open my notes", held = true)
+        for (i in 1..2) assertNotNull("$i", errand.mark(i, "done"))
+        // Without a screen there is nothing to look at, and it did not fail either.
+        sends("Dana Levi", "text Dana that I'm late", "the bread")
+        assertTrue(errand.mark(1, "done", blind = true)!!.startsWith("a message went out"))
+        // A page about her is no message to her, whether the text came in between or not. What the next picture shows still counts.
+        for (part in listOf("open the page of Dana Levi", "find the number of Dana Levi", "text Robert that Dana Levi is late", "send the page of Dana Levi to Robert", "call Dana Levi")) for (held in listOf(true, false)) {
+            sends("Dana Levi", part, held = held)
+            assertNotNull("$part $held", errand.mark(1, "done"))
+            after("read_screen", "The text of the page.")
+            errand.looked(changed = false)
+            assertNull("$part $held", errand.mark(1, "done"))
+        }
+        for (part in listOf("text Dana Levi that I'm late", "send the times from the recipe to Dana Levi", "a message to Dana Levi", "Dana Levi", "tell Dana Levi and Robert")) {
+            sends("Dana Levi", part, "the bread")
+            assertNull(part, errand.mark(1, "done"))
+            assertNotNull(part, errand.mark(2, "done"))
+        }
+        // The same for a press of Send in a chat.
+        errand.begin("write to Levi", more = false)
+        errand.plan(listOf("text Levi"))
+        errand.did("pressed", "Dana Levi")
+        assertNotNull(errand.mark(1, "done"))
+        errand.did("pressed", "Levi")
+        assertNull(errand.mark(1, "done"))
+    }
+
+    /** A second try is for the same person. A shared last name is no second try, and "Dana" can become "Dana Levi". */
+    @Test fun aSharedLastNameIsNoSecondTry() {
+        fun text(who: String, ok: Boolean) { after("sms", "stopped", """{"who":"$who"}""", announced = true); errand.sending()(ok) }
+        fun fails(who: String, vararg parts: String) { errand.begin("do it all", more = false); errand.plan(parts.toList()); text(who, false) }
+        fails("Levi", "text Levi", "the bread")
+        text("Dana Levi", true)
+        for (i in 1..2) assertNotNull("$i", errand.mark(i, "done"))
+        // An unrelated tap doesn't make up for it either.
+        after("tap", "done")
+        errand.looked(changed = true)
+        assertNotNull(errand.mark(1, "done"))
+        text("Levi", true)
+        assertNull(errand.mark(1, "done"))
+        for ((first, second) in listOf("Dana" to "Dana Levi", "Dana Levi" to "Dana", "Dana Levi" to "Dana Levi")) {
+            fails(first, "text $first", "the bread")
+            text(second, true)
+            assertNull("$first $second", errand.mark(1, "done"))
+            assertNotNull("$first $second", errand.mark(2, "done"))
+        }
+        // Both are on the list, so the failure of one stays.
+        fails("Dana", "text Dana", "text Dana Levi")
+        text("Dana Levi", true)
+        assertNull(errand.mark(2, "done"))
+        after("tap", "done")
+        errand.looked(changed = true)
+        assertNotNull(errand.mark(1, "done"))
+    }
+
     /** "Text" and "write" are also what someone copies and where they put it. Only a message to someone makes "don't send it" unclear. */
     @Test fun onlyARequestToReachSomeoneIsOne() {
         for (words in listOf("text Dana", "please text Dana I'm late", "copy the times and text Dana", "find the time, then call Dana", "write to Dana", "write Dana that I'm late", "copy the times and write them to Dana", "send it to Robert", "phone Dana", "whatsapp Dana",
+            "write Dana that the list is ready", "send Dana my list", "send my notes to Dana", "send it to Dana from my notes", "send a message to Dana", "send it", "write it to Google Keep and send it to Dana", "תשלחי לדנה את הרשימה",
             "שלחי הודעה לדנה", "תעתיקי את השעות ותשלחי לדנה", "תתקשרי לדנה", "תכתבי לדנה")) assertTrue(words, Obstacle.reaches(words))
-        for (words in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes", "copy it and write it down", "read the message", "open my phone settings", "copy the call times", "תעתיקי את השעות ותכתבי אותן בפתקים", "ו", "")) assertFalse(words, Obstacle.reaches(words))
+        for (words in listOf("copy the text and write it to Google Keep", "copy the oven times and send them to my notes", "write the times into my shopping list", "write plum cake in my notes", "send it to Keep", "תעתיקי את השעות ותשלחי אותן לפתקים", "תכתבי את זה לגוגל קיפ",
+            "copy the text from the recipe into my notes", "copy the oven times and write them in my notes", "copy it and write it down", "read the message", "open my phone settings", "copy the call times", "תעתיקי את השעות ותכתבי אותן בפתקים", "ו", "")) assertFalse(words, Obstacle.reaches(words))
         assertFalse(Obstacle.reaches("call Dana", calls = false))
     }
 
@@ -313,7 +396,7 @@ class ErrandTest {
         refuses("text Robert the oven times", "text Dana I'm late", "sms", "Dana")
         assertTrue(errand.repeats("don't text Dana"))
         for (words in listOf("don't send it", "don't text Robert")) assertFalse(words, errand.repeats(words))
-        for (held in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes")) {
+        for (held in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes", "copy the text and write it to Google Keep", "copy the oven times and send them to my notes")) {
             refuses(held, "text Dana I'm late", "sms", "Dana")
             assertTrue(held, errand.repeats("don't send it"))
             assertFalse(held, errand.repeats("stop"))
@@ -332,7 +415,7 @@ class ErrandTest {
             assertEquals("text Dana", errand.unsure)
             // With two of them in one sentence, the last one is who they want.
             if ("Cohen" in question) assertTrue(errand.picks("don't text Dana Levi, Dana Cohen") && errand.picks("don't text Dana Cohen, Dana Levi"))
-            for (words in listOf("don't text Dana", "don't text Dana Levi", "don't send it")) assertFalse(words, errand.picks(words))
+            for (words in listOf("don't text Dana", "don't text Dana Levi", "don't send it", "don't text Dana Levi or Dana Cohen")) assertFalse(words, errand.picks(words))
             assertTrue(errand.named.toString(), "dana" in errand.named || question == Phrases.whatMessage.english)
             assertTrue(errand.decline(errand.unsure))
             assertNull(errand.unsure)

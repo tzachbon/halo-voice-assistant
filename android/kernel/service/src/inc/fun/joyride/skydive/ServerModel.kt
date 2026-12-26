@@ -685,9 +685,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
      * stop". It is no answer then, whatever Halo asked. Words that can be a message are none of this.
      */
     private fun ceases(said: String): Boolean {
-        val asked = prepares
+        val asked = prepares ?: errand.own.lastOrNull(Errand::contacts)?.takeIf { errand.open }
         return !owner.dictating && (asked != null || owner.pending || owner.carding || errand.inBetween) &&
-            Consent.ceases(said, whom + owner.shownNames + asked?.let { named(it, said) }.orEmpty())
+            Consent.ceases(said, whom + owner.shownNames + errand.named + asked?.let(Names::words).orEmpty())
     }
 
     /** Checks for a stop, a goodbye and an answer first. A sentence without a lane is then sorted, and comes back here with what was [known]. */

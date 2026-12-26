@@ -146,7 +146,7 @@ internal object Consent {
     private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again) { it.groupValues[1] }.split(' ')
 
     // What a refused verb can be about, such as "the button". None of them is a no or a request by itself.
-    private val things = setOf("to", "the", "a", "an", "button", "הכפתור", "על", "הודעה", "ההודעה")
+    private val things = setOf("to", "the", "a", "an", "or", "או", "button", "הכפתור", "על", "הודעה", "ההודעה")
     private val saving = setOf("save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי")
     private val donts = setOf("not", "dont", "don", "never", "אל")
     // They change nothing, unless they come right after a "not": "don't just send it" and "not so" are no refusals.

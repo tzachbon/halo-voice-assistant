@@ -111,6 +111,10 @@ internal class LiveTurns(
         /** Whether [text] can be the name of a chat: a voice says something for it, or the question about it needs a tap. */
         fun titles(text: String) = Names.words(text).isNotEmpty() || silent(text) && !drawn.matches(text)
 
+        private val numbers = Regex("(?<![^ ])(?:$SAID|\\d+)(?= |$)(?: (?:$SAID|\\d+)(?= |$))*+")
+        /** The words of [text], with every number as the same sign. The voice says "ten" for "10". */
+        private fun spoken(text: String) = Names.words(even(text)).joinToString(" ").replace(numbers, "#").split(' ').filter(String::isNotEmpty)
+
         /** How a part of a line with digits in it can be written. Only a phone number can be grouped in another way. */
         private fun digits(part: String): String {
             val words = Names.words(part)
@@ -372,8 +376,8 @@ internal class LiveTurns(
 
     /** A line of Halo's own with a question in it. It counts from the moment Halo has it read, and the user can answer before the voice is at its end. */
     private class Asked(line: String) {
-        private val all = Names.words(line)
-        private val end = Names.words(line.substringBeforeLast('?').split(Regex("[.!?]\\s+")).last())
+        private val all = spoken(line)
+        private val end = spoken(line.substringBeforeLast('?').split(Regex("[.!?]\\s+")).last())
         private val heard = StringBuilder()
         /** The user began to talk since the voice began with it. */
         var answered = false
@@ -383,9 +387,9 @@ internal class LiveTurns(
             if (heard.length > LONGEST * 4) heard.delete(0, heard.length - LONGEST * 4)
         }
         /** Whether the last words of the voice are the beginning of it, or more. */
-        fun began() { if (!answered) answered = Names.words(heard.toString()).let { said -> said.indices.any { at -> said.drop(at).let { it == all.take(it.size) } } || over } }
+        fun began() { if (!answered) answered = spoken(heard.toString()).let { said -> said.indices.any { at -> said.drop(at).let { it == all.take(it.size) } } || over } }
         /** Whether the voice is at its question mark now. It can come in several turns. */
-        val over get() = end.isNotEmpty() && Names.words(heard.toString().substringBeforeLast('?')).takeLast(end.size) == end
+        val over get() = end.isNotEmpty() && spoken(heard.toString().substringBeforeLast('?')).takeLast(end.size) == end
     }
     private val counted = mutableListOf<Asked>()
     private fun began() { counted.forEach(Asked::began); begins() }

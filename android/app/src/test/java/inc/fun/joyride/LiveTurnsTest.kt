@@ -1252,6 +1252,15 @@ class LiveTurnsTest {
         user("yes")
         turn(" Should I send it?")
         assertEquals(0, asked)
+        // It says the numbers in words, and the user answers after "ten" or in the middle of the time.
+        for ((line, first, rest) in listOf(Triple("A text to Dana: I'm 10 minutes late. Should I send it?", " A text to Dana: I'm ten", " minutes late. Should I send it?"),
+            Triple("A text to Dana: At 10:30. Should I send it?", " A text to Dana: At ten", " thirty. Should I send it?"), Triple("Should I use 25 or 30?", " Should I use twenty-five", " or thirty?"))) {
+            turns.read(line, message = true) {}
+            turn(first)
+            user("yes")
+            turn(rest)
+            assertEquals(line, 0, asked)
+        }
         // The voice asks something of its own, and Halo asks the same question again. Both are open.
         turn(" Do you like soup?")
         assertEquals(1, asked)
