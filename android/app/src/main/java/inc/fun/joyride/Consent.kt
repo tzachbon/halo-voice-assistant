@@ -135,8 +135,8 @@ internal object Consent {
     private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
     private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
 
-    private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
-        "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
+    private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "dismiss", "clear", "confirm", "send", "call",
+        "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "לשלוח", "תסיר", "תסירי", "להסיר", "על")
 
     private val again = no.joinToString("|").let { Regex("^((?:$it) (?:(?:$it|${extra.joinToString("|")}) )*)(?:$AGAIN) (?=(?:$it)(?: |$))|^(?:$AGAIN) | (?:$AGAIN)$") }
     /** "I said no" and "no thanks, I said stop" are only a no. "No, I said send it" and "text her I said no" are not, so they stay as they are. */

@@ -12,6 +12,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     val presses: Boolean = false,
     /** Not null when it waits until the user has finished talking, because nobody can undo it. Halo says this when that end never comes. */
     val late: Line? = if (presses) Phrases.notPressed else null,
+    /** Whether it may only happen while the phone is unlocked. */
+    val unlocked: Boolean = presses,
     val act: (done: (Boolean) -> Unit) -> Unit) {
     /** The job that asked. After a yes, that one goes on. */
     var job: Job? = null
@@ -24,8 +26,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     /** Whether it still happens after [speech], which came after the yes. [line] is what Halo said. */
     fun lets(speech: String, line: String) = Consent.letsPress(speech, line) || own && agreed(speech)
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
-    /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button. */
-    fun agreed(request: Request) = request.turn.answers(this) && !(presses && request.turn.away) && agreed(request.said)
+    /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button and answers no notification. */
+    fun agreed(request: Request) = request.turn.answers(this) && !(unlocked && request.turn.away) && agreed(request.said)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }
 

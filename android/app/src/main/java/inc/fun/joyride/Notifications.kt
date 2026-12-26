@@ -27,7 +27,9 @@ class NotificationAccess : NotificationListenerService() {
 }
 
 /** One notification. [app] is the ID of the app and [label] its name. [from] is a person, a group or a title. Others wrote [from] and [text]. */
-internal data class Notice(val id: String, val key: String, val app: String, val label: String, val from: String, val text: String, val at: Long, val replies: Boolean) {
+internal data class Notice(val id: String, val key: String, val app: String, val label: String, val from: String, val text: String, val at: Long, val replies: Boolean,
+    /** The app's own ID of the chat, when it gives one. Two people can have the same name. */
+    val chat: String = "") {
     /** Who an answer goes to. */
     val whom get() = from.ifEmpty { label }
 }
@@ -54,6 +56,10 @@ internal class Notices(private val context: Context, private val skip: String = 
             else -> "${minutes / (24 * 60)} days ago"
         } }
 
+        /** The filter found nothing. That must not sound as if there was nothing new. */
+        fun none(app: String, all: List<Notice>) = "No notification is from an app called \"${Memory.clean(app).take(80)}\". " +
+            if (all.isEmpty()) "There are no others either." else "These apps have some: ${all.map { it.label }.distinct().joinToString(", ")}. Read again with one of those names if the user means it."
+
         fun short(text: String) = Memory.clean(text).let { if (it.length <= LONGEST) it else it.take(LONGEST) + "…" }
     }
 
@@ -63,7 +69,7 @@ internal class Notices(private val context: Context, private val skip: String = 
 
     /** Null while Android has not connected Halo yet. [app] is a name in the user's words, or empty for all. */
     @Synchronized fun read(app: String): List<Notice>? {
-        val all = (NotificationAccess.instance ?: return null).activeNotifications.orEmpty()
+        val all = (NotificationAccess.instance ?: return null).activeNotifications ?: return null
         return all.filter { it.packageName != skip && it.user == Process.myUserHandle() && !it.isOngoing && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
             .map(::notice).filter { (it.from.isNotEmpty() || it.text.isNotEmpty()) && (app.isBlank() || Instant.same(app, it.label)) }
             .sortedByDescending { it.at }.onEach { seen[it.id] = it }
@@ -71,12 +77,17 @@ internal class Notices(private val context: Context, private val skip: String = 
 
     @Synchronized fun find(id: String): Notice? = seen[id.trim()]
 
+    /** Whether the name alone does not say which chat [notice] is, because the app has another one from the same name. */
+    @Synchronized fun twin(notice: Notice) = seen.values.any { it.key != notice.key && it.app == notice.app && it.from == notice.from }
+
     private fun label(app: String) = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(app, 0)).toString() } }.getOrDefault(app).let(Memory::clean)
 
     private fun notice(it: StatusBarNotification): Notice {
         val extras = it.notification.extras
         fun field(name: String) = extras.getCharSequence(name)?.toString().orEmpty()
         val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java)?.let(Notification.MessagingStyle.Message::getMessagesFromBundleArray).orEmpty()
+        // Its title is then the last person who wrote, and an answer would go to everyone.
+        val crowd = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) && field(Notification.EXTRA_CONVERSATION_TITLE).isEmpty()
         val from = Memory.clean(field(Notification.EXTRA_CONVERSATION_TITLE).ifEmpty { field(Notification.EXTRA_TITLE) }).take(80)
         // Only a group has to say who wrote what.
         val said = messages.takeLast(MESSAGES).joinToString(" / ") { message ->
@@ -84,7 +95,7 @@ internal class Notices(private val context: Context, private val skip: String = 
             (if (who.isEmpty() || who == from) "" else "$who: ") + message.text?.toString().orEmpty()
         }
         return Notice(ids.getOrPut(it.key) { "n${ids.size + 1}" }, it.key, it.packageName, label(it.packageName), from,
-            short(said.ifEmpty { field(Notification.EXTRA_BIG_TEXT).ifEmpty { field(Notification.EXTRA_TEXT) } }), it.postTime, answer(it.notification) != null)
+            short(said.ifEmpty { field(Notification.EXTRA_BIG_TEXT).ifEmpty { field(Notification.EXTRA_TEXT) } }), it.postTime, !crowd && answer(it.notification) != null, it.notification.shortcutId.orEmpty())
     }
 
     /** The app's own way to answer without opening it. One that opens a screen, or takes no text from outside, is none. */
@@ -95,11 +106,11 @@ internal class Notices(private val context: Context, private val skip: String = 
 
     /** The same notification as it is now, or null when it is gone or is about someone else by now. */
     private fun now(notice: Notice) = NotificationAccess.instance?.getActiveNotifications(arrayOf(notice.key))?.firstOrNull()
-        ?.takeIf { it.packageName == notice.app && notice(it).from == notice.from }
+        ?.takeIf { it.packageName == notice.app && notice(it).run { from == notice.from && chat == notice.chat } }
 
     /** Hands [message] to the app, only for the person that the user agreed to. False when it can't take it any more. The app never says whether it was sent. */
     @Synchronized fun reply(notice: Notice, message: String): Boolean = try {
-        val (action, input) = now(notice)?.let { answer(it.notification) } ?: return false
+        val (action, input) = now(notice)?.let { it.takeIf { notice(it).replies }?.let { answer(it.notification) } } ?: return false
         val intent = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         RemoteInput.addResultsToIntent(action.remoteInputs, intent, Bundle().apply { putCharSequence(input.resultKey, message) })
         RemoteInput.setResultsSource(intent, RemoteInput.SOURCE_FREE_FORM_INPUT)
@@ -110,9 +121,9 @@ internal class Notices(private val context: Context, private val skip: String = 
         false
     }
 
-    /** False when it is gone already, or can't be removed. */
+    /** False when it is gone already, can't be removed, or says something else by now that the user has not heard. */
     @Synchronized fun dismiss(notice: Notice): Boolean {
-        if (now(notice)?.isClearable != true) return false
+        if (now(notice)?.takeIf { notice(it).text == notice.text }?.isClearable != true) return false
         NotificationAccess.instance?.cancelNotification(notice.key) ?: return false
         return true
     }

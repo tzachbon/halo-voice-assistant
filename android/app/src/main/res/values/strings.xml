@@ -103,7 +103,7 @@
     <string name="allowed">Allowed</string>
     <string name="not_allowed">Not allowed</string>
     <string name="notifications">Notifications</string>
-    <string name="notifications_help">Then you can ask Halo to read your notifications, answer a message or remove one. It looks only when you ask, and your provider for vision and intelligence gets what it finds. It answers only after your yes, and only in the apps under “Send after your yes”.\n\nIn Android’s settings, turn on Halo. If that is grey, tap App info here, then the three-dot menu (⋮), then Allow restricted settings.</string>
+    <string name="notifications_help">Then you can ask Halo to read your notifications, answer a message or remove one. It looks only when you ask, and your provider for vision and intelligence gets what it finds, on Android 13 and 14 also one-time codes. What Halo reads aloud also goes to your providers for voice and conversation. It answers only after your yes, and only in the apps under “Send after your yes”.\n\nIn Android’s settings, turn on Halo. If that is grey, tap App info here, then the three-dot menu (⋮), then Allow restricted settings.</string>
     <string name="app_info">App info</string>
     <string name="open_settings">Open settings</string>
     <string name="phone_access">Calls, texts and calendar</string>

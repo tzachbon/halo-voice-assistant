@@ -73,14 +73,16 @@ internal open class ServerChat(private val address: String, private val key: Str
     // The texts of pages that the next request brings along, and those that already went out.
     private val fresh = mutableListOf<JSONObject>()
     private val sent = mutableListOf<JSONObject>()
+    // Notifications stay for the whole task, because the user can answer one after the other.
+    private val notified = mutableListOf<JSONObject>()
     private fun cut(pages: MutableList<JSONObject>) {
-        for (page in pages) page.put("content", "The text of that page was here. Read the page again if you need it.")
+        for (page in pages) page.put("content", if (pages === notified) "The notifications were here. Read them again if you need them." else "The text of that page was here. Read the page again if you need it.")
         pages.clear()
     }
 
     /** Takes what was read and kept out of the conversation, or with [only] just this one. What Halo said or typed stays. */
     fun another(only: String? = null) {
-        if (only == null) { cut(fresh); cut(sent) }
+        if (only == null) { cut(fresh); cut(sent); cut(notified) }
         for (i in 0 until messages.length()) messages.getJSONObject(i).let { message ->
             if (only == null && message.has("reasoning_content")) message.put("reasoning_content", "That was for an earlier task.")
             val calls = message.optJSONArray("tool_calls") ?: return@let
@@ -156,7 +158,7 @@ internal open class ServerChat(private val address: String, private val key: Str
         if (call.id.isEmpty()) return
         val message = JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", outcome)
         messages.put(message)
-        if (call.name == "read_screen") fresh.add(message)
+        if (call.name == "read_screen") fresh.add(message) else if (call.name == "notifications_read") notified.add(message)
     }
 
     /** [early] gets the first action of the answer when it may start before the rest is there. It is called from another thread, and at most once. */
@@ -386,7 +388,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("calendar_read", "Read the user's calendar for any days, past or future. from and to: such as 2026-12-25 for whole days, to included, or 2026-12-25T13:00", "from" to "string", "to" to "string"),
             tool("calendar_add", "Add something to the user's calendar. Halo asks the user first, so don't ask, and use it last. start and end: such as 2026-12-25T13:00, or 2026-12-25 for whole days, end included. " +
                 "Without an end it takes an hour. place: only if the user said one", "title" to "string", "start" to "string", optional = mapOf("end" to "string", "place" to "string")),
-            tool("notifications_read", "Read the notifications on the phone, newest first. Use it for new messages too. app: only that app. Android hides one-time codes from Halo, so if a text says that it is hidden, tell the user", optional = mapOf("app" to "string")),
+            tool("notifications_read", "Read the notifications on the phone, newest first. Use it for new messages too. app: only that app. Android 15 and later hides most one-time codes from Halo, so if a text says that it is hidden, tell the user", optional = mapOf("app" to "string")),
             tool("notification_reply", "Answer a message right from its notification, without opening the app. id: from notifications_read, only one that can be answered. message: what the user wants to say. Halo asks the user first, so don't ask, and use it last", "id" to "string", "message" to "string"),
             tool("notification_dismiss", "Remove one notification, when the user asks for it. id: from notifications_read. Halo asks the user first, so don't ask, and use it last", "id" to "string"),
             tool("call", "Call a contact or number", "who" to "string"),

@@ -1197,7 +1197,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             "about_halo" -> withContext(Dispatchers.IO) { AboutHalo.read(owner) }
             "discuss" -> if (job.request.moved) "failed".since("the conversation side gave you this, so answer it yourself")
                 else "finished".also { talk.ask(Request(job.request.turn, Lane.ASK, job.request.said, moved = true)) }
-            "change_setting" -> "said".also { if (run(command("set", "setting", "value"), job.request)) errand.proved() }
+            "change_setting" -> if (owner.marked && owner.offerSetting(call.text("setting").lowercase(), call.text("value"))) "stopped" else "said".also { if (run(command("set", "setting", "value"), job.request)) errand.proved() }
             // Halo has already said why when nothing opened.
             "open_app" -> {
                 moves++
@@ -1245,6 +1245,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (e is CancellationException) throw e
                 return "failed".since("Android gave an error: " + e.javaClass.simpleName)
             }
+            if (found?.isEmpty() == true && app.isNotBlank()) withContext(Dispatchers.IO) { notices.read("") }?.let { return Notices.none(app, it) }
             if (found != null) return Notices.text(found, System.currentTimeMillis())
             delay(200)
         }
@@ -1263,9 +1264,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // An answer can do anything in an app that sends money, for example.
             if (!Look(owner).sends(notice.app)) return "failed".since("the user did not choose that app under Settings, Send after your yes. Tell them, or get it ready in the app")
         }
-        val what = Errand.line(if (reply) "the reply \"$message\" to ${notice.whom} was handed to ${notice.label}" else "the notification ${notice.id} was removed")
-        if (errand.happened(what)) return "failed".since("that happened already")
-        val doing = { errand.adding(what).let { known -> { ok: Boolean -> known(ok); sync() } } }
+        val what = Errand.line(if (reply) "the reply \"$message\" to ${notice.whom} (${notice.id}) was handed to ${notice.label}" else "the notification ${notice.id} was removed")
+        if (reply && errand.happened(what)) return "failed".since("that happened already")
+        val doing = { errand.adding(what, if (reply) notice.whom else "").let { known -> { ok: Boolean -> known(ok); sync() } } }
         if (reply) owner.offerReply(notices, notice, message, doing) else owner.offerDismissal(notices, notice, doing)
         return "stopped"
     }

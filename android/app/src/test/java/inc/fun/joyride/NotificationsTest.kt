@@ -34,6 +34,24 @@ class NotificationsTest {
         assertEquals("Chat", notice("n1", from = "").whom)
     }
 
+    /** Two people called Dana, so the user also hears which message it is about. */
+    @Test fun twoWithTheSameNameAreToldApart() {
+        val line = Phrases.reply("Dana", "Chat", "On my way", "Lunch?")
+        assertEquals("A reply to Dana in Chat, who wrote: Lunch?. The reply is: On my way. Should I send it?", line.english)
+        assertTrue("Lunch?" in line.hebrew && line.hebrew.endsWith(Phrases.sendIt.hebrew))
+    }
+
+    @Test fun aWrongAppNameDoesNotSoundLikeNothingNew() {
+        assertEquals("No notification is from an app called \"Google Messages\". These apps have some: Chat. Read again with one of those names if the user means it.",
+            Notices.none("Google Messages", listOf(notice("n1"), notice("n2"))))
+        assertTrue(Notices.none("Chat", emptyList()).endsWith("There are no others either."))
+    }
+
+    @Test fun aNoInBothLanguagesIsANo() {
+        for (no in listOf("no", "don't send it", "don't dismiss it", "לא לשלוח", "אל תשלחי", "לא להסיר", "אל תסירי את זה")) assertTrue(no, Consent.declines(no))
+        for (other in listOf("no, send it to Robert", "לא, תסירי את של רוברט")) assertFalse(other, Consent.declines(other))
+    }
+
     @Test fun onlyAClearYesAnswersOrRemoves() {
         val reply = Question(false, null, yes = { Consent.agrees(it, false, Consent.names("Dana Levi")) }, late = Phrases.notSent("Dana Levi")) {}
         for (yes in listOf("yes", "yes, send it", "send it to Dana", "כן, תשלחי")) assertTrue(yes, reply.agreed(yes))

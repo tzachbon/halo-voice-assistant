@@ -30,7 +30,7 @@ Read this before you install. What goes where depends on your [providers](#provi
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
 - **Outside a session**, Halo contacts Google Firebase when you log in, and to sync your Halo user when you open or leave Halo and after a session. It contacts OpenAI when you sign in, your server when you check it or list its models, and Hugging Face when you download the voice for your phone. When you try an online voice, its provider gets the sample sentence.
 - **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. When you ask about other days, it also gets what is in your calendar then, with titles and places. The calendar needs your permission, and Halo names the calendar and asks before it adds something.
-- **Notifications.** If you allow it under **Settings → Notifications**, Halo reads them when you ask, and only then. Your provider for vision and intelligence gets the app, the name, the age and up to 300 characters of each. Halo keeps none. It answers or removes one only after your yes, and answers only in the apps under **Send after your yes**.
+- **Notifications.** If you allow it under **Settings → Notifications**, Halo reads them when you ask, and only then. Your provider for vision and intelligence gets the app, the name, the age and up to 300 characters of each. Halo keeps none. It answers or removes one only after your yes, and answers only in the apps under **Send after your yes**. What Halo reads aloud also goes to your providers for voice and conversation. Android 15 and later hides most one-time codes from Halo. On Android 13 and 14 your provider can get those too.
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
 
@@ -114,7 +114,7 @@ You need ChatGPT's voice, Google Play services on the phone, and a watch with We
 3. Turn on wireless debugging on the watch, connect with `adb`, and run `adb -s <watch> install halo-watch.apk`. Then turn wireless debugging off again.
 4. Open Halo on the watch, allow the microphone, and choose Halo as the digital assistant app. Then holding the button opens it.
 
-- **The phone does the work**, also while it is locked in your pocket: answers, memory, calls, texts, music, volume, the flashlight and the calendar. Anything on its screen, and alarms and timers, needs the phone unlocked. Otherwise Halo says “Unlock your phone and ask me again”, and nothing starts later by itself.
+- **The phone does the work**, also while it is locked in your pocket: answers, memory, calls, texts, music, volume, the flashlight and the calendar. Anything on its screen, and alarms, timers and notifications, needs the phone unlocked. Otherwise Halo says “Unlock your phone and ask me again”, and nothing starts later by itself.
 - **Each call and text needs your yes** on the watch, aloud or by a tap, also after a plain “call Dana”. If the watch doesn't answer, is locked or loses the phone, nothing goes out.
 - **It ends** when you tap Stop, after 2 minutes in which nobody says anything, when the watch locks, when the connection breaks, or when the phone rings. The longest talk is 2 hours. Your arm can be down meanwhile.
 - **Obtainium** doesn't update the watch app. Update both when you update one.

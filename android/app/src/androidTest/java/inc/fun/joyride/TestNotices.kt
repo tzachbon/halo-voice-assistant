@@ -38,11 +38,11 @@ internal class TestNotices(private val context: Context) : AutoCloseable {
     fun builder(title: String, text: String): Notification.Builder = Notification.Builder(context, "test").setSmallIcon(Icon.createWithResource(context, R.mipmap.ic_launcher)).setContentTitle(title).setContentText(text)
 
     /** A message from [from]. The one with the same [id] is replaced, as when the app shows another chat there. */
-    fun message(id: Int, from: String, text: String, group: String? = null) {
+    fun message(id: Int, from: String, text: String, group: String? = null, chat: String? = null) {
         val intent = PendingIntent.getBroadcast(context, id, Intent(action).setPackage(context.packageName).putExtra("to", from), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val style = Notification.MessagingStyle(Person.Builder().setName("Me").build()).addMessage(text, System.currentTimeMillis(), Person.Builder().setName(from).build())
-        if (group != null) style.setConversationTitle(group).setGroupConversation(true)
-        post(id, builder(from, text).setStyle(style).addAction(Notification.Action.Builder(null, "Reply", intent)
+        if (group != null) style.setConversationTitle(group.ifEmpty { null }).setGroupConversation(true)
+        post(id, builder(from, text).setStyle(style).setShortcutId(chat).addAction(Notification.Action.Builder(null, "Reply", intent)
             .addRemoteInput(RemoteInput.Builder("answer").setLabel("Reply").build()).setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()).build())
     }
     fun post(id: Int, notification: Notification) {

@@ -178,8 +178,8 @@ class SkydiveForeground : android.app.Service() {
         if (now) shut = true
         Diary.note(if (now) "no phone screen" else "phone screen")
         if (now) {
-            // A press that was agreed to belongs to a screen that nobody sees any more. A call or text doesn't need one.
-            if (agreeing?.presses == true) { cancel(stopped = false); peer?.refused() }
+            // A press that was agreed to belongs to a screen that nobody sees any more, and notifications are left alone. A call or text needs no screen.
+            if (agreeing?.unlocked == true) { cancel(stopped = false); peer?.refused() }
             agreed = ""
             hideScreen()
         } else {
@@ -715,6 +715,18 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
+    /** Something that others wrote can ask for a change too. False when there is nothing to ask, such as for the panel or an option that doesn't exist. */
+    internal fun offerSetting(setting: String, value: String): Boolean {
+        val label = Look(this).label(setting, value) ?: return false
+        if (active !== this) return false
+        ask(Phrases.offerSetting(setting, label), Question(false, null, yes = { Consent.keeps(it, change = true) }) { done ->
+            say(Look(this).change(setting, value, ::panel))
+            peer?.proved()
+            done(false)
+        }, Phrases.settingTitle, "", "$setting: $label", Phrases.change)
+        return true
+    }
+
     /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it and [place] on the card.
      * [adding] runs after the yes, and what it returns learns whether the phone took it. */
     internal fun offerEvent(event: CalendarEvent, place: CalendarPlace, adding: () -> (Boolean) -> Unit) {
@@ -725,12 +737,15 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Halo can't take [act] back, so the rest of a sentence such as "no, make it three" comes first. [act] is not for the main thread, and tells whether the phone did it. */
-    private fun lasting(yes: (String) -> Boolean, worked: Line, failed: Line, doing: () -> (Boolean) -> Unit, act: () -> Boolean): Question {
+    private fun lasting(yes: (String) -> Boolean, worked: Line, failed: Line, doing: () -> (Boolean) -> Unit, unlocked: Boolean = false, act: () -> Boolean): Question {
         lateinit var question: Question
-        question = Question(false, null, yes = yes, late = failed) { done ->
+        question = Question(false, null, yes = yes, late = failed, unlocked = unlocked) { done ->
             Settling(question).wait { ok ->
                 if (!ok) { question.worked = null; return@wait done(false) }
                 agreeing = null
+                // A tap on the watch can come after the lock.
+                look()
+                if (unlocked && away) { question.worked = null; say(Phrases.unlockFirst); return@wait done(false) }
                 val known = doing()
                 contacts.execute {
                     val did = runCatching(act).getOrDefault(false)
@@ -749,13 +764,14 @@ class SkydiveForeground : android.app.Service() {
     /** An answer goes to the person that the notification was from when the user heard it, or nowhere. */
     internal fun offerReply(notices: Notices, notice: Notice, message: String, doing: () -> (Boolean) -> Unit) {
         if (active !== this) return
-        ask(Phrases.reply(notice.whom, notice.label, message), lasting({ Consent.agrees(it, false, Consent.names(notice.whom)) }, Phrases.replied(notice.label), Phrases.notSent(notice.whom), doing) {
-            notices.reply(notice, message) }, Phrases.contactTitle("sms", notice.whom), notice.label, message, Phrases.send)
+        val about = if (notices.twin(notice)) notice.text.take(80) else ""
+        ask(Phrases.reply(notice.whom, notice.label, message, about), lasting({ Consent.agrees(it, false, Consent.names(notice.whom)) }, Phrases.replied(notice.label), Phrases.notSent(notice.whom), doing, unlocked = true) {
+            notices.reply(notice, message) }, Phrases.contactTitle("sms", notice.whom), listOf(notice.label, about).filter(String::isNotEmpty).joinToString(" · "), message, Phrases.send)
     }
 
     internal fun offerDismissal(notices: Notices, notice: Notice, doing: () -> (Boolean) -> Unit) {
         if (active !== this) return
-        ask(Phrases.dismissal(notice.whom, notice.label), lasting(Consent::dismisses, Phrases.dismissed, Phrases.notDismissed, doing) { notices.dismiss(notice) },
+        ask(Phrases.dismissal(notice.whom, notice.label), lasting(Consent::dismisses, Phrases.dismissed, Phrases.notDismissed, doing, unlocked = true) { notices.dismiss(notice) },
             Phrases.dismissTitle, listOf(notice.label, notice.from).filter(String::isNotEmpty).joinToString(" · "), notice.text, Phrases.dismiss)
     }
 

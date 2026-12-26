@@ -175,7 +175,7 @@ class WristTest {
         ServerSettings(context).run { save("https://example.invalid/v1", "test", null); enabled = true }
         Look(context).voice = Provider.CHATGPT
         Memory(context).run { name = "Zelda"; remember("allergic to walnuts") }
-        Outside.now = Outside(plan = { _, briefing, role -> fake(briefing, role) }, chat = { _, _, _, briefing, role -> fake(briefing, role) }, phone = { TestPhone(it) }, quick = { TestActions(it) }, trade = { "v=0 service" }, whatsapp = context.packageName)
+        Outside.now = Outside(plan = { _, briefing, role -> fake(briefing, role) }, chat = { _, _, _, briefing, role -> fake(briefing, role) }, phone = { TestPhone(it) }, quick = { TestActions(it) }, notices = { Notices(it, skip = "") }, trade = { "v=0 service" }, whatsapp = context.packageName)
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
         // The page of these tests plays a messaging app.
         Look(context).sendApps = setOf(context.packageName)
@@ -467,6 +467,29 @@ class WristTest {
             says(Phrases.eventAdded.english)
             assertEquals(listOf("Dentist", "Lunch with Dana"), calendar.titles().sorted())
             assertTrue("The phone was unlocked", shut)
+        }
+    }
+
+    /** Halo asked while the phone was open. The yes comes after the lock, so nobody is answered. */
+    @Test fun aLockAfterTheQuestionAnswersNoNotification() {
+        for (tap in listOf(true, false)) TestNotices(context).use { phone ->
+            if (!tap) { driver.runOnMainSync { SkydiveForeground.active?.end() }; over(); watch = Watch() }
+            phone.message(1, "Dana", "Lunch?")
+            open(locked = false)
+            next("notifications_read" to "{}")
+            answers.add { answer("notification_reply" to """{"id":"${Regex("- (n\\d+): [^\\n]*Dana").find(asked.last().replace("\\n", "\n"))!!.groupValues[1]}","message":"Yes"}""") }
+            watch.user("tell Dana yes")
+            watch.hands("d-$tap", "Answer Dana with yes")
+            waitFor("the question on the watch") { watch.card != null }
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            val card = watch.card!!.getInt("id")
+            lock()
+            waitFor("no phone screen") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == true }
+            next("done" to "{}")
+            if (tap) watch.tell("answer") { put("card", card).put("yes", true) } else watch.user("yes")
+            settled()
+            assertTrue("${phone.replies}", phone.replies.isEmpty())
+            answers.clear()
         }
     }
 

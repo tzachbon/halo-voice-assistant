@@ -279,12 +279,9 @@ internal class Errand {
         ran.add(what)
         return result@{ ok ->
             if (mine != task) return@result false
-            // Also when the model says "Dana Levi" for "Dana" this time. A second try that didn't go out changes nothing.
-            val name = Names.words(who).toSet()
-            if (!ok) { ran.remove(what); unsent.add(who) }
-            else if (name.isNotEmpty()) unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
-            // It counts only for the part that names this person. Without such a part, the model has to know which one it was.
-            fun count() { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
+            if (!ok) ran.remove(what)
+            went(who, ok)
+            fun count() = count(who)
             // The user went on meanwhile, maybe with another text. The model learns it with the next picture, and marks the part.
             if (!underway || number != latest) { if (ok) count(); return@result false }
             underway = false
@@ -301,13 +298,25 @@ internal class Errand {
     /** Whether [what] was done in this task, or is being done. */
     fun happened(what: String) = what in ran
 
-    /** The user agreed to [what], such as an event in the calendar. The function that this returns learns whether it was done. One of an older task changes nothing here. */
-    fun adding(what: String): (Boolean) -> Unit {
+    /** Also when the model says "Dana Levi" for "Dana" this time. A second try that didn't go out changes nothing. */
+    private fun went(who: String, ok: Boolean) {
+        val name = Names.words(who).toSet()
+        if (!ok) unsent.add(who)
+        else if (name.isNotEmpty()) unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
+    }
+    /** A message counts only for the part that names this person. Without such a part, the model has to know which one it was. */
+    private fun count(who: String) { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
+
+    /** The user agreed to [what], such as an event in the calendar. The function that this returns learns whether it was done. One of an older task changes nothing here. [who] gets it when it is a message. */
+    fun adding(what: String, who: String = ""): (Boolean) -> Unit {
         val mine = task
         ran.add(what)
         return { ok ->
             // The model marks the part, because only it knows which one this was.
-            if (mine == task) { if (ok) saved++ else ran.remove(what) }
+            if (mine == task) {
+                if (!ok) ran.remove(what)
+                if (who.isNotEmpty()) { went(who, ok); if (ok) count(who) } else if (ok) saved++
+            }
         }
     }
 
@@ -379,6 +388,8 @@ internal class Errand {
                 open = waiting || aside && call.name != "close"
                 if (waiting) asked(call.text("text"))
             }
+            // Halo asked what to write, and the next words are the answer.
+            call.name == "notification_reply" && outcome == "stopped" && call.text("message").isBlank() -> { open = true; asked(told) }
             // It was all that the user wanted, or it came in between. Then the rest is still left, and so are the parts of a list.
             call.name in ASIDE -> if (first && !joined && !over && left.isEmpty() && (outcome == "said" || outcome == "stopped")) open = false
             // An unclear name, a missing message and a question that the user has not answered are not the end.

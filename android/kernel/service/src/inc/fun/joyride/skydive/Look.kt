@@ -115,6 +115,15 @@ internal class Look(private val context: Context) {
         return if (now == null) Phrases.noSetting else Phrases.changed(setting, now.label)
     }
 
+    /** What [setting] would be with [value], or null when that is no option. */
+    fun label(setting: String, value: String): String? = when (setting) {
+        "pointer" -> pick<Pointer>(value)?.label
+        "glow" -> pick<Glow>(value)?.label
+        "speed" -> pick<Speed>(value)?.label.takeIf { voice != Provider.CHATGPT }
+        "close button" -> pick<CloseButton>(value)?.label
+        else -> null
+    }
+
     /** Runs [changed] when [view] appears and after each change while it is on screen. */
     fun watch(view: View, changed: () -> Unit) {
         val stores = listOf(store, server.store, speech.store)

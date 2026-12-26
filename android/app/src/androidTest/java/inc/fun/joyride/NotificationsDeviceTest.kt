@@ -47,6 +47,38 @@ class NotificationsDeviceTest {
         assertEquals(1, phone.replies.size)
     }
 
+    /** The name is the same, and the app's own ID says that it is another person. */
+    @Test fun anotherChatWithTheSameNameGetsNothing() {
+        phone.message(1, "Dana", "Lunch?", chat = "dana-1")
+        phone.message(2, "Dana", "Meeting at ten", chat = "dana-2")
+        val (first, second) = mine().sortedBy { it.chat }
+        assertEquals(listOf("dana-1", "dana-2"), listOf(first.chat, second.chat))
+        assertTrue(halo.twin(first) && halo.twin(second))
+        phone.message(1, "Dana", "Lunch?", chat = "dana-2")
+        assertFalse(halo.reply(first, "On my way"))
+        assertTrue(halo.reply(second, "I'll be there"))
+        TestNotices.until("the answer") { phone.replies.isNotEmpty() }
+        assertEquals(listOf("Dana: I'll be there"), phone.replies.toList())
+    }
+
+    /** It looks like a message from one person, and an answer would reach everyone. */
+    @Test fun aGroupWithoutANameCannotBeAnswered() {
+        phone.message(1, "Dana", "Who is in?", group = "")
+        val group = mine().single()
+        assertFalse(group.replies)
+        assertFalse(halo.reply(group, "Me"))
+    }
+
+    /** A newer message came while Halo asked. The user has not heard it, so it stays. */
+    @Test fun aNewerMessageIsNotRemoved() {
+        phone.message(1, "Dana", "Lunch?")
+        val old = mine().single()
+        phone.message(1, "Dana", "Call me, it is urgent")
+        assertFalse(halo.dismiss(old))
+        assertTrue(phone.shown(1))
+        assertTrue(halo.dismiss(mine().single()))
+    }
+
     @Test fun onlyTheRightOneIsRemoved() {
         phone.message(1, "Dana", "Lunch?")
         phone.message(2, "Robert", "Hi")
