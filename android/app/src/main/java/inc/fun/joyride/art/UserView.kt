@@ -171,7 +171,8 @@ internal object UserMenu {
         val unconfirmed = !user.confirmed
         activity.show(AlertDialog.Builder(activity).setTitle(user.email)
             .setMessage(when {
-                user.deleting || HaloUser.outcome == Outcome.HALF -> R.string.user_half_help
+                user.half -> R.string.user_half_help
+                user.deleting -> R.string.user_pending_help
                 unconfirmed -> R.string.user_unconfirmed_help
                 HaloUser.outcome == Outcome.TOO_LONG -> R.string.user_too_long_help
                 HaloUser.outcome == Outcome.DONE && !user.unsynced -> R.string.user_synced
@@ -189,8 +190,7 @@ internal object UserMenu {
             HaloUser.hold({
                 // Nothing can change here until the phone is clear, so what is synced now is all there is.
                 runCatching { user.sync() }
-                // After half a deletion, or one on another phone, nothing would come back.
-                lost = user.unsynced || user.deleting || HaloUser.outcome == Outcome.HALF || !user.loggedIn
+                lost = user.loses
                 if (!lost) user.logOut()
             }) { failure -> if (lost) MainActivity.whenVisible { askLose(it, user) } else left(user, failure, null) }
         }.show())

@@ -103,6 +103,34 @@ class HaloUserDeviceTest {
         assertEquals("They kept it", listOf("likes tea"), Memory(context).notes)
     }
 
+    /** Logging out asks first when nothing would come back. That has to hold after a restart too. */
+    @Test fun aDeletedCloudCopyIsRememberedAfterARestart() {
+        live()
+        phone.take("first")
+        assertTrue(phone.apply(phone.read(), phone.read()))
+        assertEquals("In sync", phone.read(), phone.last())
+        phone.copyGone()
+        PhoneCopy(context).run {
+            assertTrue(half)
+            assertNotEquals("Nothing here is in the cloud any more", read(), last())
+            assertEquals(listOf("likes tea"), Memory(context).notes)
+            take("second")
+            assertFalse("That was the first person's", half)
+        }
+    }
+
+    /** The deletion only began. Nobody may be told that the copy is gone. */
+    @Test fun aDeletionThatOnlyBeganIsNotHalf() {
+        live()
+        phone.take("first")
+        phone.startDeleting()
+        assertTrue(phone.deleting && !phone.half)
+        // They correct the address instead, so nothing here may be cleared at the next start.
+        phone.release("first")
+        assertFalse(phone.deleting || HaloUser(context).unfinished)
+        assertEquals(listOf("likes tea"), Memory(context).notes)
+    }
+
     @Test fun aCorrectedAddressIsNotAnotherPerson() {
         live()
         phone.own("typo")

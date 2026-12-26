@@ -109,19 +109,16 @@ internal class CloudCopy(private val project: String, private val uid: String, p
 
 /**
  * Deletes a user: first the mark in the cloud, then the login. [confirmed] asks Firebase again and gets a new login, because the address can be
- * confirmed on another phone meanwhile. With [always] a confirmed user goes too. False when it is one and stays.
+ * confirmed on another phone meanwhile. Only for someone who asked to be deleted, because it takes a confirmed user too.
  */
-internal suspend fun erase(always: Boolean, confirmed: suspend () -> Boolean, mark: suspend () -> Unit, remove: suspend () -> Unit): Boolean {
+internal suspend fun erase(confirmed: suspend () -> Boolean, mark: suspend () -> Unit, remove: suspend () -> Unit) {
     val before = confirmed()
-    if (before && !always) return false
     try { mark() } catch (e: CloudCopy.Refused) {
         // Only a confirmed login can have put something there, so this one is confirmed by now.
         if (before || !confirmed()) throw e
-        if (!always) return false
         mark()
     }
     remove()
-    return true
 }
 
 /** What a sync needs from this phone. See [PhoneCopy]. */
@@ -129,6 +126,8 @@ internal interface Here {
     fun read(): Synced
     fun last(): Synced?
     fun apply(before: Synced, copy: Synced): Boolean
+    /** The user was deleted in the cloud and the login is still there, so this phone has the only copy. It has to be known after a failed sync and a restart too. */
+    fun copyGone()
     /** Firebase ended the login. The user has to learn that, also when Android closes Halo first. */
     fun loginEnded()
 }
@@ -147,6 +146,7 @@ internal suspend fun syncOnce(here: Here, who: () -> String?, signOut: () -> Uni
         return CloudCopy.Outcome.GONE
     }
     val found = result.getOrThrow() ?: return null
+    if (found.outcome == CloudCopy.Outcome.HALF) here.copyGone()
     return if (found.copy == null || here.apply(before, found.copy)) found.outcome else CloudCopy.Outcome.TOO_LONG
 }
 

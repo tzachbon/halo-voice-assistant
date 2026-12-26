@@ -150,10 +150,25 @@ class SyncTest {
         assertEquals("Still logged in, so it can be finished in Settings", "sam" to 0, phone.login to phone.asked)
         assertEquals(copy("Sam", "note"), phone.here)
         assertNull(store.saved)
+        assertTrue(phone.half)
         works = true
         assertEquals(Outcome.GONE, phone.sync { store.cloud })
         assertEquals(null to 1, phone.login to phone.asked)
         assertEquals(copy("Sam", "note"), phone.here)
+    }
+
+    /** This phone was in sync, so logging out looked harmless. Then the user is deleted elsewhere, and the sync before the log out can't reach anything. */
+    @Test fun theOnlyCopyIsNotTakenForASyncedOne() {
+        val store = Store()
+        val phone = Phone(copy("Sam", "note"))
+        assertEquals(Outcome.DONE, phone.sync { store.cloud })
+        assertEquals(phone.read(), phone.last())
+        store.cloud.delete()
+        store.cloud.finish = { false }
+        assertEquals(Outcome.HALF, phone.sync { store.cloud })
+        assertThrows(java.io.IOException::class.java) { phone.sync { CloudCopy("p", "sam", { true }) { _, _ -> throw java.io.IOException() } } }
+        assertTrue("Known also when the last sync failed", phone.half)
+        assertNotEquals("It would be lost for good", phone.read(), phone.last())
     }
 
     /** What one phone does to a user, step by step. [between] runs right before the step with that name. */
@@ -163,8 +178,8 @@ class SyncTest {
         // The login that the database sees is only as new as the last time it was renewed.
         private var token = confirmed
         private fun step(name: String) { between(name); steps += name }
-        fun run(always: Boolean = true) = kotlinx.coroutines.runBlocking {
-            erase(always, { step("ask"); token = confirmed; token }, {
+        fun run() = kotlinx.coroutines.runBlocking {
+            erase({ step("ask"); token = confirmed; token }, {
                 step("mark")
                 // As the rules do it: without a confirmed address, only where nothing is.
                 if (!token && store.saved != null) throw CloudCopy.Refused(403)
@@ -179,7 +194,7 @@ class SyncTest {
             val store = Store()
             val phone = Deleting(store, confirmed = false)
             phone.between = { if (it == moment) { phone.between = {}; phone.confirmed = true; store.cloud.sync(null, copy("Sam", "note")) } }
-            assertTrue(phone.run())
+            phone.run()
             assertEquals(moment, steps, phone.steps)
             assertNull(moment, store.saved)
             assertTrue(moment, store.marked && !store.exists)
@@ -188,17 +203,37 @@ class SyncTest {
         }
     }
 
-    /** "Use another address" only takes back one that nobody confirmed. */
-    @Test fun correctingAnAddressNeverDeletesARealUser() {
-        val before = Deleting(Store(copy("Sam")), confirmed = true)
-        assertFalse(before.run(always = false))
-        assertEquals(listOf("ask"), before.steps)
-        val store = Store()
-        val meanwhile = Deleting(store, confirmed = false)
-        meanwhile.between = { if (it == "mark") { meanwhile.confirmed = true; store.cloud.sync(null, copy("Sam", "note")) } }
-        assertFalse(meanwhile.run(always = false))
-        assertTrue(store.exists && !store.marked)
-        assertEquals(copy("Sam", "note"), store.saved)
+    /** Confirmed at any point in between, and nothing was uploaded. They asked to be deleted, so they are. */
+    @Test fun aUserWhoConfirmsWhileTheyAreDeletedIsDeleted() {
+        for (moment in listOf("ask", "mark", "remove")) {
+            val store = Store()
+            val phone = Deleting(store, confirmed = false)
+            phone.between = { if (it == moment) phone.confirmed = true }
+            phone.run()
+            assertTrue(moment, store.marked && !store.exists)
+            assertEquals(moment, Outcome.GONE, store.cloud.sync(null, copy("Sam", "note")).outcome)
+        }
+    }
+
+    /** Firebase can't delete a user only while they are unconfirmed, so only an explicit deletion may delete one. */
+    @Test fun correctingAnAddressDeletesNothing() {
+        val source = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "app/src/main/java/inc/fun/joyride/HaloUser.kt") }.first { it.exists() }.readText()
+        fun body(name: String) = source.substringAfter("suspend fun $name(").substringBefore("\n    }\n")
+        for (word in listOf("erase", "mark", "remove", "delete", "cloud")) assertFalse(word, Regex("\\b$word\\(").containsMatchIn(body("discard")))
+        assertTrue("erase(" in body("delete"))
+        assertEquals("Nothing else deletes a user", 1, Regex("\\berase\\(").findAll(source).count())
+    }
+
+    /** The mark is there and the login could not be deleted, such as offline. That is known, and trying again finishes it. */
+    @Test fun aLoginThatStaysAfterTheMarkCanBeDeletedLater() {
+        val store = Store(copy("Sam"))
+        val phone = Deleting(store, confirmed = true)
+        phone.between = { if (it == "remove") throw java.io.IOException() }
+        assertThrows(java.io.IOException::class.java) { phone.run() }
+        assertTrue(store.marked && store.exists && store.saved == null)
+        phone.between = {}
+        phone.run()
+        assertFalse(store.exists)
     }
 
     /** Without the mark the login stays, so the user can try again. */
@@ -206,7 +241,7 @@ class SyncTest {
         for (confirmed in listOf(true, false)) {
             val steps = mutableListOf<String>()
             assertThrows(CloudCopy.Refused::class.java) { kotlinx.coroutines.runBlocking {
-                erase(true, { confirmed }, { steps += "mark"; throw CloudCopy.Refused(403) }) { steps += "remove" } } }
+                erase({ confirmed }, { steps += "mark"; throw CloudCopy.Refused(403) }) { steps += "remove" } } }
             assertEquals(listOf("mark"), steps)
         }
     }
@@ -294,6 +329,8 @@ class SyncTest {
             return true
         }
         override fun loginEnded() { asked++ }
+        override fun copyGone() { half = true; last = null }
+        var half = false
         fun sync(cloud: () -> CloudCopy?) = kotlinx.coroutines.runBlocking { syncOnce(this@Phone, { login }, { login = null }) { cloud() } }
     }
 
@@ -324,11 +361,11 @@ class SyncTest {
     }
 
     @Test fun homeSaysWhatIsWrongForAsLongAsItIs() {
-        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null) = notice(message, live, ended, outcome)
+        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false) = notice(message, live, ended, outcome, half)
         assertNull("The session comes first", home("Listening", live = true, ended = true, outcome = Outcome.TOO_LONG))
         assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
         assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
-        assertEquals(R.string.user_half_help, home(outcome = Outcome.HALF))
+        assertEquals(R.string.user_half_help, home(half = true))
         assertNull("An error of the session comes first", home("Halo Controls didn\u2019t connect.", ended = true))
         for (fine in listOf(Outcome.DONE, Outcome.BUSY, Outcome.GONE, null)) assertNull("$fine", home(outcome = fine))
     }

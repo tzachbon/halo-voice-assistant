@@ -17,7 +17,6 @@ import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import inc.`fun`.joyride.CloudCopy.Outcome
 import inc.`fun`.joyride.skydive.Diary
@@ -50,20 +49,25 @@ internal class PhoneCopy(private val context: Context) : Here {
     val bare get() = read() == Synced.EMPTY && SERVERS.all { prefs(it).all.isEmpty() } && !ChatLogin(context).signedIn && Skills(context).all().isEmpty()
 
     /** Without a last copy nothing counts as forgotten, also when the cloud copy was deleted meanwhile. */
-    fun take(uid: String) = store.edit().putString("uid", uid).remove("last").remove("deleting").remove("left").apply()
+    fun take(uid: String) = store.edit().putString("uid", uid).remove("last").remove("deleting").remove("half").remove("left").apply()
     /** Whether this came with another login than [uid]. Only the user knows whether that was them too. */
     fun foreign(uid: String) = owner != null && owner != uid && !bare
     /** What is here joins the first person who logs in. Anything from another login stays [foreign] until the user answers. */
     fun own(uid: String) { if (owner != uid && !foreign(uid)) take(uid) }
-    /** [uid] does not exist any more, and what is here stays with whoever logs in next. */
-    fun release(uid: String) { if (owner == uid) store.edit().remove("uid").remove("last").apply() }
+    /** [uid] is not used here any more, and what is here stays with whoever logs in next. A deletion of [uid] that failed must not clear it later. */
+    fun release(uid: String) { if (owner == uid) store.edit().remove("uid").remove("last").remove("deleting").remove("half").commit() }
     fun forgetLast() = store.edit().remove("last").apply()
 
     /** A Halo that was new when it asked for a login asks again at the next start. */
     fun askAgain() { prefs("setup").run { if (getBoolean("needs_user", false)) edit().remove("asked_user").apply() } }
 
+    /** Whether the cloud copy is surely gone and the login is not. */
+    val half get() = store.getBoolean("half", false)
+    // Without a last copy, everything here counts as not synced.
+    override fun copyGone() { store.edit().putBoolean("half", true).remove("last").commit() }
+
     override fun loginEnded() {
-        store.edit().putBoolean("ended", true).apply()
+        store.edit().putBoolean("ended", true).remove("half").apply()
         askAgain()
     }
     /** Until the user logs in again, or says that they don't want to. */
@@ -128,10 +132,14 @@ internal class HaloUser(private val context: Context) {
     val settled get() = confirmed && !foreign
     /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. */
     val deleting get() = loggedIn && phone.deleting
+    /** The same, and the copy in the cloud is surely gone. Also when another phone began it. */
+    val half get() = phone.half && phone.owner.let { it != null && it == current?.uid }
     val ended get() = available && phone.ended
     fun seen() = phone.seen()
     /** Whether something here is not in the cloud. */
     val unsynced get() = phone.read() != phone.last()
+    /** Whether logging out now loses something for good. After half a deletion, or one on another phone, nothing would come back. */
+    val loses get() = unsynced || deleting || half || !loggedIn
 
     /** Android ended Halo while it was clearing the phone. Nothing personal may be shown or used before [tidy]. */
     val unfinished get() = !working && (phone.leaving || phone.deleting && !loggedIn)
@@ -189,23 +197,18 @@ internal class HaloUser(private val context: Context) {
         phone.askAgain()
     }
 
-    /** For a mistyped address. What is on the phone stays. False when Firebase wants a fresh login for it, so that address stays registered. */
+    /**
+     * For a mistyped address. It only ends the login, and what is on the phone stays. False when that address stays registered without being confirmed.
+     * It deletes nothing: another phone can confirm the address at any moment, and Firebase can't delete a user only while they are unconfirmed.
+     */
     suspend fun discard(): Boolean = turn.withLock {
         // The link was opened after all, so this is a real user.
         if (check()) return true
-        val user = current!!
-        val uid = user.uid
-        // The mark comes first, and would only spoil an address that stays registered anyway.
-        val old = System.currentTimeMillis() - (user.metadata?.lastSignInTimestamp ?: 0) > RECENT_MS
-        val gone = !old && try {
-            if (!erase(always = false, ::fresh, { mark(uid) }) { remove() }) return true
-            true
-        } catch (_: FirebaseAuthRecentLoginRequiredException) { false }
-        // They created that user a moment ago, so it is still their own data and nobody has to be asked.
-        if (gone) phone.release(uid)
+        // Nothing was synced with that address, so this is still their own data and nobody has to be asked.
+        phone.release(current!!.uid)
         auth.signOut()
         phone.askAgain()
-        gone
+        false
     }
 
     /** Whether this user was deleted already, from another phone or before Halo was closed. */
@@ -290,7 +293,7 @@ internal class HaloUser(private val context: Context) {
      */
     suspend fun delete() = turn.withLock {
         val uid = current?.uid ?: return@withLock
-        erase(always = true, ::fresh, { phone.startDeleting(); mark(uid) }) { remove() }
+        erase(::fresh, { phone.startDeleting(); mark(uid); phone.copyGone() }) { remove() }
         leave()
     }
 
@@ -317,8 +320,6 @@ internal class HaloUser(private val context: Context) {
     }
 
     companion object {
-        // Firebase deletes a user only within five minutes of a login.
-        private const val RECENT_MS = 4 * 60_000L
         // One login, sync or deletion at a time, also when two screens ask.
         private val turn = Mutex()
         private var picking: Job? = null
