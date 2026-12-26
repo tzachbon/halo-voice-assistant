@@ -41,6 +41,7 @@ internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: Clo
     live || message.isNotEmpty() -> null
     ended -> R.string.user_ended
     outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
+    outcome == CloudCopy.Outcome.HALF -> R.string.user_half_help
     else -> null
 }
 
@@ -855,7 +856,7 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.halo_user, {
                     when {
                         !user.loggedIn -> getString(R.string.user_not_logged_in)
-                        user.deleting -> getString(R.string.user_unfinished)
+                        user.deleting || HaloUser.outcome == CloudCopy.Outcome.HALF -> getString(R.string.user_unfinished)
                         user.foreign -> getString(R.string.user_foreign)
                         !user.confirmed -> getString(R.string.user_unconfirmed)
                         // It would be in the next picture.

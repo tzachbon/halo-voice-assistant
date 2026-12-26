@@ -51,12 +51,13 @@ internal data class Synced(val name: String, val notes: List<String>, val look: 
 
 /** One person's document in Firestore. [renew] gets a new login, or tells that this user does not exist any more. [post] sends a body to a path below the database's documents and returns the status and the answer. */
 internal class CloudCopy(private val project: String, private val uid: String, private val renew: () -> Boolean, private val post: (path: String, body: JSONObject) -> Pair<Int, String>) {
-    enum class Outcome { DONE, TOO_LONG, GONE, BUSY }
+    /** [HALF]: the copy is deleted, and the login is still there. The user has to log in once more to finish it. */
+    enum class Outcome { DONE, TOO_LONG, GONE, HALF, BUSY }
     class Result(val outcome: Outcome, val copy: Synced? = null)
     class Refused(val status: Int) : IOException()
 
-    /** Runs when the user asked to be deleted and is still there, because that stopped halfway. */
-    var finish: () -> Unit = {}
+    /** Runs when the user asked to be deleted and is still there, because that stopped halfway. Tells whether the login is gone now. */
+    var finish: () -> Boolean = { true }
     private var deleted = false
     private val place = "projects/$project/databases/(default)/documents/users/$uid"
 
@@ -86,7 +87,7 @@ internal class CloudCopy(private val project: String, private val uid: String, p
     fun sync(last: Synced?, phone: Synced): Result {
         repeat(2) {
             val cloud = get()
-            if (deleted) return Result(Outcome.GONE).also { finish() }
+            if (deleted) return Result(if (finish()) Outcome.GONE else Outcome.HALF)
             // Deleted from another phone. Only a new login may start again. The database accepts an old one for up to an hour, so ask Firebase.
             if (cloud == null && (last != null || !renew())) return Result(Outcome.GONE)
             val both = Synced.merge(last, phone, cloud?.first ?: Synced.EMPTY)
@@ -104,6 +105,23 @@ internal class CloudCopy(private val project: String, private val uid: String, p
         val mark = JSONObject().put("deleted", JSONObject().put("booleanValue", true))
         if (!commit(JSONObject().put("update", JSONObject().put("name", place).put("fields", mark)))) throw Refused(409)
     }
+}
+
+/**
+ * Deletes a user: first the mark in the cloud, then the login. [confirmed] asks Firebase again and gets a new login, because the address can be
+ * confirmed on another phone meanwhile. With [always] a confirmed user goes too. False when it is one and stays.
+ */
+internal suspend fun erase(always: Boolean, confirmed: suspend () -> Boolean, mark: suspend () -> Unit, remove: suspend () -> Unit): Boolean {
+    val before = confirmed()
+    if (before && !always) return false
+    try { mark() } catch (e: CloudCopy.Refused) {
+        // Only a confirmed login can have put something there, so this one is confirmed by now.
+        if (before || !confirmed()) throw e
+        if (!always) return false
+        mark()
+    }
+    remove()
+    return true
 }
 
 /** What a sync needs from this phone. See [PhoneCopy]. */

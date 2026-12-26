@@ -19,6 +19,9 @@ else
         eval "value=\${$name:-}"
         test -n "$value" || { echo "Set $name, or HALO_WITHOUT_LOGIN=1 for a release without the login. See CONTRIBUTING.md" >&2; exit 1; }
     done
+    # Older rules refuse the mark that a deletion leaves, so nobody could delete their user. The script can't see what is published.
+    rules=$(shasum -a 256 ../firestore.rules | cut -c1-12)
+    test "${HALO_RULES_PUBLISHED:-}" = "$rules" || { echo "Publish firestore.rules first, then set HALO_RULES_PUBLISHED=$rules. See CONTRIBUTING.md" >&2; exit 1; }
 fi
 keydir=${SKYDROID_KEY_DIR:-"$HOME/.local/share/skydroid"}
 export SKYDROID_STORE="$keydir/release.p12"

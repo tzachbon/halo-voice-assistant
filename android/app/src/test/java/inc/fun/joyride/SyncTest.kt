@@ -131,12 +131,84 @@ class SyncTest {
     @Test fun aDeletionThatStoppedHalfwayIsFinished() {
         val store = Store(copy("Sam"))
         var finished = 0
-        store.cloud.finish = { finished++ }
+        store.cloud.finish = { finished++; true }
         store.cloud.sync(null, copy("Sam"))
         assertEquals(0, finished)
         store.cloud.delete()
         assertEquals(Outcome.GONE, store.cloud.sync(null, copy("Sam", "note")).outcome)
         assertEquals(1, finished)
+    }
+
+    /** The login could not be deleted now, such as offline or long after it. The user has to learn that, and nothing here may be lost. */
+    @Test fun aDeletionThatCannotBeFinishedIsNotSilent() {
+        val store = Store(copy("Sam"))
+        store.cloud.delete()
+        var works = false
+        store.cloud.finish = { works }
+        val phone = Phone(copy("Sam", "note"), copy("Sam"))
+        repeat(2) { assertEquals(Outcome.HALF, phone.sync { store.cloud }) }
+        assertEquals("Still logged in, so it can be finished in Settings", "sam" to 0, phone.login to phone.asked)
+        assertEquals(copy("Sam", "note"), phone.here)
+        assertNull(store.saved)
+        works = true
+        assertEquals(Outcome.GONE, phone.sync { store.cloud })
+        assertEquals(null to 1, phone.login to phone.asked)
+        assertEquals(copy("Sam", "note"), phone.here)
+    }
+
+    /** What one phone does to a user, step by step. [between] runs right before the step with that name. */
+    private class Deleting(val store: Store, var confirmed: Boolean) {
+        val steps = mutableListOf<String>()
+        var between: (String) -> Unit = {}
+        // The login that the database sees is only as new as the last time it was renewed.
+        private var token = confirmed
+        private fun step(name: String) { between(name); steps += name }
+        fun run(always: Boolean = true) = kotlinx.coroutines.runBlocking {
+            erase(always, { step("ask"); token = confirmed; token }, {
+                step("mark")
+                // As the rules do it: without a confirmed address, only where nothing is.
+                if (!token && store.saved != null) throw CloudCopy.Refused(403)
+                store.cloud.delete()
+            }) { step("remove"); store.exists = false }
+        }
+    }
+
+    @Test fun anUnconfirmedUserLeavesNothingWhenAnotherPhoneConfirms() {
+        // The other phone confirms the address and uploads at each point in between.
+        for ((moment, steps) in listOf("mark" to listOf("ask", "mark", "ask", "mark", "remove"), "remove" to listOf("ask", "mark", "remove"))) {
+            val store = Store()
+            val phone = Deleting(store, confirmed = false)
+            phone.between = { if (it == moment) { phone.between = {}; phone.confirmed = true; store.cloud.sync(null, copy("Sam", "note")) } }
+            assertTrue(phone.run())
+            assertEquals(moment, steps, phone.steps)
+            assertNull(moment, store.saved)
+            assertTrue(moment, store.marked && !store.exists)
+            assertEquals("Also later", Outcome.GONE, store.cloud.sync(null, copy("Sam", "note")).outcome)
+            assertNull(store.saved)
+        }
+    }
+
+    /** "Use another address" only takes back one that nobody confirmed. */
+    @Test fun correctingAnAddressNeverDeletesARealUser() {
+        val before = Deleting(Store(copy("Sam")), confirmed = true)
+        assertFalse(before.run(always = false))
+        assertEquals(listOf("ask"), before.steps)
+        val store = Store()
+        val meanwhile = Deleting(store, confirmed = false)
+        meanwhile.between = { if (it == "mark") { meanwhile.confirmed = true; store.cloud.sync(null, copy("Sam", "note")) } }
+        assertFalse(meanwhile.run(always = false))
+        assertTrue(store.exists && !store.marked)
+        assertEquals(copy("Sam", "note"), store.saved)
+    }
+
+    /** Without the mark the login stays, so the user can try again. */
+    @Test fun aDeletionWithoutTheMarkKeepsTheLogin() {
+        for (confirmed in listOf(true, false)) {
+            val steps = mutableListOf<String>()
+            assertThrows(CloudCopy.Refused::class.java) { kotlinx.coroutines.runBlocking {
+                erase(true, { confirmed }, { steps += "mark"; throw CloudCopy.Refused(403) }) { steps += "remove" } } }
+            assertEquals(listOf("mark"), steps)
+        }
     }
 
     @Test fun aNewLoginIsAskedForOnlyToStart() {
@@ -167,18 +239,22 @@ class SyncTest {
         fun part(json: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray())
         val uid = "sam${System.nanoTime()}"
         // The emulator takes unsigned logins.
-        val token = part("""{"alg":"none"}""") + "." + part("""{"sub":"$uid","user_id":"$uid","aud":"demo-halo","iss":"https://securetoken.google.com/demo-halo",""" +
-            """"iat":0,"exp":9999999999,"auth_time":0,"firebase":{"sign_in_provider":"google.com","identities":{}}}""") + "."
-        val cloud = CloudCopy("demo-halo", uid, { true }) { path, body ->
+        fun token(uid: String, login: String) = part("""{"alg":"none"}""") + "." + part("""{"sub":"$uid","user_id":"$uid","aud":"demo-halo","iss":"https://securetoken.google.com/demo-halo",""" +
+            """"iat":0,"exp":9999999999,"auth_time":0,$login}""") + "."
+        val google = """"firebase":{"sign_in_provider":"google.com","identities":{}}"""
+        fun password(verified: Boolean) = """"email_verified":$verified,"firebase":{"sign_in_provider":"password","identities":{}}"""
+        fun phone(uid: String, login: String, before: (String) -> Unit = {}) = CloudCopy("demo-halo", uid, { true }) { path, body ->
+            before(path)
             val request = URL("http://$host/v1/projects/demo-halo/databases/(default)/documents$path").openConnection() as HttpURLConnection
             request.requestMethod = "POST"
             request.doOutput = true
             request.setRequestProperty("Content-Type", "application/json")
-            request.setRequestProperty("Authorization", "Bearer $token")
+            request.setRequestProperty("Authorization", "Bearer ${token(uid, login)}")
             request.outputStream.use { it.write(body.toString().toByteArray()) }
             val status = request.responseCode
             status to (if (status == 200) request.inputStream else request.errorStream).use { String(it.readBytes()) }
         }
+        val cloud = phone(uid, google)
         val first = copy("Sam", "likes tea", "אוהב קפה", look = mapOf("pointer" to "COMET"))
         assertEquals(first, cloud.sync(null, first).copy)
         assertEquals(first, cloud.sync(null, Synced.EMPTY).copy)
@@ -189,6 +265,19 @@ class SyncTest {
         cloud.delete()
         assertEquals(Outcome.GONE, cloud.sync(first, first).outcome)
         assertEquals("Also a phone that just logged in with a login that still counts", Outcome.GONE, cloud.sync(null, first).outcome)
+        // The user is deleted after this phone saw that nothing is there, and before its first upload.
+        var late = true
+        assertEquals(Outcome.GONE, phone("$uid-late", google) { if (it == ":commit" && late) { late = false; phone("$uid-late", google).delete() } }.sync(null, first).outcome)
+        assertFalse(late)
+        // Without a confirmed address: nothing but the mark, and only where nothing is.
+        val unconfirmed = phone("$uid-new", password(false))
+        val confirmed = phone("$uid-new", password(true))
+        assertEquals(403, assertThrows(CloudCopy.Refused::class.java) { unconfirmed.sync(null, first) }.status)
+        assertEquals(first, confirmed.sync(null, first).copy)
+        assertEquals(403, assertThrows(CloudCopy.Refused::class.java) { unconfirmed.delete() }.status)
+        assertEquals(first, confirmed.sync(null, Synced.EMPTY).copy)
+        phone("$uid-typo", password(false)).run { delete(); delete() }
+        assertEquals(Outcome.GONE, phone("$uid-typo", password(true)).sync(null, first).outcome)
     }
 
     /** A phone that is logged in. Firebase ends that login by itself, just before it says that it can't be renewed. */
@@ -239,6 +328,7 @@ class SyncTest {
         assertNull("The session comes first", home("Listening", live = true, ended = true, outcome = Outcome.TOO_LONG))
         assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
         assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
+        assertEquals(R.string.user_half_help, home(outcome = Outcome.HALF))
         assertNull("An error of the session comes first", home("Halo Controls didn\u2019t connect.", ended = true))
         for (fine in listOf(Outcome.DONE, Outcome.BUSY, Outcome.GONE, null)) assertNull("$fine", home(outcome = fine))
     }

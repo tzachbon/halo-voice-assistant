@@ -193,8 +193,14 @@ internal class HaloUser(private val context: Context) {
     suspend fun discard(): Boolean = turn.withLock {
         // The link was opened after all, so this is a real user.
         if (check()) return true
-        val uid = current!!.uid
-        val gone = try { await(current!!.delete()); true } catch (_: FirebaseAuthRecentLoginRequiredException) { false }
+        val user = current!!
+        val uid = user.uid
+        // The mark comes first, and would only spoil an address that stays registered anyway.
+        val old = System.currentTimeMillis() - (user.metadata?.lastSignInTimestamp ?: 0) > RECENT_MS
+        val gone = !old && try {
+            if (!erase(always = false, ::fresh, { mark(uid) }) { remove() }) return true
+            true
+        } catch (_: FirebaseAuthRecentLoginRequiredException) { false }
         // They created that user a moment ago, so it is still their own data and nobody has to be asked.
         if (gone) phone.release(uid)
         auth.signOut()
@@ -216,11 +222,27 @@ internal class HaloUser(private val context: Context) {
         return confirmed
     }
 
-    private fun cloud(uid: String, token: () -> String = { unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!! }) =
-        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, token()) }.apply {
-            // Firebase allows it only right after a login. Until then this login ends, and the next one can do it.
-            finish = { runCatching { unwrapped { Tasks.await(current!!.delete()) } } }
+    private fun cloud(uid: String) =
+        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!!) }.apply {
+            // Firebase allows it only right after a login. Otherwise the user learns that it isn't finished, and the next sync tries again.
+            finish = {
+                try { unwrapped { Tasks.await(current!!.delete()) }; true } catch (e: Exception) {
+                    Log.w("Joyride", "Deletion isn't finished: " + e.javaClass.simpleName)
+                    noUser(e)
+                }
+            }
         }
+
+    private fun noUser(e: Exception) = e is FirebaseAuthInvalidUserException && e.errorCode == "ERROR_USER_NOT_FOUND"
+    /** Whether the address is confirmed by now. The login is new afterwards, so the database sees the same. */
+    private suspend fun fresh(): Boolean {
+        await(current!!.reload())
+        await(current!!.getIdToken(true))
+        return confirmed
+    }
+    private suspend fun mark(uid: String) = withContext(Dispatchers.IO) { cloud(uid).delete() }
+    /** Also fine when another phone was faster. */
+    private suspend fun remove() { try { await(current!!.delete()) } catch (e: FirebaseAuthInvalidUserException) { if (!noUser(e)) throw e } }
 
     /** Gets a new login from Firebase. False when this user was deleted. */
     private fun renew(): Boolean = try {
@@ -262,17 +284,13 @@ internal class HaloUser(private val context: Context) {
     }
 
     /**
-     * Deletes the cloud copy, then the login, then what is on the phone. Firebase allows it only right after a login.
+     * Deletes the cloud copy, then the login, then what is on the phone. Firebase allows it only right after a login. Also an unconfirmed user
+     * leaves the mark, see [erase].
      * It can run again when it stopped halfway.
      */
     suspend fun delete() = turn.withLock {
-        val user = current ?: return@withLock
-        await(user.reload())
-        phone.startDeleting()
-        // Without a confirmed address there was never a copy.
-        val copy = if (confirmed) await(user.getIdToken(true)).token!!.let { token -> cloud(user.uid) { token } } else null
-        withContext(Dispatchers.IO) { copy?.delete() }
-        await(user.delete())
+        val uid = current?.uid ?: return@withLock
+        erase(always = true, ::fresh, { phone.startDeleting(); mark(uid) }) { remove() }
         leave()
     }
 
@@ -299,6 +317,8 @@ internal class HaloUser(private val context: Context) {
     }
 
     companion object {
+        // Firebase deletes a user only within five minutes of a login.
+        private const val RECENT_MS = 4 * 60_000L
         // One login, sync or deletion at a time, also when two screens ask.
         private val turn = Mutex()
         private var picking: Job? = null

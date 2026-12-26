@@ -49,6 +49,25 @@ test('a deleted user leaves a mark that nobody can replace or remove', async () 
   }
 })
 
+test('without a confirmed address, only a mark is possible, and only where nothing is', async () => {
+  const mark = { deleted: true }
+  const db = as('sam', password(false))
+  await assertFails(setDoc(mine(env.unauthenticatedContext().firestore()), mark))
+  await assertFails(setDoc(mine(as('robin', password(false))), mark))
+  for (const bad of [good, { ...mark, name: 'Sam' }, { deleted: false }, {}]) await assertFails(setDoc(mine(db), bad))
+  await exists('users/sam')
+  // Someone confirmed the address meanwhile, so this is a real user's.
+  await assertFails(setDoc(mine(db), mark))
+  await assertFails(updateDoc(mine(db), mark))
+  await env.clearFirestore()
+  await assertSucceeds(setDoc(mine(db), mark))
+  await assertSucceeds(setDoc(mine(db), mark))
+  await assertFails(getDoc(mine(db)))
+  await assertFails(deleteDoc(mine(db)))
+  // The address is confirmed later, or on another phone.
+  await assertFails(setDoc(mine(as('sam', password(true))), good))
+})
+
 test('nobody reaches the document of someone else', async () => {
   await exists('users/sam')
   for (const db of [as('robin'), env.unauthenticatedContext().firestore()]) {

@@ -5,8 +5,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // One small document for each Halo user: their memory and how Halo looks. Nobody else can reach it.
     match /users/{uid} {
+      function self() { return request.auth != null && request.auth.uid == uid; }
       function owner() {
-        return request.auth != null && request.auth.uid == uid
+        return self()
           // Anyone can type someone else's address, so a password login counts only after the mail to it was confirmed.
           && (request.auth.token.firebase.sign_in_provider != 'password' || request.auth.token.email_verified == true);
       }
@@ -27,8 +28,11 @@ service cloud.firestore {
       // the mark another phone could upload everything again. It stays for good, and whoever signs up again gets another uid.
       function mark(d) { return d.keys().hasOnly(['deleted']) && d.deleted == true; }
       allow get: if owner();
-      allow create: if owner() && (valid(request.resource.data) || mark(request.resource.data));
-      allow update: if owner() && (valid(request.resource.data) && !('deleted' in resource.data) || mark(request.resource.data));
+      // Someone who never confirmed their address can put the mark where nothing is yet, and nothing else: they can't read, upload or
+      // replace anything. Otherwise the address could be confirmed on another phone, and that one upload, while this one deletes the login.
+      allow create: if owner() && valid(request.resource.data) || self() && mark(request.resource.data);
+      allow update: if owner() && valid(request.resource.data) && !('deleted' in resource.data)
+        || self() && mark(request.resource.data) && (mark(resource.data) || owner());
     }
   }
 }
