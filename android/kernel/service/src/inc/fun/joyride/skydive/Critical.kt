@@ -47,9 +47,9 @@ internal class Texts(val id: Int, private val window: Rect, private val all: Lis
         /** The window that a touch at this point goes to. */
         fun window(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.id
 
-        /** The nearest text above this place, such as the name of a field. */
-        fun above(windows: List<Texts>, spot: Spot) = windows.firstOrNull { it.window.contains(spot.x, spot.y) }?.all.orEmpty()
-            .filter { (at, _) -> at.bottom <= spot.top && at.left < spot.right && at.right > spot.left }.maxByOrNull { (at, _) -> at.bottom }?.second.orEmpty()
+        /** The nearest text above this place, such as the name of a field. What lies in [apart] is not about it. */
+        fun above(windows: List<Texts>, spot: Spot, apart: List<Spot>) = windows.firstOrNull { it.window.contains(spot.x, spot.y) }?.all.orEmpty()
+            .filter { (at, _) -> at.bottom <= spot.top && at.left < spot.right && at.right > spot.left && apart.none { it.contains(at.centerX(), at.centerY()) } }.maxByOrNull { (at, _) -> at.bottom }?.second.orEmpty()
 
         /** All text at the height of this point, such as the name of the thing that a checkbox or a Delete button belongs to. */
         fun row(windows: List<Texts>, x: Int, y: Int) = windows.firstOrNull { it.window.contains(x, y) }?.all.orEmpty()

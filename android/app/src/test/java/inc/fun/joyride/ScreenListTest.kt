@@ -214,6 +214,14 @@ class ScreenListTest {
         val (old, before) = below("Milk")
         assertNotNull(below("Milk").second.again(old, before))
         assertNull(below("Beer").second.again(old, before))
+        // The new row is laid out a little differently.
+        assertNull(below("Beer", up = -16).second.again(old, before))
+        // The heading scrolled away, and what is above now was there before.
+        fun page(vararg above: Pair<String, Int>) = item("field", "Note", 200, key = 1).let { it to page(it, words = above.map { (text, y) -> word(text, y, x = 200) }) }
+        val (field2, two) = page("Shopping" to 0, "Milk" to 150)
+        assertNotNull(page("Shopping" to 0).second.again(field2, two))
+        // A hint comes between the two.
+        assertNotNull(page("Shopping" to 0, "Milk" to 100, "Required" to 130).second.again(field2, two))
     }
 
     /** Its keyboard moves the field up over the messages, and a new one can come at any time. */

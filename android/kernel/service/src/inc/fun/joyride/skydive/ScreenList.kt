@@ -20,6 +20,8 @@ internal class Item(val role: String, val label: String, val state: String, val 
     val title: String = label, /** Whether it is the address of a browser, whose buttons change when it gets the focus. */ val address: Boolean = false) {
     /** What another tap would undo. That is nothing for a tab or a field, and a radio option has none of these words. */
     val chosen get() = if (role == "tab" || role == ScreenList.FIELD) emptyList() else state.split(", ").filter { it == "on" || it == "off" || it == "selected" }
+    /** Whether both have the same name. */
+    fun called(other: Item) = ScreenList.clean(label) == ScreenList.clean(other.label)
 }
 
 /**
@@ -90,7 +92,11 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
         top(item)
     /** The nearest text above a field. What scrolls beside it is not about it, such as the messages above a chat's field. */
     private fun top(field: Item) = words.filter { word -> word.spot.bottom <= field.spot.top && word.spot.left < field.spot.right && word.spot.right > field.spot.left &&
-        items.none { it.role == LIST && it.key !in field.around && it.spot.contains(word.spot) } }.maxByOrNull { it.spot.bottom }
+        apart(field).none { it.contains(word.spot) } }.maxByOrNull { it.spot.bottom }
+    /** The places of the lists that this field is not in. */
+    fun apart(field: Item) = items.filter { it.role == LIST && it.key !in field.around }.map { it.spot }
+    /** Whether the app still shows the view with this [key]. */
+    fun has(key: Any) = items.any { it.key == key }
     /** What the row says. The buttons beside a field can go away when it gets the focus, as in a browser. */
     private fun about(item: Item) = listOfNotNull(title(item)).plus(row(item)).filterNot { word ->
         item.role == FIELD && items.any { it.role != LIST && it.role != FIELD && it.key !in item.around && it.spot.contains(word.spot) }
@@ -107,7 +113,9 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
         val (was, now) = before.map { clean(it.label) } to after.map { clean(it.label) }
         if (!field.address && (after.any { now -> plain(now.label) !in LEAVES && before.any { it.key == now.key && clean(it.label) != clean(now.label) } } ||
                 was.any { it !in now } && now.any { it !in was && plain(it) !in LEAVES })) return true
-        return from.over(old).any { (gap, text) -> over(field).any { (other, new) -> kotlin.math.abs(gap - other) <= 8 && !Texts.alike(text, new, made - from.made) } }
+        // Another text at the same distance is another name. At any distance, it is one when neither of the two is on both pages: one that only scrolled away uncovers a text that was there before.
+        fun ScreenList.says(text: String) = words.any { Texts.alike(it.text, text, made - from.made) || Texts.alike(text, it.text, made - from.made) }
+        return from.over(old).any { (gap, text) -> over(field).any { (other, new) -> !Texts.alike(text, new, made - from.made) && (kotlin.math.abs(gap - other) <= 8 || !says(text) && !from.says(new)) } }
     }
     /** How far the nearest text above a field is, and what it says. */
     private fun over(field: Item) = listOfNotNull(top(field)?.let { field.spot.top - it.spot.bottom to it.text })

@@ -5169,6 +5169,33 @@ class ConversationTest {
         }
     }
 
+    /** The tap by its point says nothing about what was there, so the model has to look. */
+    @Test fun withoutAListATextAfterATapByItsPointNeedsALook() {
+        lateinit var note: EditText
+        fill {
+            lateinit var name: android.widget.TextView
+            name = row("Milk") { note = field("Note").apply { setOnFocusChangeListener { _, focused -> if (focused) name.text = "Beer" } } }
+        }
+        val window = (page.context as MainActivity).window
+        onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        try {
+            assertSkipped(1, 1, result(go({ listOf("tap" to field(note), steps(find("Note", ""","text":"zebra"""", "type"))) }), 1))
+            assertEquals(listOf(""), typed())
+        } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
+    }
+
+    /** The messages above the field are not its name, also where the model gets no list. */
+    @Test fun withoutAListAFieldBelowMessagesGetsTheText() {
+        lateinit var newest: android.widget.TextView
+        fill { newest = messages() }
+        val window = (page.context as MainActivity).window
+        onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        try {
+            assertEquals("done", plan { listOf(find("Add a comment", ""","text":"zebra"""", "type")).also { onMain { newest.text = "On my way" } } })
+            assertEquals(listOf("zebra"), typed())
+        } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
+    }
+
     /** It has the focus already, so no tap comes first that would notice it. */
     @Test fun withoutAListATextStillGoesIntoTheRowOfThePicture() {
         val named = { find("Note", ""","text":"zebra"""", "type") }
@@ -5495,6 +5522,28 @@ class ConversationTest {
             val result = result(request, if (one) 0 else 1)
             assertEquals("skipped at step ${if (one) "2 of 2" else "1 of 1"}: another window opened or the user touched the screen", result)
             driver.runOnMainSync { assertTrue(box.isShowing); box.dismiss() }
+        }
+    }
+
+    /** It has the same app and a button of that name, and the text did not open it. */
+    @Test fun aDialogThatCameDuringTypingGetsNoTouch() {
+        for (one in listOf(true, false)) {
+            lateinit var box: android.app.Dialog
+            fill {
+                field("Note").addTextChangedListener(object : android.text.TextWatcher {
+                    override fun afterTextChanged(text: android.text.Editable) {
+                        box = android.app.Dialog(page.context).apply { setContentView(Button(page.context).apply { text = "Next"; counts() }); show() }
+                    }
+                    override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
+                })
+            }
+            val type = find("Note", ""","text":"zebra"""", "type")
+            val request = if (one) go({ listOf(steps(type, find("Next"))) }) else go({ listOf(steps(type), steps(find("Next"))) })
+            val result = result(request, if (one) 0 else 1)
+            assertEquals("skipped at step ${if (one) "2 of 2" else "1 of 1"}: another window opened or the user touched the screen", result)
+            driver.runOnMainSync { assertTrue(box.isShowing); box.dismiss() }
+            assertTrue("$pressed", pressed.isEmpty())
         }
     }
 
@@ -5898,11 +5947,23 @@ class ConversationTest {
     /** The same after a tap of its own. */
     @Test fun aFieldThatIsReusedAfterATapStaysEmpty() {
         val type = """{"do":"type","text":"zebra"}"""
-        for (way in 1..5) {
+        // The app uses the same views for another row, or puts new ones there.
+        for (new in listOf(false, true)) for (way in 1..5) {
             lateinit var note: EditText
             fill {
                 lateinit var name: android.widget.TextView
-                name = row("Milk") { note = field("Note").apply { setOnFocusChangeListener { _, focused -> if (focused) name.text = "Beer" } } }
+                name = row("Milk") {
+                    note = field("Note")
+                    note.setOnFocusChangeListener { _, focused ->
+                        if (focused && !new) name.text = "Beer"
+                        else if (focused) main.post {
+                            note.setOnFocusChangeListener(null)
+                            page.removeView(name.parent as View)
+                            page.row("Beer") { note = field("Note") }
+                            note.requestFocus()
+                        }
+                    }
+                }
             }
             val named = find("Note", ""","text":"zebra"""", "type")
             when (way) {
@@ -5913,7 +5974,7 @@ class ConversationTest {
                 // A text of its own checks no row.
                 5 -> assertEquals("skipped", result(go({ listOf(steps(find("Note")), "type_text" to """{"text":"zebra"}""") }), 1))
             }
-            assertEquals("way $way", listOf(""), typed())
+            assertEquals("way $way, new $new", listOf(""), typed())
         }
     }
 
@@ -5937,7 +5998,9 @@ class ConversationTest {
         fill { note = field("Note") }
         onMain { note.requestFocus() }
         SystemClock.sleep(1_000)
-        val at = spot(note)
+        // The keyboard can still move it.
+        var at = spot(note)
+        waitFor("the field to rest") { SystemClock.sleep(500); spot(note).let { now -> (now == at).also { at = now } } }
         val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
         val cover = Button(page.context).apply { text = "Cover" }
         onMain {
@@ -5950,6 +6013,7 @@ class ConversationTest {
             })
         }
         try {
+            waitFor("the other window over the field") { SkydiveWindows.instance!!.run { window(at.centerX(), at.centerY()) != windows.firstOrNull { it.isFocused }?.id } }
             for (step in listOf(find("Note", ""","text":"zebra"""", "type"), """{"do":"type","text":"zebra"}""")) {
                 assertSkipped(1, 1, plan { listOf(step) })
                 rest()
@@ -5963,18 +6027,21 @@ class ConversationTest {
         assertEquals(listOf("zebra"), typed())
     }
 
+    private fun LinearLayout.messages(): android.widget.TextView {
+        lateinit var newest: android.widget.TextView
+        val list = android.widget.ScrollView(context).also { addView(it, 700, 500) }
+        list.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            for (n in 1..12) newest = words("Message $n")
+        })
+        field("Add a comment")
+        list.post { list.fullScroll(View.FOCUS_DOWN) }
+        return newest
+    }
     /** As in a chat: the newest message stands right above the field, and another one comes while the model thinks. */
     @Test fun aFieldBelowMessagesGetsTheText() {
         lateinit var newest: android.widget.TextView
-        fill {
-            val list = android.widget.ScrollView(context).also { addView(it, 700, 500) }
-            list.addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                for (n in 1..12) newest = words("Message $n")
-            })
-            field("Add a comment")
-            list.post { list.fullScroll(View.FOCUS_DOWN) }
-        }
+        fill { newest = messages() }
         assertEquals("done", plan { listOf(item("field \"Add a comment\"", ""","text":"zebra"""", "type")).also { onMain { newest.text = "On my way" } } })
         assertEquals(listOf("zebra"), typed())
     }

@@ -55,7 +55,9 @@ internal class Trail {
     fun note(method: String?, there: SkydiveWindows.Target?) { this.method = method; app = there?.app; window = there?.id; if (method == "drag" || method == "pinch") moved = true }
     /** Whether steps ran in this answer. They can have changed what a field is for, and a text of its own has no list to notice that. */
     var planned = false
-    fun clear() { note(null, null); moved = false; planned = false }
+    /** Whether a tap by its point hit something that Halo has on no list. A field there can have become another one, and nothing would show it. */
+    var unknown = false
+    fun clear() { note(null, null); moved = false; planned = false; unknown = false }
     /** A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in. */
     val leads get() = method == "click" || method == "press_key"
 }
@@ -106,7 +108,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             }
             // A text without a target is only for the very field that was tapped just before, or for the one that had the focus in the model's picture. Nobody guesses another one.
             val into = (if (i == 0) hit else pressed.lastOrNull().takeIf { steps[i - 1].act == TAP })?.takeIf { step.blind && it.first.role == ScreenList.FIELD }
-            val (outcome, reason) = if (step.blind && into == null && !(fresh && i == 0)) SKIPPED to UNCLEAR
+            val (outcome, reason) = if (step.blind && into == null && !(fresh && i == 0) || step.act == TYPE && trail.unknown) SKIPPED to UNCLEAR
                 else One(step, seen, into, fresh && i == 0 && step.item == null && (step.find == null || list == null), aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }) { spoke() || owner.talked != before }.run()
             // At the end of a list there is nothing to scroll, and the next step can still work.
             if (outcome == DONE || reason == END && i < steps.lastIndex) { done(i + 1); continue }
@@ -151,13 +153,16 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 looks++
                 val picture = look() ?: return SKIPPED to "Halo could not see the screen"
                 if (bound && own == null && picture.epoch != seen?.epoch) return SKIPPED to WINDOW
-                val there = ax.target()?.app
+                val front = ax.target()
+                val there = front?.app
                 // ponytail: nobody can tell the two apart directly after a tap, so there one change of the app is accepted.
                 if (app != null && there != null && there != app) {
                     if (crossed || !trail.leads) return SKIPPED to "another app came to the front"
                     crossed = true
                 }
                 if (there != null) app = there
+                // Typing and scrolling open nothing, so another window of the same app came by itself.
+                if (trail.method != null && !trail.leads && front != null && front.id != trail.window) return SKIPPED to WINDOW
                 if (end == Long.MAX_VALUE) end = SystemClock.uptimeMillis() + LOOK_MS
                 var focusing = false
                 val (outcome, reason) = if (step.act == BACK) act(picture, "press_key", JSONObject().put("key", "back")) else {
@@ -172,7 +177,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                     if (texts != null && own == null) {
                         val (x, y) = list.point(thing.spot)
                         if (texts.any { it.cut }) { never(NO_LIST); continue }
-                        if (!step.scrolls && !texts.about(x, y, thing).let { was -> !Texts.alike(was, picture.texts.about(x, y, thing), SystemClock.uptimeMillis() - seen!!.at) }) { no(OTHER); continue }
+                        val (was, now) = texts.about(x, y, thing, list) to picture.texts.about(x, y, thing, list)
+                        if (!step.scrolls && !Texts.alike(was, now, SystemClock.uptimeMillis() - seen!!.at)) { no(OTHER); continue }
                     }
                     if (step.scrolls) {
                         if ((if (step.act == DOWN) "scrolls down" else "scrolls up") !in thing.state) {
@@ -200,7 +206,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         }
 
         /** What stands beside [thing], and above it when it is a field, because its name is often there. */
-        private fun List<Texts>.about(x: Int, y: Int, thing: Item) = owner.row(this, x, y) + if (thing.role == ScreenList.FIELD) "\n" + Texts.above(this, thing.spot) else ""
+        private fun List<Texts>.about(x: Int, y: Int, thing: Item, list: ScreenList) = owner.row(this, x, y) + if (thing.role == ScreenList.FIELD) "\n" + Texts.above(this, thing.spot, list.apart(thing)) else ""
 
         /** The thing that this step is about, if it is the same one as before. */
         private fun thing(list: ScreenList): Item? {
@@ -222,8 +228,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 step.scrolls -> "there is not exactly one list here, so say which one"
                 else -> "no field has the focus"
             })
-            // A field that this answer tapped is only the same one with its row, whoever names it and how.
-            else if (found.role == ScreenList.FIELD && pressed.lastOrNull { it.first.key == found.key }?.let { (old, from) -> list.again(old, from) !== found } == true) no(OTHER)
+            // A field that this answer tapped is only the same one with its row, whoever names it and how. That also goes for a new view of that name in the place of one that is gone.
+            else if (found.role == ScreenList.FIELD && pressed.lastOrNull { (old, _) -> old.key == found.key || step.find != null && old.role == ScreenList.FIELD && old.called(found) && !list.has(old.key) }
+                    ?.let { (old, from) -> list.again(old, from) !== found } == true) no(OTHER)
             else if (first?.let { (old, from) -> list.again(old, from) === found } == false || own == null && aim != null && list.again(aim, seen!!.list!!) !== found)
                 no(OTHER)
             else if (saw.any { old -> list.again(old, seen!!.list!!)?.let { it.chosen != old.chosen } == true } || turned(found, list)) never("something was turned on, off or chosen after the picture")

@@ -882,7 +882,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** Remembers what a tap by its point pressed. */
     private fun pressed(seen: Picture, a: JSONObject) {
         val (x, y) = owner.points("click", a).firstOrNull() ?: return
-        seen.list?.run { at(x, y)?.let { pressed.add(it to this) } }
+        val hit = seen.list?.at(x, y)
+        if (hit == null) trail.unknown = true else pressed.add(hit to seen.list)
     }
 
     /**
