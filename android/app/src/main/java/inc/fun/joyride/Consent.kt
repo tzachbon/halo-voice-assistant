@@ -79,6 +79,9 @@ internal object Consent {
     fun presses(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))
 
     private val toKeep = agreement(KEEP)
+    private val toAdd = agreement("$KEEP|(?:add|schedule)$IT|(?:תוסיף|תוסיפי|הוסף|הוסיפי|להוסיף)(?: את זה)?")
+    /** Whether [speech] is only a yes to putting something in the calendar. */
+    fun adds(speech: String) = toAdd.matches(Names.words(speech).joinToString(" "))
     private val toChange = agreement("$KEEP|(?:change|update|replace)$IT|(?:תשנה|תשני|שנה|שני|לשנות|תעדכן|תעדכני|לעדכן)(?: את זה)?")
     /** The same for something that Halo offered to save, or with [change] to replace. */
     fun keeps(speech: String, change: Boolean = false) = (if (change) toChange else toKeep).matches(Names.words(speech).joinToString(" "))
@@ -153,8 +156,10 @@ internal object Consent {
     /** The same for a button that Halo is about to press. [line] begins with the name of the app or the chat, and that can be "No wait". */
     fun letsPress(speech: String, line: String) = presses(speech) || lets(speech, line, call = false) && !objects(speech)
 
-    /** Whether there is a no in it at all. */
-    fun objects(speech: String) = Names.words(speech).any(no::contains)
+    // These stop a call that is still being prepared. The task stays, so they are no plain no.
+    private val pausing = Regex("(?:^| )(?:hold on|hang on|ת?חכ[הי])(?: |$)")
+    /** Whether there is a no in it at all, or a "hold on". */
+    fun objects(speech: String) = Names.words(speech).let { said -> said.any(no::contains) || pausing.containsMatchIn(said.joinToString(" ")) }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = once(speech).let { said ->

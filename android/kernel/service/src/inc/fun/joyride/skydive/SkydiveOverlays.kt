@@ -15,6 +15,8 @@ import kotlin.math.roundToInt
 internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: Long,
     /** Runs when the user closes the settings panel by touch. */
     private val closed: () -> Unit = {},
+    /** Whether the screen stays on. */
+    keepOn: Boolean = true,
     /** Runs when the user taps the close button. */
     private val stop: () -> Unit = {}) : AutoCloseable {
     private val wm = ax.getSystemService(WindowManager::class.java)!!
@@ -45,7 +47,7 @@ internal class SkydiveOverlays(private val ax: SkydiveWindows, announcementMs: L
     }
     init {
         pointer.connecting()
-        wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or FLAG_KEEP_SCREEN_ON))
+        wm.addView(layer, layout(MATCH_PARENT, MATCH_PARENT, FLAG_NOT_TOUCHABLE or if (keepOn) FLAG_KEEP_SCREEN_ON else 0))
         val look = Look(ax)
         // Posted, because this first runs while Android is still adding the layer.
         look.watch(layer) { layer.post { tab(look.closeButton == CloseButton.ON && layer.isAttachedToWindow) } }

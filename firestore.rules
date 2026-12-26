@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Everything that isn't allowed here is refused, also every other collection.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One small document for each Halo user: their memory and how Halo looks. Nobody else can reach it.
+    match /users/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          // Anyone can type someone else's address, so a password login counts only after the mail to it was confirmed.
+          && (request.auth.token.firebase.sign_in_provider != 'password' || request.auth.token.email_verified == true);
+      }
+      function text(value, most) { return value is string && value.size() <= most; }
+      // A field that is missing is refused too, because reading it fails.
+      function valid(d) {
+        return d.keys().hasOnly(['version', 'name', 'notes', 'look'])
+          && d.version == 1
+          && text(d.name, 40)
+          // One note in each line. Halo keeps at most 3,000 characters, not counting the line ends.
+          && text(d.notes, 6000) && d.notes.replace('\n', '').size() <= 3000
+          && d.look is map
+          && d.look.keys().hasOnly(['pointer', 'glow', 'speed', 'close_button'])
+          && text(d.look.get('pointer', ''), 20) && text(d.look.get('glow', ''), 20)
+          && text(d.look.get('speed', ''), 20) && text(d.look.get('close_button', ''), 20);
+      }
+      allow get, delete: if owner();
+      allow create, update: if owner() && valid(request.resource.data);
+    }
+  }
+}

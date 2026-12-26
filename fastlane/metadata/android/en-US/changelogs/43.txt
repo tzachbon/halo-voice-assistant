@@ -1,0 +1,6 @@
+- New: longer tasks over several apps. Halo keeps a list, so a correction no longer makes it forget the rest.
+- New: ask “How far are you?” while it works.
+- New: alarms, timers, music, volume and flashlight without opening an app.
+- New: ask about any day in your calendar, and add events after your yes.
+- New: Halo on a Wear OS watch, off until you turn it on. Not tried on a real watch yet.
+- Faster: the first action can start sooner.

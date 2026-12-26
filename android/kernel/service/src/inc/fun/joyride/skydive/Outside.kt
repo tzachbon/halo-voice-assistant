@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.PhoneActions
+import inc.`fun`.joyride.QuickActions
 
 /** Turns speech into text. */
 internal interface Ears : AutoCloseable {
@@ -18,6 +19,8 @@ internal interface Ears : AutoCloseable {
     fun speak(text: String) = false
     fun read(line: String, message: Boolean, told: ((Boolean) -> Unit)?) = false
     val reading get() = false
+    /** Whether it still waits for the words of an older sentence. */
+    val overdue get() = false
     fun cut() {}
     /** Something it should know but not say. */
     fun note(text: String) {}
@@ -34,7 +37,10 @@ internal class Outside(
     val chat: (String, String, String, String) -> ServerChat = ::ServerChat,
     val plan: ((Boolean) -> ChatCredentials, String) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions,
-    val whatsapp: String = "com.whatsapp"
+    val quick: (Context) -> QuickActions = ::QuickActions,
+    val whatsapp: String = "com.whatsapp",
+    /** Trades what a call with GPT-Live needs to know, with the user's sign-in. Null for the real service. */
+    val trade: ((String) -> String)? = null
 ) {
     companion object { var now = Outside() }
 }

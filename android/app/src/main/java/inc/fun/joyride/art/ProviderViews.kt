@@ -24,22 +24,22 @@ import inc.`fun`.joyride.PhoneVoice
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.Provider
 
-private const val GREY = 0xffb4b4ba.toInt()
+internal const val GREY = 0xffb4b4ba.toInt()
 
-private fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+internal fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
     text = words
     textSize = size
     setTextColor(color)
     typeface = Typeface.create(Typeface.DEFAULT, 500, false)
 }
 
-private fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
+internal fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = dp(round).toFloat()
     if (line != 0) setStroke(dp(1), line)
 }
 
-private fun LinearLayout.head(back: () -> Unit) {
+internal fun LinearLayout.head(back: () -> Unit) {
     orientation = LinearLayout.VERTICAL
     setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(24))
     addView(ImageButton(context).apply {
@@ -225,7 +225,8 @@ internal class OwnVoiceView(context: Context, private val voice: PhoneVoice, pri
         main.text = context.getString(if (ready) R.string.next_step else R.string.own_voice_download)
         main.visibility = if (busy) GONE else VISIBLE
         remove.text = context.getString(if (loading) R.string.own_voice_stop else R.string.own_voice_remove)
-        remove.visibility = if (ready || loading) VISIBLE else GONE
+        // A failed download can have left some of the files.
+        remove.visibility = if (ready || loading || state == PhoneVoice.State.FAILED) VISIBLE else GONE
         if (state != PhoneVoice.State.CHECKING) checking = false
         else if (!checking) { checking = true; check() }
         if (busy) postDelayed(again, 1_000)

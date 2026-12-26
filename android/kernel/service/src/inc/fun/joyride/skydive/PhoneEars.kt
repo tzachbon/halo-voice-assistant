@@ -21,9 +21,13 @@ internal class PhoneEars(private val context: Context, private val events: Liste
     /** Too little free memory. Starting anyway could make Android close Halo. */
     class NoRoom : Exception()
 
+    private companion object {
+        // The models are loaded, used and released only here, one thing after the other. All sessions share it, so a new one
+        // measures the free memory only after the last one has given its own back.
+        val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-ears").apply { isDaemon = true } }
+    }
+
     private val main = Handler(Looper.getMainLooper())
-    // The models are loaded, used and released only here, one thing after the other.
-    private val worker = Executors.newSingleThreadExecutor()
     private var engine: PhoneEngine? = null
     private var microphone: AudioRecord? = null
     @Volatile private var turn = 0
@@ -94,7 +98,6 @@ internal class PhoneEars(private val context: Context, private val events: Liste
             engine?.close()
             engine = null
         }
-        worker.shutdown()
     }
 }
 
