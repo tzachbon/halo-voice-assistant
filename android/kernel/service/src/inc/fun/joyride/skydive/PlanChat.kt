@@ -59,7 +59,7 @@ internal open class PlanChat(private val login: (refresh: Boolean) -> ChatCreden
         // ponytail: one fixed model. Read the plan's own list when OpenAI retires it.
         const val MODEL = "gpt-6.1-sol"
         private const val LIMIT = 262_144
-        private const val UNSEARCHED = "\n\nThe web search doesn't work right now. If the question needs facts that can have changed, say that you couldn't look it up."
+        private const val UNSEARCHED = "\n\nThe web search doesn't work right now, so you can't search. When use_phone isn't possible either, say that you couldn't look it up."
 
         private fun JSONArray.objects() = List(length(), ::getJSONObject)
         private fun message(role: String, content: JSONArray) = JSONObject().put("type", "message").put("role", role).put("content", content)

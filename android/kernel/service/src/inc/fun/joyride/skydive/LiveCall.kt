@@ -167,6 +167,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
         turns.cut()
         update()
     }
+    override fun tapped() = turns.tapped()
     override fun note(text: String) = turns.note(text)
 
     override fun close() {
