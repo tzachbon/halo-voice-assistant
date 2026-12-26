@@ -5931,7 +5931,7 @@ class ConversationTest {
         }
     }
 
-    /** Nobody sees what would be typed there. The other window takes no focus, so the field keeps it. */
+    /** Nobody sees what would be typed there. The other window takes no focus, so the field keeps it. It is there before the picture, because one that comes later ends the plan anyway. */
     @Test fun aCoveredFieldGetsNoText() {
         lateinit var note: EditText
         fill { note = field("Note") }
@@ -5940,26 +5940,27 @@ class ConversationTest {
         val at = spot(note)
         val windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
         val cover = Button(page.context).apply { text = "Cover" }
-        for (step in listOf({ item("field \"Note\"", ""","text":"zebra"""", "type") }, { """{"do":"type","text":"zebra"}""" })) {
-            val result = plan {
-                listOf(step()).also {
-                    onMain {
-                        windows.addView(cover, android.view.WindowManager.LayoutParams(at.width(), at.height(), android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
-                            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT).apply {
-                            gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
-                            x = at.left
-                            y = at.top
-                            setFitInsetsTypes(0)
-                        })
-                    }
-                }
-            }
-            rest()
-            driver.runOnMainSync { assertTrue(note.isFocused); windows.removeViewImmediate(cover) }
-            assertSkipped(1, 1, result)
-            assertEquals(listOf(""), typed())
-            SystemClock.sleep(500)
+        onMain {
+            windows.addView(cover, android.view.WindowManager.LayoutParams(at.width(), at.height(), android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
+                x = at.left
+                y = at.top
+                setFitInsetsTypes(0)
+            })
         }
+        try {
+            for (step in listOf(find("Note", ""","text":"zebra"""", "type"), """{"do":"type","text":"zebra"}""")) {
+                assertSkipped(1, 1, plan { listOf(step) })
+                rest()
+                driver.runOnMainSync { assertTrue(note.isFocused) }
+                assertEquals(listOf(""), typed())
+            }
+        } finally { driver.runOnMainSync { windows.removeViewImmediate(cover) } }
+        // Without the other window, the same text goes in.
+        SystemClock.sleep(1_000)
+        assertEquals("done", plan { listOf(find("Note", ""","text":"zebra"""", "type")) })
+        assertEquals(listOf("zebra"), typed())
     }
 
     /** As in a chat: the newest message stands right above the field, and another one comes while the model thinks. */
