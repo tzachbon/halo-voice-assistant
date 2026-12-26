@@ -554,6 +554,53 @@ class LiveTurnsTest {
         assertEquals("don't take the bread", recalled.last())
     }
 
+    /** Without IDs, the words of two overlapping sentences can arrive in any order. So neither calls anybody, and neither is a yes. */
+    @Test fun overlappingSentencesWithoutAnIdAgreeToNothing() {
+        for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
+            work.clear()
+            repeat(2) { turn("turn.created", "") }
+            for (words in all) turn("turn.done", "", words)
+            handover("d$all", "", "Call Dana")
+            assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
+            // The next sentence stands alone again.
+            turn("turn.created", "")
+            turn("turn.done", "", "call Robert")
+            handover("e$all", "", "Call Robert")
+            assertTrue("$work", Consent.plainCall("Robert", work.last().second))
+        }
+        // Nor when the older words come long after the newer ones.
+        work.clear()
+        repeat(2) { turn("turn.created", "") }
+        turn("turn.done", "", "no, wait")
+        fire(10_000)
+        turn("turn.done", "", "call Dana")
+        handover("late", "", "Call Dana")
+        assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
+        turn("turn.created", "")
+        turn("turn.done", "", "call Robert")
+        handover("next", "", "Call Robert")
+        assertTrue("$work", Consent.plainCall("Robert", work.last().second))
+        // Nor while a text waits, which each of them takes back.
+        for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
+            work.clear()
+            pending = true
+            repeat(2) { turn("turn.created", "") }
+            for (words in all) turn("turn.done", "", words)
+            handover("f$all", "", "Call Dana")
+            assertFalse("$work", pending || work.any { Consent.plainCall("Dana", it.second) })
+        }
+        // With an open question, neither of them answers it.
+        for (all in listOf(listOf("yes", "no, wait"), listOf("no, wait", "yes"))) {
+            work.clear()
+            val answers = mutableListOf<String>()
+            card = { answers.add(it) }
+            asking = true
+            repeat(2) { turn("turn.created", "") }
+            for (words in all) turn("turn.done", "", words)
+            assertTrue("$work $answers", work.isEmpty() && answers.isEmpty())
+        }
+    }
+
     /** The handover of an older sentence waited for the end of the newer one, and each keeps its own words. */
     @Test fun aHeldRequestKeepsItsSentence() {
         missing = true

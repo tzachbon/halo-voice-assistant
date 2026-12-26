@@ -1627,6 +1627,21 @@ class ConversationTest {
             event("turn.created", "b", "")
             event("turn.done", "b", "no, wait")
         }
+        hears(Phrases.stopped.english)
+        settled()
+        assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+    }
+
+    /** "Hold on" while Halo still prepares the call. The voice model may never hand that over. */
+    @Test fun liveHoldOnStopsACallThatIsBeingPrepared() {
+        waitFor("Halo to listen") { hearing != null }
+        answers.add { SystemClock.sleep(2_000); answer("call" to """{"who":"Dana"}""") }
+        next("reply" to """{"text":"Okay, I'll wait.","next":"done"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        waitFor("the request") { asked.size == 1 }
+        user("hold on")
+        hears("Okay, I'll wait.")
         settled()
         assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }

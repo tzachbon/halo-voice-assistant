@@ -231,7 +231,10 @@ internal class Errand {
         ran.add(what)
         return result@{ ok ->
             if (mine != task) return@result false
+            // Also when the model says "Dana Levi" for "Dana" this time. A second try that didn't go out changes nothing.
+            val name = Names.words(who).toSet()
             if (!ok) { ran.remove(what); unsent.add(who) }
+            else if (name.isNotEmpty()) unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
             // It counts only for the part that names this person. Without such a part, the model has to know which one it was.
             fun count() { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
             // The user went on meanwhile, maybe with another text. The model learns it with the next picture, and marks the part.
@@ -296,8 +299,8 @@ internal class Errand {
         if (call.name !in COMMAND) aside = false
         val counted = pressed && call.name in PROOF && outcome == "done"
         if (counted) pressed = false
-        // There can be another way to send it.
-        if (call.name in PROOF) unsent.clear()
+        // There can be another way to send it, and only one that worked counts.
+        if (call.name in PROOF && outcome == "done") unsent.clear()
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
             counted -> acted = true
@@ -309,9 +312,6 @@ internal class Errand {
         }
         if (call.name in CONTACT) {
             whom = line(call.text("who"))
-            // Also when the model says "Dana Levi" for "Dana" this time.
-            val name = Names.words(whom).toSet()
-            if (name.isNotEmpty()) unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
             contact = "${call.name} to $whom was handed to Android"
         }
         when {
