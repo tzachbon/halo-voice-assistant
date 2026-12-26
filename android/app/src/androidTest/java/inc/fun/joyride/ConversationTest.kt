@@ -8572,6 +8572,46 @@ class ConversationTest {
         assertEquals("done", result(request + 1))
         assertEquals(listOf("Open", "Next"), pressed.toList())
     }
+    /** The wait for one sentence is almost over when the user begins another one. That gets a wait of its own, also while it is still being sorted. */
+    @Test fun liveASentenceAtTheEndOfTheWaitHoldsTheNextPlan() {
+        val words = "that looks nice"
+        for (sorting in listOf(false, true)) {
+            val thinks = CountDownLatch(1)
+            sorts = { if (it == words) { thinks.await(20, TimeUnit.SECONDS); "TALK" } else "PHONE" }
+            fun asks() = sortSide.asked.count { words in it }
+            val before = asks()
+            fill {
+                button("Open") {
+                    begins()
+                    val first = "turn$turn"
+                    main.postDelayed({
+                        begins()
+                        // From here on, only the second one holds anything.
+                        turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("id", first).put("role", "user").put("transcript", "")))
+                    }, 9_000)
+                }
+                button("Next")
+            }
+            var then = emptyList<String>()
+            val request = go({ listOf(steps(find("Open"), find("Next"))) }, {
+                // The first wait is over by now, and the second sentence is not.
+                if (sorting) {
+                    main.post { ends(words) }
+                    val end = SystemClock.uptimeMillis() + 5_000
+                    while (asks() == before && SystemClock.uptimeMillis() < end) SystemClock.sleep(20)
+                }
+                main.postDelayed({ thinks.countDown(); if (!sorting) ends(words) }, 2_000)
+                listOf(steps(find("Next")))
+            }, { then = pressed.toList(); listOf(steps(find("Next"))) })
+            assertEquals("skipped at step 2 of 2: $talking", result(request))
+            assertEquals("sorting $sorting", "skipped at step 1 of 1: $talking", result(request + 1))
+            // It was only small talk, so the work goes on.
+            assertEquals("done", result(request + 2))
+            assertEquals(listOf("Open"), then)
+            assertEquals(listOf("Open", "Next"), pressed.toList())
+            assertEquals(before + 1, asks())
+        }
+    }
     @Test fun liveTalkingDuringAnyReadingEndsThePlan() {
         fill { button("Open") { arm() }; button("Next") }
         sweep("skipped at step 2 of 2: $talking", { cough(600) }) { plan { listOf(find("Open"), find("Next")) } }

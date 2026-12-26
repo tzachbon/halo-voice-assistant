@@ -1187,10 +1187,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var hit: Pair<Item, ScreenList>? = null
     private val trail = Trail()
     private val keyboard = Keyboard({ ax.target()?.editor }, { ax.inputs }, { ax.connected })
-    // The sound that the user began with this count of SkydiveForeground.talked led to nothing.
-    private var unheard = -1
-    /** Whether the user says something, or Halo doesn't know yet what to do with it. It can be a "no, wait". */
-    private fun saying() = (spoke || owner.unsettled) && owner.talked != unheard
     private fun String.since(reason: String) = also { why = reason }
 
     /** "finished" ends the turn, "said" ends it unless more follows. "failed", "skipped" and "stopped" drop the rest of this reply. */
@@ -1295,15 +1291,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 opening = false
                 // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
                 if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
-                val plan = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, keyboard, trail, ::saying, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->
+                val plan = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, keyboard, trail, { owner.unsettled }, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->
                     why = ""
                     input(job, method, now, aimed, last = last, fill = fill) to why
                 }
                 trail.planned = true
                 val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen, hit) { taken = it }
                 // What the user says now can end the request, so no new one starts meanwhile.
-                // Sometimes nothing comes of a sound.
-                withTimeoutOrNull(UNHEARD_MS) { while (saying()) delay(BETWEEN_MS) } ?: run { unheard = owner.talked }
+                // Nothing is given up here: a sound without an end lets go by itself, and until then the next plan does nothing either.
+                withTimeoutOrNull(UNHEARD_MS) { while (owner.unsettled) delay(BETWEEN_MS) }
                 if ("type_text" in Steps.tools(call).take(taken)) pages.clear()
                 // Every other reason is in the outcome, which can hold a name from the screen. This one is logged.
                 outcome.since(reason)
