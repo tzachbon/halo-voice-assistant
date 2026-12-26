@@ -452,8 +452,9 @@ internal class LiveTurns(
                     if (id in gone) return
                     ended[id]?.let { (turn, words) ->
                         // Other words for the same sentence can be a correction, such as "no, wait" after "thanks". They take back what waits or is being prepared.
-                        // Nobody knows which are right, so neither agrees to anything.
-                        if (Names.words(words) != Names.words(text)) { turn.overtake(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
+                        // Nobody knows which are right, so neither agrees to anything. Only capitals and the end can differ, because "+44" is another number than "44".
+                        fun plain(all: String) = all.lowercase().trimEnd('.', '!')
+                        if (plain(words) != plain(text)) { turn.overtake(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
                         return
                     }
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }
@@ -589,10 +590,9 @@ internal class LiveTurns(
     private fun abandon(mine: Sentence) {
         val cancels = !mine.left
         mine.left = true
-        if (now !== mine) {
-            if (mine.turn.id.isNotEmpty()) { gone.add(mine.turn.id); dropped.add(mine.turn.id) }
-            said.close(Said.Who.YOU, mine.turn.id, mine.heard.toString())
-        }
+        if (now !== mine && mine.turn.id.isNotEmpty()) { gone.add(mine.turn.id); dropped.add(mine.turn.id) }
+        // Otherwise nobody would learn what is said after it.
+        said.close(Said.Who.YOU, mine.turn.id, mine.heard.toString())
         if (cancels && pending()) work(Request(mine.turn, null, "", late = true))
         // The voice model was told that Halo has it.
         else if (now !== mine && !mine.muted && !mine.back && mine.turn.handed) missing(mine)

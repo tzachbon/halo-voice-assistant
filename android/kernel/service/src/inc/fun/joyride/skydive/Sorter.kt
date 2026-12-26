@@ -77,11 +77,12 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         val lane = Lane.entries.firstOrNull { it.name == word }
         note((if (lane == null) "not sorted" else "sorted $lane") + " in ${now() - mine.since} ms")
         if (!mine.turn.old(round())) when {
-            lane == null -> if (mine.awaited) guess(mine) else {
+            lane == null -> if (mine.awaited || mine.turn.expected) guess(mine) else {
                 mine.turn.about?.let { it.request.turn.doubted = true }
                 if (mine.over) nothing.add(mine.turn.id) else undecided = mine
             }
             lane != Lane.TALK -> start(mine, lane)
+            mine.turn.expected -> start(mine, Lane.PHONE)
             // The voice model waits for an answer all the same.
             mine.awaited -> start(mine, Lane.ASK)
             mine.over -> nothing.add(mine.turn.id)

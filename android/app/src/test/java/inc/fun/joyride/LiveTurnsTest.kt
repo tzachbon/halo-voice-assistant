@@ -2319,6 +2319,16 @@ class LiveTurnsTest {
             model("late $words", "Call Dana")
             assertTrue("$words $work", requests.single { it.said == "call Dana" }.turn.doubted)
         }
+        // Or when Halo works on it already.
+        for ((first, second, doubted) in listOf(Triple("call Dana", "call Robert", true), Triple("call Dana", "", true), Triple("call 441234567890", "call +441234567890", true),
+            Triple("call Dana", "Call Dana.", false))) {
+            requests.clear()
+            word = "PHONE"
+            user(first)
+            model("early $first $second", first)
+            ends(second)
+            assertEquals("$first, $second", doubted, requests.single { it.said == first }.turn.doubted)
+        }
     }
 
     /** Without an ID, "thanks" can be a repeat from before the "no, wait" that the user still says. */

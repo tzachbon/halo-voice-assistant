@@ -10,7 +10,7 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Changed: with ChatGPT's voice, work begins when you finish your sentence. A drawing starts about a second later than before.
 - Changed: after Halo has read something from outside, such as a web page or your calendar, it asks before each call and before it remembers something new, until the session ends.
 - Changed: with ChatGPT's voice, a small ChatGPT model also gets most of your sentences as text, with the request that Halo works on and the two lines said before it, to tell whether it is work for Halo.
-- Changed: with ChatGPT's voice, only a stop alone ends a task, such as “stop” or “never mind”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say something else.
+- Changed: with ChatGPT's voice, only a stop alone ends a task, such as “stop” or “never mind”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say “go on” or ask for something.
 - Safer: with ChatGPT's voice, “stop”, “never mind” and “don't call Dana” also end a contact search and an agreed press on Send. The other voices don't hear you while Halo works.
 - Safer: a plain “call Dana” or “remember …” asks first when it answered a question of Halo's, or when you said something else after it, except thanks or “how far are you?”.
 

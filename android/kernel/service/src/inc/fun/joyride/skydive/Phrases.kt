@@ -105,6 +105,7 @@ internal object Phrases {
     val lookupFailed = Line("I couldn't look that up in your contacts. Please try again.", "לא הצלחתי לחפש באנשי הקשר. אפשר לנסות שוב.")
     val sayAgain = Line("Say that again?", "אפשר להגיד את זה שוב?")
     val cancelled = Line("Cancelled.", "בוטל.")
+    val oneAtATime = Line("One thing at a time. Ask me again in a moment.", "דבר אחד בכל פעם. אפשר לבקש שוב עוד רגע.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
     val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then Providers.",

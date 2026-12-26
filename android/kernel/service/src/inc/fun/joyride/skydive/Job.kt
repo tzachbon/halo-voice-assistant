@@ -54,6 +54,8 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
     var doubted = false
         get() = field || from?.doubted == true
+    /** Halo had just asked for something, so small talk is the answer to that. */
+    var expected = false
     /** The sentence that these words are the rest of. A doubt about it can come later, such as when it ends again with other words. */
     var from: Turn? = null
     /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */

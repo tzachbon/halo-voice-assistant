@@ -1156,6 +1156,14 @@ class SkydiveForeground : android.app.Service() {
     /** The voice model waits for something, and nobody knows what the user said. A card asks for itself. */
     internal fun again() { if (active === this && card == null) say(Phrases.sayAgain) }
     internal fun tell(line: Line, own: Boolean = false) { if (active === this) say(line, own = own) }
+    /** Tells the user about a request, without closing a question. Not once that is [over]. */
+    internal fun news(line: Line, over: () -> Boolean) {
+        if (active === this) spoken.result {
+            if (over()) return@result
+            utter(line)
+            caption(shown(line))
+        }
+    }
     /** The user speaks [language] now, so Halo asks and listens in it too. */
     internal fun follow(language: String) { if (active === this) speech?.follow(language) }
     private var busy = false
@@ -1176,6 +1184,8 @@ class SkydiveForeground : android.app.Service() {
     }
     /** How many sentences the user began, for a voice that hears them all the time. */
     internal val sentence get() = questions.count
+    /** Whether the user can be answering a question that has no card. */
+    internal val questioned get() = questions.waits && card == null
     /** The user said something. */
     internal fun answered() = questions.answered(live = peer?.talks == true)
     /**

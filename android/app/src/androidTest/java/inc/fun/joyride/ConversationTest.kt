@@ -1418,7 +1418,10 @@ class ConversationTest {
         user("text Dana I'm late")
         model("d1", "Text Dana that the user is late")
         hears(question)
-        driver.runOnMainSync { assertFalse(SkydiveForeground.active!!.asking); word(" Yes") }
+        // Outside the main thread, because an error there would end the whole run.
+        var early = true
+        driver.runOnMainSync { early = SkydiveForeground.active!!.asking; word(" Yes") }
+        assertFalse(early)
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         driver.runOnMainSync { created(); ends("yes") }
         hears(Phrases.needsTap.english)
@@ -3586,22 +3589,23 @@ class ConversationTest {
     @Test fun liveACorrectedNameAsksFirst() {
         waitFor("Halo to listen") { hearing != null }
         try {
-            for (looks in listOf(false, true)) {
+            for ((looks, words) in listOf(false to "call Robert", true to "call Robert", true to "")) {
                 asked.clear()
                 said.clear()
+                val id = "$looks$words"
                 val held = CountDownLatch(1)
                 val before = lookups
                 if (looks) { lookup = held; next("call" to """{"who":"Dana"}""") }
                 else answers.add { held.await(20, TimeUnit.SECONDS); answer("call" to """{"who":"Dana"}""") }
-                turn("turn.created", "a$looks", "")
-                turn("turn.done", "a$looks", "call Dana")
-                model("d$looks", "a$looks", "Call Dana")
+                turn("turn.created", "a$id", "")
+                turn("turn.done", "a$id", "call Dana")
+                model("d$id", "a$id", "Call Dana")
                 waitFor("the call to be prepared") { if (looks) lookups > before else asked.size == 1 }
-                turn("turn.done", "a$looks", "call Robert")
+                turn("turn.done", "a$id", words)
                 held.countDown()
                 hears("Should I call Dana Levi?")
                 settled()
-                assertTrue("$looks $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+                assertTrue("$id $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
                 user("no")
                 gone()
             }
@@ -3692,15 +3696,18 @@ class ConversationTest {
         held.countDown()
         settled()
         assertEquals(1, asked.size)
-        // Nobody has to sort it, because Halo waits for it.
-        sorts = { "TALK" }
+        // A remark to someone in the room resumes nothing.
+        sorts = { if (it == "that is my sister") "TALK" else "PHONE" }
+        user("that is my sister")
+        settled()
+        assertEquals(1, asked.size)
         next("reply" to """{"text":"All of them are written down.","next":"done"}""")
         user("okay, now the rest")
         hears("All of them are written down.")
         for (part in listOf("is not finished", "copy the oven times into my notes")) assertTrue("$part in ${asked.last()}", part in asked.last())
     }
 
-    /** Halo asked what to write, or the model asked in its own words. So it is the message, whatever the sorter would say. */
+    /** Halo asked what to write, or the model asked in its own words. So it is the message, whatever the sorter would say. Only Halo's own question skips it. */
     @Test fun liveAnExpectedAnswerSkipsTheSorter() {
         sorts = { if (it == "text Dana") "PHONE" else "TALK" }
         for ((question, words) in listOf(null to "I love you", "What should I write to her?" to "don't call me tonight")) {
@@ -3714,7 +3721,37 @@ class ConversationTest {
             hears("Got it.")
             assertTrue(asked.last(), words in asked.last() && "text Dana" in asked.last())
             assertFalse("$said", Phrases.cancelled.english in said)
-            assertFalse("${sortSide.asked}", sortSide.asked.any { "The user says: $words" in it })
+            assertEquals("${sortSide.asked}", question != null, sortSide.asked.any { "The user says: $words" in it })
+        }
+    }
+
+    /** The model asked in its own words, and the answer sounds like small talk. */
+    @Test fun liveAnAnswerThatSoundsLikeTalkCounts() {
+        sorts = { if (it == "I love you") "TALK" else "PHONE" }
+        next("reply" to """{"text":"What should I write to her?","next":"wait"}""")
+        user("text Dana")
+        hears("What should I write to her?")
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        next("reply" to """{"text":"Got it.","next":"done"}""")
+        user("I love you")
+        hears("Got it.")
+        assertTrue(asked.last(), "I love you" in asked.last() && "text Dana" in asked.last())
+    }
+
+    /** Halo works, and the user stops all of it in their own way. No model hears about it. */
+    @Test fun liveALongerStopEndsTheTask() {
+        for (words in listOf("stop everything", "never mind, I'll do it", "I want you to stop")) {
+            asked.clear()
+            said.clear()
+            val held = CountDownLatch(1)
+            works(held)
+            user(words)
+            hears(Phrases.stopped.english)
+            held.countDown()
+            settled()
+            assertEquals(words, 1, asked.size)
+            startsNew("open the calendar")
+            assertFalse(asked.last(), "copy the oven times" in asked.last())
         }
     }
 

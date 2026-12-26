@@ -152,6 +152,14 @@ internal object Consent {
     private val rest = "(?: (?:$FILLER|${(no + extra).joinToString("|")})(?= |$))*+$"
     private val stopFirst = Regex("$first(?: .*)?$")
     private val stopOnly = Regex(first + rest)
+    // What a stop can name and still mean all of it. "Stop the music" and "cancel everything on Friday" name something else.
+    private const val WHOLE = "everything|it all|all of (?:it|this|that)|(?:the|this|that) (?:whole )?(?:task|thing|job|work)|the rest|working|doing (?:it|this|that)|what (?:youre|you are|halo is) (?:doing|working on)|" +
+        "(?:את |עם )?(?:הכל|הכול|זה|המשימה|העבודה|כל זה)|(?:את )?מה ש(?:אתה|את) (?:עושה|עושים)|לעבוד"
+    private const val MYSELF = "(?:ill|i will|i can|let me|i want to|id rather) (?:do|finish|handle) (?:it|this|that|the rest|everything)(?: (?:myself|by myself|on my own|instead|later))?|" +
+        "אני (?:כבר )?(?:אעשה|אסיים)(?: את)? (?:זה|השאר|הכל)(?: (?:לבד|בעצמי|אחר כך))?"
+    private const val LEAD = "i want you to|i need you to|you should|you have to|you need to|would you|thats enough|enough|מספיק|די"
+    private val stopWhole = Regex("^(?:(?:$FILLER|$LEAD) )*+(?:$STOP|forget(?: about)?(?= (?:it|this|that|(?:the|this|that) (?:whole )?(?:task|thing|job|work))(?: |$))|אני רוצה ש(?:תפסיק|תפסיקי|תעצור|תעצרי))" +
+        "(?: (?:$WHOLE))?(?:(?: (?:$FILLER)(?= ))*+ (?:$MYSELF))?$rest")
     // Alone these take something back too, unlike a no, which can answer a question.
     private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|hang on|רגע|חכה|חכי|תחכה|תחכי)(?: (?:just )?(?:a|one) (?:second|sec|moment|minute)| שנייה| שניה| דקה)?$rest")
     // "Don't!" too, but "don't stop" and "don't wait" mean the opposite, so only these may follow.
@@ -160,10 +168,10 @@ internal object Consent {
     private val stopLast = Regex("(?:^| )(?:$BACK) (?:(?:$FILLER) )*(?:$STOP)$rest")
 
     /** Whether [speech] ends what Halo is doing: "stop", "don't call Dana, text her" or "call Dana, no, stop". A no alone can answer something else. */
-    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
+    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopWhole.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
 
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
-    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
+    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopWhole.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
 
     /** Whether [speech] begins like a stop and goes on, such as "don't add milk, add oat milk". That changes what Halo does, and ends nothing. */
     fun corrects(speech: String) = halts(speech) && !onlyHalts(speech)
