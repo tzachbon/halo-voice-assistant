@@ -103,6 +103,8 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
         var said = [String](), sent = [Gesture](), faults = [FlightFault?](), asks = [OwnerAsk](), closed = 0
         /// How long the phone needs for a step, and what is in front of it meanwhile.
         var slow = 0.0
+        /// How long Halo's check takes before a step leaves, one after the other
+        var checks = [Double]()
         /// What Halo's check says about the next steps, and what the model called them
         var stops = [String?](), flags = [Bool]()
         var line: Task<Error?, Never>!
@@ -116,6 +118,7 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
             call.perform = { [unowned self] gesture in
                 flags.append(call.flagged)
                 if !stops.isEmpty, let why = stops.removeFirst() { throw TouchStop(why: why) }
+                if !checks.isEmpty { try? await Task.sleep(for: .seconds(checks.removeFirst())); try Task.checkCancellation() }
                 sent.append(gesture)
                 call.issuedAt = LinkBox.clock
                 if slow > 0 { try? await Task.sleep(for: .seconds(slow)) }
@@ -157,6 +160,17 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
             precondition(test.sent.count == 1)
             await test.stop()
         }
+
+        // The second tap was still being checked, so it surely didn't happen.
+        test = await Session([step("tap", #"{"x":50,"y":50,"then":[{"x":50,"y":90}]}"#, id: "a"), text("OK")])
+        test.checks = [0, 0.4]
+        test.hear("Tap both")
+        await until("the first tap") { test.sent.count == 1 }
+        try? await Task.sleep(for: .milliseconds(100))
+        test.hear("Never mind that one")
+        await until("the next answer") { test.said == ["OK"] }
+        precondition(test.sent.count == 1 && !result("a", in: ServerLink.requests.last!).contains("may have happened"), result("a", in: ServerLink.requests.last!))
+        await test.stop()
 
         // A question answered in words is neither a yes nor a no.
         test = await Session([step("confirm", #"{"question":"Send it?"}"#, id: "a"), text("OK")])

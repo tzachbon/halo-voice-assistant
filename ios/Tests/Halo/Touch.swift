@@ -12,6 +12,8 @@ private struct Scene {
     var things: [ScreenElement]
     /// iOS still talks about this one.
     var said: [Scene] = []
+    /// Whether the picture is dark around the button at the bottom
+    var lit = false
     func reading() -> ScreenReading {
         if let old = said.first { return old.reading() }
         return ScreenReading(pid: pid, complete: complete, elements: [ScreenElement(name, type: 2, frame: CGRect(origin: .zero, size: screen))] + things)
@@ -34,7 +36,7 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
     lazy var check = TouchCheck<Scene>(.init(
         look: { [self] in looks += 1; let r = now.reading(); onLook?(self); return r },
         front: { [self] in front ?? now.said.first?.pid ?? now.pid }, app: { $0 == 30 ? "com.apple.Preferences" : "shop" },
-        frame: { [self] in now }, gray: { ScreenSame.Gray(width: 100, height: 200, pixels: [UInt8](repeating: $0.shade, count: 20_000)) },
+        frame: { [self] in now }, gray: { s in ScreenSame.Gray(width: 100, height: 200, pixels: (0..<20_000).map { s.lit && 145..<168 ~= $0 / 100 && 20..<80 ~= $0 % 100 ? 60 : s.shade }) },
         text: { [self] s, _ in onText?(self); return s.text }, view: { [self] in view }, sleep: { [self] _ in onSleep?(self) }), screen: screen)
     init(_ scene: Scene, seen: Bool = true) { now = scene; if seen { check.saw(scene) } }
     func tap(_ x: Double = 200, _ y: Double = 625, flagged: Bool = false, agreed: Draft? = nil) async -> Outcome? {
@@ -98,6 +100,20 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
         pressed("the first tap in an app", await phone.tap())
         phone = Phone(opening); await Task.yield(); await Task.yield(); await Task.yield(); phone.now = shop(); phone.view += 1
         stopped("the first tap after a switch that somebody noticed", await phone.tap())
+        // Something moves right under the finger, and nowhere else.
+        let film = { (lit: Bool) in Scene(things: rows + [el("Pause", 9, 100, 600, 200, 50)], lit: lit) }
+        for seen in [true, false] {
+            phone = Phone(film(false), seen: seen)
+            var on = false
+            phone.onText = { on.toggle(); $0.now = film(on) }
+            failed("a video", await phone.tap())
+            pressed("a video, second try", await phone.tap())
+        }
+        // The key is still lit from the first press when ChatGPT presses it again.
+        phone = Phone(film(false), seen: false)
+        pressed("a key", await phone.tap())
+        phone.now = film(true); phone.onLook = { if $0.looks > 1 { $0.now = film(false) } }
+        pressed("the same key again", await phone.tap())
         // The number beside a "+" that Halo pressed
         let count = { (n: Int) in Scene(things: rows + [el("\(n)", 48, 40, 610, 40, 30), el("+", 9, 100, 600, 200, 50)]) }
         phone = Phone(count(1))
@@ -166,6 +182,12 @@ private func chat(_ text: String = "I'm late", to: String = "Daniel", pid: Int32
         pressed("the first letter", await phone.check.judge(.erase))
         phone.now = shop(); phone.check.saw(phone.now)
         failed("a letter on a page without a field", await phone.check.judge(.erase))
+        // What Halo typed can look like the name of a button.
+        for words in ["book a hotel in Rome", "buy running shoes size 42", "call the dentist tomorrow"] {
+            var search = form(true, shade: 200); search.things[5].value = words; search.things[5].label = ""
+            phone = Phone(search)
+            pressed("Return after \(words)", await phone.check.judge(.enter))
+        }
         failed("typing without a field", await Phone(shop()).check.judge(.text("milk")))
         var secret = form(true, shade: 200); secret.things[5].secure = true
         left("a password", await Phone(secret).check.judge(.text("milk")))

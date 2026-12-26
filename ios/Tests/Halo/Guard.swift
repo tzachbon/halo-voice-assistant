@@ -121,7 +121,16 @@ private func chat(_ text: String = "I'm late", to: String = "Dad", button: Strin
         check("Return called Post", judge(.enter, page(note + keys(send: "Post"))), left)
         check("Return in a note", judge(.enter, page(note + keys())), pressed)
         for name in ["Place order", "Pay now", "Delete account"] { check("Return beside \(name)", judge(.enter, page(typed + [el(name, 9, 20, 400, 360, 50)])), left) }
+        check("Return in a form with an address", judge(.enter, page([el("Address", 49, 20, 300, 300, 44) { $0.value = "1 Main St"; $0.focused = true; $0.id = "Address" }, el("Place order", 9, 20, 400, 360, 50)])), left)
+        check("Return beside a button with its name inside", judge(.enter, page(typed + [el("", 9, 20, 400, 360, 50), el("Place order", 48, 120, 410, 150, 30, parent: 2)])), left)
+        // "Reply" opens a field, as long as nothing is written.
+        for name in ["Reply", "Reply All", "השב"] { check(name, judge(at(200, 720), button(name)), pressed) }
+        check("Reply that the model flagged", judge(at(200, 720), button("Reply"), flagged: true), pressed)
+        check("Reply with a text", judge(at(360, 520), chat(button: "Reply")), asked)
         // 9. Hold
+        for name in ["Let's talk tomorrow", "Dinner at eight"] { check("hold \(name)", judge(.hold(0.5, 0.9, 1), button(name)), pressed) }
+        check("hold a chat about audio", judge(.hold(0.5, 0.9, 1), page([el("Dana, the audio file, 09:14", 75, 20, 700, 360, 50)])), pressed)
+        check("hold to talk", judge(.hold(0.5, 0.9, 3), button("Hold to talk")), left)
         for name in ["Voice message", "Record", "הודעה קולית"] { check("hold \(name)", judge(.hold(0.5, 0.9, 3), button(name)), left) }
         check("hold a photo", judge(.hold(0.5, 0.9, 1), button("Holiday photo")), pressed)
         check("hold delete", judge(.hold(0.5, 0.9, 0.9), button("Delete")), left)

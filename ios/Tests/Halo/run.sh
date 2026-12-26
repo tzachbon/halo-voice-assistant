@@ -72,7 +72,7 @@ mistaken() {
   if "$work/call" > "$work/log" 2>&1; then echo "The checks of a call did not notice: $1" >&2; exit 1; fi
   echo "Noticed: $1"
 }
-mistaken 'an interrupted step that counts as not done' 's/if Task\.isCancelled, !result\.ok, moved > 0/if false/'
+mistaken 'an interrupted step that counts as not done' 's/if Task\.isCancelled, !result\.ok, issuedAt > 0/if false/'
 mistaken 'steps that are forgotten after an interruption' 's/defer \{ write\(\) \}//'
 mistaken 'its own voice as an answer' 's/loud: microphone\.lastLoud/loud: .infinity/'
 mistaken 'thoughts that are read out' 's/if answer\.steps\.isEmpty, answer\.cut, !plain/if false/'

@@ -18,7 +18,7 @@ enum TapGuard {
     static let unfocused = "no field is ready to type in"
     private static let settings = "com.apple.Preferences"
     // ponytail: Safari's names, to be checked on the phone. Other browsers only lose Return in the address field.
-    private static let addresses: Set<String> = ["URL", "TabBarItemTitle", "Address"]
+    private static let addresses: Set<String> = ["URL", "TabBarItemTitle"]
 
     /// Nil: go on and press.
     static func judge(_ step: TouchRequest, now: ScreenReading?, front: Front, screen: CGSize) -> Outcome? {
@@ -68,7 +68,11 @@ enum TapGuard {
             if field.type == 52, !now.elements.contains(where: { $0.pressable && !$0.key && sendsHere($0, now) }) { return nil }
         }
         // In a form, Return can press the button of the page, such as "Place order".
-        if field?.type != 52, let other = now.elements.first(where: { $0.pressable && !$0.key && users([$0.label], front.app) && !ButtonWords.writes($0.label) }) { return .left("Return could press “\(other.label)”, and that is the user's") }
+        if field?.type != 52, let other = now.elements.indices.lazy.compactMap({ i -> String? in
+            let e = now.elements[i]
+            // The name can be a text on the button. A row of a list is what someone wrote.
+            return !e.pressable || e.key ? nil : (e.cell ? [e.label] : names(i, now)).first { users([$0], front.app) && !ButtonWords.writes($0) }
+        }).first { return .left("Return could press “\(other)”, and that is the user's") }
         return send(step, now, front, screen, button: named ?? "Send")
     }
     /// The name of the Return key, when it is one that matters. Its picture can say anything.
@@ -114,9 +118,12 @@ enum TapGuard {
         }
         let button = under(p, now, reach, app: front.app)
         // Letting go sends what was recorded, without a question.
-        if case .hold = step.gesture, let button, button.texts.contains(where: records) { return .left("holding this can record and send a voice message") }
+        if case .hold = step.gesture, !now.home, let button, now.elements[button.index].pressable, !now.elements[button.index].cell, button.texts.contains(where: records) { return .left("holding this can record and send a voice message") }
         var critical = false
-        if let button {
+        // Without anything written, "Reply" only opens a field.
+        let opens = button.map { $0.texts.count == 1 && Set(ButtonWords.words($0.texts[0])).isSubset(of: ["reply", "all", "to", "השב", "השבה", "לכולם"]) && !ButtonWords.words($0.texts[0]).isEmpty } ?? false
+            && filled(now).isEmpty && !now.elements.contains { $0.focused && $0.field }
+        if let button, !opens {
             let first = button.texts.first ?? ""
             let sends = button.texts.count == 1 && ButtonWords.writes(first)
             critical = users(button.texts, front.app)
@@ -127,13 +134,13 @@ enum TapGuard {
                 critical = true
             } else if critical { return .left("“\(first)” is the user's to press") }
         }
-        if step.flagged && !critical { return .left("this button is the user's to press") }
+        if step.flagged && !critical && !opens { return .left("this button is the user's to press") }
         return same(step, now, front, screen, p, strict: critical || step.flagged || step.agreed != nil)
     }
 
     private static func records(_ text: String) -> Bool {
         let words = ButtonWords.words(text)
-        return words.contains { ["voice", "audio", "record", "recording", "mic", "microphone", "talk", "קולית", "קולי", "הקלטה", "הקלט", "להקליט", "מיקרופון"].contains($0) }
+        return words.contains { ["voice", "audio", "record", "recording", "mic", "microphone", "קולית", "קולי", "הקלטה", "הקלט", "להקליט", "מיקרופון"].contains($0) } || words.joined(separator: " ").contains("to talk")
     }
     /// Keys that only take back a letter
     private static let erasing: Set<String> = ["delete", "מחק", "מחיקה", "למחוק"]

@@ -311,7 +311,7 @@ import Foundation
                 }
                 var result = await carryOut(step, words: words, first: outcomes.isEmpty, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
                 // The owner spoke while it was on its way. "It didn't arrive" would make the model do it again.
-                if Task.isCancelled, !result.ok, moved > 0, stopped == nil { result = Outcome(ok: false, note: "Interrupted while it was being done, so it may have happened. Look at the screen before doing it again.") }
+                if Task.isCancelled, !result.ok, issuedAt > 0, stopped == nil { result = Outcome(ok: false, note: "Interrupted while it was being done, so it may have happened. Look at the screen before doing it again.") }
                 outcomes.append(result)
                 return !Task.isCancelled
             }
@@ -412,6 +412,7 @@ import Foundation
         counters[known ? step.name : "other", default: 0] += 1
         flagged = PhoneMove.critical(step.arguments)
         stopped = nil
+        issuedAt = 0
         defer { flagged = false }
         /// `moved` is when the phone got the last gesture. Nothing moved when Halo's check stopped it.
         func send(_ gestures: [Gesture]) async -> Bool {

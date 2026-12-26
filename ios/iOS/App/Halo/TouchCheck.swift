@@ -66,6 +66,10 @@ import Foundation
             guard !Task.isCancelled, stop == .left(TapGuard.unread) || stop == .left(Self.other) || stop == .failed(TapGuard.unfocused) || stop == .failed(Self.moving) else { break }
         }
         if stop == nil, gesture == .erase { erased = eyes.view() }
+        // A video never stands still. The next try at this place counts only what is around it.
+        if stop == .failed(Self.moving) {
+            switch gesture { case let .tap(x, y), let .hold(x, y, _): tried = CGPoint(x: x * screen.width, y: y * screen.height); default: break }
+        }
         return stop
     }
 
@@ -129,8 +133,10 @@ import Foundation
         guard eyes.view() == view, let last = eyes.frame().flatMap(eyes.gray) else { return .failed(Self.covered) }
         if !drag {
             let spots = points.map { CGPoint(x: $0.x / screen.width, y: $0.y / screen.height) }
-            guard [start, gray].compactMap({ $0 }).allSatisfy({ ScreenSame.check($0, last, touch: spots) }) else { return .failed(Self.moving) }
-            let retry = flagged || agreed != nil ? nil : tried.map { CGPoint(x: $0.x / screen.width, y: $0.y / screen.height) }
+            func share(_ p: CGPoint?) -> CGPoint? { flagged || agreed != nil ? nil : p.map { CGPoint(x: $0.x / screen.width, y: $0.y / screen.height) } }
+            guard [start, gray].compactMap({ $0 }).allSatisfy({ ScreenSame.check($0, last, touch: spots, retry: share(tried)) }) else { return .failed(Self.moving) }
+            // The key that Halo pressed a moment ago can still be lit.
+            let retry = share(tried ?? (fresh ? pressed?.place : nil))
             guard own || picturedBefore.map({ ScreenSame.check($0, last, touch: spots, retry: retry) }) ?? true else {
                 tried = points[0]
                 return .failed(Self.covered)
