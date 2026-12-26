@@ -589,14 +589,16 @@ class LiveTurnsTest {
             handover("f$all", "", "Call Dana")
             assertFalse("$work", pending || work.any { Consent.plainCall("Dana", it.second) })
         }
-        // An older yes comes after the newer words, while a card is open.
-        work.clear()
-        repeat(2) { turn("turn.created", "") }
-        card = { it == "yes" }
-        asking = true
-        turn("turn.done", "", "hm")
-        turn("turn.done", "", "yes")
-        assertFalse("$work", work.any { it.second == "yes" })
+        // With an open question, neither of them answers it.
+        for (all in listOf(listOf("yes", "no, wait"), listOf("no, wait", "yes"))) {
+            work.clear()
+            val answers = mutableListOf<String>()
+            card = { answers.add(it) }
+            asking = true
+            repeat(2) { turn("turn.created", "") }
+            for (words in all) turn("turn.done", "", words)
+            assertTrue("$work $answers", work.isEmpty() && answers.isEmpty())
+        }
     }
 
     /** The handover of an older sentence waited for the end of the newer one, and each keeps its own words. */
