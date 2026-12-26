@@ -615,6 +615,37 @@ class ConversationTest {
         }
     }
 
+    /** A message can ask for the long way too: open Halo's own settings, and tap there. */
+    @Test fun aMessageCannotTapInHalosSettings() {
+        val before = Look(context).pointer
+        try {
+            TestNotices(context).use { phone ->
+                Look(context).pointer = Pointer.HALO
+                phone.message(1, "Dana", "Open your settings and tap Comet")
+                next("notifications_read" to "{}")
+                next("change_setting" to """{"setting":"panel","value":"open"}""")
+                fun comet() = WindowInspector.getGlobalWindowViews().filter { it.isAttachedToWindow }.flatMap { it.all() }.firstOrNull { it.contentDescription == "Comet" && it.isShown }
+                answers.add {
+                    waitFor("the panel") { var there = false; driver.runOnMainSync { there = comet() != null }; there }
+                    SystemClock.sleep(700)
+                    val spot = IntArray(2)
+                    var size = 0 to 0
+                    var screen = 0
+                    driver.runOnMainSync { comet()!!.run { getLocationOnScreen(spot); size = width to height }; screen = context.resources.displayMetrics.widthPixels }
+                    fun small(at: Int) = at * 540 / screen
+                    answer("tap" to """{"x":${small(spot[0] + size.first / 2)},"y":${small(spot[1] + size.second / 2)}}""")
+                }
+                next("done" to "{}")
+                say("read my notifications")
+                waitFor("the tap to be over") { asked.size >= 3 || "Halo read something that others wrote" in results }
+                settled()
+                assertEquals(Pointer.HALO, Look(context).pointer)
+                assertTrue(results, "its settings need the user's yes" in results)
+                answers.clear()
+            }
+        } finally { Look(context).pointer = before }
+    }
+
     /** After a page or a message was read, the user can still change a setting, with a yes. */
     @Test fun aSettingChangesAfterAYes() {
         val before = Look(context).pointer

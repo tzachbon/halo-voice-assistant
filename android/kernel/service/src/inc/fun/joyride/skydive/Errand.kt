@@ -334,6 +334,8 @@ internal class Errand {
     /** The user agreed to [what], such as an event in the calendar. The function that this returns learns whether it was done. One of an older task changes nothing here. [who] gets it when it is a message. */
     fun adding(what: String, who: String = ""): (Boolean) -> Unit {
         val mine = task
+        // A notification says "Dana Levi", and the part can say "Dana".
+        @Suppress("NAME_SHADOWING") val who = Consent.names(who).firstOrNull { name -> parts.any { names(it, name) } } ?: who
         ran.add(what)
         return { ok ->
             // The model marks the part, because only it knows which one this was.

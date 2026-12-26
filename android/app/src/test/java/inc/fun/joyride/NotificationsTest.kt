@@ -25,6 +25,17 @@ class NotificationsTest {
         assertEquals(301, Notices.short("x".repeat(5_000)).length)
     }
 
+    /** The newest message is the one that matters, so an older one is cut. */
+    @Test fun theNewestMessageIsAlwaysThere() {
+        assertEquals("Lunch? / Hello?", Notices.shortChat(listOf("Lunch?", "Hello?")))
+        for (old in listOf(listOf("x".repeat(320)), listOf("x".repeat(180), "y".repeat(180)), listOf("x".repeat(290)))) {
+            val text = Notices.shortChat(old + "Call me, it is urgent")
+            assertTrue(text, text.endsWith(" / Call me, it is urgent") && text.length <= 310)
+        }
+        assertEquals(301, Notices.shortChat(listOf("Lunch?", "z".repeat(900))).length)
+        assertEquals("Call me", notice("n1", text = "Lunch? / Call me").newest)
+    }
+
     @Test fun aReplyIsReadBackWithTheNameTheAppAndTheWholeText() {
         val line = Phrases.reply("Dana", "Chat", "On my way")
         assertEquals("A reply to Dana in Chat: On my way. Should I send it?", line.english)
@@ -50,6 +61,16 @@ class NotificationsTest {
     @Test fun aNoInBothLanguagesIsANo() {
         for (no in listOf("no", "don't send it", "don't dismiss it", "לא לשלוח", "אל תשלחי", "לא להסיר", "אל תסירי את זה")) assertTrue(no, Consent.declines(no))
         for (other in listOf("no, send it to Robert", "לא, תסירי את של רוברט")) assertFalse(other, Consent.declines(other))
+    }
+
+    /** It ends only this answer, and not the task around it. */
+    @Test fun aNoCanNameThePerson() {
+        val reply = Question(false, null, yes = { Consent.agrees(it, false, Consent.names("Dana Levi")) }, late = Phrases.notSent("Dana Levi"), whom = listOf("Dana Levi")) {}
+        for (no in listOf("don't send it to Dana", "don't answer Dana", "don't reply", "אל תעני")) {
+            assertTrue(no, reply.refused(no))
+            assertTrue(no, reply.forbidden(no, besides = false))
+        }
+        assertFalse(reply.refused("don't send it to Robert") || reply.refused("no, answer Robert"))
     }
 
     @Test fun onlyAClearYesAnswersOrRemoves() {

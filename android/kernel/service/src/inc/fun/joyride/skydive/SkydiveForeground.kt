@@ -110,6 +110,8 @@ class SkydiveForeground : android.app.Service() {
     internal val muted get() = microphone?.muted
     /** Whether a touch that arrives now can be Halo's own. */
     internal val touching get() = gesture?.touching == true
+    /** Whether a touch now is Halo's own, after it read something that others wrote. That could have asked for it. */
+    internal val led get() = marked && touching
     private var target: SkydiveWindows.Target? = null
     private var targetAt = 0L
     /** What stood on the screen just before the next [dispatch], when it was read already. */
@@ -746,9 +748,9 @@ class SkydiveForeground : android.app.Service() {
     }
 
     /** Halo can't take [act] back, so the rest of a sentence such as "no, make it three" comes first. [act] is not for the main thread, and tells whether the phone did it. */
-    private fun lasting(yes: (String) -> Boolean, worked: Line, failed: Line, doing: () -> (Boolean) -> Unit, unlocked: Boolean = false, act: () -> Boolean): Question {
+    private fun lasting(yes: (String) -> Boolean, worked: Line, failed: Line, doing: () -> (Boolean) -> Unit, unlocked: Boolean = false, whom: List<String> = emptyList(), act: () -> Boolean): Question {
         lateinit var question: Question
-        question = Question(false, null, yes = yes, late = failed, unlocked = unlocked) { done ->
+        question = Question(false, null, yes = yes, late = failed, unlocked = unlocked, whom = whom) { done ->
             Settling(question).wait { ok ->
                 if (!ok) { question.worked = null; return@wait done(false) }
                 agreeing = null
@@ -773,14 +775,14 @@ class SkydiveForeground : android.app.Service() {
     /** An answer goes to the person that the notification was from when the user heard it, or nowhere. */
     internal fun offerReply(notices: Notices, notice: Notice, message: String, doing: () -> (Boolean) -> Unit) {
         if (active !== this) return
-        val about = if (notices.twin(notice)) notice.text.take(80) else ""
-        ask(Phrases.reply(notice.whom, notice.label, message, about), lasting({ Consent.agrees(it, false, Consent.names(notice.whom)) }, Phrases.replied(notice.label), Phrases.notSent(notice.whom), doing, unlocked = true) {
+        val about = if (notices.twin(notice)) notice.newest else ""
+        ask(Phrases.reply(notice.whom, notice.label, message, about), lasting({ Consent.agrees(it, false, Consent.names(notice.whom)) }, Phrases.replied(notice.label), Phrases.notSent(notice.whom), doing, unlocked = true, whom = listOf(notice.whom)) {
             notices.reply(notice, message) }, Phrases.contactTitle("sms", notice.whom), listOf(notice.label, about).filter(String::isNotEmpty).joinToString(" · "), message, Phrases.send)
     }
 
     internal fun offerDismissal(notices: Notices, notice: Notice, doing: () -> (Boolean) -> Unit) {
         if (active !== this) return
-        ask(Phrases.dismissal(notice.whom, notice.label), lasting(Consent::dismisses, Phrases.dismissed, Phrases.notDismissed, doing, unlocked = true) { notices.dismiss(notice) },
+        ask(Phrases.dismissal(notice.whom, notice.label), lasting(Consent::dismisses, Phrases.dismissed, Phrases.notDismissed, doing, unlocked = true, whom = listOf(notice.whom)) { notices.dismiss(notice) },
             Phrases.dismissTitle, listOf(notice.label, notice.from).filter(String::isNotEmpty).joinToString(" · "), notice.text, Phrases.dismiss)
     }
 
@@ -868,7 +870,9 @@ class SkydiveForeground : android.app.Service() {
         if (!touch && method != "pinch") return false
         val points = points(method, p)
         val (x, y) = points.first()
-        if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
+        if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return marked.also {
+            if (it) why = "Halo read something that others wrote, so its settings need the user's yes. Use change_setting"
+        }
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()

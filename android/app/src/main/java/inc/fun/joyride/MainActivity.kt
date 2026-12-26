@@ -809,7 +809,7 @@ class MainActivity : ComponentActivity() {
     private fun <E : Enum<E>> choose(title: Int, options: List<E>, now: E, use: (E) -> Unit) {
         dialog = AlertDialog.Builder(this).setTitle(title)
             .setSingleChoiceItems(options.map { it.label }.toTypedArray(), options.indexOf(now)) { shown, index ->
-                use(options[index])
+                if (SkydiveForeground.active?.led == true) stopFirst() else use(options[index])
                 shown.dismiss()
             }.setNegativeButton(android.R.string.cancel, null).show()
     }

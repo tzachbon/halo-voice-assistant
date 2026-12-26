@@ -446,6 +446,14 @@ class ErrandTest {
         errand.adding("the reply to Dana", "Dana Levi")(true)
         assertNull(errand.mark(1, "done"))
         assertTrue(errand.happened("the reply to Dana"))
+        // The notification has the full name, and the part only the first one.
+        list()
+        after("notifications_read", "The notifications")
+        errand.adding("the reply", "Dana Levi")(false)
+        assertNotNull(errand.mark(1, "done"))
+        errand.adding("the reply", "Dana Levi")(true)
+        assertNull(errand.mark(1, "done"))
+        assertTrue(errand.known, "1. text Dana (done)" in errand.known)
         // Halo asks what to write, and what the user says next is the answer.
         errand.begin("answer Dana", more = false)
         after("notification_reply", "stopped", """{"id":"n1","message":""}""", first = true, told = "What should the message say?")

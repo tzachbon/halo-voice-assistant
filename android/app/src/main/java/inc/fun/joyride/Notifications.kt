@@ -29,9 +29,13 @@ class NotificationAccess : NotificationListenerService() {
 /** One notification. [app] is the ID of the app and [label] its name. [from] is a person, a group or a title. Others wrote [from] and [text]. */
 internal data class Notice(val id: String, val key: String, val app: String, val label: String, val from: String, val text: String, val at: Long, val replies: Boolean,
     /** The app's own ID of the chat, when it gives one. Two people can have the same name. */
-    val chat: String = "") {
+    val chat: String = "",
+    /** Stands for all that it says, also what is too long for [text]. */
+    val whole: Int = 0) {
     /** Who an answer goes to. */
     val whom get() = from.ifEmpty { label }
+    /** The newest message, to tell two chats with the same name apart. */
+    val newest get() = text.substringAfterLast(" / ").take(80)
 }
 
 /** The notifications of one session. Not for the main thread. [skip] is an app whose notifications are left out: Halo itself. */
@@ -61,6 +65,13 @@ internal class Notices(private val context: Context, private val skip: String = 
             if (all.isEmpty()) "There are no others either." else "These apps have some: ${all.map { it.label }.distinct().joinToString(", ")}. Read again with one of those names if the user means it."
 
         fun short(text: String) = Memory.clean(text).let { if (it.length <= LONGEST) it else it.take(LONGEST) + "…" }
+        /** The newest message stands at the end, so an older one is cut instead. */
+        fun shortChat(messages: List<String>): String {
+            val newest = short(messages.lastOrNull().orEmpty())
+            val before = Memory.clean(messages.dropLast(1).joinToString(" / "))
+            val room = LONGEST - newest.length
+            return if (before.isEmpty()) newest else if (before.length <= room) "$before / $newest" else if (room < 20) newest else "…" + before.takeLast(room) + " / " + newest
+        }
     }
 
     // A short ID stays with its notification for the whole session, so "answer the second one" means the same later.
@@ -90,12 +101,16 @@ internal class Notices(private val context: Context, private val skip: String = 
         val crowd = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) && field(Notification.EXTRA_CONVERSATION_TITLE).isEmpty()
         val from = Memory.clean(field(Notification.EXTRA_CONVERSATION_TITLE).ifEmpty { field(Notification.EXTRA_TITLE) }).take(80)
         // Only a group has to say who wrote what.
-        val said = messages.takeLast(MESSAGES).joinToString(" / ") { message ->
-            val who = message.senderPerson?.name?.toString()?.let(Memory::clean).orEmpty()
+        val said = messages.takeLast(MESSAGES).map { message ->
+            // Android leaves out the sender of what the user wrote themselves.
+            val who = message.senderPerson.let { person -> if (person == null) "You" else person.name?.toString()?.let(Memory::clean).orEmpty() }
             (if (who.isEmpty() || who == from) "" else "$who: ") + message.text?.toString().orEmpty()
         }
+        val plain = field(Notification.EXTRA_BIG_TEXT).ifEmpty { field(Notification.EXTRA_TEXT) }
         return Notice(ids.getOrPut(it.key) { "n${ids.size + 1}" }, it.key, it.packageName, label(it.packageName), from,
-            short(said.ifEmpty { field(Notification.EXTRA_BIG_TEXT).ifEmpty { field(Notification.EXTRA_TEXT) } }), it.postTime, !crowd && answer(it.notification) != null, it.notification.shortcutId.orEmpty())
+            if (said.isEmpty()) short(plain) else shortChat(said), it.postTime,
+            // Without a name, such as when Android hides a private message, the user could not know who gets an answer.
+            from.isNotEmpty() && !crowd && answer(it.notification) != null, it.notification.shortcutId.orEmpty(), messages.map { it.timestamp to it.text?.toString() }.hashCode() * 31 + plain.hashCode())
     }
 
     /** The app's own way to answer without opening it. One that opens a screen, or takes no text from outside, is none. */
@@ -123,7 +138,7 @@ internal class Notices(private val context: Context, private val skip: String = 
 
     /** False when it is gone already, can't be removed, or says something else by now that the user has not heard. */
     @Synchronized fun dismiss(notice: Notice): Boolean {
-        if (now(notice)?.takeIf { notice(it).text == notice.text }?.isClearable != true) return false
+        if (now(notice)?.takeIf { notice(it).whole == notice.whole }?.isClearable != true) return false
         NotificationAccess.instance?.cancelNotification(notice.key) ?: return false
         return true
     }

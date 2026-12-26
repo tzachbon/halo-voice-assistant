@@ -79,6 +79,28 @@ class NotificationsDeviceTest {
         assertTrue(halo.dismiss(mine().single()))
     }
 
+    /** What is new does not fit any more. It is what counts, for the text and for the removal. */
+    @Test fun aNewMessageAfterALongOneIsReadAndNotRemoved() {
+        val long = "This is a very long message. ".repeat(14)
+        phone.chat(1, "Dana", listOf(long))
+        val old = mine().single()
+        phone.chat(1, "Dana", listOf(long, "Call me, it is urgent"))
+        assertTrue(mine().single().text, mine().single().text.endsWith("Call me, it is urgent"))
+        assertFalse(halo.dismiss(old))
+        assertTrue(phone.shown(1))
+        // What the user wrote themselves is not Dana's.
+        phone.chat(1, "Dana", listOf("Lunch?", "On my way"), mine = 1)
+        assertEquals("Lunch? / You: On my way", mine().single().text)
+    }
+
+    /** Android hides the name of a private message, and leaves its reply button. */
+    @Test fun aMessageWithoutANameCannotBeAnswered() {
+        phone.message(1, "", "Hidden")
+        val hidden = mine().single()
+        assertEquals("", hidden.from)
+        assertFalse(hidden.replies || halo.reply(hidden, "Hi"))
+    }
+
     @Test fun onlyTheRightOneIsRemoved() {
         phone.message(1, "Dana", "Lunch?")
         phone.message(2, "Robert", "Hi")
