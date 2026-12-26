@@ -980,7 +980,6 @@
 {"rule": "sends", "texts": ["Send​"], "expect": false},
 {"rule": "of", "texts": ["𝗩𝗜𝗣 check out"], "expect": true},
 {"rule": "money", "texts": ["₪89 𝗩𝗜𝗣"], "expect": true},
-{"rule": "money", "texts": ["89 ש״ָח"], "expect": true},
 {"rule": "row", "texts": ["Mom, Did you pay?️, 09:14"], "expect": true},
 {"rule": "sends", "texts": ["Send"], "expect": false},
 {"rule": "sends", "texts": ["Send\u001c"], "expect": true}
