@@ -4,6 +4,8 @@ An experimental voice assistant for Android. Hold the power button and talk. Hal
 
 **[Download the latest APK](https://github.com/tzachbon/halo-voice-assistant/releases/latest)** · [Website](https://tzachbon.github.io/halo-voice-assistant/) · [Changelog](CHANGELOG.md)
 
+**iPhone:** work has started in [`ios/`](ios/README.md). There is nothing to install yet. Everything below is about Android.
+
 Halo is a modified copy of [Joyride](https://github.com/fundotinc/joyride), itself an experimental port of OpenAI's Skydive. It is not affiliated with OpenAI or fun.inc.
 
 ## Can I use it?
@@ -134,4 +136,4 @@ Install `android/app/build/outputs/apk/debug/app-debug.apk`. It appears as **Hal
 
 ## License and credits
 
-[MIT](LICENSE). Halo is built on Joyride by [fun.inc](https://fun.inc/) and its contributors. The assistant registration and spoken replies are adapted from [Freefall](https://github.com/colonelpanic8/freefall). The setup screens are adapted from nOS under Apache 2.0. See [NOTICE](NOTICE).
+[MIT](LICENSE), except for the iPhone app in `ios/`, which is a modified copy of [Mobile Dive](https://github.com/PallavAg/mobile-dive) under [Apache 2.0](ios/LICENSE). Halo is built on Joyride by [fun.inc](https://fun.inc/) and its contributors. The assistant registration and spoken replies are adapted from [Freefall](https://github.com/colonelpanic8/freefall). The setup screens are adapted from nOS under Apache 2.0. See [NOTICE](NOTICE).

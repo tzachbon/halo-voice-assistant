@@ -9,19 +9,45 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: android
-
 concurrency:
   # A label must not stop the checks of a push, nor the other way around.
   group: ci-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
 jobs:
+  # Which app a pull request touches. A push to main checks both.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.find.outputs.android }}
+      ios: ${{ steps.find.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request is checked out as its merge with main, so the first parent is main.
+          fetch-depth: 2
+      - if: github.event_name == 'pull_request'
+        id: find
+        run: |
+          set -o pipefail
+          # A file that moved away counts at its old place too. With -z, Git doesn't put quotes around unusual names.
+          files=$(git diff -z --no-renames --name-only HEAD^1 HEAD | tr '\0' '\n')
+          has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
+          # The Android tests also read the files at the root.
+          echo "android=$(has '^(android|shared|fastlane|\.github)/|^(CHANGELOG\.md|LICENSE|NOTICE)$')" >> "$GITHUB_OUTPUT"
+          echo "ios=$(has '^(ios|shared|\.github)/')" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    # Not knowing what changed is no reason to skip. A skipped job counts as passed.
+    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,11 +60,46 @@ jobs:
       # The runner image already has the Android SDK.
       - run: ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 
+  ios:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      FLIGHT_FETCH_LOCKED: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+      - run: |
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-apple-ios
+          brew install --quiet xcodegen
+      - run: bash Tools/prepare.sh
+      # The app has Metal shaders, and GitHub's Xcode comes without their compiler.
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      # Nobody's signing key is here, so this only shows that the app builds.
+      - working-directory: ios/build/TestFlight/src
+        run: |
+          set -o pipefail
+          xcodebuild -project MobileDive.xcodeproj -scheme MobileDive -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build | grep -E '(error|warning: unre).*|BUILD'
+      - name: Native tests
+        run: |
+          (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo fetch --locked)
+          make extended
+
   # Slow, so it runs once each time a maintainer adds the label "device tests". Later pushes were not looked at yet, so they need it again.
   device:
     if: github.event.action == 'labeled' && github.event.label.name == 'device tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

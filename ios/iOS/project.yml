@@ -1,0 +1,139 @@
+# Changed for Halo from Mobile Dive (Apache 2.0). See ios/NOTICE.
+name: MobileDive
+options:
+  deploymentTarget:
+    iOS: '27.0'
+packages:
+  DiveVoice:
+    path: Voice
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: '5.0'
+    SWIFT_STRICT_CONCURRENCY: minimal
+    TARGETED_DEVICE_FAMILY: '1'
+    ENABLE_DEBUG_DYLIB: NO
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: 31
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  MobileDive:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tzach.halo
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DIVE_FLIGHT"
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(SRCROOT)"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        # For the one script below, which removes a file from the app.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Leave out an unused GPL word list from FluidAudio
+        basedOnDependencyAnalysis: false
+        # Named as an input so that it runs after the copy, also when rebuilding.
+        inputFiles: [$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FluidAudio_LuxTtsG2pResources.bundle]
+        script: rm -rf "$SCRIPT_INPUT_FILE_0"
+    # The second Keychain group holds only the state of the Control Center button.
+    entitlements:
+      path: MobileDive.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).Controls"
+    info:
+      path: Info.plist
+      properties:
+        DiveControlGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).Controls
+        NSSupportsLiveActivities: true
+        CFBundleDisplayName: Halo
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        UIUserInterfaceStyle: Light
+        UILaunchScreen:
+          UIColorName: LaunchInk
+          UIImageName: LaunchMark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Skydive.
+        NSCameraUsageDescription: "The WebRTC library supports camera video. Halo shares only your screen and microphone during a session and does not request camera access."
+        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Skydive session.
+        UIBackgroundModes: [audio, screen-capture]
+        NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]
+    dependencies:
+      - target: MobileDiveRoute
+        embed: true
+      - target: DiveControls
+        embed: true
+      - package: DiveVoice
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+      - sdk: NetworkExtension.framework
+      - framework: WebRTC.xcframework
+        embed: true
+        codeSign: true
+      - framework: libroamrun_device.a
+        embed: false
+  MobileDiveRoute:
+    type: app-extension
+    platform: iOS
+    sources: [Route]
+    info:
+      path: RouteInfo.plist
+      properties:
+        CFBundleDisplayName: Halo Local
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tzach.halo.route
+        CODE_SIGN_ENTITLEMENTS: Flight.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DIVE_FLIGHT"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: NetworkExtension.framework
+  DiveControls:
+    type: app-extension
+    platform: iOS
+    sources: [Controls, App/CallControl.swift]
+    info:
+      path: ControlsInfo.plist
+      properties:
+        CFBundleDisplayName: Halo
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        # Its own identifier is the group it shares with the app.
+        DiveControlGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tzach.halo.Controls
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DIVE_CONTROL_EXTENSION"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: Security.framework
+      - sdk: WidgetKit.framework
+schemes:
+  MobileDive:
+    build:
+      targets:
+        MobileDive: all
+    archive:
+      config: Release
