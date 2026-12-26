@@ -94,8 +94,25 @@ import AVFAudio
         guard phase == .idle,!signingIn,next != brain else {return}
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
+    #if DEBUG
+    /// Halo's reading test. It needs no account.
+    private var reading=false
+    func startReading(){
+        guard phase == .idle,!signingIn,app.applicationState == .active,PairStore.present else {return}
+        fresh();reading=true
+        begin(test:false)
+    }
+    #else
+    private let reading=false
+    #endif
     private func dial()->any PhoneCall {
-        brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+        #if DEBUG
+        if reading {
+            return ReadingCall(look:{[weak self] in await self?.driver?.elements()},
+                               front:{[weak self] in await self?.driver?.current(budget:600)?.pid})
+        }
+        #endif
+        return brain.routed ? RouterCall(setup:.saved) : PhoneSession()
     }
     private var knownPhase="idle"
     init(){
@@ -231,7 +248,12 @@ import AVFAudio
         fresh()
         begin(test:true)
     }
-    private func fresh(){tries=0;prepared=false;resume=false;follow=nil}
+    private func fresh(){
+        tries=0;prepared=false;resume=false;follow=nil
+        #if DEBUG
+        reading=false
+        #endif
+    }
     /// The owner came back after sorting out what stopped setup.
     private func again(_ fault:FlightFault){
         guard app.isProtectedDataAvailable,PairStore.present else {return}
@@ -301,7 +323,7 @@ import AVFAudio
                     if resume && signedIn {resume=false;follow = .start}
                     finish(nil,code:"check-passed")
                 } else {
-                    guard signedIn else {throw CancellationError()}
+                    guard signedIn || reading else {throw CancellationError()}
                     // While the owner chooses what to share, so that the first
                     // tap and the first app to open don't wait.
                     let ready=opener.driver

@@ -1,3 +1,4 @@
+// Changed for Halo. See README.md in this library.
 //! The phone's accessibility tree through `com.apple.accessibility.axAuditDaemon.remoteAXService`, the service
 //! Xcode 27's Device Hub uses, without WebDriverAgent (iOS 27 and later).
 //!
@@ -5,12 +6,14 @@
 //! - [`dtx`]: the DTX messages the service speaks
 //! - [`session`]: the handshake, the trees the phone pushes after every change, requests
 //! - [`tree`]: elements and their attributes
+//! - [`guard`]: Halo's reading of the screen before a touch
 //!
 //! No device I/O of its own: `ictl-device` opens the connection through its tunnel and hands it to
 //! [`session::Session::connect`]. Protocol details: `docs/dev/ios27-native.md`.
 
 pub mod archive;
 pub mod dtx;
+pub mod guard;
 pub mod session;
 pub mod tree;
 

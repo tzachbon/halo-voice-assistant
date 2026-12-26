@@ -86,11 +86,22 @@ jobs:
       - working-directory: ios/build/TestFlight/src
         run: |
           set -o pipefail
-          xcodebuild -project MobileDive.xcodeproj -scheme MobileDive -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build | grep -E '(error|warning: unre).*|BUILD'
+          xcodebuild -project MobileDive.xcodeproj -scheme MobileDive -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath ../debug CODE_SIGNING_ALLOWED=NO build | grep -E '(error|warning: unre).*|BUILD'
+      # What is only for development must stay out of a release.
+      - working-directory: ios/build/TestFlight/src
+        run: |
+          set -o pipefail
+          xcodebuild -project MobileDive.xcodeproj -scheme MobileDive -configuration Release -destination 'generic/platform=iOS' -derivedDataPath ../release CODE_SIGNING_ALLOWED=NO build | grep -E 'error:.*|BUILD'
+          page='Open apps, follow links, go Home and switch'
+          grep -aq "$page" ../debug/Build/Products/Debug-iphoneos/MobileDive.app/MobileDive
+          grep -aq 'flight-live.json' ../release/Build/Products/Release-iphoneos/MobileDive.app/MobileDive
+          if grep -aq "$page" ../release/Build/Products/Release-iphoneos/MobileDive.app/MobileDive; then echo 'The reading test is in the release' >&2; exit 1; fi
       - name: Native tests
         run: |
           (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo fetch --locked)
           make extended
+          # The library that reads the screen has tests of its own.
+          (cd build/TestFlight/engine/RoamRun/RoamRunDevice && cargo test --locked -p ictl-ax guard:: | tee /dev/stderr | grep -q 'ok. 1[0-9] passed')
 
   # Slow, so it runs once each time a maintainer adds the label "device tests". Later pushes were not looked at yet, so they need it again.
   device:

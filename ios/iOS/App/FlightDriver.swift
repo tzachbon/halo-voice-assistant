@@ -167,6 +167,17 @@ final class FlightDriver:@unchecked Sendable {
     func current(budget:UInt32=950)async ->FlightScene? {
         await run(on:looks) {[self] in read(budget)}
     }
+    /// Everything on the screen, for Halo's check before a touch. Never logged. Shares the queue with `current`, because the phone
+    /// serves one such client at a time.
+    func elements(budget:UInt32=3000)async->ScreenReading? {
+        await run(on:looks) { [self] in
+            guard !stopped,let context,let device=link.device,let raw=flight_screen_elements(context,device,budget) else {return nil}
+            defer {rr_string_free(raw)}
+            let n=strnlen(raw,524_289)
+            guard n>0,n<=524_288 else {return .failed("too-long")}
+            return ScreenReading.decode(Data(bytes:raw,count:n))
+        }
+    }
     func resolve(_ name:String)async->String? {
         guard LaunchName.valid(name) else {return nil}
         return await run(on:labels) {[self] in
