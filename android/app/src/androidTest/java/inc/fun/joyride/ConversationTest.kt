@@ -556,6 +556,7 @@ class ConversationTest {
             answers.add { answer("notification_reply" to """{"id":"${Regex("- (n\\d+): [^\n]*Dana").find(results)!!.groupValues[1]}","message":"Yes"}""") }
             say("tell Dana yes")
             waitFor("the question") { said.any { it.startsWith("A reply to Dana in ") } }
+            shows()
             waitFor("Halo to listen") { hearing != null }
             driver.runOnMainSync { hearing!!.began() }
             touch("Send")
