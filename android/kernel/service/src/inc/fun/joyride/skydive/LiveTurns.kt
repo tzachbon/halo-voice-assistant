@@ -244,9 +244,8 @@ internal class LiveTurns(
     private val ahead = mutableSetOf<String>()
     // Those that arrived too late for anything.
     private val dropped = mutableSetOf<String>()
-    // How many sentences without an ID have not ended, and whether two of them overlapped since none was open.
-    // ponytail: when such an end never comes, words without an ID agree to nothing until the session ends. ChatGPT's voice gives every sentence an ID.
-    private var nameless = 0
+    // Whether two sentences ever overlapped. From then on, an end without an ID can be of any of them, or come twice.
+    // ponytail: so without IDs, everything needs a tap or a question until the session ends. ChatGPT's voice gives every sentence an ID.
     private var tangled = false
 
     /** A line of Halo's that the voice model reads now. */
@@ -431,7 +430,7 @@ internal class LiveTurns(
                 val id = event.getJSONObject("turn").optString("id")
                 // The service sent it again.
                 if (id.isNotEmpty() && id in known) return
-                if (id.isEmpty() && nameless++ > 0) tangled = true
+                if (unfinished != null) tangled = true
                 unfinished?.takeUnless { it.left }?.let { mine ->
                     older.add(mine)
                     later(LOST_MS) { if (older.remove(mine)) abandon(mine) }
@@ -455,13 +454,10 @@ internal class LiveTurns(
                     val text = it.optString("transcript").trim()
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }
                     val before = if (mine == null) older.firstOrNull { old -> old.turn.id == id } else null
-                    if (mine == null && before == null && now?.turn?.id == id && (id.isNotEmpty() || nameless == 0)) return
+                    if (mine == null && before == null && now?.turn?.id == id && (id.isNotEmpty() || !tangled)) return
                     if (id.isNotEmpty() && (mine != null || before != null)) ended.add(id)
                     // Two sentences without an ID overlap, so nobody knows which of them these words are from.
-                    if (id.isEmpty()) {
-                        if (tangled) mine?.turn?.overtake()
-                        if (nameless > 0 && --nameless == 0) tangled = false
-                    }
+                    if (id.isEmpty() && tangled) mine?.turn?.overtake()
                     reading?.let(::expire)
                     said.close(Said.Who.YOU, id, text)
                     if (mine != null) heard(mine, text) else late(before, id, text)
@@ -494,11 +490,16 @@ internal class LiveTurns(
         // "Call Dana", "no, wait", and only then the words of the first one.
         if (text.isNotEmpty() && (closes(text) || Consent.drops(text))) for (each in older) each.back = true
         // An announced call or text hears it also when the user began before that, such as "actually, call Robert".
-        // Words that could be from another sentence can cancel what waits, and answer no card.
+        // Words that could be from another sentence answer no card, and cancel what waits, even a "thanks".
         val mixed = mine.turn.overtaken
-        if (mixed && !pending() && !closes(text) && (open() != null || card(mine.turn) != null)) {
+        val stop = closes(text)
+        if (mixed && (pending() || !stop && (open() != null || card(mine.turn) != null))) {
             mine.used = true
-            unsettle()
+            if (!pending()) unsettle() else {
+                val own = stop && !Consent.closes(text)
+                work(Request(mine.turn, null, if (own) text else "", late = true))
+                if (own && Consent.corrects(text)) return
+            }
             return mine.turn.leave()
         }
         val answer = !mixed && mine.turn.answers(open()) || pending()
@@ -604,23 +605,24 @@ internal class LiveTurns(
         // After a goodbye an announced text would still go out, while the user is already saying something else.
         val bye = pending() && Consent.closes(text)
         // They only asked how far Halo is, so what waits still goes out. A later yes could be about that question.
-        val asks = !stop && observes(text)
+        val asks = !stop && observes(text) && !(id.isEmpty() && tangled && pending())
         if (asks) unsettle()
         else if (stop || open() != null || pending()) {
             turn.after = unfinished?.turn ?: word?.turn
             // "Don't add milk, add oat milk" stops at once, and the rest is a request.
-            if (stop && !bye && Consent.corrects(text)) {
+            val more = Consent.corrects(text)
+            if (stop && !bye && more && mine?.back != true) {
                 turn.overtake()
                 return work(Request(turn, null, text, late = true))
             }
-            work(Request(turn, null, if (stop && !bye) text else "", late = true))
+            work(Request(turn, null, if (stop && !bye && !more) text else "", late = true))
         }
         // A late "yes" was about something that nobody knows any more.
         if (mine != null && (asks || !stop && open() == null && !pending() && text.isNotEmpty() && !Consent.goOn(text) && !mine.back && turn.after == null)) {
             turn.overtake()
             return sort(Request(turn, null, text))
         }
-        if (id.isNotEmpty() && (!stop || bye)) dropped.add(id)
+        if (id.isNotEmpty() && (!stop || bye || Consent.corrects(text))) dropped.add(id)
         if (mine != null && text.isEmpty() && !mine.back && turn.handed && turn.after == null) missing(mine)
         turn.leave()
     }

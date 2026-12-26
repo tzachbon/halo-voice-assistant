@@ -578,12 +578,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // "Stop by the store" can be what the message says.
         // Before the question of the voice is over, because a no can be the answer to that.
         val expected = expects
-        val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), expected) else Halt.NONE
+        // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
+        val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), expected).takeUnless { it == Halt.CHANGE && old(request) } ?: Halt.NONE else Halt.NONE
         val stop = halt != Halt.NONE
         // Whether nothing is left to do after it.
         val ends = stop && halt != Halt.CHANGE
         // What it takes back, before any of that is gone.
         val undoes = stop && !paused && owner.underway
+        // A question that is being answered ends with it, and nobody would hear about that.
+        val answering = stop && talk.busy
         val announced = owner.pending
         val works = worker.active || sorting || errand.goes
         // A task that has not begun yet is not in [errand].
@@ -651,7 +654,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             Halt.ALL -> owner.stopAll()
             // "Don't add milk, add oat milk" changes the task, and "wait" only holds it.
             Halt.CHANGE, Halt.PAUSE -> {
-                owner.steer(change = halt == Halt.CHANGE, undone = undoes)
+                owner.steer(change = halt == Halt.CHANGE, undone = undoes, silent = halt == Halt.CHANGE && !undoes && !answering)
+                sorter.doubt()
                 if (announced) errand.reopen()
                 if (halt == Halt.PAUSE) errand.pause()
                 owner.missingApp = null
