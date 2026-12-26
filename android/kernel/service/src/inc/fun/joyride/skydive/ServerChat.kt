@@ -47,13 +47,13 @@ internal class Role(val prompt: String, val tools: JSONArray,
     val limit: Long,
     /** How long a connection may stay silent. A server is silent until its whole answer is ready. */
     val silence: Int,
-    /** Whether it may search the web. No request uses it yet. */
+    /** Whether it may search the web. Only the ChatGPT plan can, so a server is never asked to. */
     val search: Boolean = false) {
     companion object {
         /** Sees the screen and uses the phone. */
         val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
         /** Talks with the user, and never gets a picture. [Talk] adds the tools of its own. */
-        val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
+        val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000, search = true)
         /** Says with one word where a sentence of the user belongs. */
         val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
     }
@@ -342,6 +342,11 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             "You can't use the phone, and you know nothing about its owner. When they ask for either, say that the watch needs a PIN or pattern for that."
         val HARMLESS = setOf("reply", "done", "close")
         val FEW: JSONArray by lazy { JSONArray(List(TOOLS.length(), TOOLS::getJSONObject).filter { it.getJSONObject("function").getString("name") in HARMLESS }) }
+
+        /** The same tools, when the conversation side can search the web. Only then does news belong there, and not in an app on the phone. */
+        val SEARCHING: JSONArray by lazy { JSONArray(List(TOOLS.length(), TOOLS::getJSONObject).map { tool -> JSONObject(tool.toString()).apply {
+            getJSONObject("function").run { if (getString("name") == "discuss") put("description", getString("description").replace("general knowledge, ", "general knowledge, news, ")) }
+        } }) }
 
         /** The name of an action for the log, never a word that a server made up. */
         fun known(name: String) = if (List(TOOLS.length()) { TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }.contains(name)) name else "other"

@@ -891,7 +891,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             val quoted = if (round == 0) quotes.before(job.request, meanwhile) else ""
             val done = meanwhile + quoted + if (meanwhile.isEmpty()) "" else "The user: "
             val body = chat.ask("$done$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: if (!owner.trusted) "" else if (blind(job)) ServerChat.LOCKED else ServerChat.HIDDEN), seen?.data, "$done$brief")
-            if (!owner.trusted) body.put("tools", ServerChat.FEW)
+            if (!owner.trusted) body.put("tools", ServerChat.FEW) else if (mind) body.put("tools", ServerChat.SEARCHING)
             meanwhile = ""
             paused = false
             val (whole, started) = answer(job, body, seen)
