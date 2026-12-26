@@ -25,15 +25,17 @@
     <string name="user_not_logged_in">Not logged in</string>
     <string name="user_unconfirmed">Email not confirmed</string>
     <string name="user_too_long">Memory is too long to sync</string>
-    <string name="user_unfinished">Deletion isn’t finished</string>
+    <string name="user_unfinished">Deletion may not be finished</string>
+    <string name="user_half_help">The deletion of your Halo user may not be finished. The copy in the cloud is gone, and Halo couldn’t confirm that your login is. Nothing is synced. What is on this phone is the only copy. To finish, go to Settings, Halo user, and choose Delete my Halo user. That also clears your memory, workflows, look, servers and sign-ins from this phone.</string>
+    <string name="user_pending_help">Your Halo user may not be deleted yet. Halo doesn’t know whether the copy in the cloud and your login are gone. Nothing is synced. To try again, go to Settings, Halo user, and choose Delete my Halo user. That also clears everything about you from this phone.</string>
     <string name="user_too_long_help">Your phones together remember more than Halo can hold, so nothing is synced. Shorten the list under Memory.</string>
     <string name="user_ended">Your login ended, for example because the password was changed or the user was deleted on another phone. Nothing is synced until you log in again in Settings. What is on this phone stays.</string>
     <string name="user_synced">Name, memory and look are synced.</string>
     <string name="user_log_out">Log out</string>
     <string name="user_log_out_help">This clears your memory, workflows, look, servers, ChatGPT sign-in and Halo’s log from this phone. What is synced comes back when you log in. Workflows, servers and the ChatGPT sign-in don’t. Phone access stays, because Android gives it to the app.</string>
-    <string name="user_log_out_lost">Halo couldn’t sync everything first. What only this phone has of your name, memory and look would be lost. If it never synced, that is all of it.</string>
+    <string name="user_log_out_lost">Halo couldn’t confirm that everything here is in the cloud. What only this phone has of your name, memory and look would be lost. If it never synced, or your Halo user was deleted, that is all of it.</string>
     <string name="user_delete">Delete my Halo user</string>
-    <string name="user_delete_help">This deletes your login, the copy in the cloud and everything about you on this phone. It can’t be undone. Log in once more to confirm it’s you.</string>
+    <string name="user_delete_help">This deletes your login, the copy in the cloud and everything about you on this phone. It can’t be undone. Only the ID that Firebase gave your login stays in the cloud, with a note that it was deleted, so no other phone can upload you again. Log in once more to confirm it’s you.</string>
     <string name="user_deleted">Your Halo user is deleted.</string>
     <string name="user_error_fields">Enter an email address and a password.</string>
     <string name="user_error_offline">Couldn’t reach Halo’s login. Check your connection and try again.</string>
@@ -54,5 +56,5 @@
     <string name="user_foreign_help">The memory, workflows and servers on this phone came with another Halo user. You are now logged in as %1$s.</string>
     <string name="user_foreign_keep">It’s mine, keep it</string>
     <string name="user_foreign_clear">Clear it</string>
-    <string name="user_address_stays">%1$s stays registered, because Firebase deletes a user only right after a login. To delete it, log in with it and choose Delete my Halo user in Settings.</string>
+    <string name="user_address_stays">You are logged out of %1$s. It stays registered, because it could have been confirmed on another phone. To delete it, log in with it and choose Delete my Halo user in Settings.</string>
 </resources>

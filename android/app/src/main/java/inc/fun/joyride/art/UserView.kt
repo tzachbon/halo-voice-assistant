@@ -171,7 +171,8 @@ internal object UserMenu {
         val unconfirmed = !user.confirmed
         activity.show(AlertDialog.Builder(activity).setTitle(user.email)
             .setMessage(when {
-                user.deleting -> R.string.user_unfinished
+                user.half -> R.string.user_half_help
+                user.deleting -> R.string.user_pending_help
                 unconfirmed -> R.string.user_unconfirmed_help
                 HaloUser.outcome == Outcome.TOO_LONG -> R.string.user_too_long_help
                 HaloUser.outcome == Outcome.DONE && !user.unsynced -> R.string.user_synced
@@ -185,19 +186,13 @@ internal object UserMenu {
     private fun askLogOut(activity: MainActivity, user: HaloUser) = activity.show(AlertDialog.Builder(activity).setTitle(R.string.user_log_out).setMessage(R.string.user_log_out_help)
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(R.string.user_log_out) { _, _ ->
-            var lost = false
-            HaloUser.hold({
-                // Nothing can change here until the phone is clear, so what is synced now is all there is.
-                runCatching { user.sync() }
-                // After half a deletion, or one on another phone, nothing would come back.
-                lost = user.unsynced || user.deleting || !user.loggedIn
-                if (!lost) user.logOut()
-            }) { failure -> if (lost) MainActivity.whenVisible { askLose(it, user) } else left(user, failure, null) }
+            var done = true
+            HaloUser.hold({ done = user.logOut(anyway = false) }) { failure -> if (!done) MainActivity.whenVisible { askLose(it, user) } else left(user, failure, null) }
         }.show())
 
     private fun askLose(activity: MainActivity, user: HaloUser) = activity.show(AlertDialog.Builder(activity).setTitle(R.string.user_log_out).setMessage(R.string.user_log_out_lost)
         .setNegativeButton(android.R.string.cancel, null)
-        .setPositiveButton(R.string.user_log_out_anyway) { _, _ -> HaloUser.hold({ user.logOut() }) { left(user, it, null) } }.show())
+        .setPositiveButton(R.string.user_log_out_anyway) { _, _ -> HaloUser.hold({ user.logOut(anyway = true) }) { left(user, it, null) } }.show())
 
     private fun askDelete(activity: MainActivity, user: HaloUser) {
         val password = activity.field(R.string.user_password, InputType.TYPE_TEXT_VARIATION_PASSWORD, View.AUTOFILL_HINT_PASSWORD)
@@ -207,13 +202,7 @@ internal object UserMenu {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(if (google) R.string.user_google else R.string.user_delete) { _, _ ->
                 val secret = password.text.toString().ifEmpty { " " }
-                HaloUser.hold({
-                    // Logging in with Google again would make a new user in its place.
-                    if (user.gone()) user.logOut() else {
-                        if (google) user.google(activity, again = true) else user.password(user.email, secret, again = true)
-                        user.delete()
-                    }
-                }) { left(user, it, R.string.user_deleted) }
+                HaloUser.hold({ user.delete(activity, secret) }) { left(user, it, R.string.user_deleted) }
             }.show())
     }
 

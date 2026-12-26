@@ -23,13 +23,49 @@ beforeEach(() => env.clearFirestore())
 after(() => env.cleanup())
 const exists = (path, data = good) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), path), data))
 
-test('people read, change and delete their own document', async () => {
+test('people read and change their own document', async () => {
   const db = as('sam')
   await assertSucceeds(getDoc(mine(db)))
   await assertSucceeds(setDoc(mine(db), good))
   await assertSucceeds(updateDoc(mine(db), { name: '', notes: '' }))
   await assertSucceeds(getDoc(mine(db)))
-  await assertSucceeds(deleteDoc(mine(db)))
+})
+
+test('a deleted user leaves a mark that nobody can replace or remove', async () => {
+  for (const first of [true, false]) {
+    await env.clearFirestore()
+    const db = as('sam')
+    if (first) await assertSucceeds(setDoc(mine(db), good))
+    // Without a mark, a phone with a login that still counts could upload everything again.
+    await assertFails(deleteDoc(mine(db)))
+    for (const bad of [{ deleted: false }, { deleted: true, name: 'Sam' }]) await assertFails(setDoc(mine(db), bad))
+    await assertFails(setDoc(mine(as('robin')), { deleted: true }))
+    await assertSucceeds(setDoc(mine(db), { deleted: true }))
+    await assertSucceeds(setDoc(mine(db), { deleted: true }))
+    await assertFails(setDoc(mine(db), good))
+    await assertFails(updateDoc(mine(db), { name: 'Sam' }))
+    await assertFails(deleteDoc(mine(db)))
+    await assertSucceeds(getDoc(mine(db)))
+  }
+})
+
+test('without a confirmed address, only a mark is possible, and only where nothing is', async () => {
+  const mark = { deleted: true }
+  const db = as('sam', password(false))
+  await assertFails(setDoc(mine(env.unauthenticatedContext().firestore()), mark))
+  await assertFails(setDoc(mine(as('robin', password(false))), mark))
+  for (const bad of [good, { ...mark, name: 'Sam' }, { deleted: false }, {}]) await assertFails(setDoc(mine(db), bad))
+  await exists('users/sam')
+  // Someone confirmed the address meanwhile, so this is a real user's.
+  await assertFails(setDoc(mine(db), mark))
+  await assertFails(updateDoc(mine(db), mark))
+  await env.clearFirestore()
+  await assertSucceeds(setDoc(mine(db), mark))
+  await assertSucceeds(setDoc(mine(db), mark))
+  await assertFails(getDoc(mine(db)))
+  await assertFails(deleteDoc(mine(db)))
+  // The address is confirmed later, or on another phone.
+  await assertFails(setDoc(mine(as('sam', password(true))), good))
 })
 
 test('nobody reaches the document of someone else', async () => {
