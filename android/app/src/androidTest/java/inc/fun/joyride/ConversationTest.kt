@@ -5962,6 +5962,22 @@ class ConversationTest {
         }
     }
 
+    /** As in a chat: the newest message stands right above the field, and another one comes while the model thinks. */
+    @Test fun aFieldBelowMessagesGetsTheText() {
+        lateinit var newest: android.widget.TextView
+        fill {
+            val list = android.widget.ScrollView(context).also { addView(it, 700, 500) }
+            list.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                for (n in 1..12) newest = words("Message $n")
+            })
+            field("Add a comment")
+            list.post { list.fullScroll(View.FOCUS_DOWN) }
+        }
+        assertEquals("done", plan { listOf(item("field \"Add a comment\"", ""","text":"zebra"""", "type")).also { onMain { newest.text = "On my way" } } })
+        assertEquals(listOf("zebra"), typed())
+    }
+
     @Test fun aFieldThatSendsItsFocusAwayStaysEmpty() {
         fill {
             lateinit var other: EditText

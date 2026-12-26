@@ -858,6 +858,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (seen == null) return "failed".since(BLIND)
                 owner.observe()
                 if (opening && !opened()) return "skipped".since("the app that you opened is not in front")
+                // From here on, the plans know where they are.
+                opening = false
                 // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
                 if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
                 val plan = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, keyboard, trail, { spoke && owner.talked != unheard }, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->

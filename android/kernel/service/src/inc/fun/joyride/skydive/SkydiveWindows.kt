@@ -32,6 +32,10 @@ class SkydiveWindows : AccessibilityService() {
         private const val ADDRESS = "AccessibilityNodeInfo.targetUrl"
         var instance: SkydiveWindows? = null
             private set
+        // In Chrome and most others, Samsung Internet and Firefox.
+        private val BARS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
+        /** Whether [node] is where a browser shows its address. */
+        internal fun address(node: AccessibilityNodeInfo) = node.viewIdResourceName?.substringAfterLast('/') in BARS
         private fun web(address: String) = address.length < 1_000 && (address.startsWith("https://") || address.startsWith("http://"))
         private const val NO_FOCUS = "nothing has the focus"
         private const val NO_CONTENT = "app without content"
@@ -176,8 +180,6 @@ class SkydiveWindows : AccessibilityService() {
     // What the parts of a Jetpack Compose page offer.
     private val COMPOSE = "androidx.compose.ui.semantics.id"
 
-    // In Chrome and most others, Samsung Internet and Firefox.
-    private val ADDRESS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "mozac_browser_toolbar_edit_url_view")
 
     /** What a chat shows: everything typed in it, and its highest text, such as who it is with. */
     internal data class Chat(val window: Int, val typed: String, val heading: String?,
@@ -196,7 +198,7 @@ class SkydiveWindows : AccessibilityService() {
             val node = spot.node
             val text = node.text?.toString()?.trim().orEmpty()
             // The address of a browser says where this goes, and nobody wrote it.
-            val address = node.viewIdResourceName?.substringAfterLast('/') in ADDRESS
+            val address = address(node)
             if (node.isEditable && !address) fields.add(node.viewIdResourceName to if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty())
             // A back button drawn as a letter or a sign, such as "‹" or "←", is no title.
             else if (LiveTurns.titles(text)) {

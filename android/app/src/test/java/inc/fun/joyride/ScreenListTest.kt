@@ -216,6 +216,31 @@ class ScreenListTest {
         assertNull(below("Beer").second.again(old, before))
     }
 
+    /** Its keyboard moves the field up over the messages, and a new one can come at any time. */
+    @Test fun aFieldBelowMessagesStaysTheSame() {
+        for (name in listOf("Add a comment", "")) {
+            fun chat(newest: String, up: Int = 0): Pair<Item, ScreenList> {
+                val list = item("list", "", 0, "scrolls up", key = "messages", spot = Spot(0, 0, 500, 600 - up))
+                val field = item("field", name, 600 - up, key = 1)
+                return field to page(list, field, words = listOf(word(newest, 555 - up, x = 200)))
+            }
+            val (old, before) = chat("See you")
+            for ((_, now) in listOf(chat("On my way"), chat("Hello", up = 300))) assertNotNull(name, now.again(old, before))
+        }
+    }
+
+    /** Home and the tabs go away, and a microphone comes. Another site doesn't get the text, because the address says where it goes. */
+    @Test fun theAddressOfABrowserIsTheSameBesideOtherButtons() {
+        fun bar(address: Boolean, vararg names: String): Pair<Item, ScreenList> {
+            val field = Item("field", "Search or type web address", "", true, Spot(200, 0, 600, 40), 1, address = address)
+            return field to page(field, *names.mapIndexed { i, name -> item("button", name, 0, x = 700 + 100 * i, key = name) }.toTypedArray())
+        }
+        for (address in listOf(true, false)) {
+            val (old, before) = bar(address, "Home", "Tabs")
+            assertEquals(address, bar(address, "Start voice search").second.again(old, before) != null)
+        }
+    }
+
     /** Its name stands above it, and "Business" turns "First name" into "Company". */
     @Test fun aFieldWithoutANameIsAnotherOneWhenTheTextAboveChanges() {
         val field = item("field", "", 100, key = 1)

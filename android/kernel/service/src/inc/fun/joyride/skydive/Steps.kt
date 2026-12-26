@@ -238,10 +238,13 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             return (listOfNotNull(seen?.list) + pressed.map { it.second }).any { list.turned(thing, it) }
         }
 
+        /** The part of it that the keyboard leaves free. */
+        private fun free(spot: Spot) = ax.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { Rect().also(it::getBoundsInScreen).top }
+            .let { if (it != null && it in spot.top + 1 until spot.bottom) spot.copy(bottom = it) else spot }
+
         /** Slowly along the middle of the part that the keyboard leaves free. */
         private fun swipe(spot: Spot, list: ScreenList): JSONObject {
-            val keyboard = ax.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { Rect().also(it::getBoundsInScreen).top }
-            val height = minOf(spot.bottom, keyboard ?: spot.bottom) - spot.top
+            val height = free(spot).bottom - spot.top
             fun at(quarters: Int) = (spot.top + height * quarters / 4).let { list.point(Spot(spot.x, it, spot.x, it)) }
             val (from, to) = if (step.act == DOWN) at(3) to at(1) else at(1) to at(3)
             return JSONObject().put("from_x", from.first).put("from_y", from.second).put("to_x", to.first).put("to_y", to.second)
@@ -278,7 +281,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val types = method == "type_text"
             if (!types && (glance!!.texts.any { it.cut } || glance.buttons.any { it?.known == false })) return no(UNREAD)
             // Nobody sees a text that goes into a covered field, so its middle has to be free like that of a button.
-            val way = if (types) listOf(thing.spot.x to thing.spot.y) else way(method, p)
+            val way = if (types) free(thing.spot).let { listOf(it.x to it.y) } else way(method, p)
             // Reading took a while, and another app can have come to that place while the focus stayed.
             if (way.any { (x, y) -> ax.window(x, y) != now.window }) return no(COVERED)
             if (way.any { (x, y) -> owner.covers(x, y) }) return no("one of Halo's own controls is in that place")
