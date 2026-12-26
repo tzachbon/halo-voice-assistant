@@ -911,6 +911,10 @@ class ConversationTest {
     private fun word(text: String) = turns!!.event(JSONObject().put("type", "input_transcript.added").put("item", JSONObject().put("text", text)))
     private fun begins() {
         word(" So")
+        created()
+    }
+    /** The service gives the sentence its ID. Something can happen between the first word and this. */
+    private fun created() {
         turns!!.event(JSONObject().put("type", "turn.created").put("turn", JSONObject().put("id", "turn${++turn}").put("role", "user")))
     }
     private fun ends(text: String) =
@@ -1403,6 +1407,47 @@ class ConversationTest {
         assertEquals(1, asked.size)
     }
 
+    /** The first word came before the question was open. The service gives the sentence its ID only later, and that is no answer either. */
+    @Test fun liveAYesThatBeganBeforeTheQuestionIsNone() {
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        model("d1", "Text Dana that the user is late")
+        hears(question)
+        driver.runOnMainSync { assertFalse(SkydiveForeground.active!!.asking); word(" Yes") }
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        driver.runOnMainSync { created(); ends("yes") }
+        hears(Phrases.needsTap.english)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        touch("Send")
+        hears("Sent.")
+    }
+
+    /** Halo is stopped by touch after the first word of a sentence. */
+    @Test fun liveASentenceKeepsTheRoundOfItsFirstWord() {
+        waitFor("Halo to listen") { hearing != null }
+        driver.runOnMainSync {
+            word(" Call")
+            SkydiveForeground.active!!.stopAll()
+            created()
+        }
+        model("d1", "Call Dana")
+        driver.runOnMainSync { ends("call Dana") }
+        settled()
+        assertTrue("$acts $asked", acts.isEmpty() && asked.isEmpty())
+    }
+
+    /** Only the first word of "no, wait" arrives after the yes, and nobody ever learns the rest. */
+    @Test fun liveALostFirstWordCancelsAText() {
+        liveTextDana()
+        user("yes")
+        hears("Texting Dana Levi")
+        driver.runOnMainSync { word(" no") }
+        waitFor("the end of the wait", 15_000) { "Cancelled." in said }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     /** The user begins to talk under one card. It closes, another one opens, and only then their yes arrives. */
     @Test fun liveAYesBelongsToItsOwnCard() {
         for (handed in listOf(false, true)) {
@@ -1666,17 +1711,22 @@ class ConversationTest {
     }
 
     /** One phone request and one question for each combination. A picture for the conversation side would fail in [fake]. */
-    @Test fun everyCombinationAsksTheProvidersThatWereChosen() {
+    @Test fun everyCombinationAsksTheProvidersThatWereChosen() = combinations(Provider.CHATGPT, Provider.SELF)
+    /** The phone itself can only be the voice. */
+    @Test fun ownVoiceAsksTheProvidersThatWereChosen() = combinations(Provider.PHONE)
+
+    private fun combinations(vararg voices: Provider) {
         questionsAreTalk()
-        for (brain in Provider.entries) for (voice in Provider.entries) for (talk in Provider.entries) {
+        val others = Provider.entries - Provider.PHONE
+        for (brain in others) for (voice in voices) for (talk in others) {
             val names = "$brain $voice $talk"
             restart(brain, voice, talk)
             fun speak(text: String) = if (voice == Provider.CHATGPT) user(text) else say(text)
             next("reply" to """{"text":"It is ten."}""")
             speak("tell me the time")
             hears("It is ten.")
-            // The phone's own voice hands everything to the phone side first.
-            if (voice == Provider.SELF) next("discuss" to "{}")
+            // Such a voice hands everything to the phone side first.
+            if (voice != Provider.CHATGPT) next("discuss" to "{}")
             talks("Warm.")
             speak("What is Rome like?")
             hears("Warm.")

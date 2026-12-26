@@ -420,6 +420,72 @@ class LiveTurnsTest {
         assertTrue(requests.isEmpty())
     }
 
+    /** The first word comes before the service gives the sentence its ID. A question that opens in between was not heard yet, so this is no answer to it. */
+    @Test fun aYesThatBeganBeforeTheQuestionIsNone() {
+        hears()
+        asking = true
+        begins()
+        ends("yes")
+        assertTrue("$work", requests.isEmpty())
+        assertTrue(asking)
+        // The next one is.
+        user("yes")
+        assertEquals("yes", requests.single().said)
+    }
+
+    /** The same for a stop. What the user began to say before it does nothing any more. */
+    @Test fun aSentenceKeepsTheRoundOfItsFirstWord() {
+        hears()
+        round++
+        begins()
+        model("d1", "Call Dana")
+        ends("call Dana")
+        assertTrue(requests.single().turn.old(round))
+    }
+
+    /** The service can send a sentence again. It is the same one, so it runs once. */
+    @Test fun aRepeatedSentenceRunsOnce() {
+        word = "PHONE"
+        user("set a timer for ten minutes")
+        val old = newest
+        for (next in listOf(false, true)) {
+            if (next) user("open the clock")
+            begins(old)
+            ends("set a timer for ten minutes", old)
+            model("d$next", "Set a timer", old)
+        }
+        assertEquals(listOf("set a timer for ten minutes", "open the clock"), requests.map { it.said })
+        assertTrue(holding.isEmpty() && !talks)
+        // Neither does an old stop end what began after it.
+        user("stop")
+        val stop = newest
+        user("open the mail")
+        ends("stop", stop)
+        assertEquals("open the mail", requests.last().said)
+    }
+
+    /** While something waits, a late stop is still a stop, so it also ends what is being sorted. What the user says now goes on, also when only its first word is there. */
+    @Test fun aLateStopIsAStopAlsoWhileSomethingWaits() {
+        for (first in listOf(false, true)) {
+            requests.clear()
+            begins()
+            val old = newest
+            begins()
+            if (first) { ends("hm"); hears() }
+            pending = true
+            ends("stop", old)
+            assertEquals("$first", "stop" to true, requests.single().run { said to late })
+            // As the session does it.
+            round++
+            assertNotNull("$first", requests.single().turn.after)
+            requests.single().turn.after!!.goesOn(round)
+            if (first) begins()
+            model("d$first", "Call Dana")
+            ends("call Dana")
+            assertFalse("$first", requests.last().turn.old(round))
+        }
+    }
+
     /** What waits for the user's words must not run when an older sentence ends late. */
     @Test fun onlyTheEndOfTheNewestSentenceIsARest() {
         turn("turn.created", "t1")
@@ -430,7 +496,8 @@ class LiveTurnsTest {
         turn("turn.done", "t2", "no, wait")
         assertEquals(1, rested)
         // Without an ID, it is the last one.
-        user("thanks")
+        begins("")
+        ends("thanks", "")
         assertEquals(2, rested)
     }
 
@@ -2103,6 +2170,24 @@ class LiveTurnsTest {
         assertTrue(unsettled)
         turn("turn.done", "b", "thanks")
         assertFalse(unsettled)
+    }
+
+    /** Only the first word of "no, wait" arrives, and no sentence follows. It can have been a no, also when the end of an older sentence comes in between. */
+    @Test fun aLostFirstWordIsNoYes() {
+        for (older in listOf(false, true)) Texting().run {
+            if (older) {
+                turn("turn.created", "a")
+                turn("turn.created", "b")
+                turn("turn.done", "b", "thanks")
+            }
+            live.event(JSONObject().put("type", "input_transcript.added").put("item", JSONObject().put("text", " no")))
+            if (older) turn("turn.done", "a", "are you done yet?")
+            pass(8_000)
+            assertEquals("$older", 0 to true, sent to waits)
+            pass(60_000)
+            assertEquals("$older", 0 to false, sent to waits)
+            assertFalse("$older", unsettled)
+        }
     }
 
     /** The microphone closed in the middle of a sentence. When its end never comes, what waits is cancelled before the sentence lets go of it. */
