@@ -221,6 +221,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private var own = ""
     // Two sentences without an ID overlapped, so nobody knows which of them these words are from. They can stop something, and agree to nothing.
     private var mixed = false
+    // How many sentences without an ID have not ended, and whether two of them overlapped since none was open.
+    // ponytail: when such an end never comes, words without an ID agree to nothing until the session ends. ChatGPT's voice gives every sentence an ID.
+    private var nameless = 0
+    private var tangled = false
     // The user's turn was already dealt with, so the voice model's own request for it is a repeat.
     private var handled = false
     private var earlyDrawing: String? = null
@@ -367,6 +371,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 said.remove("")
                 if (said.size > KEPT) said.remove(said.keys.first())
                 turn = event.optJSONObject("turn")!!.optString("id")
+                if (turn.isEmpty() && nameless++ > 0) tangled = true
                 talks(true)
                 begins(turn)
                 // Work that waited for words from an earlier turn has nothing to do with this one.
@@ -384,7 +389,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     val id = own.ifEmpty { turn }
                     val text = it.optString("transcript").trim()
                     ended.add(id)
-                    mixed = own.isEmpty() && unknown.isNotEmpty()
+                    mixed = own.isEmpty() && (tangled || unknown.isNotEmpty())
+                    if (own.isEmpty() && nameless > 0 && --nameless == 0) tangled = false
                     if (id != turn || !talking) unknown.remove(unknown.firstOrNull { old -> old.id == id })
                     // Before anything else, because these words answer nothing, stop nothing and begin nothing.
                     if (observes(text)) {

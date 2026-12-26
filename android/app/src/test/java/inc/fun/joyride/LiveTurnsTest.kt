@@ -568,6 +568,18 @@ class LiveTurnsTest {
             handover("e$all", "", "Call Robert")
             assertTrue("$work", Consent.plainCall("Robert", work.last().second))
         }
+        // Nor when the older words come long after the newer ones.
+        work.clear()
+        repeat(2) { turn("turn.created", "") }
+        turn("turn.done", "", "no, wait")
+        fire(10_000)
+        turn("turn.done", "", "call Dana")
+        handover("late", "", "Call Dana")
+        assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
+        turn("turn.created", "")
+        turn("turn.done", "", "call Robert")
+        handover("next", "", "Call Robert")
+        assertTrue("$work", Consent.plainCall("Robert", work.last().second))
         // Nor while a text waits, which each of them takes back.
         for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
             work.clear()

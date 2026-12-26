@@ -299,8 +299,8 @@ internal class Errand {
         if (call.name !in COMMAND) aside = false
         val counted = pressed && call.name in PROOF && outcome == "done"
         if (counted) pressed = false
-        // There can be another way to send it.
-        if (call.name in PROOF) unsent.clear()
+        // There can be another way to send it, and only one that worked counts.
+        if (call.name in PROOF && outcome == "done") unsent.clear()
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
             counted -> acted = true

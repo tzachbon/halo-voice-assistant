@@ -467,6 +467,7 @@ class ErrandTest {
         after("call", "stopped", """{"who":""}""")
         // This one had no message, so nothing went out either.
         after("sms", "stopped", """{"who":"Dana","message":""}""", told = "What should the message say?")
+        after("tap", "failed")
         after("set_timer", "done")
         assertNotNull(errand.mark(1, "done"))
         assertNull(errand.mark(2, "done"))
