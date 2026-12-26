@@ -183,6 +183,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // The sentence before this one can turn out to be about something else. Until then, both can be the answer.
         it.expected = owner.awaits || undecided
         it.wanted = if (it.expected) owner.wanted else 0
+        it.chatted = owner.chatting
         it.doubted = owner.prompted || it.expected
     }
     /** Whether Halo works on [job], or something of it is left. */
@@ -582,6 +583,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // ponytail: a new request replaces the one that runs. CHANGE gets its own job.
             Lane.PHONE, Lane.CHANGE -> {
                 if (request.turn.expected) owner.met(request.turn)
+                sorter.takesBack(request)?.let { return takeBack(it) }
                 start(request, known)
             }
             // It leaves the phone job, an open card and an announced call as they are.
@@ -596,14 +598,41 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         }
     }
 
+    /** The user said [no] right after the answer that was sorted only now, so its work never begins. What they said after that no is new. */
+    private fun takeBack(no: Turn) {
+        mark("the answer was taken back")
+        val rest = sorter.after(no)
+        forgetEarly()
+        owner.stopAll()
+        rest(owner.round)
+    }
+
+    // The sentence that made Halo switch to an app at once. What the user said before that does not take its place, also when it is sorted or handed over only later.
+    private var switched = -1
+
     /** Work for the phone begins, unless the user has asked for another app since then. Then it stays with the task, as if it had been running already. */
     private fun start(request: Request, known: Known?) = behind.start(request) {
-        if (old(request) || job?.run { switches && after(request) } != true) return@start hear(request, known)
+        if (old(request) || request.turn.number >= switched) return@start hear(request, known)
         mark("that came before the switch")
-        errand.begin(listOfNotNull(errand.words.takeIf { errand.goes }, request.said).joinToString("\nThen the user said: "), more = errand.goes, locked = request.turn.away)
-        errand.said(request.said)
+        holds(errand.words.takeIf { errand.goes }, listOf(request))
         request.turn.leave()
         sync()
+    }
+
+    /** The [requests] belong to the task now, after [words], although no work begins for them. */
+    private fun holds(words: String?, requests: List<Request>) {
+        val more = errand.goes
+        if (!more) another()
+        errand.begin((listOfNotNull(words) + requests.map { it.said }).joinToString("\nThen the user said: "), more, locked = requests.any { it.turn.away })
+        for (each in requests) errand.said(each.said)
+    }
+
+    /** A new task begins, so nothing that was read, kept or refused for the last one counts or goes out any more. */
+    private fun another() {
+        obstacle.reset(another = true)
+        owner.forget(another = true)
+        workflow = ""
+        chat.another()
     }
 
     /** Whether no "no" can be missing in [speech]. The Hebrew model on the phone loses some. */
@@ -634,8 +663,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before the line that asked for it is forgotten.
         val dictated = owner.dictating
         // "Don't send it" is a no to that message, and not to the task that the user held before it.
-        val forbids = errand.besides && (if (owner.pending) owner.agreeing?.presses != true else owner.open?.let { it.contacts && request.turn.answers(it) } == true) &&
-            (Consent.forbids(said, true) || Consent.forbids(said, false))
+        val contact = if (owner.pending || !errand.besides) null else owner.contact(request.turn)?.takeIf { Consent.forbids(said, it.toCall) }
+        val forbids = contact != null || errand.besides && owner.pending && owner.agreeing?.presses != true && (Consent.forbids(said, true) || Consent.forbids(said, false))
         // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
         val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), answers = dictated || request.turn.expected || errand.waiting && !errand.paused).takeUnless { it == Halt.CHANGE && old(request) || it == Halt.ALL && (forbids || owner.undoes(said)) } ?: Halt.NONE else Halt.NONE
         val stop = halt != Halt.NONE
@@ -706,9 +735,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // That picture shows the card.
         if (owner.carding) forgetEarly()
         val open = owner.question()
-        if (replaces) owner.cutQuestion()
+        if (replaces || contact != null) owner.cutQuestion()
         // A stop is no answer to it, and neither is anything that began under another question or had to be sorted.
-        val question = open.takeIf { fresh && !stop && request.turn.answers(it) }
+        val question = contact.takeIf { fresh && !stop } ?: open.takeIf { fresh && !stop && request.turn.answers(it) }
         val first = early
         early = null
         // Before anything else, so nothing that began earlier can still run.
@@ -720,9 +749,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 sorter.doubt()
                 if (announced) errand.reopen()
                 if (unknown.isNotEmpty()) {
-                    val all = listOfNotNull(start) + sorted.map { it.said }
-                    errand.begin(all.joinToString("\nThen the user said: "), more = errand.goes, locked = unknown.any { it.turn.away })
-                    unknown.forEach { errand.said(it.said) }
+                    // [start] has the words of a job that has not begun yet.
+                    val began = unknown.filterNot { it in sorted }
+                    val locked = began.any { it.turn.away }
+                    holds(start, sorted)
+                    if (locked) errand.lock()
+                    began.forEach { errand.said(it.said) }
                 }
                 if (halt == Halt.PAUSE) {
                     errand.pause(asked = request.turn.expected)
@@ -786,7 +818,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Also when it was sorted only after Halo began to work on something newer.
         val late = request.turn.overtaken || job?.after(request) == true
         val mine = if (asks) Job(next, if (task != null) "$task\n${if (late) "Before their last words, the user had also said" else "Then the user said"}: $said" else said) else null
-        mine?.switches = app != null
+        if (app != null) switched = request.turn.number
         request.turn.became = mine
         if (mine == null) paused = false
         // A correction can cancel this turn before the picture is ready. Keep results until chat.ask records them.
@@ -819,14 +851,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // What they already say next can take its place, and that has to be sorted first.
                 withTimeoutOrNull(Outside.now.sorting) { while (owner.unsettled) delay(50) }
                 moves++
-                run(PhoneCommand("open", app, ""), next)
+                // Without the app there is nothing to protect.
+                if (!run(PhoneCommand("open", app, ""), next)) switched = -1
             } else if (instant != null && alone(next, instant)) {
                 first?.cancel()
             } else if (mine != null) {
                 // While Halo looked up what the user taught it about an app, something older can have joined the task.
-                val task = if (mine.switches) errand.words.takeIf { errand.goes } else task
-                val words = if (mine.switches && task != null) "$task\nThen the user said: $said" else mine.words
-                mine.switches = false
+                val task = if (app != null) errand.words.takeIf { errand.goes } else task
+                val words = if (app != null && task != null) "$task\nThen the user said: $said" else mine.words
+                if (app != null) switched = -1
                 work(mine, if (task == null) said else "$said\n\n" + (if (late) "(The user said this before their last words, and it arrived late, so what they said after it counts more.)\n" else "") +
                     "(This task is not finished: $task\nWhat the user says now adds to it, corrects it or answers you, so go on from where you are. " +
                     "Leave it only when they clearly want something else instead.)", first, words, more = if (app != null) task != null else more, command = Instant.read(said) != null, own = said)
@@ -910,9 +943,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val root = errand.words
         sync()
         // The user could have cleared the way.
-        obstacle.reset(another = !more)
-        owner.forget(another = !more)
-        if (!more) { workflow = ""; chat.another() }
+        if (!more) another() else {
+            obstacle.reset(another = false)
+            owner.forget(another = false)
+        }
         pages.clear()
         counting = null
         // What the model learns with each picture. It does not have to be in the conversation more than once.

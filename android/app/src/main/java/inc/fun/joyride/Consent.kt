@@ -42,6 +42,9 @@ internal object Consent {
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
 
+    /** Whether [speech] is a request to call someone, whoever that is. */
+    fun calls(speech: String) = call.containsMatchIn(Names.words(speech).joinToString(" "))
+
     /** Whether [speech] is nothing but a request to call [who], in the words that were heard. */
     fun plainCall(who: String, speech: String): Boolean {
         val heard = call.find(Names.words(speech).joinToString(" "))?.groupValues?.get(1) ?: return false
@@ -244,8 +247,13 @@ internal object Consent {
     /** Whether there is a no in it at all, or a "hold on". */
     fun objects(speech: String) = Names.words(speech).let { said -> said.any(no::contains) || pausing.containsMatchIn(said.joinToString(" ")) }
 
-    /** Whether [speech] is a no that names the call or message, such as "don't send it". A "stop" or "cancel" alone means everything. */
-    fun forbids(speech: String, call: Boolean) = refuses(speech, call) && Names.words(speech).any { it in (if (call) calling else sending) }
+    // A no with one of these in it means everything.
+    private val ending = no - setOf("no", "nope", "not", "dont", "don", "wait", "לא", "אל", "רגע")
+    private val donts = setOf("not", "dont", "don", "אל")
+    /** Whether [speech] is a no to exactly the call or message that Halo asks about, such as "don't send it" or "no, don't". With a "stop" or "cancel" in it, it means everything. */
+    fun forbids(speech: String, call: Boolean) = refuses(speech, call) && Names.words(speech).let { said ->
+        said.none(ending::contains) && said.any { it in donts || it in (if (call) calling else sending) }
+    }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = once(speech).let { said ->

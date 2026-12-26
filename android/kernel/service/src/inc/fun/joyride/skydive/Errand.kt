@@ -138,7 +138,7 @@ internal class Errand {
     // How much the user had said for it until then.
     private var since = 0
     /** Whether the call or message that Halo asks about now can be something in between, and not a part of what the user held. */
-    val besides get() = midway && (open || underway) && spoken.drop(since).any(::reaches)
+    val besides get() = midway && (open || underway) && spoken.drop(since).any { reaches(it) || Consent.calls(it) }
     /** The user said no to a call or message. True when it only came in between. Then the task is held as before, and that is not done or offered again. */
     fun decline(): Boolean {
         if (!besides) return false
