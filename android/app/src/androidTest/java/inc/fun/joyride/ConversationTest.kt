@@ -1450,7 +1450,7 @@ class ConversationTest {
         driver.runOnMainSync { word(" no") }
         SystemClock.sleep(3_000)
         turn("turn.done", "a", "are you done yet?")
-        waitFor("the end of the wait", 15_000) { "Cancelled." in said }
+        waitFor("the end of the wait") { "Cancelled." in said }
         settled()
         assertTrue("$acts", acts.isEmpty())
     }
