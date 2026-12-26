@@ -146,8 +146,8 @@ internal object Consent {
     private const val STOP = "stop|cancel|never ?mind|forget it|עצור|עצרי|תעצור|תעצרי|בטל|בטלי|תבטל|תבטלי|תפסיק|תפסיקי|עזוב|עזבי|תעזוב|תעזבי"
     // These can also take back what was said before them.
     private const val BACK = "no|wait|actually|sorry|לא|רגע|בעצם|סליחה"
-    private const val FILLER = "$BACK|nope|$SOFT"
     private const val SOFT = "please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|hang on|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
+    private const val FILLER = "$BACK|nope|$SOFT"
     private val first = "^(?:(?:$FILLER) )*(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
     // Some words are in both lists. Without "*+", a long row of them would be tried in every combination.
     // These ask for something, unless a "don't" stands before them: "cancel, and remember this".
