@@ -248,6 +248,9 @@ internal object Consent {
     /** Whether there is a no in it at all, or a "hold on". */
     fun objects(speech: String) = Names.words(speech).let { said -> said.any(no::contains) || pausing.containsMatchIn(said.joinToString(" ")) }
 
+    /** Whether [speech] is a no that names the call or message, such as "don't send it". A "stop" or "cancel" alone means everything. */
+    fun forbids(speech: String, call: Boolean) = refuses(speech, call) && Names.words(speech).any { it in (if (call) calling else sending) }
+
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = once(speech).let { said ->
         said.any(no::contains) && said.all { it in no || it in extra || it in (if (call) calling else sending) }

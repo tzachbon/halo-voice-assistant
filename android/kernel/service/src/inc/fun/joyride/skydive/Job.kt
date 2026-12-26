@@ -58,6 +58,8 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     var expected = false
     /** The number of the question that they are the answer to then, see [Asking]. */
     var wanted = 0
+    /** Whether they can be the answer to the question with this [number], which is the newest one. */
+    fun meets(number: Int) = expected && wanted == number
     /** The sentence that these words are the rest of. A doubt about it can come later, such as when it ends again with other words. */
     var from: Turn? = null
     /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
@@ -105,6 +107,10 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
 internal class Job(val request: Request, val words: String = request.said) {
     /** Whether it is from a locked phone. No yes changes that. [Errand.locked] keeps it for the whole task. */
     val away get() = request.turn.away
+    /** Halo switches to an app at once for it. What the user said before that does not take its place, also when it is sorted only now. */
+    var switches = false
+    /** Whether the user said this after [other]. */
+    fun after(other: Request) = request.turn.number > other.turn.number
 }
 
 /**
@@ -192,7 +198,12 @@ internal class Asking(private val task: () -> Int? = { null }, private val sorti
         until = 0L; due = 0L; asker = null
     }
     /** The task is over, also by touch, and its question with it. One that the voice asked by itself stays. */
-    fun ended() { if (asker != null) over() }
+    fun ended() {
+        val mine = asker ?: before
+        if (asker != null) over()
+        // What is still being sorted is no answer to it either.
+        if (mine != null) { before = null; number++ }
+    }
     fun began() { talked++ }
     /** How many sentences the user began. */
     val count get() = talked

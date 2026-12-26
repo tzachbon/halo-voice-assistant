@@ -234,6 +234,13 @@ class ConsentTest {
         for (words in listOf("stop", "stop, please", "no, stop", "okay, stop now", "עצור", "תפסיקי בבקשה", "wait", "hold on", "cancel the alarm", "no", "hello", "")) assertFalse(words, Consent.undoes(words))
     }
 
+    /** It names the message or the call, so it can be about only that. */
+    @Test fun aNoCanNameTheMessage() {
+        for (words in listOf("don't send it", "no, don't text her", "please don't send it", "אל תשלח", "לא, אל תשלחי את זה")) assertTrue(words, Consent.forbids(words, false))
+        for (words in listOf("don't call her", "no, don't call", "אל תתקשר")) assertTrue(words, Consent.forbids(words, true) && !Consent.forbids(words, false))
+        for (words in listOf("no", "stop", "cancel", "never mind", "no, stop", "send it", "don't send it, call her", "")) for (call in listOf(true, false)) assertFalse(words, Consent.forbids(words, call))
+    }
+
     /** The last word counts. */
     @Test fun aWaitAfterAGoOnWins() {
         for (words in listOf("go ahead, hold on", "go on, wait", "okay, continue... no, hang on please", "תמשיך, רגע", "go ahead, one second")) {

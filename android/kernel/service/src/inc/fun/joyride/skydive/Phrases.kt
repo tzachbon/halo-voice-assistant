@@ -210,6 +210,8 @@ internal object Phrases {
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
+    /** The same while Android already has a text and has not said yet whether it went out. Halo still tells that. */
+    val beingSent = Line("Okay. The message is already being sent, so I can't take it back.", "אוקיי. ההודעה כבר בשליחה, אז אי אפשר לבטל אותה.")
     /** The user said "stop" and nothing was left to stop. An alarm that was set before still rings. */
     val idle = Line("Okay. I'm not doing anything right now.", "אוקיי. אני לא עושה עכשיו כלום.")
     /** How far a task is. Only numbers, because the voice can be another provider's. */

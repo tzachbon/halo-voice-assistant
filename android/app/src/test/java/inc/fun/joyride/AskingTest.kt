@@ -158,6 +158,17 @@ class AskingTest {
         task = null
         asking.ended()
         assertFalse(asking.open)
+        // A sentence that is still being sorted can't open it again.
+        val old = asking.number
+        task = 1
+        asking.asked("Which one?", needed = true, by = 1)
+        assertNotEquals(old, asking.number)
+        val number = asking.number
+        asking.began()
+        asking.answered(live = true)
+        asking.ended()
+        asking.again(number)
+        assertFalse(asking.open)
         // This one is not about a task.
         asking.asked("Do you like soup?")
         asking.ended()

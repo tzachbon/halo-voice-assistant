@@ -115,6 +115,37 @@ class SorterTest {
         assertTrue(started.isEmpty())
     }
 
+    /** "Six", and right after it "How is the weather?". The first one is the answer, so from then on a "no" is about what Halo does. */
+    @Test fun anAnsweredQuestionNeedsNothingMore() {
+        lateinit var asking: Asking
+        asking = Asking({ 1 }, { sorter.open.any { it.turn.meets(asking.number) } }) { 0 }
+        fun answers(said: String) = begins().also {
+            it.expected = asking.needs || sorter.open.any { before -> before.turn.meets(asking.number) }
+            it.wanted = asking.number
+            asking.began()
+            it.ends(said)
+            asking.answered(live = true)
+        }
+        reset()
+        asking.asked("What time?", needed = true, by = 1)
+        val six = answers("six")
+        val weather = answers("How is the weather?")
+        assertTrue(six.expected && weather.expected && asking.open)
+        asked.first().answer("PHONE")
+        asking.met(six.wanted)
+        asking.began()
+        assertFalse(asking.open)
+        assertTrue(asking.drops("no", live = true))
+        assertFalse(sorter.open.any { it.turn.meets(asking.number) })
+        // The next question is protected as before, also while that sentence is still being sorted.
+        asking.asked("Which day?", needed = true, by = 1)
+        asking.began()
+        assertFalse(asking.drops("no", live = true))
+        asking.answered(live = true)
+        asking.again(weather.wanted)
+        assertFalse(asking.needs)
+    }
+
     /** Halo goes on with the rest of a sentence, and only then its words change. */
     @Test fun aLaterDoubtReachesTheRestOfASentence() {
         val first = begins()

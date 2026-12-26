@@ -17,6 +17,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     var job: Job? = null
     /** Whether it is about something of Halo's own, such as a note or a workflow. */
     val own get() = names == null && !presses
+    /** Whether it is about a call or a message. */
+    val contacts get() = names != null && !presses
     /** False when the user agreed, and the phone then did not do it. Null when it was not tried, because the yes was taken back. */
     var worked: Boolean? = true
     /** Whether it still happens after [speech], which came after the yes. [line] is what Halo said. */
