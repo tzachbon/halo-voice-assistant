@@ -132,9 +132,6 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         }
     }
 
-    /** The user took something back, and what is still being sorted can be about that. It still counts, but a call or a note asks first. */
-    fun doubt() { for (each in queue) each.turn.doubted = true }
-
     /** Nothing comes of this one, so the voice model must not wait for it. */
     fun drop(turn: Turn) {
         nothing.add(turn.id)
@@ -148,6 +145,9 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         talk = null
         for (each in queue) if (!each.turn.handed) each.over = true
     }
+
+    /** The user corrects something, and that can be about any of these. They still count, but agree to nothing. */
+    fun doubt() { for (each in queue) each.turn.doubted = true }
 
     /** Halo was stopped, so nothing that was said until now may start. */
     fun clear() {

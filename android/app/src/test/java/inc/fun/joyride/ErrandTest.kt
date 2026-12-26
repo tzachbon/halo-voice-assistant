@@ -511,6 +511,10 @@ class ErrandTest {
         after("set_timer", "done")
         assertNotNull(errand.mark(1, "done"))
         assertNull(errand.mark(2, "done"))
+        // Its Send button was pressed after a yes, so it went out another way.
+        after("tap_critical", "stopped")
+        errand.did("pressed")
+        assertNull(errand.mark(1, "done"))
     }
 
     /** What a tool did stays done when a later tap fails, or the model would do it again. It still counts once. */

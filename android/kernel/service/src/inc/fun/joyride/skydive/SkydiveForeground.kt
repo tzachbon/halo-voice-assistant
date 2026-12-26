@@ -1095,7 +1095,7 @@ class SkydiveForeground : android.app.Service() {
         if (card != null) answer(Card.Answer.NO) else if (pending) cancel() else end()
     }
 
-    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. [silent]: nobody hears about it. [held]: the task only waits. [undone]: something that nobody heard of yet, such as a question that could hand over a call. */
+    /** Ends what is about to happen, and all that could still come from it. Unless the user [stopped] it, what they are saying now still counts. [silent]: nobody hears about it. [held]: the task only waits. [undone]: a card was open until now. */
     private fun cancel(stopped: Boolean = true, silent: Boolean = false, held: Boolean = false, undone: Boolean = false) {
         // Something can be out already, such as a message, and then "Cancelled" would be wrong.
         val line = if ((busy || held) && !underway && !undone) Phrases.stopped else Phrases.cancelled
@@ -1136,11 +1136,11 @@ class SkydiveForeground : android.app.Service() {
         cancel()
         peer?.over()
     }
-    /** The same, but the task stays. With [change] it goes on in another way, so what the user said before that still counts, and nobody hears about it unless something was [undone]. */
-    internal fun steer(change: Boolean, undone: Boolean) {
+    /** The same, but the task stays. With [change] it goes on in another way, so what the user said before that still counts. [undone]: something that was about to happen ends. [silent]: nobody hears about it. */
+    internal fun steer(change: Boolean, undone: Boolean, silent: Boolean) {
         if (active !== this) return
         spoken.hush()
-        cancel(stopped = !change, silent = change && !undone, held = true, undone = undone)
+        cancel(stopped = !change, silent = silent, held = true, undone = undone)
     }
 
     /** How often Halo's panel appeared or went away. A tap belongs to one of these states. */
@@ -1245,6 +1245,8 @@ class SkydiveForeground : android.app.Service() {
     private fun missed(app: String, turn: Turn) {
         missedAt = turn.number
         missingApp = app.takeIf { missedAt >= passedAt }
+        // The user already answered what led here, also when they began before the voice had asked all of it. So "search for it" is no answer to that.
+        questions.over()
     }
 
     /**

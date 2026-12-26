@@ -738,15 +738,15 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // "Stop by the store" can be what the message says.
         // Before the question of the voice is over, because a no can be the answer to that.
         val expected = expects
-        val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), expected)
-            // One that began before a stop or a "wait" changes nothing after it.
-            .takeUnless { it == Halt.CHANGE && old(request) } ?: Halt.NONE else Halt.NONE
+        // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
+        val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), expected).takeUnless { it == Halt.CHANGE && old(request) } ?: Halt.NONE else Halt.NONE
         val stop = halt != Halt.NONE
         // Whether nothing is left to do after it.
         val ends = stop && halt != Halt.CHANGE
         // What it takes back, before any of that is gone.
-        // A question can still hand a call over, so that ends as well.
-        val undoes = stop && !goingOn && (owner.underway || talk.busy)
+        val undoes = stop && !goingOn && owner.underway
+        // A question that is being answered ends with it, and nobody would hear about that.
+        val answering = stop && talk.busy
         val announced = owner.pending
         val works = engaged || last?.errand?.goes == true
         // What a change is about. The one that waits stays as it is, unless nothing else is there.
@@ -820,7 +820,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             Halt.ALL -> owner.stopAll()
             // "Don't add milk, add oat milk" changes the task, and "wait" only holds it.
             Halt.CHANGE, Halt.PAUSE -> {
-                owner.steer(change = halt == Halt.CHANGE, undone = undoes)
+                // A question can still hand a call over, so ending one takes that back too.
+                owner.steer(change = halt == Halt.CHANGE, undone = undoes || answering && halt == Halt.CHANGE, silent = halt == Halt.CHANGE && !undoes && !answering)
+                // [halt] leaves it alone when only another request takes the place of one.
                 talk.stop()
                 sorter.doubt()
                 if (announced) last?.errand?.reopen()
