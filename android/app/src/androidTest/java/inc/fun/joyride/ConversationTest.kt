@@ -4495,6 +4495,265 @@ class ConversationTest {
         }
     }
 
+    /** Halo copies something, and the user tells it to wait. */
+    private fun holdsCopying() {
+        asked.clear()
+        acts.clear()
+        said.clear()
+        sortSide.asked.clear()
+        talkSide.asked.clear()
+        sorts = { "PHONE" }
+        val held = CountDownLatch(1)
+        works(held)
+        user("wait")
+        hears(Phrases.stopped.english)
+        held.countDown()
+        settled()
+        said.clear()
+    }
+    private fun ended() = waitFor("the end of it") { said.any { it == Phrases.cancelled.english || it == Phrases.stopped.english } }
+    /** "Go on" is for the copying, and what the user said no to does not come back. */
+    private fun copiesOn() {
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        val before = asked.size
+        sorts = { "TALK" }
+        next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+        user("go on")
+        hears("All of them are written down.")
+        assertEquals("$asked", before + 1, asked.size)
+        for (part in listOf("copy the oven times into my notes", "said no to")) assertTrue("$part in ${asked.last()}", part in asked.last())
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** No card and no announcement yet: the contact is looked up, the model thinks, or the request is still being sorted. A no is for the call, and a stop for everything. */
+    @Test fun liveANoBeforeTheCardKeepsTheTask() {
+        for (stage in listOf("lookup", "model", "sorter")) for (no in listOf("don't dial", "no", "stop")) {
+            holdsCopying()
+            val held = CountDownLatch(1)
+            val before = lookups
+            when (stage) {
+                "lookup" -> { lookup = held; next("call" to """{"who":"Dana"}""") }
+                "model" -> answers.add { held.await(20, TimeUnit.SECONDS); answer("call" to """{"who":"Dana"}""") }
+                else -> sorts = { if (it == "dial Dana") held.await(4, TimeUnit.SECONDS); "PHONE" }
+            }
+            user("dial Dana")
+            waitFor("the $stage") { if (stage == "lookup") lookups > before else if (stage == "model") asked.size == 2 else sortSide.asked.any { "The user says: dial Dana" in it } }
+            user(no)
+            ended()
+            held.countDown()
+            lookup = null
+            settled()
+            assertNull(card())
+            assertTrue("$stage $no $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+            if (no == "stop") startsNew("what is on the screen") else copiesOn()
+        }
+    }
+
+    /** The user begins "no" while the contact is looked up, and the card comes before the words do. They are for that call. */
+    @Test fun liveANoThatBeganBeforeTheCardIsForIt() {
+        for (no in listOf("don't dial", "no")) {
+            holdsCopying()
+            val held = CountDownLatch(1).also { lookup = it }
+            val before = lookups
+            // Another name than the one that was said needs a question.
+            next("call" to """{"who":"Robert"}""")
+            user("dial Dana")
+            waitFor("the lookup") { lookups > before }
+            turn("turn.created", "n$no", "")
+            held.countDown()
+            lookup = null
+            shows()
+            turn("turn.done", "n$no", no)
+            hears("Cancelled.")
+            gone()
+            copiesOn()
+        }
+    }
+
+    /** "No" is reported only after the user began to ask how far Halo is. It is for the card that was there. A late yes is for nothing. */
+    @Test fun liveALateNoIsForItsCard() {
+        for (words in listOf("no", "don't send it", "yes")) {
+            textsDuringAWait(reading = true)
+            shows()
+            assertFalse(SkydiveForeground.active!!.asking)
+            said.clear()
+            turn("turn.created", "a$words", "")
+            turn("turn.created", "b$words", "")
+            turn("turn.done", "a$words", words)
+            if (words == "yes") {
+                SystemClock.sleep(500)
+                assertNotNull(card())
+                assertTrue("$acts", acts.isEmpty())
+                touch("Cancel")
+            } else hears("Cancelled.")
+            gone()
+            talks("I'm waiting for you.")
+            turn("turn.done", "b$words", "how far are you?")
+            hears("I'm waiting for you.")
+            lasts = 200
+            copiesOn()
+        }
+    }
+
+    /** The user begins "don't send it" about the text to Dana, and then the card for Robert takes its place. That one stays, and only its own no ends it. */
+    @Test fun liveANoToAReplacedCardLeavesTheNewOne() {
+        for (words in listOf("don't send it", "no")) {
+            holdsCopying()
+            val held = CountDownLatch(1)
+            sorts = { if (it == "text Robert I'm late") "ASK" else "PHONE" }
+            talks("", "use_phone" to """{"change":false}""", held = held)
+            user("text Robert I'm late")
+            waitFor("the side that answers") { talkSide.asked.size == 1 }
+            lasts = 4_000
+            next("sms" to """{"who":"Dana","message":"I'm late"}""")
+            user("text Dana I'm late")
+            hears(question)
+            shows()
+            val dana = card()
+            turn("turn.created", "n$words", "")
+            next("sms" to """{"who":"Robert","message":"I'm late"}""")
+            lasts = 200
+            held.countDown()
+            waitFor("the card for Robert") { card().let { it != null && it !== dana } }
+            turn("turn.done", "n$words", words)
+            settled()
+            assertNotNull("$words $said", card())
+            assertTrue("$acts", acts.isEmpty())
+            waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            user("no")
+            gone()
+            copiesOn()
+        }
+    }
+
+    /** People say no to a text in many ways, and also with the name. */
+    @Test fun liveANaturalNoToATextKeepsTheTask() {
+        for (no in listOf("don't tell her", "don't write it", "don't send the message", "don't text Dana")) for (announced in listOf(false, true)) {
+            textsDuringAWait()
+            if (announced) { user("yes"); waitFor("the announcement") { SkydiveForeground.active?.pending == true } }
+            said.clear()
+            user(no)
+            hears("Cancelled.")
+            gone()
+            copiesOn()
+        }
+    }
+
+    /** Halo answers in Hebrew from then on, so each is a test of its own. */
+    private fun hebrewDont(no: String, next: Pair<String, String>, request: String) {
+        holdsCopying()
+        next(next)
+        user(request)
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        user(no)
+        gone()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        goesOn()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+    @Test fun liveAHebrewDontWriteKeepsTheTask() = hebrewDont("\u05d0\u05dc \u05ea\u05db\u05ea\u05d1\u05d9 \u05dc\u05d4", "sms" to """{"who":"Dana","message":"I'm late"}""", "text Dana I'm late")
+    @Test fun liveAHebrewDontDialKeepsTheTask() = hebrewDont("\u05d0\u05dc \u05ea\u05d7\u05d9\u05d9\u05d2", "call" to """{"who":"Robert"}""", "dial Dana")
+
+    /** The no names who the call is for, while Halo asks about it and while it announces it. */
+    @Test fun liveANoWithTheNameKeepsTheTask() {
+        // Another name than the one that was said needs a question.
+        for ((who, line) in listOf("Robert" to "Should I call Robert?", "Dana" to "Calling Dana Levi")) {
+            holdsCopying()
+            next("call" to """{"who":"$who"}""")
+            user("dial Dana")
+            hears(line)
+            if (who == "Robert") waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+            user("don't call $who")
+            hears("Cancelled.")
+            copiesOn()
+        }
+    }
+
+    /** "No, phone her" wants a call instead. It is no no to all, and no yes either, so Halo asks. */
+    @Test fun liveANoWithARequestIsThatRequest() {
+        val held = CountDownLatch(1)
+        works(held)
+        sorts = { "CHANGE" }
+        next("call" to """{"who":"Dana"}""")
+        user("no, phone her")
+        hears("Should I call Dana Levi?")
+        held.countDown()
+        assertTrue(asked.last(), "no, phone her" in asked.last())
+        shows()
+        touch("Cancel")
+        gone()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        driver.runOnMainSync { SkydiveForeground.active!!.stopAll() }
+        settled()
+        textsDuringAWait()
+        user("yes")
+        waitFor("the announcement") { SkydiveForeground.active?.pending == true }
+        next("call" to """{"who":"Dana"}""")
+        user("no, phone her")
+        hears("Should I call Dana Levi?")
+        assertTrue(asked.last(), "no, phone her" in asked.last())
+        shows()
+        touch("Cancel")
+        gone()
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
+    /** Halo asks about a note in the middle of a task. "Don't save that" is for the note, also while Halo still reads the question. A stop is for everything. */
+    @Test fun liveANoToANoteKeepsTheTask() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = emptyList()
+        try {
+            for (reading in listOf(false, true)) for (no in listOf("don't save that", "no", "stop")) {
+                asked.clear()
+                said.clear()
+                sorts = { "PHONE" }
+                if (reading) lasts = 4_000
+                next("remember" to """{"note":"likes plum cake"}""")
+                user("copy the oven times into my notes")
+                shows()
+                if (reading) assertFalse(SkydiveForeground.active!!.asking) else waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+                if (no != "stop") next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+                user(no)
+                lasts = 200
+                gone()
+                hears("Cancelled.")
+                if (no == "stop") {
+                    settled()
+                    assertEquals("$asked", 1, asked.size)
+                    startsNew("what is on the screen")
+                } else {
+                    hears("All of them are written down.")
+                    assertTrue(asked.last(), "no to that, so leave it" in asked.last() && "copy the oven times into my notes" in asked.last())
+                }
+                settled()
+                assertEquals("$reading $no", emptyList<String>(), memory.notes)
+            }
+        } finally { memory.notes = before }
+    }
+
+    /** Android has the text already. Halo says so, and the task that the user held is still there. */
+    @Test fun liveANoWhileATextIsSentKeepsTheTask() {
+        textTakes = 4_000
+        textsDuringAWait()
+        user("yes")
+        waitFor("the text") { acts.size == 1 }
+        user("don't send it")
+        hears(Phrases.beingSent.english)
+        hears("Sent.")
+        settled()
+        goesOn()
+        settled()
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
     /** A call in between, in Hebrew, and a no to it. */
     @Test fun liveANoToAHebrewCallDuringAWaitKeepsTheTask() {
         val held = CountDownLatch(1)

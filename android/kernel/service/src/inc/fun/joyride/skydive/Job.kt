@@ -73,7 +73,12 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     /** [away] is true now, and [shut] was true at any time in this session. */
     fun phone(away: Boolean, shut: Boolean) { this.away = away; this.shut = shut }
     /** Nobody saw these words begin, so they could be from before an unlock. On a phone that was never locked, nothing is. */
-    fun unseen() { away = shut }
+    fun unseen() {
+        away = shut
+        // So they are no answer to a card either.
+        card = null
+        number = -1
+    }
     /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
     var number = 0
     /** Whether they arrived only after the user began to say the next thing. */

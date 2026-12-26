@@ -163,6 +163,60 @@ class ErrandTest {
         assertFalse(errand.decline() || errand.open)
     }
 
+    /** The call in between is only being prepared, so the model has not named it yet, and what it named before is something else. */
+    @Test fun aNoBeforeTheCardKeepsTheTask() {
+        copying()
+        assertFalse("nobody held it", errand.interrupted || errand.decline("dial Dana"))
+        after("sms", "stopped", """{"who":"Robert"}""", announced = true)
+        errand.sending()(true)
+        copying()
+        errand.pause()
+        // It is still being sorted, so the task doesn't know it.
+        assertNull(errand.between)
+        assertTrue(errand.decline("dial Dana") && errand.open && errand.waiting && errand.paused)
+        assertTrue(errand.words, errand.words.endsWith("said no to \"dial Dana\". Never do or offer that again, unless they ask for it anew.)"))
+        errand.begin(errand.words + "\nThen the user said: phone Robert", more = true)
+        errand.said("phone Robert")
+        assertEquals("phone Robert", errand.between)
+        assertTrue(errand.decline(errand.between) && "copy the oven times into my notes" in errand.words && errand.kept.size == 1)
+        errand.close()
+        assertFalse(errand.interrupted || errand.decline("dial Dana"))
+    }
+
+    /** A tap somewhere else sends nothing, whatever the next picture shows. Only a message to the same person makes up for one that failed. */
+    @Test fun onlyAMessageToTheSamePersonMakesUpForAFailedOne() {
+        fun fails(vararg names: String) {
+            errand.begin("text them", more = false)
+            errand.plan(names.map { "text $it" })
+            for (who in names) { after("sms", "stopped", """{"who":"$who"}""", announced = true); errand.sending()(false) }
+        }
+        for (tap in listOf("tap", "tap_critical")) {
+            fails("Dana")
+            after(tap, "done")
+            errand.looked(changed = true)
+            assertNotNull(tap, errand.mark(1, "done"))
+        }
+        // Halo pressed Send in the chat of one of them, and in that of someone else.
+        fails("Dana", "Robert")
+        errand.did("pressed", "Maya")
+        errand.did("pressed", "Dana Levi")
+        assertNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        // The page didn't say who it is. With two of them left, nobody knows.
+        fails("Dana", "Robert")
+        errand.did("pressed")
+        assertNotNull(errand.mark(1, "done"))
+        assertNotNull(errand.mark(2, "done"))
+        fails("Dana")
+        errand.did("pressed")
+        assertNull(errand.mark(1, "done"))
+        // A second try by text.
+        fails("Dana")
+        after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+        errand.sending()(true)
+        assertNull(errand.mark(1, "done"))
+    }
+
     /** The text in between did not go out. The task is still there for a "go on", and that is no order to try again. */
     @Test fun aFailedTextInBetweenLeavesTheTask() {
         copying()

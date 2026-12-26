@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Names
 
 /**
  * What Halo read back to the user. [names] are what a yes can call the person, and null when it is about something else.
@@ -26,7 +27,14 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
     /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button. */
     fun agreed(request: Request) = request.turn.answers(this) && !(presses && request.turn.away) && agreed(request.said)
-    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
+    /** Whether [turn] can be a no to this question, whose card is [shown]. They began while that card was there, or before any card, but after they had asked for exactly this. */
+    fun meets(turn: Turn, shown: Any?) = shown != null && (turn.card === shown ||
+        turn.card == null && !turn.chatted && !turn.expected && job.let { it != null && turn.number > it.request.turn.number })
+    /** Who a no can name. */
+    private val who = names.orEmpty().flatMap(Names::words).toSet()
+    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall, who) || presses && Consent.declines(speech)
+    /** Whether [speech] is a stop by its words, and still only a no to this, such as "don't save that". With a message that came [besides] something else, that has to stay. */
+    fun forbidden(speech: String, besides: Boolean) = if (own) Consent.declinesOwn(speech) else contacts && besides && Consent.forbids(speech, toCall, who)
 }
 
 /** Holds one question. It counts only for the very next thing the user says, and only when all of it was read aloud. */

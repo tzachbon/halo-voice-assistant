@@ -2297,6 +2297,29 @@ class LiveTurnsTest {
         assertTrue("$work", requests.isEmpty())
     }
 
+    /** The words of "no" come only after the user began to ask something else. A no to its own card counts, a yes never does, and one to an older card does nothing. */
+    @Test fun aLateNoGoesToItsOwnCard() {
+        for (case in listOf("no", "yes", "old")) {
+            requests.clear()
+            onCard = { it == "yes" }
+            turns.denies = { turn, text -> case == "no" && turn.id == "a$case" && text == "no" }
+            turns.outdated = { turn, text -> case == "old" && turn.id == "a$case" && text == "no" }
+            begins("a$case")
+            begins("b$case")
+            ends(if (case == "yes") "yes" else "no", "a$case")
+            assertEquals(case, if (case == "no") listOf("no") else emptyList(), requests.map { it.said })
+            for (each in requests) assertTrue(each.late && each.turn.overtaken)
+            assertFalse(case, "a$case" in holding && case == "old")
+            ends("", "b$case")
+        }
+        // The same when nothing overlaps.
+        requests.clear()
+        turns.outdated = { _, text -> text == "no" }
+        user("no")
+        assertTrue("$work", requests.isEmpty())
+        assertFalse(newest in holding)
+    }
+
     /** The yes to a message, and the message is in its chat already. Only other words can have been a no, and not another sign. */
     @Test fun aYesWithOtherWordsIsReported() {
         var revised = 0

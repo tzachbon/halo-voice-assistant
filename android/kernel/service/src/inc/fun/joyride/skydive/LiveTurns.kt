@@ -206,6 +206,8 @@ internal class LiveTurns(
     var revised: () -> Unit = {}
     /** Whether some words are a plain no to the card on the screen, also while its question is still being read. */
     var denies: (Turn, String) -> Boolean = { _, _ -> false }
+    /** Whether some words are a no to a card that another one has replaced since. */
+    var outdated: (Turn, String) -> Boolean = { _, _ -> false }
     /** Whether some words of the user only ask how far Halo is with something. */
     var observes: (String) -> Boolean = { false }
     // Whether the user has said anything yet. What the voice model asks before that is its greeting.
@@ -458,7 +460,7 @@ internal class LiveTurns(
                         // Other words for the same sentence can be a correction, such as "no, wait" after "thanks". They take back what waits or is being prepared.
                         // Nobody knows which are right, so neither agrees to anything. Only capitals and the end can differ, because "+44" is another number than "44".
                         fun plain(all: String) = all.lowercase().trimEnd('.', '!')
-                        if (plain(words) != plain(text)) { turn.overtake(); said.unclear(id); revised(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
+                        if (plain(words) != plain(text)) { turn.overtake(); said.unclear(id); revised(); if (pending() || text.isNotEmpty() && (closes(text) || denies(turn, text))) late(null, id, text, turn) }
                         return
                     }
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }
@@ -509,6 +511,10 @@ internal class LiveTurns(
                 work(Request(mine.turn, null, if (own) text else "", late = true))
                 if (own && Consent.corrects(text)) return
             }
+            return mine.turn.leave()
+        }
+        if (!mixed && outdated(mine.turn, text)) {
+            mine.used = true
             return mine.turn.leave()
         }
         val answer = !mixed && (mine.turn.answers(open()) || denies(mine.turn, text)) || pending()
@@ -610,6 +616,15 @@ internal class LiveTurns(
         mine?.let(older::remove)
         val turn = mine?.turn ?: again ?: stamp(id).also { it.unseen() }
         val stop = closes(text)
+        // A no is safe also when it comes late, as long as it is clear what it is for. A yes never is.
+        if (!pending() && outdated(turn, text)) {
+            if (id.isNotEmpty()) dropped.add(id)
+            return turn.leave()
+        }
+        if (!pending() && denies(turn, text)) {
+            turn.overtake()
+            return work(Request(turn, null, text, late = true))
+        }
         // After a goodbye an announced text would still go out, while the user is already saying something else.
         val bye = pending() && Consent.closes(text)
         // They only asked how far Halo is, so what waits still goes out. A later yes could be about that question.
