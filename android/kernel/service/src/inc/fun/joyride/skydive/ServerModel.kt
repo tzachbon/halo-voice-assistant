@@ -833,7 +833,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 moves++
                 opening = true
                 // The plan after it begins in that app.
-                trail.clear()
+                trail.note(null, null)
                 if (run(command("open", "name"))) "done" else "stopped"
             }
             "tap" -> input("click", seen, true) { at(seen!!, a) }.also { if (it == "done") pressed(seen!!, a) }

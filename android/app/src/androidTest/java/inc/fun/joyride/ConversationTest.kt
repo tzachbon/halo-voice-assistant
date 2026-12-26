@@ -6108,6 +6108,33 @@ class ConversationTest {
         assertTrue("$pressed", pressed.isEmpty())
     }
 
+    /** Each card has its question above a field with the same hint. After the scroll, another card stands there. */
+    @Test fun aNumberFromBeforeAScrollIsNotUsedAfterIt() {
+        lateinit var list: android.widget.ScrollView
+        fun cards() = fill {
+            list = android.widget.ScrollView(context).also { addView(it, 700, 1_000) }
+            list.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                // Only one of them is ever on the screen.
+                for (name in listOf("Milk", "Beer", "Tea", "Rice")) { words(name); field("Answer"); addView(View(context), 1, 850) }
+            })
+        }
+        cards()
+        assertSkipped(2, 2, plan { listOf("""{"do":"scroll_down"}""", item("field \"Answer\"", ""","text":"zebra"""", "type")) })
+        rest()
+        assertTrue("${list.scrollY}", list.scrollY > 0)
+        assertEquals(listOf("", "", "", ""), typed())
+        // The same with a swipe before the plan.
+        cards()
+        val at = spot(list)
+        val (width, height) = captureSize(screen.width(), screen.height())
+        fun x(x: Int) = x * width / screen.width()
+        fun y(y: Int) = y * height / screen.height()
+        val swipe = "swipe" to """{"x1":${x(at.centerX())},"y1":${y(at.top + at.height() * 3 / 4)},"x2":${x(at.centerX())},"y2":${y(at.top + at.height() / 4)}}"""
+        assertSkipped(1, 1, result(go({ listOf(swipe, steps(item("field \"Answer\"", ""","text":"zebra"""", "type"))) }), 1))
+        assertEquals(listOf("", "", "", ""), typed())
+    }
+
     /** As in a store: the finger goes over a row that only moves sideways. */
     @Test fun aListWithASidewaysRowInItScrolls() {
         lateinit var list: android.widget.ScrollView

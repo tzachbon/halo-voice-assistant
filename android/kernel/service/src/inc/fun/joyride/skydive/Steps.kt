@@ -49,8 +49,11 @@ internal class Trail {
         private set
     var window: Int? = null
         private set
-    fun note(method: String?, there: SkydiveWindows.Target?) { this.method = method; app = there?.app; window = there?.id }
-    fun clear() = note(null, null)
+    /** Whether this answer moved a page. Then another card can stand where the model saw one, with the same names in it. */
+    var moved = false
+        private set
+    fun note(method: String?, there: SkydiveWindows.Target?) { this.method = method; app = there?.app; window = there?.id; if (method == "drag" || method == "pinch") moved = true }
+    fun clear() { note(null, null); moved = false }
     /** A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in. */
     val leads get() = method == "click" || method == "press_key"
 }
@@ -94,6 +97,11 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         val saw = if (list == null) emptyList() else steps.mapNotNull { it.item } + listOfNotNull(aim)
         for ((i, step) in steps.withIndex()) {
             if (i > 0) delay(pause)
+            // After a scroll, a number of the model's list says too little. A list itself stays where it is.
+            if (trail.moved && step.item != null && step.item.role != ScreenList.LIST) {
+                Diary.note("steps ${i + 1} of ${steps.size} $SKIPPED")
+                return "$SKIPPED at step ${i + 1} of ${steps.size}: $STALE" to ""
+            }
             // A text without a target is only for the very field that was tapped just before, or for the one that had the focus in the model's picture. Nobody guesses another one.
             val into = (if (i == 0) hit else pressed.lastOrNull().takeIf { steps[i - 1].act == TAP })?.takeIf { step.blind && it.first.role == ScreenList.FIELD }
             val (outcome, reason) = if (step.blind && into == null && !(fresh && i == 0)) SKIPPED to UNCLEAR
@@ -204,7 +212,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             if (found == null) no(when {
                 own != null -> ELSEWHERE
                 into != null -> UNCLEAR
-                step.item != null -> "that number is no longer what it was in the list you got, so use find or look first"
+                step.item != null -> STALE
                 step.find != null -> "nothing here is called ${step.find}"
                 step.scrolls -> "there is not exactly one list here, so say which one"
                 else -> "no field has the focus"
@@ -319,6 +327,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         private const val UNREAD = "Halo could not read all of the page"
         private const val DISABLED = "it can't be used right now"
         private const val ELSEWHERE = "that field doesn't have the focus"
+        private const val STALE = "that number is no longer what it was in the list you got, so use find or look first"
         private const val UNCLEAR = "it isn't clear which field is meant, so name it with item or find"
         private const val SLOW = "the app has not connected that field to the keyboard yet"
         private const val END = "the end of the list"
@@ -389,7 +398,7 @@ With this picture you often get a list of the things on the screen, each with a 
             .put("parameters", JSONObject().put("type", "object").put("required", JSONArray(listOf("steps"))).put("properties", JSONObject().put("steps",
                 JSONObject().put("type", "array").put("items", JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put("properties", JSONObject()
                 .put("do", field("string", "tap, type, scroll_down, scroll_up or back").put("enum", JSONArray(FIELDS.keys)))
-                .put("item", field("integer", "A number from the newest list"))
+                .put("item", field("integer", "A number from the newest list. After a scroll in the same turn only that of a list"))
                 .put("find", field("string", "Instead of item: the exact name of a thing that is there by then, or its first line"))
                 .put("text", field("string", "What to type. With item or find, Halo taps that field first. Leave both out only for a field that has the focus in the picture, or right after a tap on that very field. After a tap that opens something, name the field there"))
                 .put("critical", field("boolean", "For tap: true only when the button sends, submits, posts, pays, orders, books, calls, approves, cancels, installs or deletes"))))))))
