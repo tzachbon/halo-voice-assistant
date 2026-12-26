@@ -6864,7 +6864,7 @@ class ConversationTest {
         fun open() = shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
         val before = setup.all
-        setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("providers", true).putBoolean("asked_assistant", true).commit()
+        setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("providers", true).putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
         try {
             open()
             waitFor("Halo's app") { activity() != null }
@@ -6898,7 +6898,7 @@ class ConversationTest {
             assertEquals(listOf(talk), kept().map { it.id })
         } finally {
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "providers", "asked_assistant")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
+            for (key in listOf("welcomed", "finished", "providers", "asked_assistant", "asked_user")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
             editor.commit()
         }
     }
