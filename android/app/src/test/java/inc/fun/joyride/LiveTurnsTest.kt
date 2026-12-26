@@ -430,12 +430,23 @@ class LiveTurnsTest {
             turn("turn.created", ids.second)
             turn("turn.done", ids.second, newer)
             pass(4_000)
-            assertEquals(what, 0 to true, sent to waits)
+            // Without an ID, nobody knows whether that was the last one, so it ends at once.
+            assertEquals(what, 0 to ids.first.isNotEmpty(), sent to waits)
             if (late != null) turn("turn.done", ids.first, late)
             // An end that never comes is no yes, and it holds up nothing for good.
             pass(60_000)
             assertEquals(what, 0 to false, sent to waits)
             assertFalse(what, live.overdue)
+        }
+    }
+
+    /** The same end comes twice. The second one is not the end of "no, wait". */
+    @Test fun anEndThatComesTwiceSendsNothing() {
+        for (words in listOf("thanks", "are you done yet?")) Texting().run {
+            repeat(2) { turn("turn.created", "") }
+            repeat(2) { turn("turn.done", "", words) }
+            pass(60_000)
+            assertEquals(words, 0 to false, sent to waits)
         }
     }
 
@@ -562,10 +573,10 @@ class LiveTurnsTest {
             for (words in all) turn("turn.done", "", words)
             handover("d$all", "", "Call Dana")
             assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
-            // The next sentence stands alone again.
-            turn("turn.created", "")
-            turn("turn.done", "", "call Robert")
-            handover("e$all", "", "Call Robert")
+            // One with an ID still stands for itself.
+            turn("turn.created", "e$all")
+            turn("turn.done", "e$all", "call Robert")
+            handover("e$all", "e$all", "Call Robert")
             assertTrue("$work", Consent.plainCall("Robert", work.last().second))
         }
         // Nor when the older words come long after the newer ones.
@@ -576,10 +587,15 @@ class LiveTurnsTest {
         turn("turn.done", "", "call Dana")
         handover("late", "", "Call Dana")
         assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
+        // Nor when only one of them had an ID.
+        work.clear()
         turn("turn.created", "")
-        turn("turn.done", "", "call Robert")
-        handover("next", "", "Call Robert")
-        assertTrue("$work", Consent.plainCall("Robert", work.last().second))
+        turn("turn.created", "b")
+        turn("turn.done", "b", "no, wait")
+        fire(10_000)
+        turn("turn.done", "", "call Dana")
+        handover("half", "", "Call Dana")
+        assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
         // Nor while a text waits, which each of them takes back.
         for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
             work.clear()

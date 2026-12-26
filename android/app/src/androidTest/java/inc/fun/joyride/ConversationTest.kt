@@ -356,6 +356,7 @@ class ConversationTest {
                 user("add lunch with Dana to my calendar")
                 model("d-$words", "Add lunch with Dana to the calendar")
                 hears(lunchQuestion)
+                shows()
                 waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
                 turn("turn.created")
                 touch("Add")
@@ -378,6 +379,7 @@ class ConversationTest {
             next(lunch)
             say("add lunch with Dana to my calendar")
             hears(lunchQuestion)
+            shows()
             waitFor("Halo to listen") { hearing != null }
             driver.runOnMainSync { hearing!!.began() }
             touch("Add")
@@ -400,6 +402,7 @@ class ConversationTest {
             user("add lunch with Dana to my calendar")
             model("d1", "Add lunch with Dana to the calendar")
             hears(lunchQuestion)
+            shows()
             waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
             turn("turn.created")
             touch("Add")
@@ -4426,6 +4429,8 @@ class ConversationTest {
         next("swipe" to """{"x1":$x,"y1":$y,"x2":$x,"y2":${y + 300}}""")
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
         say("text Dana I'm late")
+        // Eight steps can take longer than one wait on a slow emulator.
+        waitFor("the first gestures") { asked.size >= 5 }
         hears(question)
         assertTrue("$pressed", pressed.isEmpty())
         val all = results.lines()

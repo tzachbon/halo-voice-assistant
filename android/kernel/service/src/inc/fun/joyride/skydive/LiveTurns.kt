@@ -219,11 +219,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
     // The turns that [waiting] named, and the one that the sentence which just ended named.
     private var waitsFrom = emptyList<String>()
     private var own = ""
-    // Two sentences without an ID overlapped, so nobody knows which of them these words are from. They can stop something, and agree to nothing.
+    // Two sentences without an ID overlapped, so nobody knows which of them these words are from. They cancel what waits, even a "thanks", and agree to nothing.
     private var mixed = false
-    // How many sentences without an ID have not ended, and whether two of them overlapped since none was open.
-    // ponytail: when such an end never comes, words without an ID agree to nothing until the session ends. ChatGPT's voice gives every sentence an ID.
-    private var nameless = 0
+    // Whether two sentences ever overlapped. From then on, an end without an ID can be of any of them, or come twice.
+    // ponytail: so without IDs, everything needs a tap or a question until the session ends. ChatGPT's voice gives every sentence an ID.
     private var tangled = false
     // The user's turn was already dealt with, so the voice model's own request for it is a repeat.
     private var handled = false
@@ -360,6 +359,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 dealt.remove("")
                 released.remove("")
                 earlyDrawing = null
+                if (talking) tangled = true
                 if (talking) Unknown(turn).let { mine ->
                     unknown.add(mine)
                     later(LOST_MS) { if (unknown.remove(mine) && pending()) { work("", ""); if (talking) talks(true) } }
@@ -371,7 +371,6 @@ internal class LiveTurns(private val asking: () -> Boolean,
                 said.remove("")
                 if (said.size > KEPT) said.remove(said.keys.first())
                 turn = event.optJSONObject("turn")!!.optString("id")
-                if (turn.isEmpty() && nameless++ > 0) tangled = true
                 talks(true)
                 begins(turn)
                 // Work that waited for words from an earlier turn has nothing to do with this one.
@@ -389,11 +388,10 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     val id = own.ifEmpty { turn }
                     val text = it.optString("transcript").trim()
                     ended.add(id)
-                    mixed = own.isEmpty() && (tangled || unknown.isNotEmpty())
-                    if (own.isEmpty() && nameless > 0 && --nameless == 0) tangled = false
+                    mixed = own.isEmpty() && tangled
                     if (id != turn || !talking) unknown.remove(unknown.firstOrNull { old -> old.id == id })
                     // Before anything else, because these words answer nothing, stop nothing and begin nothing.
-                    if (observes(text)) {
+                    if (observes(text) && !(mixed && pending())) {
                         if (id == turn) talking = false
                         observed(id)
                         if (id == turn) talks(false)
@@ -401,8 +399,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
                     }
                     looks.remove(id)
                     // A newer sentence has begun, and can be over too, so nobody knows what this one was about. It is never a yes, and it can be a no.
-                    // What waits already stays until the words of every sentence are there, so mixed ones only must not answer anything.
-                    if (id != turn && pending() || (id != turn || mixed) && (asking() || card() != null)) {
+                    if ((id != turn || mixed) && (pending() || asking() || card() != null)) {
                         dealt.add(id)
                         if (id == turn) talking = false
                         // That cancels what waits, and the user can still be talking.
@@ -528,9 +525,7 @@ internal class LiveTurns(private val asking: () -> Boolean,
             val answered = reading?.takeIf { it.open }
             // "Don't forget ..." has a no in it. The user went on since then, so it only counts as a no when it is nothing else.
             val no = Consent.refuses(text, true) || Consent.refuses(text, false) || Consent.closes(text)
-            // "Thanks" takes nothing back that waits, whichever sentence it is from.
-            val lets = pending() && Consent.lets(text, "", call = false)
-            val past = !no && (mixed && !lets || older && Consent.objects(text))
+            val past = !no && (mixed || older && Consent.objects(text))
             if (past) recalls(text)
             work(text, if (past) "" else text)
             answered?.let { finish(it, false) }
