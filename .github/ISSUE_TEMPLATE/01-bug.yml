@@ -33,12 +33,20 @@ body:
     id: providers
     attributes:
       label: Your providers
-      description: Vision and intelligence first, then voice. See Settings → Providers.
+      description: Vision and intelligence first, then voice, then conversation. See Settings → Providers.
       options:
-        - ChatGPT and ChatGPT
-        - ChatGPT and Self-hosted
-        - Self-hosted and ChatGPT
-        - Self-hosted and Self-hosted
+        - ChatGPT, ChatGPT, ChatGPT
+        - ChatGPT, ChatGPT, Self-hosted
+        - ChatGPT, Self-hosted, ChatGPT
+        - ChatGPT, Self-hosted, Self-hosted
+        - ChatGPT, On this phone, ChatGPT
+        - ChatGPT, On this phone, Self-hosted
+        - Self-hosted, ChatGPT, ChatGPT
+        - Self-hosted, ChatGPT, Self-hosted
+        - Self-hosted, Self-hosted, ChatGPT
+        - Self-hosted, Self-hosted, Self-hosted
+        - Self-hosted, On this phone, ChatGPT
+        - Self-hosted, On this phone, Self-hosted
         - Setup didn't get that far
     validations:
       required: true

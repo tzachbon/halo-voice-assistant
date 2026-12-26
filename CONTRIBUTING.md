@@ -16,6 +16,8 @@ cd halo-voice-assistant/android
 
 Install `android/app/build/outputs/apk/debug/app-debug.apk`. Look for **Halo Dev** and **Halo Controls (Dev)**. The debug app has its own sign-in and can sit next to a release install.
 
+The Halo user (login and sync) needs a Firebase project of your own. Set `HALO_FIREBASE_PROJECT`, `HALO_FIREBASE_APP`, `HALO_FIREBASE_KEY` and `HALO_GOOGLE_CLIENT` before you build. Without them, Halo works and leaves the login out.
+
 ## Check your change
 
 Run every `./gradlew` command in `android/`. CI runs these on every pull request:
@@ -24,15 +26,17 @@ Run every `./gradlew` command in `android/`. CI runs these on every pull request
 ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
 ```
 
+If you changed `firestore.rules` or the sync, also run `npm ci && npm test && npm run sync` in `functions/`. CI does. It needs Node 22 or later and starts Firebase's emulator, never a real project.
+
 One test class: `./gradlew testDebugUnitTest --tests '*CriticalTest'`.
 
 If you changed a session, a screen, the overlay or the glow, also run the device tests. Use an emulator with Android 13 or later and a Google APIs image, never your own phone: the tests turn Halo Controls on and change settings. They replace the microphone, voice, server, calls and texts, so nobody is contacted.
 
 ```sh
 # Set ANDROID_SERIAL first
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=inc.fun.joyride.SetupTest
 # All of them
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
 ```
 
 The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServerTest` needs a real voice server. `FirstSessionTest` makes Halo Dev the assistant and leaves it so. Run it by itself, with `class`. No emulator? Say so in the pull request. A maintainer can add the `device tests` label, and GitHub runs them once for that commit.
@@ -45,6 +49,8 @@ The tests need the screen of a phone, such as 720 x 1600 at 280 dpi. `VoiceServe
 |---|---|
 | `android/app/` | Screens, sign-in, memory, phone actions, and the unit and device tests |
 | `android/kernel/service/` | The live session: capture, microphone, speech, overlay and gestures. It is compiled into `android/app/` |
+| `android/kernel/link/` | What the phone and the watch app share: their messages, and the call with ChatGPT's voice |
+| `android/wear/` | The watch app. It has the same app ID as Halo on the phone, so never install it on a phone |
 | `docs/` | The website (`index.html`) and developer notes |
 
 In `android/kernel/service/src/inc/fun/joyride/skydive/`:
@@ -55,9 +61,13 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 | `ServerModel.kt`, `ServerChat.kt`, `PlanChat.kt` | Vision and intelligence: one request with a picture, then its actions |
 | `PhoneEars.kt`, and `PhoneVoice.kt` in `android/app/` | The voice on the phone: the microphone, the models and their download |
 | `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
+| `Talk.kt` | The side that answers questions. It gets no picture and can't touch the phone |
+| `Sorter.kt` | With ChatGPT's voice: which finished sentence is work for Halo, and what happens when nobody can tell |
+| `Job.kt` | What was true when the user began to speak. A yes and a stop count for that |
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
-| `SpokenActions.kt`, `Confirmation.kt` | Calls and texts: read aloud, ask, wait, run once |
+| `SpokenActions.kt`, `Confirmation.kt` | One line at a time, and long answers in pieces. Calls and texts: read aloud, ask, wait, run once |
+| `Said.kt` | What was said in this session, only in memory |
 
 The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them.
 
@@ -74,8 +84,9 @@ Contributions are under the [MIT License](LICENSE).
 
 ## Release (maintainer)
 
-1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. `ReleaseTest` says which notes are missing.
+1. Bump `versionCode` and `versionName` in `android/app/build.gradle.kts`. Give the watch app in `android/wear/build.gradle.kts` the same `versionName`, and its own `versionCode` plus one. `ReleaseTest` says which notes are missing.
 2. Point `SKYDROID_KEY_DIR` at the folder with `release.p12` and its `password` file, then run `./android/scripts/release.sh`. It tests, signs and verifies.
-3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk` and `halo-<version>.apk.sha256` from `android/app/build/outputs/apk/release/`.
+   It stops when one of the four `HALO_` values is missing, because the app would come out without its login and nobody would notice. To leave the login out on purpose, set `HALO_WITHOUT_LOGIN=1`. Halo then works as before and syncs nothing. That is for a release before the signed app is registered in the Firebase project: until then, logging in with Google can't work, and a new install would ask for it.
+3. Create a GitHub release with the tag `v<version>`. Attach `halo-<version>.apk`, `halo-watch-<version>.wear.zip` and their `.sha256` files from `android/app/build/outputs/apk/release/`. Never attach the watch app as an APK, because Obtainium could then install it on a phone in place of Halo.
 
 Never commit the key, and keep a backup of it. Without it, updates can't install over the current app.

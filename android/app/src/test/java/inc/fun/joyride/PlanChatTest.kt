@@ -32,9 +32,36 @@ class PlanChatTest {
         assertEquals("tap", request.getJSONArray("tools").getJSONObject(0).getString("name"))
     }
 
+    /** Every field, so nothing can be added, dropped or changed for the phone side by accident. */
+    @Test fun thePhoneSideAsksAsBefore() {
+        val body = ServerChat("", "", PlanChat.MODEL, "\n- Battery: 80%").ask("Open the clock", "PICTURE")
+        val tools = JSONArray(ServerChat.TOOLS.objects().map { JSONObject(it.getJSONObject("function").toString()).put("type", "function").put("strict", false) })
+        val expected = JSONObject().put("model", "gpt-6.1-sol").put("stream", true).put("store", false).put("instructions", ServerChat.PROMPT + "\n- Battery: 80%")
+            .put("input", JSONArray("""[{"type":"message","role":"user","content":[{"type":"input_text","text":"Open the clock"},
+                {"type":"input_image","image_url":"data:image/jpeg;base64,PICTURE"}]}]"""))
+            .put("tools", tools).put("tool_choice", "auto").put("parallel_tool_calls", true).put("reasoning", JSONObject().put("effort", "low"))
+        for (request in listOf(PlanChat.request(body), PlanChat.request(body, Role.PHONE))) assertEquals(plain(expected), plain(request))
+    }
+
+    @Test fun aConversationHasNoPictureAndNoPhoneTools() {
+        val request = PlanChat.request(ServerChat("", "", Role.TALK.model, "\n- Battery: 80%", Role.TALK).ask("What is Rome like?", null), Role.TALK)
+        val expected = JSONObject().put("model", "gpt-6.1-sol").put("stream", true).put("store", false).put("instructions", Role.TALK.prompt + "\n- Battery: 80%")
+            .put("input", JSONArray("""[{"type":"message","role":"user","content":[{"type":"input_text","text":"What is Rome like?"}]}]"""))
+            .put("reasoning", JSONObject().put("effort", "medium"))
+        assertEquals(plain(expected), plain(request))
+    }
+
     @Test fun halfAnAnswerNeverRuns() {
         for (end in listOf(emptySequence(), sequenceOf("""data: {"type":"response.failed"}"""), sequenceOf("""data: {"type":"response.incomplete"}"""), sequenceOf("data: {broken", done)))
             assertThrows(IOException::class.java) { PlanChat.answer(sequenceOf(tap) + end) }
+    }
+
+    @Test fun theFirstActionIsKnownBeforeTheAnswerEnds() {
+        val seen = mutableListOf<String>()
+        var line = 0
+        PlanChat.answer(sequenceOf(item("""{"type":"reasoning","summary":[]}"""), item("""{"type":"function_call","call_id":"c0","name":"go_home","arguments":"{}"}"""), tap, done).onEach { line++ }) {
+            seen.add("${it.getString("id")} ${it.getJSONObject("function").getString("name")} at line $line") }
+        assertEquals(listOf("c0 go_home at line 2"), seen)
     }
 
     @Test fun twoMessagesDoNotRunTogether() {

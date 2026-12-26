@@ -21,9 +21,13 @@ internal class PhoneEars(private val context: Context, private val events: Liste
     /** Too little free memory. Starting anyway could make Android close Halo. */
     class NoRoom : Exception()
 
+    private companion object {
+        // The models are loaded, used and released only here, one thing after the other. All sessions share it, so a new one
+        // measures the free memory only after the last one has given its own back.
+        val worker = Executors.newSingleThreadExecutor { Thread(it, "Halo-ears").apply { isDaemon = true } }
+    }
+
     private val main = Handler(Looper.getMainLooper())
-    // The models are loaded, used and released only here, one thing after the other.
-    private val worker = Executors.newSingleThreadExecutor()
     private var engine: PhoneEngine? = null
     private var microphone: AudioRecord? = null
     @Volatile private var turn = 0
@@ -54,6 +58,8 @@ internal class PhoneEars(private val context: Context, private val events: Liste
             return events.failed(SpeechRecognizer.ERROR_AUDIO)
         }
         microphone = record
+        // What was true when the user began to talk.
+        var stamp = events.stamp("$mine")
         worker.execute {
             fun tell(what: () -> Unit) = main.post { if (mine == turn) what() }
             try {
@@ -66,13 +72,13 @@ internal class PhoneEars(private val context: Context, private val events: Liste
                         size += read
                     }
                     size == part.size
-                }, { mine == turn }, { tell(events::began) }) { tell { events.loud(it) } }
+                }, { mine == turn }, { tell { stamp = events.stamp("$mine"); events.began() } }) { tell { events.loud(it) } }
                 record.stop()
                 if (mine != turn) return@execute
                 if (sound == null) { tell(events::nothing); return@execute }
                 tell(events::ended)
                 val text = engine.write(sound, Voices.heard(engine.language(sound), language, hebrew))
-                tell { if (text.none(Char::isLetterOrDigit)) events.nothing() else events.heard(text) }
+                tell { if (text.none(Char::isLetterOrDigit)) events.nothing() else events.heard(Request(stamp, Lane.PHONE, text)) }
             } catch (_: java.io.IOException) {
                 tell { events.failed(SpeechRecognizer.ERROR_AUDIO) }
             } catch (_: RuntimeException) {
@@ -94,7 +100,6 @@ internal class PhoneEars(private val context: Context, private val events: Liste
             engine?.close()
             engine = null
         }
-        worker.shutdown()
     }
 }
 

@@ -1,9 +1,17 @@
 package inc.`fun`.joyride
 
+import inc.`fun`.joyride.skydive.Halt
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConsentTest {
+    /** "Don't stop" has two words of a no in it, and means the opposite. */
+    @Test fun onlyANoDropsWhatHaloWorksOn() {
+        for (no in listOf("no", "nope", "no, thanks", "not that", "no, don't", "no, stop", "I said no", "\u05dc\u05d0", "\u05dc\u05d0, \u05ea\u05d5\u05d3\u05d4")) assertTrue(no, Consent.drops(no))
+        for (other in listOf("don't stop", "no, don't stop", "do not cancel it", "never stop", "don't wait", "don't forget", "\u05d0\u05dc \u05ea\u05d1\u05d8\u05dc", "\u05d0\u05dc \u05ea\u05e9\u05db\u05d7",
+            "no, use the second address", "I don't know", "no, Rome is nicer", "thanks", "")) assertFalse(other, Consent.drops(other))
+    }
+
     /** Before a call runs, anything new the user says stops it. */
     @Test fun anythingNewStopsWhatIsAboutToRun() {
         val line = "Calling Dana Levi"
@@ -91,6 +99,13 @@ class ConsentTest {
         assertFalse(Consent.agrees("send it to Dina", false, Consent.names("דנה")))
     }
 
+    /** They stop a call that is still being prepared, and the task goes on after them. */
+    @Test fun holdOnStopsWithoutBeingANo() {
+        for (words in listOf("hold on", "Hold on a second", "hang on", "\u05d7\u05db\u05d4", "\u05d7\u05db\u05d9", "\u05ea\u05d7\u05db\u05d4", "\u05ea\u05d7\u05db\u05d9")) assertTrue(words, Consent.objects(words))
+        for (words in listOf("hold on", "\u05d7\u05db\u05d4")) assertFalse(words, Consent.refuses(words, true) || Consent.refuses(words, false) || Consent.declines(words))
+        for (words in listOf("hold the line", "it is on hold", "call Dana")) assertFalse(words, Consent.objects(words))
+    }
+
     @Test fun aBareNoRefusesAndMoreIsANewRequest() {
         for (no in listOf("No", "no, stop", "don't do it", "never mind", "forget it", "not now", "I said no", "no, I said", "No, I said no", "no no I said stop", "no, please, I said no", "no thanks, I said no", "stop it, I said stop", "לא תודה, אמרתי לא", "אמרתי לא", "לא, אמרתי לא", "תעזוב", "לא", "לא תודה")) for (call in listOf(true, false))
             assertTrue(no, Consent.refuses(no, call))
@@ -98,5 +113,117 @@ class ConsentTest {
         for (no in listOf("don't call her", "no, don't call", "אל תתקשר אליה")) assertTrue(no, Consent.refuses(no, true) && !Consent.refuses(no, false))
         for (other in listOf("yes", "no, call Robert", "no, say I'm late", "No, I said send it", "No, I said yes", "text her I said no", "no, tell her I said no", "send him I said stop", "\u05ea\u05e9\u05dc\u05d7\u05d9 \u05dc\u05d4 \u05d0\u05de\u05e8\u05ea\u05d9 \u05dc\u05d0", "לא, אמרתי תשלח", "לא, תשלח ליעל", "")) for (call in listOf(true, false))
             assertFalse(other, Consent.refuses(other, call))
+    }
+
+    /** One of these ends everything that Halo is doing. A sentence that only has a no in it does not. */
+    @Test fun onlyAStopHalts() {
+        for (stop in listOf("stop", "no, cancel that", "cancel the call", "stop calling Dana", "never mind", "please don't send it", "call Dana, no, stop", "open the clock, actually never mind",
+            "תבטלי את השיחה", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")) assertTrue(stop, Consent.halts(stop))
+        for (other in listOf("no", "no thanks", "לא", "I don't know", "no, Rome is nicer", "don't you think it's late?", "when does the train stop?", "where is the last stop", "לא יודע"))
+            assertFalse(other, Consent.halts(other))
+        // More words that would turn it around.
+        for (other in listOf("don't stop", "no, don't cancel it", "don't forget that I'm vegan", "forget my address", "אל תפסיק", "אל תשכח", "אל על", "no, call Robert", "")) assertFalse(other, Consent.halts(other))
+    }
+
+    /** It begins like a stop and goes on, so it changes the task. None of these words agrees to anything. */
+    @Test fun aCorrectionThatBeginsLikeAStopEndsNoTask() {
+        for (words in listOf("don't add milk, add oat milk", "Cancel my dentist appointment", "stop the music", "don't call Dana, text her", "never mind the soup, only the cakes",
+            "\u05d0\u05dc \u05ea\u05db\u05ea\u05d5\u05d1 \u05d7\u05dc\u05d1, \u05ea\u05db\u05ea\u05d5\u05d1 \u05d7\u05dc\u05d1 \u05e1\u05d5\u05d9\u05d4")) {
+            assertEquals(words, Halt.CHANGE, Halt.of(words, dropped = false, answers = false))
+            // Halo asked for something, so this is the answer.
+            assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = true))
+            for (call in listOf(true, false)) assertFalse(words, Consent.agrees(words, call, listOf("Dana")) || Consent.lets(words, "Texting Dana Levi", call))
+            assertFalse(words, Consent.plainCall("Dana", words) || Consent.presses(words))
+        }
+        for (words in listOf("stop", "cancel", "never mind", "don't send it", "please don't send it", "no, wait", "call Dana, no, stop", "\u05d0\u05dc \u05ea\u05e9\u05dc\u05d7"))
+            for (answers in listOf(true, false)) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = answers))
+        for (words in listOf("wait", "hold on", "wait, please", "okay, wait", "\u05e8\u05d2\u05e2", "\u05d7\u05db\u05d4", "\u05d7\u05db\u05d9 \u05e8\u05d2\u05e2", "hang on", "Hold on a second", "wait, hang on", "\u05ea\u05d7\u05db\u05d9 \u05e8\u05d2\u05e2", "\u05d7\u05db\u05d4 \u05e9\u05e0\u05d9\u05d9\u05d4")) for (dropped in listOf(true, false)) assertEquals(words, Halt.PAUSE, Halt.of(words, dropped, answers = false))
+        assertEquals(Halt.ALL, Halt.of("no", dropped = true, answers = false))
+        for (words in listOf("no", "wait for me", "\u05d7\u05db\u05d4 \u05dc\u05d9", "add bread", "don't forget the milk", "don't stop", "")) assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
+    }
+
+    /** People say more than the one word, and a stop must not need a model. What names something else keeps its own meaning. */
+    @Test fun aLongerStopEndsTheTaskToo() {
+        for (words in listOf("stop everything", "stop the task", "stop what you're doing", "Halo, stop what you are doing, please", "cancel everything", "cancel the task", "stop it all", "stop working", "stop doing that",
+            "stop, I'll do it myself", "stop, I will do the rest", "never mind, I'll do it", "I want you to stop", "okay that's enough, stop", "forget the whole thing", "forget about it",
+            "עצור הכל", "תפסיק עם זה", "תבטלי את הכל", "תעצרי את המשימה", "תפסיק מה שאתה עושה", "עזוב, אני אעשה את זה לבד", "אני רוצה שתפסיק", "מספיק, תפסיקי",
+            "stop all tasks", "cancel all the tasks", "cancel the whole thing for me", "stop everything immediately, please", "stop, don't do it", "stop, do not save it", "תפסיק הכל מיד", "תבטל את כל המשימה",
+            "stop right there", "cancel my request", "cancel all", "never mind, I changed my mind", "תפסיק כבר", "עזוב, לא צריך", "תבטל את המשימה הזאת")) {
+            assertTrue(words, Consent.halts(words) && Consent.onlyHalts(words) && !Consent.corrects(words))
+            assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = false))
+        }
+        for (words in listOf("stop the music", "stop the timer", "cancel everything on Friday", "cancel the call", "don't add milk, add oat milk", "don't add milk, I'll do it myself", "never mind the soup, only the cakes",
+            "stop everything and call Dana", "תפסיק את המוזיקה", "תבטלי את הפגישה",
+            "cancel the task and remember this", "cancel the task, remember this", "stop and do that", "never mind, keep it", "stop all alarms", "cancel all alarms", "cancel my request for a taxi", "תבטל הכל, תזכור את זה")) assertEquals(words, Halt.CHANGE, Halt.of(words, dropped = false, answers = false))
+        for (words in listOf("forget my address", "forget the milk", "forget everything about Dana", "I'll do it myself", "that's enough", "I want you to stop by the store", "don't stop everything", "you should call Dana", "מספיק",
+            // About a note, a song or a timer. The model has to hear these.
+            "forget that", "forget this", "forget about that", "pause", "a minute", "one minute"))
+            assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
+        // Also quickly.
+        for (part in listOf("enough ", "i want you to ", "ok enough so ", "forget about ")) assertFalse(Consent.halts(part.repeat(2_000) + "Robert"))
+    }
+
+    /** Then nothing is left to do. After "stop the music" there is. */
+    @Test fun aStopWithMoreAfterItIsANewRequest() {
+        for (stop in listOf("stop", "Halo, stop please", "no, cancel that", "never mind", "please don't send it", "don't call her", "call Dana, no, stop", "open the clock, actually never mind",
+            "call Dana, no, cancel, sorry", "I said stop", "תתקשרי לדנה, לא, עזבי", "אל תתקשר")) assertTrue(stop, Consent.halts(stop) && Consent.onlyHalts(stop))
+        for (more in listOf("stop the music", "cancel the call", "stop calling Dana", "don't call Dana, text her", "don't send it, call her", "never mind, call Robert", "don't share my location", "don't tell Dana", "אל תגידי לדנה", "תבטלי את השיחה"))
+            assertTrue(more, Consent.halts(more) && !Consent.onlyHalts(more))
+        // They stop only when nothing else is said.
+        for (hold in listOf("wait", "hold on", "no, wait", "wait, wait", "רגע", "לא, רגע")) assertTrue(hold, Consent.halts(hold) && Consent.onlyHalts(hold))
+        for (other in listOf("I can't wait", "wait, what is the capital of Peru?", "how long do I wait?", "wait for me")) assertFalse(other, Consent.halts(other))
+        // People don't begin with the word itself.
+        for (stop in listOf("um, stop", "uh, stop", "alright, stop", "all right, stop", "so stop", "now stop", "you can stop", "you can stop now", "don't!", "no, don't", "please don't", "um, don't", "don't, please",
+            "call Dana, no, don't", "call Dana, um, actually don't", "אמ, עצור", "טוב, עזבי", "אז תפסיק", "לא, אל")) assertTrue(stop, Consent.halts(stop) && Consent.onlyHalts(stop))
+        for (other in listOf("I don't", "no, I don't", "don't forget it", "don't wait", "no, don't wait", "don't hold on", "don't stop", "so don't stop", "no, don't stop now", "don't worry", "don't you", "um, no", "you can", "so, what now?", "and you?", "right", "אל תשכח", "לא, אל תפסיק", "אז מה עכשיו"))
+            assertFalse(other, Consent.halts(other))
+        // Also quickly.
+        val row = "no please ".repeat(200)
+        assertTrue(Consent.onlyHalts("stop $row"))
+        assertFalse(Consent.onlyHalts("stop $row Robert") || Consent.halts("$row Robert"))
+        assertFalse(Consent.halts("so um and now ".repeat(200) + "Robert") || Consent.halts("no don't " + "right now ".repeat(200) + "Robert"))
+    }
+
+    /** Halo asked what to write, and this can be the message. "Stop everything" is still a stop. */
+    @Test fun aReasonCanBeTheMessage() {
+        for (words in listOf("Never mind, I'll do it myself", "never mind, I changed my mind")) {
+            assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = true))
+            assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = false))
+        }
+        for (words in listOf("stop everything", "cancel the task")) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = true))
+    }
+
+    /** These end what Halo works on, and nothing else, because they can also answer a question. */
+    @Test fun enoughIsAPlainNo() {
+        for (words in listOf("that's enough", "okay, enough", "enough", "let's stop", "I told you to stop", "quit", "די", "מספיק", "סטופ", "לא צריך", "לא משנה", "תשכח מזה")) {
+            assertTrue(words, Consent.drops(words))
+            assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
+        }
+        for (words in listOf("enough about Rome", "is that enough?", "quit the game", "לא משנה את זה למחר")) assertFalse(words, Consent.drops(words))
+        for (words in listOf("one second", "just a moment", "give me a second", "רגע אחד", "שנייה")) assertEquals(words, Halt.PAUSE, Halt.of(words, dropped = false, answers = false))
+        assertFalse(Consent.drops("okay ".repeat(3_000) + "Robert"))
+    }
+
+    /** While Halo works, a plain no takes back what it does. A request behind it is not lost. */
+    @Test fun aNoWithARequestIsNoPlainNo() {
+        for (words in listOf("no", "cancel", "no, don't save it", "don't remember that", "do not keep it", "אל תשמור")) assertTrue(words, Consent.drops(words))
+        for (words in listOf("cancel, remember this", "no, save it", "never mind, keep that", "לא, תזכור את זה", "don't stop")) assertFalse(words, Consent.drops(words))
+    }
+
+    /** After a "wait", an "okay" can be for someone in the room. */
+    @Test fun onlyAClearGoOnResumes() {
+        for (words in listOf("go on", "Okay, go on.", "please continue", "yes, keep going", "תמשיכי", "כן, תמשיך בבקשה",
+            "you can continue", "continue now", "thanks, go on", "alright, continue", "resume", "I'm back, continue", "Mm-hm. Go on.", "אתה יכול להמשיך", "תמשיך עכשיו")) assertTrue(words, Consent.resumes(words))
+        for (words in listOf("okay", "yeah", "mm", "yes, please", "sure", "בסדר", "כן", "", "go on, call Dana", "continue the game", "don't continue", "לא להמשיך", "אל תמשיך", "thanks", "resume the music")) assertFalse(words, Consent.resumes(words))
+    }
+
+    /** Such a sentence is not sorted, so nothing else may be in it. */
+    @Test fun onlyTheseWordsLetAnAnswerGoOn() {
+        for (on in listOf("go on", "Okay, go on.", "Mm-hm. Go on.", "mmhm", "uh-huh", "yes", "yes, please", "sure, keep going", "please continue", "תמשיכי", "כן, תמשיך בבקשה", "אוקיי", "ממ"))
+            assertTrue(on, Consent.goOn(on))
+        for (other in listOf("", "no", "stop", "go on, call Dana", "yes, send it", "go home", "okay, enough", "continue the game", "what do you mean", "go", "on", "yes but why", "לא", "תמשיכי מחר", "כן, תתקשרי לדנה"))
+            assertFalse(other, Consent.goOn(other))
+        // Also quickly.
+        assertFalse(Consent.goOn("yes okay ".repeat(500) + "Robert"))
     }
 }

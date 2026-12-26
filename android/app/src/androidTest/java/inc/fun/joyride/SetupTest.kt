@@ -42,20 +42,24 @@ class SetupTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
     private val account = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+    private val choices = context.getSharedPreferences("look", Context.MODE_PRIVATE)
 
     // Simulate only the presence of an account. No browser, network, access grant or projection.
     private fun withSetup(welcomed: Boolean, signedIn: Boolean, finished: Boolean = false, body: () -> Unit) {
         assumeFalse(account.contains("session"))
         val saved = setup.all
+        val talk = choices.getString("talk", null)
         try {
+            choices.edit().remove("talk").commit()
             setup.edit().putBoolean("welcomed", welcomed).putBoolean("finished", finished).putBoolean("providers", signedIn)
-                .putBoolean("asked_assistant", true).commit()
+                .putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
             if (signedIn) account.edit().putString("session", "test-only").commit()
             body()
         } finally {
+            choices.edit().putString("talk", talk).commit()
             if (account.getString("session", null) == "test-only") account.edit().remove("session").commit()
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "providers", "widget_offer", "asked_assistant", "first_call")) {
+            for (key in listOf("welcomed", "finished", "providers", "widget_offer", "asked_assistant", "asked_user", "needs_user", "first_call")) {
                 editor.remove(key)
                 (saved[key] as? Boolean)?.let { editor.putBoolean(key, it) }
             }
@@ -224,11 +228,119 @@ class SetupTest {
             scenario.awaitText(context.getString(R.string.sign_out))
             scenario.onActivity { a ->
                 val page = a.window.decorView.descendants().filterIsInstance<SettingsPage>().single()
-                assertEquals(setOf(R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.send_apps, R.string.default_assistant,
+                assertEquals(setOf(R.string.halo_user, R.string.providers, R.string.memory, R.string.workflows, R.string.phone_access, R.string.send_apps, R.string.default_assistant, R.string.watch,
                     R.string.copy_log, R.string.switch_account, R.string.sign_out, R.string.reset),
                     page.groups.flatMap { it.second }.filter { it.personal }.map { it.title }.toSet())
             }
         }
+    }
+
+    /** A new Halo asks who you are and offers no way around it. */
+    @Test fun aNewSetupStartsWithTheLogin() = withSetup(false, false) {
+        assumeTrue(HaloUser(context).available)
+        setup.edit().remove("asked_user").remove("needs_user").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Next")
+            scenario.onActivity { it.button("Next").performClick() }
+            scenario.awaitText(context.getString(R.string.user_title))
+            picture("user-first")
+            scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<Button>().none { it.text == context.getString(R.string.user_later) }) }
+            scenario.onActivity { it.button(context.getString(R.string.user_email)).performClick() }
+            scenario.awaitText(context.getString(R.string.user_log_in))
+            picture("user-email")
+            scenario.onActivity { it.button(context.getString(R.string.user_log_in)).performClick() }
+            scenario.awaitText(context.getString(R.string.user_error_fields))
+        }
+    }
+
+    /** A build without the login never mentions it: not at the start, and not in Settings. */
+    @Test fun aBuildWithoutTheLoginLeavesItOut() = withSetup(false, false) {
+        assumeFalse(HaloUser(context).available)
+        setup.edit().remove("asked_user").remove("needs_user").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Next")
+            scenario.onActivity { it.button("Next").performClick() }
+            scenario.awaitText(context.getString(R.string.providers_first))
+            picture("no-login-providers")
+        }
+        setup.edit().putBoolean("finished", true).putBoolean("providers", true).commit()
+        account.edit().putString("session", "test-only").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val settings = context.getString(R.string.settings)
+            scenario.awaitText(settings)
+            scenario.onActivity { a -> a.controls().filterIsInstance<TextView>().single { it.text.toString() == settings }.performClick() }
+            scenario.awaitText(context.getString(R.string.providers))
+            scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == context.getString(R.string.halo_user) }) }
+            picture("no-login-settings")
+        }
+        assertTrue("Firebase was started", com.google.firebase.FirebaseApp.getApps(context).isEmpty())
+    }
+
+    /** They signed out of ChatGPT before the update, which looks like a setup that was never finished. */
+    @Test fun anUpdateAfterSigningOutLocksNobodyOut() = withSetup(true, false) {
+        assumeTrue(HaloUser(context).available)
+        setup.edit().remove("asked_user").remove("needs_user").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.user_title))
+            scenario.onActivity { it.button(context.getString(R.string.user_later)).performClick() }
+            scenario.awaitText(context.getString(R.string.providers_first))
+        }
+    }
+
+    /** Android ended Halo in the middle of a log out. */
+    @Test fun aStartFinishesClearingThePhone() = withSetup(true, false, true) {
+        // Other tests leave a look behind. Anything else belongs to someone.
+        val look = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+        val before = look.all
+        look.edit().clear().commit()
+        try {
+            assumeTrue(PhoneCopy(context).run { bare && owner == null })
+            Memory(context).run { name = "Dana"; notes = listOf("likes tea") }
+            PhoneCopy(context).startLeaving()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitText(context.getString(if (HaloUser(context).available) R.string.user_title else R.string.providers_first))
+                assertTrue(PhoneCopy(context).run { bare && !leaving })
+            }
+            PhoneCopy(context).wipe()
+        } finally { look.edit().apply { for ((key, value) in before) when (value) {
+            is String -> putString(key, value)
+            is Boolean -> putBoolean(key, value)
+            is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+        } }.commit() }
+    }
+
+    /** Android's Back does what the arrow does, and turning the phone keeps the address. */
+    @Test fun backClosesTheFormFirst() = withSetup(true, true, true) {
+        assumeTrue(HaloUser(context).available)
+        setup.edit().remove("asked_user").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.user_title))
+            scenario.onActivity { it.button(context.getString(R.string.user_email)).performClick() }
+            scenario.awaitText(context.getString(R.string.user_log_in))
+            scenario.onActivity { a -> a.controls().filterIsInstance<EditText>().first().setText("dana@example.com") }
+            scenario.recreate()
+            scenario.awaitText(context.getString(R.string.user_log_in))
+            scenario.onActivity { a -> assertEquals("dana@example.com", a.controls().filterIsInstance<EditText>().first().text.toString()) }
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            scenario.awaitText(context.getString(R.string.user_google))
+            assertFalse("That was not a no", setup.getBoolean("asked_user", false))
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            scenario.awaitText(context.getString(R.string.settings))
+            assertTrue(setup.getBoolean("asked_user", false))
+        }
+    }
+
+    /** An update must never lock anyone out, and asks only once. */
+    @Test fun anUpdateOffersTheLoginOnce() = withSetup(true, true, true) {
+        assumeTrue(HaloUser(context).available)
+        setup.edit().remove("asked_user").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.user_title))
+            scenario.onActivity { it.button(context.getString(R.string.user_later)).performClick() }
+            scenario.awaitText(context.getString(R.string.settings))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { it.awaitText(context.getString(R.string.settings)) }
+        assertTrue(setup.getBoolean("finished", false) && account.contains("session"))
     }
 
     /** Runs [body] without any provider set up, and puts the user's own back. */
@@ -236,9 +348,10 @@ class SetupTest {
         assumeTrue(ServerSettings(context).model.isEmpty() && ServerSettings(context, ServerSettings.SPEECH).model.isEmpty())
         val look = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)
         val voice = look.getString("voice", null)
-        look.edit().remove("voice").commit()
+        val talk = look.getString("talk", null)
+        look.edit().remove("voice").remove("talk").commit()
         try { body() } finally {
-            look.edit().apply { if (voice == null) remove("voice") else putString("voice", voice) }.commit()
+            look.edit().apply { if (voice == null) remove("voice") else putString("voice", voice) }.putString("talk", talk).commit()
             for (name in listOf(ServerSettings.ANSWERS, ServerSettings.SPEECH)) ServerSettings(context, name).store.edit().clear().commit()
         }
     }
@@ -285,6 +398,252 @@ class SetupTest {
         }
     } }
 
+    private fun ActivityScenario<MainActivity>.press(text: String) = onActivity { a ->
+        a.controls().filterIsInstance<TextView>().first { it.text.toString() == text }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+    }
+    private fun ActivityScenario<MainActivity>.back() = onActivity { a -> a.controls().single { it.contentDescription == "Back" }.performClick() }
+    private fun ActivityScenario<MainActivity>.openProviders() {
+        awaitText("Settings")
+        press("Settings")
+        awaitText(context.getString(R.string.providers))
+        press(context.getString(R.string.providers))
+        awaitText(context.getString(R.string.providers_who))
+    }
+    /** What the three lists show now. */
+    private fun ActivityScenario<MainActivity>.shown(): List<Provider> {
+        // A new page has a size only after its first layout.
+        SystemClock.sleep(300)
+        var all = emptyList<Provider>()
+        onActivity { a -> all = listOf(R.string.brain, R.string.voice, R.string.talk).map { name ->
+            val label = a.controls().filterIsInstance<Button>().single { it.contentDescription?.startsWith(context.getString(name) + ":") == true }
+            assertTrue(label.height >= a.dp(52))
+            Provider.entries.single { label.contentDescription == "${context.getString(name)}: ${it.title}" }
+        } }
+        return all
+    }
+    private fun ActivityScenario<MainActivity>.sees(text: String): Boolean {
+        var found = false
+        onActivity { a -> found = a.controls().filterIsInstance<TextView>().any { text in it.text } }
+        return found
+    }
+    private fun ActivityScenario<MainActivity>.saveServer() = onActivity { a ->
+        fun type(hint: Int, text: String) = a.controls().filterIsInstance<EditText>().single { it.contentDescription == context.getString(hint) }.setText(text)
+        type(R.string.server_address, "https://example.invalid/v1")
+        type(R.string.server_model, "some-model")
+        a.button(context.getString(R.string.server_save)).performClick()
+    }
+    private val stored get() = Look(context).run { listOf(brain, voice, talk) }
+    private fun store(brain: Provider, voice: Provider, talk: Provider?) {
+        ServerSettings(context).save("https://example.invalid/v1", "some-model", null)
+        setup.edit().putBoolean("providers", true).commit()
+        Look(context).also { it.brain = brain; it.voice = voice; if (talk != null) it.talk = talk }
+    }
+
+    /** Setup names what is missing, asks for that and nothing else, and then all three count. ConversationTest has where the requests go. */
+    @Test fun everyCombinationOfThreeAsksOnlyForWhatItNeeds() {
+        // The voice on the phone would have to be downloaded first. ChoiceTest has all twelve.
+        val all = Provider.entries - Provider.PHONE
+        for (brain in all) for (voice in all) for (talk in all) withSetup(true, false) { withoutProviders {
+            val names = "$brain $voice $talk"
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitText(context.getString(R.string.providers_first))
+                scenario.choose(R.string.brain, brain)
+                scenario.choose(R.string.voice, voice)
+                scenario.choose(R.string.talk, talk)
+                assertEquals(names, listOf(brain, voice, talk), scenario.shown())
+                val signIn = Provider.CHATGPT in listOf(brain, voice, talk)
+                val server = Provider.SELF in listOf(brain, talk)
+                val steps = listOfNotNull(R.string.step_sign_in.takeIf { signIn }, R.string.step_server.takeIf { server }, R.string.step_voice.takeIf { voice == Provider.SELF })
+                assertTrue(names, scenario.sees(context.getString(R.string.next_steps, steps.joinToString(", ") { context.getString(it) })))
+                scenario.press(context.getString(R.string.next_step))
+                if (signIn) {
+                    scenario.awaitText("Sign in with ChatGPT")
+                    assertFalse(names, setup.getBoolean("providers", false))
+                    // As if they came back from the browser.
+                    account.edit().putString("session", "test-only").commit()
+                    scenario.press("Sign in with ChatGPT")
+                }
+                if (server) {
+                    scenario.awaitText(context.getString(R.string.server_title))
+                    assertFalse(names, setup.getBoolean("providers", false))
+                    assertEquals(names, brain == Provider.SELF, scenario.sees("sees your screen"))
+                    scenario.saveServer()
+                }
+                if (voice == Provider.SELF) {
+                    scenario.awaitText(context.getString(R.string.voice_server_title))
+                    scenario.press(context.getString(R.string.use_phone_voice))
+                }
+                scenario.awaitText("I can use any app you ask me to")
+                assertEquals(names, listOf(brain, voice, talk), stored)
+                assertEquals(names, signIn, Look(context).chatGpt)
+            }
+        } }
+    }
+
+    /** They had two choices, so the third one is worked out, stored once, shown, and can be changed by itself. */
+    @Test fun anUpdateSendsQuestionsToNobodyNew() {
+        withSetup(true, true, true) { withoutProviders {
+            store(Provider.SELF, Provider.CHATGPT, null)
+            assertFalse(choices.contains("talk"))
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitText("Start")
+                assertEquals("SELF", choices.getString("talk", null))
+                scenario.openProviders()
+                assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), scenario.shown())
+                assertFalse(scenario.sees("ChatGPT answers your questions."))
+                picture("providers-updated")
+                scenario.choose(R.string.talk, Provider.CHATGPT)
+                // Nothing else is asked again.
+                assertTrue(scenario.sees(context.getString(R.string.providers_who)))
+                assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.CHATGPT), stored)
+                assertTrue(scenario.sees("ChatGPT answers your questions."))
+            }
+        } }
+        // Someone who moved everything to their own server stays there, also when the other two change later.
+        withSetup(true, false, true) { withoutProviders {
+            store(Provider.SELF, Provider.SELF, null)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.awaitText("Start")
+                assertEquals("SELF", choices.getString("talk", null))
+                assertFalse(Look(context).chatGpt)
+            }
+            Look(context).run { voice = Provider.CHATGPT; brain = Provider.CHATGPT }
+            assertEquals(Provider.SELF, Look(context).talk)
+        } }
+    }
+
+    /** Android can rebuild the screen at any time. */
+    @Test fun aRebuiltScreenKnowsWhetherTheConversationWasPicked() = withSetup(true, false) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText(context.getString(R.string.providers_first))
+            scenario.choose(R.string.brain, Provider.SELF)
+            assertEquals(listOf(Provider.SELF, Provider.CHATGPT, Provider.SELF), scenario.shown())
+            scenario.recreate()
+            scenario.awaitText(context.getString(R.string.providers_first))
+            // Nobody touched it, so it is still whoever sees the screen.
+            scenario.choose(R.string.brain, Provider.CHATGPT)
+            assertEquals(List(3) { Provider.CHATGPT }, scenario.shown())
+            scenario.choose(R.string.brain, Provider.SELF)
+            scenario.choose(R.string.voice, Provider.SELF)
+            assertEquals(List(3) { Provider.SELF }, scenario.shown())
+            scenario.choose(R.string.talk, Provider.CHATGPT)
+            scenario.recreate()
+            scenario.awaitText(context.getString(R.string.providers_first))
+            assertEquals(listOf(Provider.SELF, Provider.SELF, Provider.CHATGPT), scenario.shown())
+            scenario.choose(R.string.talk, Provider.SELF)
+            scenario.choose(R.string.brain, Provider.CHATGPT)
+            assertEquals(listOf(Provider.CHATGPT, Provider.SELF, Provider.SELF), scenario.shown())
+            assertFalse(choices.contains("talk"))
+        }
+    } }
+
+    /** Setup ends and runs again on the same screen. By then the value counts as theirs. */
+    @Test fun runningSetupAgainKeepsTheConversation() = withSetup(true, true) { withoutProviders {
+        assumeFalse(SkydiveWindows.instance != null)
+        setup.edit().remove("needs_user").commit()
+        store(Provider.SELF, Provider.SELF, null)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Skip for now")
+            scenario.press("Skip for now")
+            scenario.awaitText("Settings")
+            scenario.press("Settings")
+            scenario.awaitText("Reset Halo")
+            scenario.press("Reset Halo")
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<Button>()
+                    .single { it.isShown && it.text.toString() == context.getString(R.string.reset_setup) }.performClick()
+            }
+            scenario.awaitText("Next")
+            scenario.press("Next")
+            // With the login, setup offers that first.
+            if (HaloUser(context).available) {
+                scenario.awaitText(context.getString(R.string.user_title))
+                scenario.onActivity { it.button(context.getString(R.string.user_later)).performClick() }
+            }
+            scenario.awaitText(context.getString(R.string.providers_first))
+            scenario.choose(R.string.brain, Provider.CHATGPT)
+            assertEquals(listOf(Provider.CHATGPT, Provider.SELF, Provider.SELF), scenario.shown())
+        }
+    } }
+
+    /** The app opens straight on the sign-in page, and signing in again changes no choice. */
+    @Test fun aNewSignInLeavesASelfHostedConversationAlone() = withSetup(true, false, true) { withoutProviders {
+        store(Provider.CHATGPT, Provider.CHATGPT, Provider.SELF)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Sign in with ChatGPT")
+            assertFalse(scenario.sees("answers your questions"))
+            account.edit().putString("session", "test-only").commit()
+            scenario.press("Sign in with ChatGPT")
+            scenario.awaitText("I can use any app you ask me to")
+            assertEquals(listOf(Provider.CHATGPT, Provider.CHATGPT, Provider.SELF), stored)
+        }
+    } }
+
+    /** Without a sign-in, someone whose questions go to ChatGPT is asked for it. With three self-hosted choices, nobody is. */
+    @Test fun aMissingSignInMattersOnlyToChatGpt() = withSetup(true, false, true) { withoutProviders {
+        store(Provider.SELF, Provider.SELF, Provider.CHATGPT)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Sign in with ChatGPT")
+            assertTrue(scenario.sees("ChatGPT answers your questions."))
+            scenario.back()
+            scenario.awaitText(context.getString(R.string.providers_who))
+            scenario.awaitText(context.getString(R.string.not_signed_in))
+            // The way out that needs no account.
+            scenario.choose(R.string.talk, Provider.SELF)
+            assertEquals(listOf(Provider.SELF, Provider.SELF, Provider.SELF), stored)
+            assertFalse(scenario.sees(context.getString(R.string.not_signed_in)))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { it.awaitText("Start") }
+    } }
+
+    @Test fun signingOutLeavesThreeSelfHostedChoicesAlone() = withSetup(true, true, true) { withoutProviders {
+        store(Provider.SELF, Provider.SELF, Provider.SELF)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.awaitText("Settings")
+            scenario.press("Settings")
+            scenario.awaitText("Sign out")
+            scenario.press("Sign out")
+            assertFalse(account.contains("session"))
+            assertTrue(setup.getBoolean("finished", false))
+            scenario.back()
+            scenario.awaitText("Start")
+            assertEquals(listOf(Provider.SELF, Provider.SELF, Provider.SELF), stored)
+        }
+    } }
+
+    @Test fun goingBackKeepsTheOldConversation() = withSetup(true, true, true) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.openProviders()
+            scenario.choose(R.string.talk, Provider.SELF)
+            scenario.awaitText(context.getString(R.string.server_title))
+            assertEquals(Provider.CHATGPT, Look(context).talk)
+            scenario.back()
+            scenario.awaitText(context.getString(R.string.providers_who))
+            assertEquals(List(3) { Provider.CHATGPT }, scenario.shown())
+            assertEquals(List(3) { Provider.CHATGPT }, stored)
+        }
+    } }
+
+    /** It is connected, and still nothing sends it the screen. */
+    @Test fun aServerCanDoOnlyTheConversation() = withSetup(true, true, true) { withoutProviders {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.openProviders()
+            scenario.choose(R.string.talk, Provider.SELF)
+            scenario.awaitText(context.getString(R.string.server_title))
+            assertTrue(scenario.sees("This server answers your questions."))
+            assertFalse(scenario.sees("sees your screen"))
+            scenario.saveServer()
+            scenario.awaitText(context.getString(R.string.providers_who))
+            scenario.awaitText(context.getString(R.string.ready))
+            picture("providers-conversation")
+            assertEquals(listOf(Provider.CHATGPT, Provider.CHATGPT, Provider.SELF), stored)
+            assertEquals(true to false, ServerSettings(context).run { ready to enabled })
+            assertTrue(scenario.sees("ChatGPT sees your screen"))
+            assertTrue(scenario.sees("Your server answers your questions."))
+        }
+    } }
+
     @Test fun aChoiceCountsOnlyOnceItIsComplete() = withSetup(true, true, true) { withoutProviders {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             fun row(text: String) = scenario.onActivity { a ->
@@ -322,7 +681,7 @@ class SetupTest {
             row(context.getString(R.string.providers))
             scenario.awaitText(context.getString(R.string.providers_who))
             // Nothing here may say that a speech provider or ChatGPT gets the sound.
-            scenario.awaitText(context.getString(R.string.sharing_brain_only) + "\n\n" + context.getString(R.string.own_voice_note))
+            scenario.awaitText(listOf(R.string.sharing_screen, R.string.sharing_talk_too).joinToString(" ") { context.getString(it, context.getString(R.string.chatgpt)) } + "\n\n" + context.getString(R.string.own_voice_note))
             picture("providers-own-voice")
             scenario.onActivity { a ->
                 a.controls().filterIsInstance<TextView>().first { it.text.toString() == context.getString(R.string.own_voice_title) }.let { ((it.parent as View).parent as View).performClick() }
@@ -336,6 +695,35 @@ class SetupTest {
             }
             scenario.awaitText(context.getString(R.string.providers_who))
         }
+    } }
+
+    /** The files of the voice on the phone can also be removed while another voice is chosen. */
+    @Test fun theVoiceOnThePhoneCanBeRemovedLater() = withSetup(true, true, true) { withoutProviders {
+        assumeTrue(PhoneVoice(context).state().first == PhoneVoice.State.MISSING)
+        val store = context.getSharedPreferences("phone_voice", Context.MODE_PRIVATE)
+        store.edit().putBoolean("failed", true).commit()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                for (name in listOf("Settings", context.getString(R.string.providers))) {
+                    scenario.awaitText(name)
+                    scenario.onActivity { a ->
+                        a.controls().filterIsInstance<TextView>().first { it.text.toString() == name }.let { if (it.hasOnClickListeners()) it else it.parent as View }.performClick()
+                    }
+                }
+                scenario.awaitText(context.getString(R.string.own_voice_title))
+                scenario.onActivity { a ->
+                    a.controls().filterIsInstance<TextView>().first { it.text.toString() == context.getString(R.string.own_voice_title) }.let { ((it.parent as View).parent as View).performClick() }
+                }
+                scenario.awaitText(context.getString(R.string.own_voice_failed))
+                scenario.onActivity { a ->
+                    a.button(context.getString(R.string.own_voice_remove)).performClick()
+                    a.controls().single { it.contentDescription == "Back" }.performClick()
+                }
+                scenario.awaitText(context.getString(R.string.providers_who))
+                scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().none { it.text.toString() == context.getString(R.string.own_voice_title) }) }
+            }
+            assertEquals(PhoneVoice.State.MISSING, PhoneVoice(context).state().first)
+        } finally { store.edit().clear().commit() }
     } }
 
     /** They picked their own server, signed in for the voice and closed Halo before the server was set up. */
@@ -430,12 +818,22 @@ class SetupTest {
         } finally { look.edit().apply { if (before == null) remove("live") else putBoolean("live", before) }.commit() }
     }
 
-    @Test fun welcomeGreetsAndRequiresSignIn() = withSetup(false, false) {
+    @Test fun welcomeGreetsAndAsksWhoYouAre() = withSetup(false, false) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val name = Memory(context).name
             scenario.awaitText(if (name.isEmpty()) context.getString(R.string.welcome_title_no_name)
                 else context.getString(R.string.welcome_title, name))
             scenario.onActivity { it.button("Next").performClick() }
+            scenario.awaitText(context.getString(if (HaloUser(context).available) R.string.user_title else R.string.providers_first))
+            scenario.onActivity { a ->
+                a.controls().single { it.contentDescription == "Back" }.performClick()
+                assertTrue(a.button("Next").isShown)
+            }
+        }
+    }
+
+    @Test fun theProvidersAskForTheSignInAndGoBack() = withSetup(true, false) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitText(context.getString(R.string.providers_first))
             scenario.onActivity { it.button(context.getString(R.string.next_step)).performClick() }
             scenario.awaitText("I'm powered by ChatGPT")
@@ -570,14 +968,18 @@ class SetupTest {
             }
             scenario.onActivity { a -> assertTrue(a.controls().any { it is WelcomeView }) }
             assertFalse(setup.contains("asked_assistant"))
-            // It asks for the providers as the first time, and goes on from there.
+            // It asks for the login and the providers as the first time, and goes on from there. Someone who had finished setup can still say no.
             scenario.onActivity { it.button("Next").performClick() }
+            if (HaloUser(context).available) {
+                scenario.awaitText(context.getString(R.string.user_title))
+                scenario.onActivity { it.button(context.getString(R.string.user_later)).performClick() }
+            }
             scenario.awaitText(context.getString(R.string.providers_first))
             scenario.onActivity { it.button(context.getString(R.string.next_step)).performClick() }
             scenario.awaitText("I can use any app you ask me to")
             assertTrue(setup.getBoolean("finished", false))
             assertEquals("test-only", account.getString("session", null))
-            setup.edit().putBoolean("asked_assistant", true).commit()
+            setup.edit().putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
         }
     }
 

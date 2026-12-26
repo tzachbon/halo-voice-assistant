@@ -10,8 +10,20 @@ import inc.`fun`.joyride.Consent
 internal class Question(val toCall: Boolean, val names: List<String>?, val after: String = "", val yes: (String) -> Boolean = { false },
     /** Whether it presses a button in an app. That waits until the user has finished talking. */
     val presses: Boolean = false,
+    /** Not null when it waits until the user has finished talking, because nobody can undo it. Halo says this when that end never comes. */
+    val late: Line? = if (presses) Phrases.notPressed else null,
     val act: (done: (Boolean) -> Unit) -> Unit) {
+    /** The job that asked. After a yes, that one goes on. */
+    var job: Job? = null
+    /** Whether it is about something of Halo's own, such as a note or a workflow. */
+    val own get() = names == null && !presses
+    /** False when the user agreed, and the phone then did not do it. Null when it was not tried, because the yes was taken back. */
+    var worked: Boolean? = true
+    /** Whether it still happens after [speech], which came after the yes. [line] is what Halo said. */
+    fun lets(speech: String, line: String) = Consent.letsPress(speech, line) || own && agreed(speech)
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
+    /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button. */
+    fun agreed(request: Request) = request.turn.answers(this) && !(presses && request.turn.away) && agreed(request.said)
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall) || presses && Consent.declines(speech)
 }
 
@@ -41,14 +53,15 @@ internal class Confirmation(private val now: () -> Long) {
         return Asked(question)
     }
 
-    /** Whether the next thing the user says answers a question. */
-    val waiting get() = open != null && now() - since < ANSWER_MS
+    /** What the next thing the user says can answer. */
+    val question get() = open?.takeIf { now() - since < ANSWER_MS }
+    val waiting get() = question != null
 
     /** Whether [speech] would be a yes to the open question. It stays open. */
     fun agrees(speech: String) = waiting && open?.agreed(speech) == true
 
     /** The user said something, so this question is over either way. */
-    fun take(): Question? = open?.takeIf { now() - since < ANSWER_MS }.also { drop() }
+    fun take(): Question? = question.also { drop() }
 
     /** Halo said something else after the question, so a yes could mean that. One that still waits to be read stays. */
     fun close() { open = null }

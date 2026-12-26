@@ -10,8 +10,8 @@ class AboutHaloTest {
 
     @Test fun theGuideIsASkillAndNamesEverySetting() {
         val guide = AboutHalo.guide(File(root, "android/app/src/main/assets/skills/about-halo/SKILL.md").readText())
-        val names = Regex("<string name=\"([^\"]+)\"[^>]*>(.*)</string>").findAll(File(root, "android/app/src/main/res/values/strings.xml").readText()).associate { it.groupValues[1] to it.groupValues[2] }
-        for (setting in listOf("providers", "memory", "workflows", "phone_voice", "setting_speed", "setting_pointer", "setting_glow", "setting_button", "phone_access", "send_apps", "default_assistant", "sign_out", "reset")) {
+        val names = Regex("<string name=\"([^\"]+)\"[^>]*>(.*)</string>").findAll(listOf("strings", "account").joinToString("") { File(root, "android/app/src/main/res/values/$it.xml").readText() }).associate { it.groupValues[1] to it.groupValues[2] }
+        for (setting in listOf("halo_user", "user_log_out", "user_delete", "providers", "memory", "workflows", "phone_voice", "setting_speed", "setting_pointer", "setting_glow", "setting_button", "phone_access", "send_apps", "default_assistant", "sign_out", "reset")) {
             val name = names.getValue(setting).replace('\u2019', '\'')
             assertTrue(name, name in guide)
         }
@@ -33,6 +33,9 @@ class AboutHaloTest {
         assertEquals("", Diary.lastSession(listOf(time + "asking")))
         val own = listOf("session 0.13.5 chatgpt phone", "text ready", "Your phone has too little free memory for its own voice right now. Close some apps and try again. · 0 pictures")
         assertEquals(own.joinToString("\n") { time + it }, Diary.lastSession(own.map { time + it }))
+        // The third one is who answers questions, since there are three choices.
+        for (three in listOf("session 0.14.0 chatgpt chatgpt self", "session 0.14.0 self phone chatgpt")) assertEquals(time + three, Diary.lastSession(listOf(time + three)))
+        assertEquals("", Diary.lastSession(listOf(time + "session 0.14.0 self self phone")))
         assertEquals(201, Diary.lastSession(listOf(time + header) + List(250) { time + "asking" }).lines().size)
     }
 

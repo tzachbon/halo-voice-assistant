@@ -20,26 +20,27 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListPopupWindow
 import android.widget.TextView
+import inc.`fun`.joyride.Choice
 import inc.`fun`.joyride.PhoneVoice
 import inc.`fun`.joyride.R
 import inc.`fun`.joyride.skydive.Provider
 
-private const val GREY = 0xffb4b4ba.toInt()
+internal const val GREY = 0xffb4b4ba.toInt()
 
-private fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+internal fun Context.text(words: CharSequence, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
     text = words
     textSize = size
     setTextColor(color)
     typeface = Typeface.create(Typeface.DEFAULT, 500, false)
 }
 
-private fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
+internal fun Context.box(color: Int, round: Int, line: Int = 0) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = dp(round).toFloat()
     if (line != 0) setStroke(dp(1), line)
 }
 
-private fun LinearLayout.head(back: () -> Unit) {
+internal fun LinearLayout.head(back: () -> Unit) {
     orientation = LinearLayout.VERTICAL
     setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(24))
     addView(ImageButton(context).apply {
@@ -72,10 +73,10 @@ private fun View.drop(options: List<CharSequence>, use: (Int) -> Unit) {
 /** What Halo is connected to. [open] changes it. */
 internal class Connection(val name: Int, val detail: String, val status: Int, val open: (() -> Unit)? = null)
 
-/** Who does what, in two lists. In the first setup it ends with a button. */
-internal class ProvidersView(context: Context, private val brain: () -> Provider, private val voice: () -> Provider,
+/** Who does what, in three lists. In the first setup it ends with a button. */
+internal class ProvidersView(context: Context, private val choice: () -> Choice,
     private val connections: () -> List<Connection>, private val note: () -> String, first: Boolean,
-    pick: (brain: Provider, voice: Provider) -> Unit, next: () -> Unit, back: () -> Unit) : LinearLayout(context) {
+    private val pick: (Choice) -> Unit, next: () -> Unit, back: () -> Unit) : LinearLayout(context) {
     private val updates = mutableListOf<() -> Unit>()
     private val links = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -97,8 +98,9 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
             orientation = VERTICAL
             background = context.box(0xff1b1b20.toInt(), 20)
             setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(16))
-            choice(R.string.brain, R.string.brain_help, brain) { pick(it, voice()) }
-            choice(R.string.voice, R.string.voice_help, voice) { pick(brain(), it) }
+            choice(R.string.brain, R.string.brain_help, { choice().brain }) { choice().copy(brain = it) }
+            choice(R.string.voice, R.string.voice_help, { choice().voice }) { choice().copy(voice = it) }
+            choice(R.string.talk, R.string.talk_help, { choice().talk }) { choice().copy(picked = it) }
         }, MATCH_PARENT, WRAP_CONTENT)
         if (!first) {
             addView(linksTitle)
@@ -117,7 +119,7 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
         setPadding(context.dp(8), context.dp(24), context.dp(8), context.dp(8))
     }
 
-    private fun LinearLayout.choice(name: Int, help: Int, now: () -> Provider, use: (Provider) -> Unit) {
+    private fun LinearLayout.choice(name: Int, help: Int, now: () -> Provider, with: (Provider) -> Choice) {
         addView(context.text(context.getString(name), 17f).apply { setPadding(0, context.dp(14), 0, 0) })
         addView(context.text(context.getString(help), 14f, GREY).apply { setPadding(0, context.dp(2), 0, context.dp(10)) })
         val field = Button(context).apply {
@@ -132,8 +134,8 @@ internal class ProvidersView(context: Context, private val brain: () -> Provider
             filterTouchesWhenObscured = true
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.expand, 0)
             setOnClickListener { view ->
-                val offered = Provider.entries.filter { it != Provider.PHONE || name == R.string.voice && (it == now() || PhoneVoice.fits(context)) }
-                view.drop(offered.map { option(name, it, it == now()) }) { index -> offered[index].let { if (it != now()) use(it) } }
+                val offered = Choice.offered(voice = name == R.string.voice, fits = now() == Provider.PHONE || PhoneVoice.fits(context))
+                view.drop(offered.map { option(name, it, it == now()) }) { index -> with(offered[index]).let { if (it != choice()) pick(it) } }
             }
         }
         addView(field, MATCH_PARENT, WRAP_CONTENT)
@@ -225,7 +227,8 @@ internal class OwnVoiceView(context: Context, private val voice: PhoneVoice, pri
         main.text = context.getString(if (ready) R.string.next_step else R.string.own_voice_download)
         main.visibility = if (busy) GONE else VISIBLE
         remove.text = context.getString(if (loading) R.string.own_voice_stop else R.string.own_voice_remove)
-        remove.visibility = if (ready || loading) VISIBLE else GONE
+        // A failed download can have left some of the files.
+        remove.visibility = if (ready || loading || state == PhoneVoice.State.FAILED) VISIBLE else GONE
         if (state != PhoneVoice.State.CHECKING) checking = false
         else if (!checking) { checking = true; check() }
         if (busy) postDelayed(again, 1_000)
@@ -241,7 +244,7 @@ internal class OwnVoiceView(context: Context, private val voice: PhoneVoice, pri
 internal class ServerForm(val address: String, val key: String, val model: String, val voice: String)
 
 /** One of the user's own servers. [list] reads its models, which also shows whether it can be reached. */
-internal class ServerView(context: Context, speech: Boolean, now: ServerForm, hasKey: Boolean,
+internal class ServerView(context: Context, speech: Boolean, now: ServerForm, hasKey: Boolean, notice: String,
     private val list: (ServerForm, (Result<List<String>>) -> Unit) -> Unit, save: (ServerForm) -> Unit, usePhone: () -> Unit, back: () -> Unit) : LinearLayout(context) {
     private val address = field(R.string.server_address, now.address, InputType.TYPE_TEXT_VARIATION_URI)
     private val key = field(if (hasKey) R.string.server_key_saved else if (speech) R.string.server_key_optional else R.string.server_key, "",
@@ -257,7 +260,7 @@ internal class ServerView(context: Context, speech: Boolean, now: ServerForm, ha
             isAccessibilityHeading = true
             setPadding(context.dp(8), context.dp(4), context.dp(8), 0)
         })
-        addView(context.text(context.getString(if (speech) R.string.voice_server_notice else R.string.server_notice), 15f, GREY).apply {
+        addView(context.text(notice, 15f, GREY).apply {
             setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(12))
         })
         for (view in listOf(address, key, model)) addView(view, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })

@@ -2,6 +2,42 @@
 
 Versions up to 0.1.27 are Joyride releases, before Halo.
 
+## 0.15.0
+
+- New: with ChatGPT's voice, you can go on talking with Halo and ask it anything while it works on the phone. The task goes on meanwhile.
+- New: choose who answers your questions, ChatGPT or your own server, under **Settings → Providers → Conversation**. Until you choose, it is the provider that also does the work.
+- New: from your watch, Halo can also control music, volume and the flashlight, read your calendar and add to it after your yes, while your phone is locked. Alarms and timers still need the phone unlocked.
+- Changed: with ChatGPT's voice, work begins when you finish your sentence. A drawing starts about a second later than before.
+- Changed: after Halo has read something from outside, such as a web page or your calendar, it asks before each call and before it remembers something new, until the session ends.
+- Changed: with ChatGPT's voice, a small ChatGPT model also gets most of your sentences as text, with the request that Halo works on and the two lines said before it, to tell whether it is work for Halo.
+- Changed: with ChatGPT's voice, only a stop alone ends a task, such as “stop” or “never mind”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say “go on” or ask for something.
+- Safer: with ChatGPT's voice, “stop”, “never mind” and “don't call Dana” also end a contact search and an agreed press on Send. The other voices don't hear you while Halo works.
+- Safer: a plain “call Dana” or “remember …” asks first when it answered a question of Halo's, or when you said something else after it, except thanks or “how far are you?”.
+
+## 0.14.0
+
+- New: Halo can do longer tasks over several apps. It reads exact text and links from the page, keeps what it needs and types it in the other app.
+- New: when something is in the way of a message or a simple request, Halo goes back or takes another way by itself. When it doesn't know every word of your request, it leaves the button to you at once, except the Send button of a message. The buttons it knows for paying, posting, deleting, booking and calling stay yours on every way.
+- New: ask “How far are you?” or “What's done?” at any time. Halo tells you and goes on with its work. The question answers no card and stops nothing, except with the voice on your phone: there, a Hebrew question right after “Texting Dana” cancels the text, because a “לא” before it can get lost.
+- New: alarms, timers, music, volume and the flashlight work without opening an app.
+- New: ask Halo about any day in your calendar, and add events by voice. Halo says which calendar it takes, waits for your yes and until you finish talking, and then adds it only there.
+- New: talk to Halo on a Wear OS watch, also while your phone is locked. It is off until you turn on **Settings → Halo on your watch**, and nobody has tried it on a real watch yet.
+- New: the source code has a login with Google or email, so your name, memory and look can follow you to another phone. This release leaves it out.
+- Safer: with ChatGPT's voice, a “no, wait” also counts when you say something else right after it. Texts, calls and agreed presses wait until the words of every sentence have arrived. If words never arrive, Halo cancels what waits after 10 seconds, and you have to ask again.
+- Safer: with ChatGPT's voice, “hold on”, “hang on” and “חכה” stop a call that Halo is still preparing.
+- Safer: with ChatGPT's voice, a plain “call Dana” or “remember …” asks first when you already said something else before the request arrived.
+- Safer: when one noise after another keeps a text, call, agreed press or calendar entry waiting for 10 seconds, Halo cancels it and tells you, because the last noise could be a “no”. For a WhatsApp message it asks again. Before, it went out.
+- Safer: after Halo left a button to you, it doesn't tap, swipe or draw on a button without a name in that app, until you say something else.
+- Changed: with the media volume at zero, a call shows a card and waits for your tap.
+- Faster: when an answer has several actions, Halo goes home, opens an app or highlights something while the rest is still being written.
+- Fixed: when you added or corrected something while Halo worked, it forgot the rest of the task. Halo now keeps a list of the parts of a long task, and a correction changes only the part it is about.
+- Fixed: ChatGPT's voice could say that it doesn't know what you mean while Halo was working. It now hears how far the task is. It doesn't get the names of the parts or anything from your screen.
+- Fixed: when you said several things quickly one after the other, a new request could begin before the old one had stopped.
+- Fixed: Halo could drop the first part of what you said when the sentence had a “no” or “not” in it.
+- Fixed: Halo couldn't type right after it tapped a field.
+- Fixed: “open Google Maps” could open it twice, and “search for it” could search the web, when your words arrived late.
+- Fixed: you can remove the voice on your phone, 314 MB, also after you chose another voice. Starting Halo again right away no longer finds too little memory because of the last session.
+
 ## 0.13.6
 
 - New: “open the clock”, “go home” and “go back” run at once, in English and Hebrew, without asking the model. Anything longer or unclear still goes to the model, and what you taught Halo comes first.

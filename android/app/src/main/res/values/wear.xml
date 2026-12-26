@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
+    <!-- How the watch finds the phone that has Halo. -->
+    <string-array name="android_wear_capabilities" translatable="false" tools:ignore="UnusedResources">
+        <item>halo_phone</item>
+    </string-array>
+    <string name="watch">Halo on your watch</string>
+    <string name="watch_help">You talk to Halo on your watch, and this phone does the work, also while it\'s locked. You say yes on the watch before each call or text. Anything on the phone\'s screen still needs the phone unlocked.\n\nYour watch needs a PIN or pattern, and has to lock when you take it off. Otherwise Halo only answers general questions there.\n\nGoogle Play services carries the text between the two, encrypted, sometimes through Google\'s servers. Your voice goes from the watch to ChatGPT.</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
+</resources>

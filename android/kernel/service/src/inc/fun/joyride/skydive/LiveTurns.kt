@@ -1,30 +1,51 @@
 package inc.`fun`.joyride.skydive
 
-import inc.`fun`.joyride.Instant
+import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
-import inc.`fun`.joyride.PhoneActions
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Decides what a GPT-Live event means for Halo. The voice model hands over work in its own words, so those never count as
- * the user's. Only the transcript of the user's turn can answer a question from Halo.
+ * Decides what a GPT-Live event means for Halo. A handover from the voice model only says that it waits for something for one
+ * sentence of the user. Its own text is never read. Work starts with the finished transcript of that sentence, once, and only
+ * such a transcript can answer a question from Halo. [Sorter] says which sentences start work.
  */
-internal class LiveTurns(private val asking: () -> Boolean,
+internal class LiveTurns(
+    /** What is true when a sentence begins. Its ID can come later. */
+    private val stamp: (String) -> Turn,
+    /** The question that the user can answer now. */
+    private val open: () -> Any?,
     /** Whether a call or text was announced and is about to run. */
     private val pending: () -> Boolean, private val closes: (String) -> Boolean,
-    /** Work to do, with what the user really said, or an empty text when that is not known. Both are empty when an answer was not understood. */
-    private val work: (request: String, said: String) -> Unit, private val send: (JSONObject) -> Unit,
+    /** An answer, a stop or a goodbye, for Halo to act on. It is empty when an answer was not understood. */
+    private val work: (Request) -> Unit,
+    /** Any other finished sentence. Halo sorts it. */
+    private val sort: (Request) -> Unit,
+    /** The voice model waits for something for the sentence with this ID, which is over. */
+    private val handed: (String) -> Unit,
+    /** Whether nothing will come from Halo for that sentence any more. */
+    private val silent: (String) -> Boolean,
+    /** Gets what the user and the voice model say. */
+    private val said: Said,
+    /** The voice model waits for something, but the sentence had no words. */
+    private val again: () -> Unit,
+    private val send: (JSONObject) -> Unit,
     private val later: (Long, () -> Unit) -> Unit,
     /** Whether the user talks now. */
     private val talks: (Boolean) -> Unit,
-    /** Whether some words are a yes to the card that is on the screen, or null without one. */
-    private val card: () -> ((String) -> Boolean)?,
+    /** Whether some words are a yes to the card that is on the screen, or null when there is none that this sentence can be about. */
+    private val card: (Turn) -> ((String) -> Boolean)?,
     /** Says once more that the card needs a tap. */
     private val remind: () -> Unit,
+    /** Whether that sentence only lets an answer go on that the user interrupted. Then nobody has to sort it. */
+    private val goOn: (String) -> Boolean = { false },
+    /** The words of the voice model, as they come. */
+    private val voice: (String) -> Unit = {},
+    /** Whether an app that the user asked for was missing. Then a sentence without words can be about that, and nothing else may take its place, such as a search on the web. */
     private val waitingForApp: () -> Boolean = { false },
+    /** Runs with each word of news, because its sound comes later. */
     private val announcementText: () -> Unit = {},
-    /** Runs when a line from [read] is over. */
+    /** Runs when a line from [read] is over, or the voice model stops talking. */
     private val idle: () -> Unit) {
     companion object {
         private const val LONGEST = 500
@@ -37,8 +58,16 @@ internal class LiveTurns(private val asking: () -> Boolean,
         const val TAIL_MS = 1_000L
         // A line that it has not begun by then does not come any more.
         private const val BEGIN_MS = 3_000L
-        // A sentence whose end never arrives.
-        private const val END_MS = 5_000L
+        // A first word that no sentence follows does not hold back a call for longer. The same goes for a sentence whose words never arrive, once the
+        // next one began. What waits for those is cancelled.
+        private const val LOST_MS = 10_000L
+        // Without a new word for this long, the voice model has stopped, although its end never came. The user gets twice as long.
+        private const val STILL_MS = 5_000L
+
+        /** Closes a handover. Halo takes care of it. */
+        const val HAS = "Halo has this. Go on talking, and say nothing about the result until you are told."
+        /** Closes a handover that came too late for Halo to do anything. */
+        const val NOTHING = "Halo has nothing to add here. If you have not answered this yet, answer it yourself now."
 
         // What it may put around a line. Anything else could change what the user agrees to.
         private const val BEFORE = "ok|okay|sure|alright|all right|right|great|perfect|got it|of course|no problem|so|well|and|im|i am|just|בסדר|אוקיי|אוקי|סבבה|טוב|בטח|הנה|אז|אני"
@@ -169,32 +198,52 @@ internal class LiveTurns(private val asking: () -> Boolean,
     var simple: (String) -> Boolean = { false }
     /** The voice model asked the user something in its own words, so what comes next can be the answer. */
     var asked: () -> Unit = {}
-    // Whether [waiting] is a simple request. It usually arrives a second before the user's sentence ends, and that can go on with "and tell me the time".
-    private var early = false
-    private var talking = false
+    /** The user begins a sentence. Once for each, unlike [talks]. */
+    var begins: () -> Unit = {}
+    /** The user's newest sentence is over, and its words are known. */
+    var passed: (Turn) -> Unit = {}
+    /** Whether some words of the user only ask how far Halo is with something. */
+    var observes: (String) -> Boolean = { false }
     // Whether the user has said anything yet. What the voice model asks before that is its greeting.
     private var greeted = false
-    // Turns whose work began already.
-    private val working = mutableSetOf<String>()
-    private val started get() = turn in working
-    private var turn = ""
-    // Turns that Halo dealt with as a whole sentence. The voice model can hand them over again, also much later.
-    private val dealt = mutableSetOf<String>()
-    // Turns whose simple request began before their sentence ended, and the parts it came in.
-    private val released = mutableMapOf<String, List<String>>()
-    // Which request waits, because a turn can be without an ID.
-    private var holds = 0
 
-    private var said = ""
-    // The turn that [said] is from. A late request from another one must not get these words.
-    private var saidIn = ""
-    private var waiting: Pair<String, String>? = null
-    // The user's turn was already dealt with, so the voice model's own request for it is a repeat.
-    private var handled = false
-    private var earlyDrawing: String? = null
-    // Whether the user began to talk after the question.
-    private var begun = false
-    private var current: String? = null
+    /** One sentence of the user. */
+    private class Sentence(val turn: Turn) {
+        // Null until the sentence is over.
+        var words: String? = null
+        // Whether it was dealt with without being sorted, so another handover for it is a repeat.
+        var used = false
+        // What arrived of it so far.
+        val heard = StringBuilder()
+        var muted = false
+        // Whether Halo gave it up already. Its end can still come.
+        var left = false
+        // Whether the user took it back before its words arrived.
+        var back = false
+    }
+    // The newest one. When the next one begins, nothing starts from an older one any more.
+    private var now: Sentence? = null
+    /** The first words of a sentence that has no ID yet. They come before that, and what was true then counts for all of it. */
+    private class Word(val turn: Turn) {
+        val heard = StringBuilder()
+        var muted = false
+        // The user agreed to something by touch after a mute, so this can't take that back.
+        var left = false
+    }
+    private var word: Word? = null
+    private val unfinished get() = now?.takeIf { it.words == null }
+    // Those that a newer one followed before their words arrived. Such words can be a "no", so each still holds back a call and a text.
+    private val older = mutableListOf<Sentence>()
+    /** Whether the words of an older sentence are still missing. */
+    val overdue get() = older.isNotEmpty()
+    // Whether the user is saying something now.
+    private val speaks get() = word != null || unfinished?.muted == false
+    // Every sentence that began, the words of those that are over, and those that the voice model handed over before they began.
+    private val known = mutableSetOf<String>()
+    private val ended = mutableMapOf<String, Pair<Turn, String>>()
+    private val ahead = mutableSetOf<String>()
+    // Those that arrived too late for anything.
+    private val dropped = mutableSetOf<String>()
 
     /** A line of Halo's that the voice model reads now. */
     private class Reading(val line: String, val message: Boolean, val told: (Boolean) -> Unit) {
@@ -221,6 +270,60 @@ internal class LiveTurns(private val asking: () -> Boolean,
     // What to say once the voice model has finished a line that nobody needs any more.
     private val held = mutableListOf<() -> Unit>()
 
+    /** What the voice model says now. Its first words come before the [id]. */
+    private class Talk(var id: String = "", var unheard: Boolean = false) { val words = StringBuilder() }
+    private var talk: Talk? = null
+    // Something that it should say now, and has not begun.
+    private var due: Any? = null
+    // Nobody waits for the end of these turns any more, so it must not end the next one.
+    private val gone = mutableSetOf<String>()
+
+    /** Whether it talks, or is about to. Nothing else can be said until it is done, because it can't be stopped. */
+    val talking get() = talk != null || due != null || quiet
+
+    private fun expect() {
+        val mine = Any().also { due = it }
+        later(BEGIN_MS) { if (due === mine) { due = null; idle() } }
+    }
+
+    /** It said [text], or began a turn. */
+    private fun says(text: String) {
+        due = null
+        val mine = talk ?: Talk().also { talk = it }
+        if (quiet) mine.unheard = true
+        mine.words.append(text)
+        val length = mine.words.length
+        later(STILL_MS) { if (talk === mine && mine.words.length == length) { lose(mine); idle() } }
+    }
+
+    /** Its end got lost. */
+    private fun lose(mine: Talk) {
+        if (talk === mine) talk = null
+        if (mine.id.isNotEmpty()) gone.add(mine.id)
+        said.close(Said.Who.HALO, mine.id, if (mine.unheard) "" else mine.words.toString())
+    }
+
+    private fun voices(turn: JSONObject) {
+        val id = turn.optString("id")
+        talk?.let { if (it.id.isNotEmpty() && it.id != id) lose(it) }
+        // It repeats the words that came before it.
+        says(if (talk == null) turn.optString("transcript") else "")
+        talk!!.id = id
+        said.open(Said.Who.HALO, id)
+        heardModel("turn.created", "")
+    }
+
+    private fun ends(turn: JSONObject) {
+        val id = turn.optString("id")
+        if (id in gone) return
+        val mine = talk
+        if (mine == null || mine.id.isEmpty() || mine.id == id) { talk = null; due = null }
+        // What the user did not hear was not said.
+        said.close(Said.Who.HALO, id, if (quiet || mine?.unheard == true) "" else turn.optString("transcript").ifEmpty { mine?.words?.toString().orEmpty() })
+        heardModel("turn.done", "")
+        idle()
+    }
+
     /** Whether a line is being read that the user still needs. */
     val busy get() = reading?.cut == false
     /** Whether the voice model must not be heard, because it still reads a question that was already answered by touch. */
@@ -234,17 +337,18 @@ internal class LiveTurns(private val asking: () -> Boolean,
         if (quiet) { held.add { read(line, message, told) }; return }
         last = null
         if (told != null) {
-            val before = reading
+            val old = reading
             val mine = Reading(line, message, told).also { reading = it }
-            before?.told?.invoke(false)
+            old?.told?.invoke(false)
             later(8_000L + line.length * 100L) { finish(mine, mine.open) }
         }
         // Without an order it takes the line for something the user said, and says nothing before the user has spoken.
-        append(current, SPOKEN, "Read this to the user now, word for word, and add nothing: \"$line\"")
+        append(null, SPOKEN, "Read this to the user now, word for word, and add nothing: \"$line\"")
+        expect()
     }
 
     /** The line that is being read is not needed any more. The service cannot stop it, so it goes on unheard. */
-    fun cut() { reading?.cut = true }
+    fun cut() { reading?.let { it.cut = true; talk?.unheard = true } }
 
     private fun finish(mine: Reading, ok: Boolean) {
         if (reading !== mine) return
@@ -311,185 +415,251 @@ internal class LiveTurns(private val asking: () -> Boolean,
     }
 
     fun event(event: JSONObject) {
+        // Android reads a null as the word "null". It would be the ID of every sentence, and all but the first would count as repeats.
+        for (part in listOf("turn", "item")) event.optJSONObject(part)?.run { for (key in listOf("id", "text", "transcript", "user_bidi_turn_id", "target")) if (isNull(key)) remove(key) }
         when (event.optString("type")) {
-            "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
-                // The end of the last sentence never came.
-                if (early) release()
-                handled = false
-                working.remove("")
-                greeted = true
-                // Without an ID, it stands only for the last turn.
-                dealt.remove("")
-                released.remove("")
-                earlyDrawing = null
-                talking = true
-                turn = event.optJSONObject("turn")!!.optString("id")
+            "input_transcript.added" -> if (word == null && unfinished == null) {
+                begins()
                 talks(true)
-                // Work that waited for words from an earlier turn has nothing to do with this one.
-                waiting?.let { drop(it.first) }
-                waiting = null
-                // Words from an earlier turn are not what the user says now.
-                said = ""
-                begun = asking()
+                val mine = Word(stamp("")).also { word = it }
+                mine.heard.append(event.words)
+                later(LOST_MS) { lose(mine) }
+            } else unfinished?.let { it.heard.append(event.words); wait(it) } ?: word?.heard?.append(event.words)
+            "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
+                val id = event.getJSONObject("turn").optString("id")
+                // The service sent it again.
+                if (id.isNotEmpty() && id in known) return
+                unfinished?.takeUnless { it.left }?.let { mine ->
+                    older.add(mine)
+                    later(LOST_MS) { if (older.remove(mine)) abandon(mine) }
+                }
+                greeted = true
+                // Before the stamp, so that it always counts this sentence too.
+                if (word == null) { begins(); talks(true) }
+                now = Sentence(word?.turn?.also { it.named(id) } ?: stamp(id)).also { it.muted = word?.muted == true; it.left = word?.left == true }
+                known.add(id)
+                if (ahead.remove(id)) now!!.turn.handed = true
+                word = null
+                said.open(Said.Who.YOU, id)
+                now!!.let { it.heard.append(event.getJSONObject("turn").optString("transcript")); wait(it) }
                 // It stops talking when the user does.
                 reading?.let { if (it.cut) finish(it, false) else it.turn++ }
-            } else heardModel("turn.created", "")
+            } else event.optJSONObject("turn")?.let(::voices)
             "turn.done" -> event.optJSONObject("turn")?.let {
                 if (it.optString("role") == "user") {
-                    reading?.let(::expire)
-                    val id = it.optString("id").ifEmpty { turn }
+                    val id = it.optString("id")
                     val text = it.optString("transcript").trim()
-                    // A newer sentence has begun, and can be over too, so nobody knows what this one was about. It is never a yes, and it can be a no.
-                    if (id != turn && (pending() || asking() || card() != null)) {
-                        dealt.add(id)
-                        // That cancels what waits, and the user can still be talking.
-                        if (pending()) { work("", ""); if (talking) talks(true) } else unsettle()
+                    if (id in gone) return
+                    ended[id]?.let { (turn, words) ->
+                        // Other words for the same sentence can be a correction, such as "no, wait" after "thanks". They take back what waits or is being prepared.
+                        // Nobody knows which are right, so neither agrees to anything. Only capitals and the end can differ, because "+44" is another number than "44".
+                        fun plain(all: String) = all.lowercase().trimEnd('.', '!')
+                        if (plain(words) != plain(text)) { turn.overtake(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
                         return
                     }
-                    if (id == turn) talking = false
-                    heard(text, id)
+                    val mine = unfinished?.takeIf { now -> now.turn.id == id }
+                    val before = if (mine == null) older.firstOrNull { old -> old.turn.id == id } else null
+                    if (mine == null && before == null && now?.turn?.id == id && id.isNotEmpty()) return
+                    if (id.isNotEmpty()) (mine ?: before)?.let { ended[id] = it.turn to text }
+                    // Nobody knows which sentence words without an ID are from, or whether they come twice. They cancel what waits, even a "thanks", and agree to nothing.
+                    if (id.isEmpty()) mine?.turn?.overtake()
+                    reading?.let(::expire)
+                    said.close(Said.Who.YOU, id, text)
+                    if (mine != null) heard(mine, text) else late(before, id, text)
                     // Until here, late words of the question could still turn it around.
                     // A question that is still open stays guarded, because what the voice model says next can turn it around too.
-                    if (!asking() && (last?.question != false || !pending())) last = null
-                    // The user can still be saying the newer sentence, and that can be a "no".
-                    if (id == turn) talks(false)
-                } else heardModel("turn.done", "")
+                    settle()
+                    if (mine != null && text.isNotEmpty()) passed(mine.turn)
+                    // The user can already be saying the next sentence, and that can be a "no". Halo let go of it with this one, so that has to hold again.
+                    talks(speaks)
+                } else ends(it)
             }
-            "output_transcript.added" -> heardModel("text", event.optJSONObject("item")?.optString("text").orEmpty())
+            "output_transcript.added" -> event.words.let { voice(it); says(it); heardModel("text", it) }
             "delegation.created" -> event.optJSONObject("item")?.let { item ->
-                val parts = item.optJSONArray("content") ?: JSONArray()
-                val text = (0 until parts.length()).joinToString(" ") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim()
                 val id = item.optString("id")
                 if (id.isEmpty() || item.optString("target", "client") != "client") return
-                // It can come 15 seconds after its sentence, when the user has already said something else.
-                val from = item.optString("user_bidi_turn_id").ifEmpty { turn }
-                when {
-                    // The sentence can still go on, so only the same request again is a repeat.
-                    handled || from in dealt || released[from]?.any { same(it, text) } == true -> drop(id)
-                    // It can arrive before the words it came from. Only those can answer the question.
-                    asking() || pending() || talking && (card() != null || waitingForApp()) -> { hold(id, text); early = false }
-                    talking && !started && from == turn && (early || simple(text)) -> {
-                        // The request can come in two parts. The whole sentence decides, or both parts when its end never comes.
-                        val before = waiting?.second.takeIf { early }.orEmpty()
-                        hold(id, if (within(before, text)) text else if (within(text, before)) before else "$before\n$text")
-                        // Another one in its place does not get more time.
-                        if (!early) (++holds).let { mine -> later(END_MS) { if (early && holds == mine) release() } }
-                        early = true
-                    }
-                    else -> start(id, text, from)
-                }
+                val turn = item.optString("user_bidi_turn_id")
+                // At once, so no line of Halo's can end up with the wrong one.
+                append(id, SILENT, if (turn in dropped || silent(turn)) NOTHING else HAS)
+                if (turn.isNotEmpty() && turn !in known) ahead.add(turn)
+                val mine = (older + listOfNotNull(now)).firstOrNull { turn.isNotEmpty() && it.turn.id == turn } ?: return
+                val words = mine.words
+                // It can arrive before the sentence is over, and the end can still take everything back.
+                if (words == null) mine.turn.handed = true else if (words.isEmpty()) missing(mine) else handed(turn)
             }
         }
     }
 
-    /** The end of the turn [id]. Halo never saw one that ended only after the next one began, so that only has to be safe. */
-    private fun heard(text: String, id: String) {
-        val older = id != turn
-        // The request that waits belongs to the new sentence. This one still arrives by itself.
-        if (older && early && !closes(text)) return
-        val alone = !older && !started && simple(text)
-        // The model does it already, so a repeat must not do it once more.
-        // For "open", what follows can also be more than a name, such as "the clock and tell me the time".
-        if (!older && started && Instant.read(text)?.let { it.verb != "open" || released[turn]?.any { part -> same(part, text) } == true } == true) dealt.add(turn)
-        if (early && !alone && !asking() && !pending() && card() == null && !closes(text)) {
-            if (text.isEmpty()) return release()
-            // The voice model had heard only the beginning, so the whole sentence goes to work, and the rest it hands over is a repeat.
-            dealt.add(turn)
-            said = text
-            saidIn = turn
-            return release("$text\n(The voice model understood: ${waiting?.second})")
-        }
-        early = false
-        // Something was said that nobody understood, so a later yes could be about that.
-        if (text.isEmpty()) {
-            // Even a late handoff can suggest a web search when the user meant the phone.
-            if (waitingForApp() && !pending() && !asking() && card() == null) {
-                handled = true
-                append(waiting?.first, SPOKEN, "Ask the user to repeat what they said. Do nothing else.")
-            } else waiting?.let { drop(it.first) }
-            waiting = null
-            if (pending() || asking() && begun) { handled = true; work("", "") } else unsettle()
-            return
-        }
-        val open = asking()
+    private fun heard(mine: Sentence, text: String) {
+        mine.words = text
+        // "Call Dana", "no, wait", and only then the words of the first one.
+        if (text.isNotEmpty() && (closes(text) || Consent.drops(text))) for (each in older) each.back = true
         // An announced call or text hears it also when the user began before that, such as "actually, call Robert".
-        val answer = open && begun || pending()
-        val held = waiting.also { waiting = null }
-        if (answer || closes(text) || alone) {
-            // A repeat of this sentence is dropped, also when it comes much later. An earlier request that comes late is not, but after an answer or a goodbye
-            // it still is until the next sentence begins.
-            dealt.add(id)
-            if (!alone) handled = true
-            said = ""
-            // An early handoff can already be drawing this. A correction still replaces it.
-            if (!answer && held == null && earlyDrawing != null && earlyDrawing == PhoneActions.drawingSubject(text)) return
-            current?.let(::drop)
-            current = held?.first
-            // The rest of the question that they just answered.
-            val rest = reading?.takeIf { it.open }
-            work(text, text)
+        // Words that could be from another sentence answer no card, and cancel what waits, even a "thanks".
+        val mixed = mine.turn.overtaken
+        val stop = closes(text)
+        if (mixed && (pending() || !stop && (open() != null || card(mine.turn) != null))) {
+            mine.used = true
+            if (!pending()) unsettle() else {
+                val own = stop && !Consent.closes(text)
+                work(Request(mine.turn, null, if (own) text else "", late = true))
+                if (own && Consent.corrects(text)) return
+            }
+            return mine.turn.leave()
+        }
+        val answer = !mixed && mine.turn.answers(open()) || pending()
+        if (answer || text.isNotEmpty() && closes(text)) {
+            mine.used = true
+            // The rest of the question that they just answered, or stopped just before it opened.
+            val rest = reading?.takeIf { it.soon != null }
+            work(Request(mine.turn, null, text))
+            if (text.isEmpty()) mine.turn.leave()
             rest?.let { finish(it, false) }
             return
         }
+        if (goOn(text)) return on(mine)
         // Too early for a yes, or one that needs a tap by now. It is no request either. As one it would take away the card that the user can still tap.
-        if (card()?.invoke(text) == true) {
-            handled = true
-            dealt.add(id)
-            held?.let { drop(it.first) }
-            return if (reading == null && !(open && last != null)) remind() else unsettle()
+        if (card(mine.turn)?.invoke(text) == true) {
+            mine.used = true
+            mine.turn.leave()
+            return if (reading == null && !(open() != null && last != null)) remind() else unsettle()
         }
         // Words that began before the end of the question can not answer it. They can change it, such as "no, make it ten minutes".
-        said = if (open) "" else text
-        saidIn = id
-        if (held != null) start(held.first, held.second) else unsettle()
+        // The same goes for something that nobody understood.
+        unsettle()
+        if (text.isNotEmpty()) {
+            val request = Request(mine.turn, null, text)
+            if (!simple(text)) return sort(request)
+            mine.used = true
+            return work(request)
+        }
+        mine.turn.leave()
+        if (mine.turn.handed || waitingForApp()) missing(mine)
     }
+
+    private val JSONObject.words get() = optJSONObject("item")?.optString("text").orEmpty()
+
+    /** The voice model usually says the rest of what it was reading by itself now, so nothing else may be sent before that. */
+    private fun on(mine: Sentence) {
+        mine.used = true
+        expect()
+        mine.turn.leave()
+    }
+
+    /** A sentence without a new word for this long is given up. */
+    private fun wait(mine: Sentence) {
+        val length = mine.heard.length
+        // An older one has its own time.
+        fun still() = now === mine && mine.words == null && mine.heard.length == length
+        // Twice the time of the voice model, because people think while they talk.
+        later(STILL_MS) { if (still()) later(STILL_MS) { if (still()) lose(mine) } }
+    }
+
+    /** No sentence followed these first words. They could have been the beginning of a "no", so what waits is cancelled before they let go of it. */
+    private fun lose(mine: Word) {
+        if (word !== mine) return
+        word = null
+        if (goOn(mine.heard.toString())) expect()
+        else if (!mine.left && pending()) work(Request(mine.turn, null, "", late = true))
+        mine.turn.leave()
+        if (!speaks) talks(false)
+    }
+
+    /** Its end got lost, so nobody understood it. */
+    private fun lose(mine: Sentence) {
+        val words = mine.heard.toString()
+        mine.words = ""
+        if (mine.turn.id.isNotEmpty()) gone.add(mine.turn.id)
+        said.close(Said.Who.YOU, mine.turn.id, words)
+        if (mine.muted) return abandon(mine)
+        reading?.let(::expire)
+        if (goOn(words)) on(mine) else {
+            val asked = open() != null || pending()
+            work(Request(mine.turn, null, ""))
+            mine.turn.leave()
+            if (asked) mine.used = true else if (mine.turn.handed) missing(mine)
+        }
+        settle()
+        talks(false)
+    }
+
+    /**
+     * The words of this sentence never came, while the user already said something else or after a mute. They could have been a "no", so what
+     * waits is cancelled, and only then does this one let go of it.
+     */
+    private fun abandon(mine: Sentence) {
+        val cancels = !mine.left
+        mine.left = true
+        if (now !== mine && mine.turn.id.isNotEmpty()) { gone.add(mine.turn.id); dropped.add(mine.turn.id) }
+        // Otherwise nobody would learn what is said after it.
+        said.close(Said.Who.YOU, mine.turn.id, mine.heard.toString())
+        if (cancels && pending()) work(Request(mine.turn, null, "", late = true))
+        // The voice model was told that Halo has it.
+        else if (now !== mine && !mine.muted && !mine.back && mine.turn.handed) missing(mine)
+        mine.turn.leave()
+        // What the user is saying now keeps its own hold.
+        if (!speaks) talks(false)
+    }
+
+    /** These words come after the user already began to say something else. They can stop something or be a request, but never agree to anything. [mine] is null when nobody waited for them, and [again] is there when they replace other words. */
+    private fun late(mine: Sentence?, id: String, text: String, again: Turn? = null) {
+        mine?.let(older::remove)
+        val turn = mine?.turn ?: again ?: stamp(id).also { it.unseen() }
+        val stop = closes(text)
+        // After a goodbye an announced text would still go out, while the user is already saying something else.
+        val bye = pending() && Consent.closes(text)
+        // They only asked how far Halo is, so what waits still goes out. A later yes could be about that question.
+        val asks = !stop && observes(text) && !((id.isEmpty() || again != null) && pending())
+        if (asks) unsettle()
+        else if (stop || open() != null || pending()) {
+            turn.after = unfinished?.turn ?: word?.turn
+            // "Don't add milk, add oat milk" stops at once, and the rest is a request.
+            val more = Consent.corrects(text)
+            if (stop && !bye && more && mine?.back != true) {
+                turn.overtake()
+                return work(Request(turn, null, text, late = true))
+            }
+            work(Request(turn, null, if (stop && !bye && !more) text else "", late = true))
+        }
+        // A late "yes" was about something that nobody knows any more.
+        if (mine != null && (asks || !stop && open() == null && !pending() && text.isNotEmpty() && !Consent.goOn(text) && !mine.back && turn.after == null)) {
+            turn.overtake()
+            return sort(Request(turn, null, text))
+        }
+        if (id.isNotEmpty() && (!stop || bye || Consent.corrects(text))) dropped.add(id)
+        if (mine != null && text.isEmpty() && !mine.back && turn.handed && turn.after == null) missing(mine)
+        turn.leave()
+    }
+
+    /** The voice model waits for something, and nobody knows what the user said. */
+    private fun missing(mine: Sentence) {
+        if (mine.used) return
+        mine.used = true
+        // An open question and an announced call have their own answer to that.
+        if (open() == null && !pending()) again()
+    }
+
+    /** The microphone closed, so the end of what the user is saying may never come. If it still does, it comes soon. */
+    fun rest() {
+        unfinished?.let { mine -> mine.muted = true; later(BEGIN_MS) { if (now === mine && mine.words == null) abandon(mine) } }
+        word?.let { mine -> mine.muted = true; later(BEGIN_MS) { lose(mine) } }
+    }
+
+    /** The user agreed by touch. What they said before a mute is older than that, so when its end never comes, it takes nothing back. */
+    fun tapped() {
+        unfinished?.takeIf { it.muted }?.let { it.left = true; it.turn.leave() }
+        word?.takeIf { it.muted }?.let { it.left = true; it.turn.leave() }
+    }
+
+    /** A sentence is over, so nothing turns the last question around any more. News still can, until what it says is out. */
+    private fun settle() { if (open() == null && (last?.question != false || !pending())) last = null }
 
     /** A later yes could be about something else than the open question, so that needs a tap now. */
     private fun unsettle() {
-        if (asking()) last?.let { last = null; it.told(false) }
+        if (open() != null) last?.let { last = null; it.told(false) }
         // Also when it was about to open. Otherwise it would open after a "no", and the next yes would count for it.
         reading?.takeIf { it.soon != null }?.let { finish(it, false) }
     }
-
-    /** Whether [part] stands in [whole], word for word. */
-    private fun within(part: String, whole: String) = " ${Names.words(part).joinToString(" ")} ".let { it.isBlank() || it in " ${Names.words(whole).joinToString(" ")} " }
-    /** Whether both ask for the same, such as "open the clock" and "open the Clock app, please". */
-    private fun same(a: String, b: String): Boolean {
-        val one = Instant.read(a)
-        val two = Instant.read(b)
-        // "Notes For Me" can be another app than "Notes". Taking a repeat for something new only costs time.
-        fun mine(wish: Instant) = " for me" in wish.names.last()
-        return Names.words(a) == Names.words(b) || one != null && one.verb == two?.verb && (one.verb != "open" || Instant.same(one.app, two.app) && mine(one) == mine(two))
-    }
-
-    private fun hold(id: String, text: String) {
-        waiting?.let { drop(it.first) }
-        waiting = id to text
-    }
-
-    /** Starts the simple request that waited for the end of its sentence. */
-    private fun release(text: String? = null) {
-        early = false
-        // Another request asked something meanwhile. Without the user's words this would only take the card away, so it goes on waiting for them.
-        if (text == null && (asking() || pending() || card() != null)) return
-        val (id, request) = waiting ?: return
-        waiting = null
-        // As a whole too, because one part can have a line break in it.
-        released[turn] = request.lines() + request
-        start(id, text ?: request)
-    }
-
-    private fun start(id: String, text: String, from: String = turn) {
-        working.add(from)
-        current?.let(::drop)
-        current = id
-        if (talking) earlyDrawing = PhoneActions.drawingSubject(text)
-        val words = if (from == saidIn) said else ""
-        work(text.ifEmpty { words }, words)
-        if (from == saidIn) said = ""
-    }
-
-    private fun drop(id: String) = append(id, SILENT, "Halo already took care of this. Say nothing about it.")
 
     private fun append(id: String?, channel: String, text: String) {
         for (part in chunks(text)) send(JSONObject().put("type", if (id == null) "session.context.append" else "delegation.context.append").apply {
@@ -499,15 +669,6 @@ internal class LiveTurns(private val asking: () -> Boolean,
         })
     }
 
-    /** An answer to what the user asked, in the model's own voice and words. */
-    fun speak(text: String) { if (quiet) held.add { speak(text) } else { last = null; append(current, SPOKEN, text) } }
-
     /** Something the model should know but not say. */
     fun note(text: String) = append(null, SILENT, text)
-
-    /** The work is over, also when there was nothing to say. */
-    fun done() {
-        current?.let { append(it, SILENT, "This is finished. Say nothing more about it.") }
-        current = null
-    }
 }

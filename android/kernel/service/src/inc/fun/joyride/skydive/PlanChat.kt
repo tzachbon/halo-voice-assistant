@@ -12,21 +12,22 @@ import javax.net.ssl.HttpsURLConnection
  * The same conversation with a ChatGPT model, through the user's own ChatGPT plan instead of a server.
  * OpenAI's plan endpoint speaks the Responses format and always streams, so both directions are translated here.
  */
-internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials, briefing: String) : ServerChat("", "", MODEL, briefing) {
-    override fun send(body: JSONObject, wanted: Request): JSONObject {
-        val request = request(body).toString().toByteArray()
+internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials, briefing: String, role: Role = Role.PHONE) :
+    ServerChat("", "", role.model, briefing, role) {
+    override fun send(body: JSONObject, wanted: Call): JSONObject {
+        val request = request(body, role).toString().toByteArray()
         return try { post(request, login(false), wanted) }
         catch (e: Refused) { if (e.status == 401 && wanted()) post(request, login(true), wanted) else throw e }
     }
 
-    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: Request): JSONObject {
+    private fun post(body: ByteArray, credentials: ChatCredentials, wanted: Call): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL(ADDRESS).openConnection() as HttpsURLConnection
         wanted.connection = request
         // A redirect could carry the sign-in and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000
-        request.readTimeout = 30_000
+        request.readTimeout = role.silence
         request.requestMethod = "POST"
         request.doOutput = true
         request.setRequestProperty("Content-Type", "application/json")
@@ -44,7 +45,7 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
             request.errorStream?.use { it.readNBytes(LIMIT) }
             throw Refused(status)
         }
-        return request.inputStream.bufferedReader().use { answer(it.lineSequence()) }
+        return request.inputStream.bufferedReader().use { answer(it.lineSequence(), wanted::offer) }
     }
 
     companion object {
@@ -57,7 +58,7 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
         private fun message(role: String, content: JSONArray) = JSONObject().put("type", "message").put("role", role).put("content", content)
 
         /** The Responses request for a chat completions [body]. */
-        fun request(body: JSONObject): JSONObject {
+        fun request(body: JSONObject, side: Role = Role.PHONE): JSONObject {
             val input = JSONArray()
             var instructions = ""
             for (message in body.getJSONArray("messages").objects()) when (val role = message.getString("role")) {
@@ -76,19 +77,19 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
                 "tool" -> input.put(JSONObject().put("type", "function_call_output").put("call_id", message.getString("tool_call_id"))
                     .put("output", message.getString("content")))
             }
-            val tools = JSONArray(body.getJSONArray("tools").objects().map { tool ->
+            val tools = JSONArray(body.optJSONArray("tools")?.objects().orEmpty().map { tool ->
                 val function = tool.getJSONObject("function")
                 JSONObject().put("type", "function").put("name", function.getString("name")).put("description", function.getString("description"))
                     .put("parameters", function.getJSONObject("parameters")).put("strict", false)
             })
             // The plan keeps nothing, so every request holds the whole conversation. It refuses a limit on the answer.
             return JSONObject().put("model", body.getString("model")).put("stream", true).put("store", false).put("instructions", instructions)
-                .put("input", input).put("tools", tools).put("tool_choice", "auto").put("parallel_tool_calls", true)
-                .put("reasoning", JSONObject().put("effort", "low"))
+                .put("input", input).apply { if (tools.length() > 0) put("tools", tools).put("tool_choice", "auto").put("parallel_tool_calls", true) }
+                .put("reasoning", JSONObject().put("effort", side.effort))
         }
 
-        /** The finished answer from a stream of events, in the chat completions format. */
-        fun answer(lines: Sequence<String>): JSONObject {
+        /** The finished answer from a stream of events, in the chat completions format. [first] gets the first action as soon as it is complete. */
+        fun answer(lines: Sequence<String>, first: (JSONObject) -> Unit = {}): JSONObject {
             val text = StringBuilder()
             val calls = JSONArray()
             var size = 0
@@ -106,8 +107,12 @@ internal class PlanChat(private val login: (refresh: Boolean) -> ChatCredentials
                         when (item.optString("type")) {
                             // Why it will not do something is an answer too.
                             "message" -> { if (text.isNotEmpty()) text.append("\n"); item.getJSONArray("content").objects().forEach { text.append(it.optString("text").ifEmpty { it.optString("refusal") }) } }
-                            "function_call" -> calls.put(JSONObject().put("id", item.getString("call_id")).put("type", "function")
-                                .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}"))))
+                            "function_call" -> {
+                                val call = JSONObject().put("id", item.getString("call_id")).put("type", "function")
+                                    .put("function", JSONObject().put("name", item.getString("name")).put("arguments", item.optString("arguments", "{}")))
+                                if (calls.length() == 0) first(call)
+                                calls.put(call)
+                            }
                         }
                     }
                     "response.completed" -> {
