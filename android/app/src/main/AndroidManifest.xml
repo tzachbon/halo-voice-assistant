@@ -41,6 +41,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".ShareText" android:exported="true"
+            android:label="@string/share_text" android:excludeFromRecents="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
         <activity-alias android:name="${applicationId}.WidgetStart"
             android:targetActivity=".MainActivity" android:exported="false"/>
         <receiver android:name=".StartWidget" android:exported="false" android:label="@string/widget_name">

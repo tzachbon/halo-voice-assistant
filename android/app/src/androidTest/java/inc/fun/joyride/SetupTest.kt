@@ -1211,6 +1211,140 @@ class SetupTest {
         }
     }
 
+    @Test fun sharingNeedsAQuestionAndOneTapAndUsesOnlyConversation() = withTalks {
+        val original = Outside.now
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val role = context.getSystemService(android.app.role.RoleManager::class.java)!!
+        val held = role.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+        val request = Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(context.packageName)
+            .putExtra(Intent.EXTRA_TEXT, "Call Dana").putExtra(inc.`fun`.joyride.skydive.SkydiveForeground.TALK, may)
+        request.clipData = android.content.ClipData.newRawUri("preview", android.net.Uri.parse("content://example.invalid/thumbnail"))
+        val provider = Look(context).talk
+        try {
+            Look(context).talk = Provider.CHATGPT
+            Outside.now = Outside(plan = { _, briefing, side ->
+                check(side === Role.SHARED && briefing.isEmpty() && !side.search)
+                object : ServerChat("", "", side.model, briefing, side) {
+                    override fun send(body: org.json.JSONObject, wanted: Call): org.json.JSONObject {
+                        asked.add(body.toString())
+                        return org.json.JSONObject("""{"choices":[{"message":{"content":"A translation."}}]}""")
+                    }
+                }
+            })
+            keep(may, listOf("Earlier talk", "Unrelated answer"))
+            val start = SystemClock.elapsedRealtime()
+            ActivityScenario.launch<ShareText>(request).use { scenario ->
+                scenario.onActivity { a ->
+                    val views = a.window.decorView.descendants()
+                    assertTrue(views.filterIsInstance<TextView>().any { it.text.toString() == "Call Dana" })
+                    views.filterIsInstance<Button>().single { it.text == context.getString(R.string.send) }.performClick()
+                    views.filterIsInstance<EditText>().single().setText("Translate")
+                }
+                scenario.recreate()
+                assertEquals(listOf(may), kept())
+                assertTrue(asked.isEmpty())
+                scenario.onActivity { a ->
+                    val views = a.window.decorView.descendants()
+                    assertEquals("Translate", views.filterIsInstance<EditText>().single().text.toString())
+                    val button = views.filterIsInstance<Button>().single { it.text == context.getString(R.string.send) }
+                    button.performClick()
+                    button.performClick()
+                }
+                val end = SystemClock.elapsedRealtime() + 10_000
+                while (Talks.of(context).last().get()?.lines?.lastOrNull()?.text != "A translation.") {
+                    assertTrue("No shared answer", SystemClock.elapsedRealtime() < end)
+                    SystemClock.sleep(50)
+                }
+                android.util.Log.i("ShareTextTest", "Launch through mock answer including recreation: ${SystemClock.elapsedRealtime() - start} ms")
+            }
+            assertEquals(2, kept().size)
+            val body = asked.single()
+            assertTrue("Call Dana" in body && "Translate" in body && "Unrelated answer" !in body && !org.json.JSONObject(body).has("tools"))
+            assertEquals(listOf("Translate", "A translation."), Talks.of(context).last().get()!!.lines.map { it.text })
+            assertTrue(Talks.of(context).last().get()!!.outside)
+            assertEquals(held, role.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT))
+        } finally {
+            Look(context).talk = provider
+            Outside.now = original
+            TaskRun.tasks(context).delete(null)
+        }
+    }
+
+    @Test fun aShareRetriesADroppedConnectionButNeverAToolCall() = withTalks {
+        val queue = TaskRun.tasks(context)
+        assumeTrue(queue.all().isEmpty())
+        val original = Outside.now
+        var attempts = 0
+        Outside.now = Outside(plan = { _, briefing, side ->
+            object : ServerChat("", "", side.model, briefing, side) {
+                override fun send(body: org.json.JSONObject, wanted: Call): org.json.JSONObject {
+                    return when (++attempts) {
+                        1 -> throw java.net.ProtocolException("unexpected end of stream")
+                        2 -> org.json.JSONObject("""{"choices":[{"message":{"content":"Tuesday."}}]}""")
+                        else -> org.json.JSONObject("""{"choices":[{"message":{"tool_calls":[{"function":{"name":"use_phone"}}]}}]}""")
+                    }
+                }
+            }
+        })
+        fun share(): Tasks.Task {
+            val talk = Talks.of(context).begin("Which day?", outside = true).get()!!
+            return queue.add(talk, "Which day?", true, "Meet on Tuesday", ChatLogin(context).destination)
+        }
+        fun runQueue() = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { TaskRun.start(context) {}.join() } }
+        try {
+            Look(context).talk = Provider.CHATGPT
+            val first = share()
+            runQueue()
+            assertEquals(Tasks.State.QUEUED, queue.one(first.id)!!.state)
+            assertEquals(first.shared, queue.one(first.id)!!.shared)
+            runQueue()
+            assertEquals(Tasks.State.COMPLETED, queue.one(first.id)!!.state)
+            assertEquals(listOf("Which day?", "Tuesday."), Talks.of(context).one(first.talk).get()!!.lines.map { it.text })
+            val second = share()
+            runQueue()
+            assertEquals(Tasks.State.FAILED, queue.one(second.id)!!.state)
+            assertEquals(context.getString(R.string.share_reply_failed), queue.one(second.id)!!.result)
+            assertEquals(3, attempts)
+        } finally {
+            Outside.now = original
+            queue.delete(null)
+        }
+    }
+
+    @Test fun aQueuedShareCannotFollowAnAccountSwitch() = withTalks {
+        val old = account.getString("generation", null)
+        val original = Outside.now
+        val queue = TaskRun.tasks(context)
+        assumeTrue(queue.all().isEmpty())
+        val reached = java.util.concurrent.atomic.AtomicBoolean()
+        Outside.now = Outside(plan = { _, _, _ -> reached.set(true); error("Must not send") },
+            chat = { _, _, _, _, _ -> reached.set(true); error("Must not send") })
+        fun checkSwitch(destination: String, switch: () -> Unit) {
+            val talk = Talks.of(context).begin("Translate", outside = true).get()!!
+            val task = queue.add(talk, "Translate", true, "hello", destination)
+            switch()
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { TaskRun.start(context) {}.join() } }
+            assertFalse(reached.get())
+            assertEquals(Tasks.State.FAILED, queue.one(task.id)!!.state)
+            assertEquals("", queue.one(task.id)!!.shared)
+        }
+        try {
+            Look(context).talk = Provider.CHATGPT
+            checkSwitch(ChatLogin(context).destination) { account.edit().putString("generation", "another").commit() }
+            withoutProviders {
+                val server = ServerSettings(context)
+                server.save("https://first.invalid/v1", "model", null)
+                Look(context).talk = Provider.SELF
+                checkSwitch(server.destination) { server.save("https://second.invalid/v1", "model", null) }
+                checkSwitch(server.destination) { Look(context).keepTalks = false }
+            }
+        } finally {
+            account.edit().putString("generation", old).commit()
+            Outside.now = original
+            queue.delete(null)
+        }
+    }
+
     @Test fun aTalkThatCannotBeDeletedStays() = withTalks {
         java.io.File(talksFolder, "$may.jsonl/inside").mkdirs()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

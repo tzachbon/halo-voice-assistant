@@ -4,6 +4,7 @@
 
 | ID | Claim | Check |
 |---|---|---|
+| Share | Only Send with a separate question starts a fresh talk. No tools, other talks, provider switch or assistant-role change. | SetupTest, TasksTest, TalkTest, TalksTest and [device checks](gemini.md#implementation-and-verification) |
 | AC1 | Android accepts the app as the assistant | `adb shell cmd role add-role-holder android.app.role.ASSISTANT $pkg`, then `adb shell cmd role get-role-holders android.app.role.ASSISTANT` prints `$pkg` and `adb shell settings get secure voice_interaction_service` ends in `.AssistantService` |
 | AC2 | No screen sharing prompt | Start from the assistant, tile and widget. `adb shell dumpsys activity activities \| grep -c MediaProjectionPermission` prints 0 each time |
 | AC3 | Without screenshots, Halo says what to do instead of starting | Turn off screenshots for Halo Controls and tap Start |

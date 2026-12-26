@@ -25,11 +25,13 @@ internal class ServerSettings(context: Context, name: String = ANSWERS) {
     val voice get() = store.getString("voice", null).orEmpty()
     val hasKey get() = store.contains("key")
 
-    fun key(): String = store.getString("key", null)?.let(vault::open).orEmpty()
+    val destination get() = "server:" + store.getString("generation", "")
+    fun key(saved: Map<String, *> = store.all): String = (saved["key"] as? String)?.let(vault::open).orEmpty()
 
     /** A null [key] keeps the saved one, but never for another server. */
     fun save(address: String, model: String, key: String?, voice: String = "") = store.edit().apply {
         val moved = host(address) != host(this@ServerSettings.address)
+        putString("generation", java.util.UUID.randomUUID().toString())
         putString("address", address)
         putString("model", model.trim())
         putString("voice", voice.trim())

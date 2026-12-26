@@ -161,11 +161,11 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     fun one(id: Long): Future<Kept?> = FutureTask { if (file(id).exists()) load(id) else null }.also(worker::execute)
 
     /** Begins a talk with what the user typed, and gives its ID, or null when it can't be written. */
-    fun begin(text: String): Future<Long?> = FutureTask {
+    fun begin(text: String, outside: Boolean = false): Future<Long?> = FutureTask {
         runCatching {
             folder.mkdirs()
             val at = generateSequence(System.currentTimeMillis()) { it + 1 }.first { !file(it).exists() }
-            file(at).writeText(Line(at, true, text).json() + "\n")
+            file(at).writeText((if (outside) "$OUTSIDE\n" else "") + Line(at, true, text).json() + "\n")
             at
         }.getOrNull()
     }.also(worker::execute)
