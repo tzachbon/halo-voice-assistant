@@ -25,16 +25,22 @@ internal class Quotes(private val said: Said) {
 }
 
 /**
- * What was said in this session, in the order in which it began. It is kept only in memory, and nothing of it goes into the log.
+ * What was said in this session, in the order in which it began. It is only in memory, and nothing of it goes into the log.
+ * [inc.fun.joyride.Talks] writes what is finished to the phone.
  * A line gets its place when someone begins to talk, and its text when they are done.
  */
-internal class Said {
+internal class Said(private val now: () -> Long = System::currentTimeMillis) {
     enum class Who(val label: String) { YOU("You"), HALO("Halo") }
     data class Source(val title: String, val url: String)
 
-    class Line(val who: Who, val id: String) {
+    class Line(val who: Who, val id: String,
+        /** When it began. */
+        val at: Long = 0) {
         /** Null while it is being said, and empty when nothing came of it. */
         var text: String? = null
+            internal set
+        /** What the other one really heard of it. Null as long as that can still change. */
+        var heard: String? = null
             internal set
         /** Where an answer comes from. */
         var sources = emptyList<Source>()
@@ -56,24 +62,39 @@ internal class Said {
     private val lines = mutableListOf<Line>()
     // The answer that is being read, as long as no line has got its sources.
     private var cited: Pair<List<String>, List<Source>>? = null
+    /** Runs after a line was finished. */
+    var finished: () -> Unit = {}
+
+    private fun begin(who: Who, id: String) = Line(who, id, now()).also(lines::add)
 
     /** Someone begins to talk. The line stays open until [close]. */
-    fun open(who: Who, id: String) { lines.add(Line(who, id)) }
+    fun open(who: Who, id: String) { begin(who, id) }
 
     /** They are done. An empty [text] leaves the line out. A line is closed only once, so what comes later with its [id] is ignored. */
-    fun close(who: Who, id: String, text: String) {
+    fun close(who: Who, id: String, text: String) { finish(who, id, text) }
+
+    private fun finish(who: Who, id: String, text: String, reading: Boolean = false): Line? {
         val mine = lines.lastOrNull { it.who == who && it.id == id && it.text == null }
-            ?: if (id.isNotEmpty() && lines.any { it.who == who && it.id == id }) return else Line(who, id).also(lines::add)
+            ?: if (id.isNotEmpty() && lines.any { it.who == who && it.id == id }) return null else begin(who, id)
         val clean = clean(text)
         mine.text = clean
+        if (!reading) mine.heard = clean
         if (who == Who.HALO) cited?.takeIf { (pieces) -> pieces.any { half(it, clean) } }?.let { (_, sources) ->
             cited = null
             mine.sources = sources
         }
+        finished()
+        return mine
     }
 
     /** A whole line at once. */
     fun add(who: Who, text: String) = close(who, "", text)
+
+    /** The phone begins to read [text], and everyone may know it. Call the returned function at its end, with the part that was read, or null for all of it. */
+    fun reads(text: String): (String?) -> Unit = finish(Who.HALO, "", text, reading = true)!!.let { mine -> { part ->
+        mine.heard = if (part == null) mine.text else clean(part)
+        finished()
+    } }
 
     /** The [sources] of the answer that begins now go to the first line of Halo's with at least half of the words of one of its [pieces], and to no other. */
     fun cite(pieces: List<String>, sources: List<Source>) { cited = pieces to sources }
@@ -90,6 +111,12 @@ internal class Said {
         return lines.subList(minOf(mark, this.mark), this.mark).filter { !it.text.isNullOrEmpty() }
             .takeLastWhile { left -= it.toString().length; left >= 0 }
     }
+
+    /** How many lines there are, also open and empty ones. */
+    val size get() = lines.size
+
+    /** The lines from [mark] on that nothing can change any more, up to the first one that still goes on. When the session is [over], also those behind it. */
+    fun settled(mark: Int, over: Boolean = false) = lines.drop(mark).run { if (over) filter { it.heard != null } else takeWhile { it.heard != null } }
 
     /**
      * What the user began to say after the sentence with this [id], and null for what still goes on. Only the voice model gives an ID. The other

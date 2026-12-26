@@ -203,10 +203,13 @@ class ConversationTest {
         assumeTrue(ServerSettings(context).model.isEmpty())
         // The real connection must never use someone's account.
         if (real) assumeTrue(!context.getSharedPreferences("account", Context.MODE_PRIVATE).contains("session"))
+        // Someone's own talks are never touched.
+        assumeTrue(Talks.of(context).none)
         begun = true
+        keepBefore = look.all["keep_talks"] as? Boolean
         voiceBefore = look.getString("voice", null)
         talkBefore = look.getString("talk", null)
-        look.edit().remove("talk").commit()
+        look.edit().remove("talk").remove("keep_talks").commit()
         languageBefore = languages.getString("language", null)
         languages.edit().remove("language").commit()
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
@@ -288,12 +291,12 @@ class ConversationTest {
                 override fun shutdown() {}
             } },
             plan = { _, briefing, role -> signedIn.add(role); fake("", "", role.model, briefing, role) }, chat = ::fake,
-            phone = { TestPhone(it) }, quick = ::testActions, whatsapp = context.packageName, talks = { _, _ -> oldTalk })
+            phone = { TestPhone(it) }, quick = ::testActions, whatsapp = context.packageName, talks = { words, day -> oldTalk ?: Talks.of(context).find(words, day) })
         start()
     }
 
-    /** What is found in the talks that Halo kept. */
-    @Volatile private var oldTalk = ""
+    /** What is found in old talks, in place of the ones that Halo kept. */
+    @Volatile private var oldTalk: String? = null
 
     private fun start() {
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
@@ -313,6 +316,7 @@ class ConversationTest {
     private val look get() = context.getSharedPreferences("look", Context.MODE_PRIVATE)
     private var voiceBefore: String? = null
     private var talkBefore: String? = null
+    private var keepBefore: Boolean? = null
     // Halo goes on in the language of the last conversation, and that could be another test's.
     private val languages get() = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
     private var languageBefore: String? = null
@@ -323,13 +327,15 @@ class ConversationTest {
         // A skipped test changed nothing, so there is nothing to put back.
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
+        val gone = Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         Outside.now = Outside()
         languages.edit().putString("language", languageBefore).commit()
-        look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
+        look.edit().putString("voice", voiceBefore).putString("talk", talkBefore).remove("keep_talks").apply { keepBefore?.let { putBoolean("keep_talks", it) }; if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services"
             else "settings put secure enabled_accessibility_services $enabled")
         assertTrue("$wrong", wrong.isEmpty())
+        assertTrue(gone)
         assertFalse("The server was asked too often: $asked and ${talkSide.asked}", tooOften)
     }
 
@@ -1618,7 +1624,7 @@ class ConversationTest {
         assertTrue("$asked", asked.isEmpty())
         // It can't do anything but hand the request over.
         val tools = JSONObject(talkSide.requests.single()).getJSONArray("tools")
-        assertEquals(listOf("use_phone"), List(tools.length()) { tools.getJSONObject(it).getJSONObject("function").getString("name") })
+        assertEquals(listOf("use_phone", "past_talks"), List(tools.length()) { tools.getJSONObject(it).getJSONObject("function").getString("name") })
     }
 
     /** Neither side ends the work of the other one. */
@@ -6685,5 +6691,223 @@ class ConversationTest {
         textDana()
         say("yes")
         hears("The message to Dana Levi wasn't sent.")
+    }
+
+    // Talks that are kept.
+
+    private fun kept() = Talks.of(context).all()
+    /** The session is over, and all of it that counts is on the phone. */
+    private fun closes() {
+        driver.runOnMainSync { SkydiveForeground.active!!.end() }
+        over()
+        // It waits for the same thread as the writing.
+        assertTrue(Talks.of(context).delete(0).get(10, TimeUnit.SECONDS))
+        said.clear()
+    }
+    private fun again() {
+        closes()
+        for (side in listOf(phoneSide, talkSide)) side.asked.clear()
+        start()
+    }
+
+    /** The second session finds the first and not itself. From then on it asks before a call, also because the old answer came from a web page. */
+    @Test fun liveATalkIsKeptAndFoundAgain() {
+        questionsAreTalk()
+        val question = "What did we say about Rome?"
+        talks("Rome is warm in May.") { put("annotations", JSONArray("""[{"type":"url_citation","url_citation":{"title":"Weather","url":"https://example.com/weather"}}]""")) }
+        user(question)
+        knows("Halo: Rome is warm in May.")
+        waitFor("the talk on the phone") { kept().singleOrNull()?.lines?.any { it.text == "Rome is warm in May." } == true }
+        assertEquals(listOf("https://example.com/weather"), kept().single().lines.flatMap { it.sources }.map { it.url })
+        again()
+        assertFalse(SkydiveForeground.active!!.marked)
+        talks("", "past_talks" to """{"words":"Rome","day":""}""")
+        talks("That it is warm in May.")
+        user(question)
+        knows("Halo: That it is warm in May.")
+        val found = talkSide.results
+        assertTrue(found, found.startsWith(Talks.HEADING) && "Halo: Rome is warm in May." in found)
+        // Once from the first session, and never from the one that is running.
+        assertEquals(found, 1, found.split("You: $question").size - 1)
+        assertTrue(SkydiveForeground.active!!.marked)
+        said.clear()
+        next("call" to """{"who":"Robert"}""")
+        user("call Robert")
+        hears("Should I call Robert?")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        closes()
+        assertEquals(listOf(1, 1), kept().map { talk -> talk.lines.count { it.you && it.text == question } })
+        assertFalse(phoneSide.requests.any { Talks.HEADING in it })
+    }
+
+    /** The user interrupts it, and the voice reports only what it said until then. */
+    @Test fun liveAnInterruptedAnswerIsKeptAsSpoken() {
+        sorts = { if (it.endsWith("?")) "ASK" else "TALK" }
+        lasts = 4_000
+        talks("Rome is warm in May. Bring a hat and good shoes.")
+        user("What is Rome like?")
+        hears("Rome is warm in May. Bring a hat and good shoes.")
+        driver.runOnMainSync {
+            begins()
+            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant","transcript":"Rome is warm in"}}"""))
+            ends("tell me something else")
+        }
+        waitFor("the talk on the phone") { kept().singleOrNull()?.lines?.any { it.text == "tell me something else" } == true }
+        closes()
+        val lines = kept().single().lines
+        assertTrue("$lines", lines.any { !it.you && it.text == "Rome is warm in" })
+        assertFalse("$lines", lines.any { "good shoes" in it.text && "warm" in it.text })
+    }
+
+    /** Every session is a talk, also one with only something for the phone. */
+    @Test fun aJobIsKeptToo() {
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        SystemClock.sleep(1_000)
+        closes()
+        val lines = kept().single().lines.map { it.text }
+        assertEquals("$lines", listOf("what time is it", "It is ten."), lines.takeLast(2))
+        // Nobody said anything.
+        start()
+        closes()
+        assertEquals(1, kept().size)
+    }
+
+    /** "Go home" needs no model and no sorter. It is part of a talk all the same. */
+    @Test fun liveAnInstantCommandIsInTheTalk() {
+        questionsAreTalk()
+        // When the user already says the next thing, Halo leaves it to the model, so the next sentence has to wait.
+        fun goHome() {
+            named()
+            user("go home")
+            waitFor("the end of it") {
+                var idle = false
+                driver.runOnMainSync { idle = !SkydiveForeground.active!!.working }
+                idle
+            }
+        }
+        goHome()
+        talks("Rome is warm in May.")
+        user("What is Rome like?")
+        knows("Halo: Rome is warm in May.")
+        closes()
+        assertTrue("$asked", asked.isEmpty())
+        assertEquals(1, sortSide.asked.size)
+        val lines = kept().single().lines.map { it.text }
+        assertEquals("$lines", listOf("go home", "What is Rome like?", "Rome is warm in May."), lines.takeLast(3))
+    }
+
+    /** Turned off, nothing new is written, and the old ones stay. */
+    @Test fun switchedOffNoTalkIsKept() {
+        fun ask() {
+            next("discuss" to "{}")
+            talks("Because blue light scatters the most.")
+            say("why is the sky blue")
+            hears("Because blue light scatters the most.")
+            SystemClock.sleep(1_000)
+        }
+        ask()
+        closes()
+        val before = kept().map { it.id }
+        assertEquals(1, before.size)
+        Look(context).keepTalks = false
+        try {
+            start()
+            ask()
+            closes()
+            assertEquals(before, kept().map { it.id })
+        } finally { look.edit().remove("keep_talks").commit() }
+    }
+
+    /** Also not while a talk is written, looked up and deleted. The words are made up, so nothing else can put them there. */
+    @Test fun liveTheLogHasNoWordOfATalk() {
+        questionsAreTalk()
+        talks("Quibbleford is warm.") { put("annotations", JSONArray("""[{"type":"url_citation","url_citation":{"title":"Snorvale","url":"https://example.com/plimwick"}}]""")) }
+        user("Is Zanthorpe nice?")
+        knows("Halo: Quibbleford is warm.")
+        again()
+        talks("", "past_talks" to """{"words":"Zanthorpe","day":""}""")
+        talks("Yes, Quibbleford is.")
+        user("What did we say about Zanthorpe?")
+        knows("Halo: Yes, Quibbleford is.")
+        assertTrue(talkSide.results, "Quibbleford is warm." in talkSide.results)
+        closes()
+        assertEquals(2, kept().size)
+        assertTrue(Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS))
+        SystemClock.sleep(500)
+        val log = listOf("halo-log.txt", "halo-log-old.txt").map { File(context.getExternalFilesDir(null), it) }.filter(File::exists).joinToString("\n") { it.readText() }
+        assertTrue("Session ended" in log)
+        for (word in listOf("Zanthorpe", "Quibbleford", "Snorvale", "plimwick")) assertFalse(word, log.contains(word, true))
+    }
+
+    /** A talk is open when the session starts. Halo never sees it, and can't come back to it: not by the row, and not when Android builds the page again. */
+    @Test fun haloNeverSeesTheTalksPage() {
+        next("discuss" to "{}")
+        talks("Because blue light scatters the most.")
+        say("why is the sky blue")
+        hears("Because blue light scatters the most.")
+        SystemClock.sleep(1_000)
+        closes()
+        val talk = kept().single().id
+        fun activity(): MainActivity? {
+            var found: MainActivity? = null
+            driver.runOnMainSync { found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().firstOrNull() }
+            return found
+        }
+        fun texts(): List<String> {
+            var all = emptyList<String>()
+            activity()?.let { a -> driver.runOnMainSync { all = a.window.decorView.all().filter { it.isShown }.filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList() } }
+            return all
+        }
+        fun press(text: String) {
+            waitFor(text) { text in texts() }
+            val a = activity()!!
+            driver.runOnMainSync {
+                val view = a.window.decorView.all().filterIsInstance<android.widget.TextView>().first { it.isShown && it.text.toString() == text }
+                generateSequence<View>(view) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick()
+            }
+        }
+        fun open() = shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
+        val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
+        val before = setup.all
+        setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("providers", true).putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
+        try {
+            open()
+            waitFor("Halo's app") { activity() != null }
+            // It can still be on the first page of the setup, and would come back to that.
+            val old = activity()!!
+            driver.runOnMainSync { old.finishAndRemoveTask() }
+            waitFor("no app") { activity() == null }
+            open()
+            press(context.getString(R.string.settings))
+            press(context.getString(R.string.talks))
+            press("why is the sky blue")
+            waitFor("the talk") { "Because blue light scatters the most." in texts() }
+            context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+            waitFor("the session") { SkydiveForeground.active != null }
+            waitFor("Halo to listen") { hearing != null }
+            open()
+            waitFor("Halo's app") { activity() != null }
+            assertFalse("${texts()}", texts().any { "blue" in it })
+            val a = activity()!!
+            driver.runOnMainSync { a.recreate() }
+            waitFor("another one") { activity().let { it != null && it !== a } }
+            assertFalse("${texts()}", texts().any { "blue" in it })
+            press(context.getString(R.string.settings))
+            press(context.getString(R.string.talks))
+            SystemClock.sleep(500)
+            assertFalse("${texts()}", context.getString(R.string.keep_talks) in texts() || texts().any { "blue" in it })
+            // Not by voice either.
+            driver.runOnMainSync { assertEquals(Phrases.noSetting, Look(context).change("keep talks", "off") {}) }
+            assertTrue(Look(context).keepTalks)
+            closes()
+            assertEquals(listOf(talk), kept().map { it.id })
+        } finally {
+            val editor = setup.edit()
+            for (key in listOf("welcomed", "finished", "providers", "asked_assistant", "asked_user")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
+            editor.commit()
+        }
     }
 }

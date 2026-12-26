@@ -99,7 +99,7 @@ class PlanChatTest {
 
     @Test fun onlyTheConversationSearchesTheWeb() {
         val talk = Plan(Role.TALK).apply { ask() }.sent.single()
-        assertEquals(listOf("function", "web_search"), tools(talk).map { it.getString("type") })
+        assertEquals(listOf("function", "function", "web_search"), tools(talk).map { it.getString("type") })
         assertEquals(plain(JSONObject(search)), plain(tools(talk).last()))
         assertEquals("auto", talk.getString("tool_choice"))
         assertEquals("medium", talk.getJSONObject("reasoning").getString("effort"))
@@ -129,7 +129,7 @@ class PlanChatTest {
         assertTrue("so you can't search" in second.getString("instructions") && "If you can't search, call use_phone" in second.getString("instructions") && "say that you couldn't look it up" in second.getString("instructions"))
         assertFalse("so you can't search" in first.toString())
         for (field in listOf("input", "model", "reasoning", "store", "stream", "tool_choice")) assertEquals(field, plain(first.get(field)), plain(second.get(field)))
-        assertEquals(listOf("use_phone"), tools(second).map { it.getString("name") })
+        assertEquals(listOf("use_phone", "past_talks"), tools(second).map { it.getString("name") })
         // The next question may search again.
         plan.ask()
         assertEquals("web_search", tools(plan.sent.last()).last().getString("type"))

@@ -69,7 +69,7 @@ class SpeechSafetyTest {
 
         val actions: SpokenActions = SpokenActions({ now }, { time, run -> cancellable.add(at(time, run)) },
             { timers.removeAll { it.second in cancellable } },
-            { line, told -> speech.say(line, told) }, { speech.speaking }, Line("refused", "refused"))
+            { line, told -> speech.say(line, told = told) }, { speech.speaking }, Line("refused", "refused"))
 
         init { speech.idle = { actions.idle() } }
 

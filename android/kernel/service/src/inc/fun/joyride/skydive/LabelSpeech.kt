@@ -29,6 +29,8 @@ internal class LabelSpeech(
         /** [online] allows a voice that needs the network. */
         fun speak(words: Words, id: String, online: Boolean): Boolean
         fun stop()
+        /** What was read of the text with this [id] so far. Empty when nobody can tell. */
+        fun read(id: String) = ""
         /** Asks other apps to be quiet. */
         fun focus(wanted: Boolean) {}
         fun shutdown()
@@ -54,6 +56,7 @@ internal class LabelSpeech(
     private var current: String? = null
     private var words: Words? = null
     private var told: ((Boolean) -> Unit)? = null
+    private var ended: ((String?) -> Unit)? = null
     private var online = true
     private var started = false
     private var done = false
@@ -61,7 +64,8 @@ internal class LabelSpeech(
 
     val speaking get() = current != null
 
-    fun reply(text: String) = detected(text)
+    /** [ended] learns what was read of [text] once it is over, or null for all of it. */
+    fun reply(text: String, ended: ((String?) -> Unit)? = null) = detected(text, ended)
 
     /** The user switched language in a request that has no spoken reply. */
     fun follow(code: String) {
@@ -71,21 +75,22 @@ internal class LabelSpeech(
         changed(next)
     }
 
-    /** One of Halo's own lines, in the language of the conversation. [told] learns whether all of it was read. */
-    fun say(line: Line, told: ((Boolean) -> Unit)? = null) {
+    /** One of Halo's own lines, in the language of the conversation. [told] learns whether all of it was read, and [ended] how much. */
+    fun say(line: Line, ended: ((String?) -> Unit)? = null, told: ((Boolean) -> Unit)? = null) {
         if (closed) return
-        val known = if (told == null) line.words(language) else line.announcement(language) ?: return told(false)
+        fun refuse(told: (Boolean) -> Unit) { ended?.invoke(""); told(false) }
+        val known = if (told == null) line.words(language) else line.announcement(language) ?: return refuse(told)
         val length = maxOf(known.text.length, known.english?.length ?: 0)
         // The end would be cut off, so all of it cannot be read.
-        if (told != null && length > LONGEST) return told(false)
-        val id = replace(length, told)
+        if (told != null && length > LONGEST) return refuse(told)
+        val id = replace(length, ended, told)
         microphone.hold { speak(id, known) }
     }
 
-    private fun detected(raw: String) {
+    private fun detected(raw: String, ended: ((String?) -> Unit)?) {
         val text = raw.replace(Regex("\\s+"), " ").trim()
         if (closed || text.isEmpty()) return
-        val id = replace(text.length)
+        val id = replace(text.length, ended)
         var quiet = false
         var known: Words? = null
         fun proceed() { known?.let { if (quiet) speak(id, it) } }
@@ -108,7 +113,12 @@ internal class LabelSpeech(
         if (known == null) later(DETECT_MS) { decide(null) }
     }
 
-    private fun replace(length: Int, told: ((Boolean) -> Unit)? = null): String {
+    /** The text that is current now is over. */
+    private fun over(all: Boolean = false) { ended.also { ended = null }?.invoke(if (all) null else current?.let(speaker::read).orEmpty()) }
+
+    private fun replace(length: Int, ended: ((String?) -> Unit)?, told: ((Boolean) -> Unit)? = null): String {
+        over()
+        this.ended = ended
         // The engine may still be reading the last text, or waiting to.
         if (current != null) speaker.stop()
         words = null
@@ -150,12 +160,14 @@ internal class LabelSpeech(
     fun finished(id: String) {
         if (current != id || closed || done) return
         done = true
+        over(all = true)
         later(250L) { release(id) }
         told.also { told = null }?.invoke(true)
     }
 
     private fun giveUp(id: String) {
         if (closed || current != id) return
+        over()
         // The engine may still be reading the previous reply.
         speaker.stop()
         release(id)
@@ -175,6 +187,7 @@ internal class LabelSpeech(
 
     fun shutdown() {
         if (closed) return
+        over()
         closed = true
         speaker.shutdown()
     }
@@ -215,6 +228,10 @@ internal class SystemVoice(private val context: Context, private val main: Handl
     private var ready: Boolean? = null
     private var waiting: Triple<Words, String, Boolean>? = null
     private var voices = emptyMap<VoiceOption, Voice>()
+    // What the phone reads now, and where it is. A voice server doesn't say that.
+    private class Place(val id: String, val text: String) { @Volatile var at = 0 }
+    @Volatile private var place: Place? = null
+    override fun read(id: String) = place?.takeIf { it.id == id }?.let { it.text.take(it.at) }.orEmpty()
     private val engine: TextToSpeech = TextToSpeech(context) { status ->
         main.post { started(status == TextToSpeech.SUCCESS) }
     }
@@ -226,6 +243,8 @@ internal class SystemVoice(private val context: Context, private val main: Handl
                 Diary.note("speaking")
                 main.post { onStarted(id) }
             }
+            // From here on, the word at [start] is read.
+            override fun onRangeStart(id: String, start: Int, end: Int, frame: Int) { place?.takeIf { it.id == id }?.at = start }
             override fun onDone(id: String) { Diary.note("spoken"); main.post { done(id) } }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String) { Diary.note("speech stopped"); main.post { failed(id) } }
@@ -290,6 +309,7 @@ internal class SystemVoice(private val context: Context, private val main: Handl
         true -> prepare(words, online && context.online())?.let {
             Diary.note("say with ${if (engine.voice?.isNetworkConnectionRequired == true) "an online" else "a local"} voice")
             engine.setSpeechRate(Look(context).rate)
+            place = Place(id, it)
             engine.speak(it.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         } ?: false
         false -> false

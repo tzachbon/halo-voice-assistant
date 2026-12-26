@@ -20,6 +20,7 @@ import inc.`fun`.joyride.PhoneCommand
 import inc.`fun`.joyride.QuickActions
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
+import inc.`fun`.joyride.Talks
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -490,7 +491,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         return true
     }
     // Answers questions while the phone side works. It gets no picture, and what it hands over is only the user's own sentence.
-    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, { progress(it) + talkQuotes.before(it) }, owner::outside, Outside.now.talks,
+    private val talk = Talk(scope, { talkChat }, { send(it, talkChat, Role.TALK.limit) }, { owner.round }, { progress(it) + talkQuotes.before(it) }, owner::outside, Outside.now.talks ?: Talks.of(owner)::find,
         { text, sources -> owner.answer(text, sources) }, { request -> behind.start(request) { hear(request, null) } }) { request, e ->
         mark("question failed: " + e.javaClass.simpleName + (refusal(e)?.let { " $it" } ?: ""))
         // How far Halo is, it can also say itself.

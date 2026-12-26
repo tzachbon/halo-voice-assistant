@@ -101,6 +101,7 @@ jobs:
           name: device-test-report
           path: |
             android/app/build/reports/androidTests/connected
+            android/app/build/outputs/connected_android_test_additional_output
             android/device-tests.txt
             android/screen-before.png
 

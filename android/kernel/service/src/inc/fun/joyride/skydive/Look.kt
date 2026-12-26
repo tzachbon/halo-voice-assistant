@@ -94,6 +94,11 @@ internal class Look(private val context: Context) {
     /** Whether anything needs the ChatGPT sign-in. */
     val chatGpt get() = choice.chatGpt
 
+    /** Whether talks are kept on the phone. Turning it off leaves the old ones. */
+    var keepTalks: Boolean
+        get() = store.getBoolean("keep_talks", true)
+        set(value) = store.edit().putBoolean("keep_talks", value).apply()
+
     /** Relative to the speech rate chosen in Android's own settings. */
     val rate get() = speed.rate * Settings.Secure.getInt(context.contentResolver, Settings.Secure.TTS_DEFAULT_RATE, 100) / 100f
 

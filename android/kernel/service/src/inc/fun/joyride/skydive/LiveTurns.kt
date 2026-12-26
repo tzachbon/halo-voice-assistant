@@ -302,6 +302,8 @@ internal class LiveTurns(
         if (mine.id.isNotEmpty()) gone.add(mine.id)
         said.close(Said.Who.HALO, mine.id, if (mine.unheard) "" else mine.words.toString())
     }
+    /** The call ends. What the user heard until now was said. */
+    fun close() { talk?.let(::lose) }
 
     private fun voices(turn: JSONObject) {
         val id = turn.optString("id")

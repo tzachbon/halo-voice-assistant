@@ -9,6 +9,8 @@ class LabelSpeechTest {
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private val states = mutableListOf<Boolean>()
     private var accepts = true
+    /** What the voice has read so far of its newest text. */
+    private var reached = ""
     private var stops = 0
     private var shutdowns = 0
     private var quiet = true
@@ -32,6 +34,7 @@ class LabelSpeechTest {
             return accepts
         }
         override fun stop() { stops++ }
+        override fun read(id: String) = if (id == ids.lastOrNull()) reached else ""
         override fun shutdown() { shutdowns++ }
     }, { ms, run -> timers.add(ms to run) }, object : LabelSpeech.Microphone {
         override fun hold(ready: () -> Unit) {
@@ -176,6 +179,37 @@ class LabelSpeechTest {
         speech.say(Phrases.sent) { told.add(it) }
         speech.reply("Hello")
         assertEquals(listOf(true, false, false), told)
+    }
+
+    /** What is kept of a line is what the user could hear, however it ended. */
+    @Test fun aLineTellsHowMuchOfItWasRead() {
+        val heard = mutableListOf<String?>()
+        fun reply() = speech.reply("One. Two.") { heard.add(it) }
+        reply()
+        speech.finished(ids.last())
+        // Late reports about the same line say nothing new.
+        speech.failed(ids.last())
+        speech.finished(ids.last())
+        fire(250L)
+        speech.hush()
+        assertEquals(listOf<String?>(null), heard)
+        reached = "One. "
+        for (end in listOf({ speech.hush() }, { speech.reply("Hello") }, { speech.say(Phrases.sent) }, { speech.shutdown() })) {
+            heard.clear()
+            reply()
+            assertTrue(heard.isEmpty())
+            end()
+            assertEquals(listOf<String?>("One. "), heard)
+        }
+    }
+
+    @Test fun aLineThatWasNotReadSaysSo() {
+        val heard = mutableListOf<String?>()
+        accepts = false
+        speech.say(Phrases.sent, { heard.add(it) })
+        accepts = true
+        speech.say(Phrases.texting("Dana", "x".repeat(4_000)), { heard.add(it) }) {}
+        assertEquals(listOf<String?>("", ""), heard)
     }
 
     @Test fun aFinishedLineIsNeverReadAgain() {

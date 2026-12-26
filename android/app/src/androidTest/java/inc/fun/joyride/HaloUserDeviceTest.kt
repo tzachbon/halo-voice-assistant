@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.test.platform.app.InstrumentationRegistry
+import inc.`fun`.joyride.skydive.Look
+import inc.`fun`.joyride.skydive.Said
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
@@ -57,6 +59,50 @@ class HaloUserDeviceTest {
         assertFalse("A login from now on counts", phone.left)
         assertFalse("Setup starts again", prefs("setup").getBoolean("finished", false))
         assertTrue("With the login", prefs("setup").getBoolean("needs_user", false))
+    }
+
+    /** A session as it keeps itself, with one question. */
+    private fun session(said: Said) = Talks.of(context).keep(said) { Look(context).keepTalks }.also { said.add(Said.Who.YOU, "What should we give Robert?") }
+
+    @Test fun noTalkIsLeftForTheNextPerson() {
+        assertTrue(phone.bare)
+        session(Said({ 1_000L })).end()
+        assertEquals(1, Talks.of(context).list().get().size)
+        assertFalse("They are about someone", phone.bare)
+        Look(context).keepTalks = false
+        phone.wipe()
+        assertTrue(Talks.of(context).list().get().isEmpty())
+        assertFalse("Saving never turns itself on again", Look(context).keepTalks)
+        assertTrue(phone.bare)
+    }
+
+    /** Logging out ends the session a moment before, and its last lines are written on another thread. */
+    @Test fun aSessionThatIsEndingWritesNothingAfterTheClearing() {
+        for (ended in listOf(true, false)) {
+            val said = Said({ 1_000L })
+            val keeping = session(said)
+            said.add(Said.Who.HALO, "A book.")
+            if (ended) keeping.end()
+            phone.wipe()
+            said.add(Said.Who.YOU, "Robert hates books")
+            keeping.end()
+            assertTrue("$ended", Talks.of(context).list().get().isEmpty())
+            assertTrue("$ended", Talks.of(context).none)
+        }
+    }
+
+    /** The mark stays, so the next start tries again. */
+    @Test fun talksThatCannotBeDeletedKeepThePhoneUncleared() {
+        session(Said({ 1_000L })).end()
+        assertEquals(1, Talks.of(context).list().get().size)
+        val talks = File(folder, "talks")
+        assertTrue(talks.setWritable(false))
+        try {
+            assertThrows(IllegalStateException::class.java) { phone.wipe() }
+            assertTrue(phone.leaving && HaloUser(context).unfinished)
+        } finally { talks.setWritable(true) }
+        phone.wipe()
+        assertTrue(phone.bare && !phone.leaving)
     }
 
     /** Otherwise the watch of someone who left could still reach the next person's Halo. Android keeps that switch, not Halo. */

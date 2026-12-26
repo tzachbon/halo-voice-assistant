@@ -63,8 +63,8 @@
         <item quantity="other">Connected. %1$d models.</item>
     </plurals>
     <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen, and text and links from it. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo.</string>
-    <string name="sharing_talk">%1$s answers your questions. It gets them as text, with what you and Halo said in the session, which can mention contacts and what is on your screen, your name and what you asked Halo to remember, and your time, battery, alarm and upcoming calendar events. It gets no pictures. Only ChatGPT can search the web for an answer, not your own server. It writes the search words from everything it gets here, and a web page could trick it into giving some of that away. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
-    <string name="sharing_talk_too">It also answers your questions. Only ChatGPT can search the web for an answer, not your own server. It writes the search words from everything it gets here, and a web page could trick it into giving some of that away. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
+    <string name="sharing_talk">%1$s answers your questions. It gets them as text, with what you and Halo said in the session, which can mention contacts and what is on your screen, your name and what you asked Halo to remember, and your time, battery, alarm and upcoming calendar events. It gets no pictures. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. Only ChatGPT can search the web for an answer, not your own server. It writes the search words from everything it gets here, and a web page could trick it into giving some of that away. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
+    <string name="sharing_talk_too">It also answers your questions. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. Only ChatGPT can search the web for an answer, not your own server. It writes the search words from everything it gets here, and a web page could trick it into giving some of that away. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
     <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. It also hears how far Halo is with a task: what you asked for in your own words, and how many parts are done. It answers small talk and simple questions itself. A small ChatGPT model also gets most of your sentences as text, with the request Halo works on and the two lines before it, to sort out what is work for Halo.</string>
     <string name="needs_screenshots">Halo Controls can’t take screenshots right now. Turn Halo Controls off and on, then try again.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
@@ -120,7 +120,7 @@
     </plurals>
     <string name="settings_hint">Or tell Halo: “Make your pointer Comet.”</string>
     <string name="reset">Reset Halo</string>
-    <string name="reset_help">Run setup again keeps your sign-in, memory and settings.\n\nErase everything makes Halo like new. You sign in and allow access again. This can’t be undone.</string>
+    <string name="reset_help">Run setup again keeps your sign-in, memory, talks and settings.\n\nErase everything makes Halo like new. It also deletes your talks, memory and workflows. You sign in and allow access again. This can’t be undone.</string>
     <string name="reset_user">It doesn’t delete what your Halo user has in the cloud. For that, choose Delete my Halo user first.</string>
     <string name="reset_erase">Erase everything</string>
     <string name="reset_setup">Run setup again</string>
@@ -141,7 +141,7 @@
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots, reads text and links, and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
-    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, and Halo’s settings and log when you ask about Halo. ChatGPT can also search the web for an answer. It writes the search words from your questions, what was said, what you asked Halo to remember and the facts about your day, and a web page could trick it into giving some of that away. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
+    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, and Halo’s settings and log when you ask about Halo. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. ChatGPT can also search the web for an answer. It writes the search words from your questions, what was said, also in the earlier talks that it got, what you asked Halo to remember and the facts about your day, and a web page could trick it into giving some of that away. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>
@@ -177,6 +177,26 @@
     <string name="workflow_steps">What to do, step by step. You can also paste a SKILL.md file.</string>
     <string name="workflow_not_deleted">I couldn’t delete that workflow.</string>
     <string name="workflow_invalid">Enter a new name and the steps. A SKILL.md file needs a valid name and some text.</string>
+    <string name="talks">Talks</string>
+    <string name="keep_talks">Keep my talks</string>
+    <string name="talks_help">Halo keeps what you and it say as text on this phone, also what you ask it to do, such as the words of a message, and the web pages an answer came from. From a watch without a PIN, nothing is kept.\n\nTalks stay until you delete them. Ask “what did we say about the trip?” and Halo looks here. %1$s then gets the parts that fit.</string>
+    <string name="talks_on">New talks are kept here.</string>
+    <string name="talks_off">New talks are not kept. The ones below stay until you delete them.</string>
+    <string name="no_talks">No talks yet.</string>
+    <string name="older_talks">Show older talks</string>
+    <string name="more_of_talk">Show more of this talk</string>
+    <string name="talk_unreadable">This talk can’t be read.</string>
+    <string name="talks_unreadable">I couldn’t read your talks.</string>
+    <string name="you">You</string>
+    <string name="open_source">Open %1$s on %2$s</string>
+    <string name="delete_this_talk">Delete this talk</string>
+    <string name="delete_talk">Delete the talk from %1$s? If Halo repeated something of it in a later talk, that stays there.</string>
+    <string name="delete_talk_button">Delete the talk from %1$s. %2$s</string>
+    <string name="talk_not_deleted">I couldn’t delete that talk. It is still here.</string>
+    <string name="delete_talks">Delete all talks</string>
+    <string name="delete_talks_help">Delete all talks? This can’t be undone.</string>
+    <string name="delete_all">Delete all</string>
+    <string name="talks_not_deleted">I couldn’t delete all talks. What is left is still here.</string>
     <string name="memory_name">Your name</string>
     <string name="memory_notes">Things to remember, one per line</string>
     <string name="memory_trimmed">Some lines didn’t fit and weren’t saved.</string>

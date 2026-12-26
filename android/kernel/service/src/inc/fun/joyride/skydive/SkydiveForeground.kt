@@ -30,6 +30,7 @@ import inc.`fun`.joyride.R
 import inc.`fun`.joyride.ServerSettings
 import inc.`fun`.joyride.Skills
 import inc.`fun`.joyride.StartWidget
+import inc.`fun`.joyride.Talks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -266,6 +267,7 @@ class SkydiveForeground : android.app.Service() {
         } }?.also { it.idle = { spoken.idle() } }
         // Android can start the next session in this same service.
         said = Said()
+        kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks && trusted } }
         marked = false
         away = false
         bornAway = false
@@ -378,6 +380,9 @@ class SkydiveForeground : android.app.Service() {
     /** What was said in this session. */
     internal var said = Said()
         private set
+    /** Writes that to the phone once the user said something. */
+    internal var kept: Talks.Keeping? = null
+        private set
     /** Whether a model read something in this session that others wrote. Then the user is asked before every call and every new memory. */
     internal var marked = false
         private set
@@ -411,8 +416,7 @@ class SkydiveForeground : android.app.Service() {
     /** Reads [line] in the only voice of this session. [told] learns whether the user heard it. */
     private fun read(line: Line, message: Boolean = false, told: (Boolean) -> Unit) {
         if (peer?.read(shown(line), message, told) == true) return
-        said.add(Said.Who.HALO, shown(line))
-        speech?.say(line, told) ?: told(false)
+        speech?.say(line, said.reads(shown(line)), told) ?: told(false)
     }
     /** Halo's own voice follows the media volume, so at zero nobody hears it. ChatGPT's plays like a phone call, which Android never turns off. */
     // ponytail: a phone with a volume of its own for assistants is judged by the media volume too.
@@ -1057,8 +1061,7 @@ class SkydiveForeground : android.app.Service() {
     /** Nothing here decides about a call or message, so a model with a voice of its own may say it. */
     private fun utter(line: Line) {
         if (peer?.read(shown(line), false, null) == true) return
-        said.add(Said.Who.HALO, shown(line))
-        speech?.say(line)
+        speech?.say(line, said.reads(shown(line)))
     }
 
     /** With [own], the line is about the open card, and only said while that is there. */
@@ -1147,8 +1150,7 @@ class SkydiveForeground : android.app.Service() {
             }
             first = false
             if (peer?.read(piece, false, null) != true) {
-                said.add(Said.Who.HALO, piece)
-                speech?.reply(piece)
+                speech?.reply(piece, said.reads(piece))
             }
         }
     }
@@ -1504,6 +1506,7 @@ class SkydiveForeground : android.app.Service() {
         gesture?.cancel()
         unregisterReceiver(locked)
         peer?.close()
+        kept?.end()
         wrist?.let {
             getSystemService(AudioManager::class.java)!!.removeOnModeChangedListener(calls)
             it.finish(reason.orEmpty())

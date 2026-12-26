@@ -402,7 +402,7 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("delete_workflow", "Delete a workflow, only when the user asks", "name" to "string"),
             tool("forget", "Forget something the user takes back. Halo asks the user first. Call it after the rest of the request", "words" to "string"),
             tool("about_halo", "What Halo can and can't do, its settings and state right now, and why something failed or stopped. Call it before you answer a question about Halo itself"),
-            tool("discuss", "Hand a question that needs no phone and no screen to the part of Halo that talks things through: general knowledge, advice, opinions, or a longer explanation. " +
+            tool("discuss", "Hand a question that needs no phone and no screen to the part of Halo that talks things through: general knowledge, advice, opinions, a longer explanation, or what was said in an earlier talk. " +
                 "It gets the user's own words and answers them itself, so say nothing yourself"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
                 "glow: calm, normal or vivid. speed: slow, normal or fast. close button, a small × at the edge: on or off.", "setting" to "string", "value" to "string"),

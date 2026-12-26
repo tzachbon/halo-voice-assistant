@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     private val authTab = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) cancelCallback?.invoke()
     }
-    private enum class Page { WELCOME, USER, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, OWN_VOICE, ACCESS, ASSISTANT, HOME, SETTINGS }
+    private enum class Page { WELCOME, USER, PROVIDERS, SIGN_IN, SERVER, VOICE_SERVER, OWN_VOICE, ACCESS, ASSISTANT, HOME, SETTINGS, TALKS }
     private val login by lazy { ChatLogin(applicationContext) }
     private val memory by lazy { Memory(this) }
     private val user by lazy { HaloUser(applicationContext) }
@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private var widgetStart = false
     private var offerWidget = false
     private var pendingStart = false
+    // On the Talks page, the one that is open. Null for the list.
+    private var openTalk: Long? = null
     private var dialog: AlertDialog? = null
     // Stays until the phone is cleared, so nothing personal can be opened or changed meanwhile.
     private var waiting: AlertDialog? = null
@@ -141,6 +143,7 @@ class MainActivity : ComponentActivity() {
         choosing = state?.getBoolean("choosing") == true
         replaying = state?.getBoolean("replaying") == true
         voiceSettled = state?.getBoolean("voiceSettled") == true
+        openTalk = state?.takeIf { it.containsKey("openTalk") }?.getLong("openTalk")
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
             tidied && user.available -> Page.USER
@@ -174,6 +177,7 @@ class MainActivity : ComponentActivity() {
         out.putBoolean("widgetStart", widgetStart)
         out.putBoolean("pendingStart", pendingStart)
         out.putLong("controlsDeadline", controlsWait.deadline)
+        openTalk?.let { out.putLong("openTalk", it) }
     }
 
     private fun show(next: Page, rebuild: Boolean = false) {
@@ -215,7 +219,10 @@ class MainActivity : ComponentActivity() {
                 if (live) SkydiveForeground.active?.end() else startVoice()
             }) { show(Page.SETTINGS) }
             Page.SETTINGS -> settingsPage()
+            Page.TALKS -> talksPage()
         }
+        // Halo can open the list of recent apps, and the picture there would show a talk.
+        setRecentsScreenshotEnabled(next != Page.TALKS)
         pages.addView(screen, MATCH_PARENT, MATCH_PARENT)
         if (intro != null) {
             intro.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -258,6 +265,7 @@ class MainActivity : ComponentActivity() {
             }
             Page.ASSISTANT -> finishAssistant()
             Page.SETTINGS -> show(Page.HOME)
+            Page.TALKS -> if (openTalk == null) show(Page.SETTINGS) else showTalks(null)
             else -> Unit
         }
     }
@@ -275,8 +283,8 @@ class MainActivity : ComponentActivity() {
         }
         // Also when the login ended on a screen that is gone.
         if (page == Page.USER && !live && !UserView.busy && !HaloUser.working && user.settled) return afterUser()
-        // Halo could change these itself, and the form can hold a key.
-        if (live && page in setOf(Page.USER, Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER, Page.OWN_VOICE)) return show(Page.HOME)
+        // Halo could change these itself, and the form can hold a key. It would also see the talks.
+        if (live && page in setOf(Page.USER, Page.PROVIDERS, Page.SERVER, Page.VOICE_SERVER, Page.OWN_VOICE, Page.TALKS)) return show(Page.HOME)
         if (page == Page.SIGN_IN && awaitingLogin && login.signedIn) {
             awaitingLogin = false
             return advance()
@@ -622,6 +630,63 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The list of talks, or the one with this ID. */
+    private fun showTalks(one: Long?) {
+        openTalk = one
+        show(Page.TALKS, rebuild = true)
+    }
+
+    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::goBack).also(::readTalks)
+
+    private fun readTalks(view: TalksView) {
+        val one = openTalk
+        val talks = Talks.of(this)
+        // The files are read on the thread of the talks, and this only waits for it.
+        fun <T> later(work: java.util.concurrent.Future<T>, done: (T) -> Unit) = loginScope.launch {
+            val found = runCatching { work.get() }
+            // The user can have left the page, and a session can have closed it.
+            withContext(Dispatchers.Main) { if (current === view) found.onSuccess(done).onFailure { view.problem(R.string.talks_unreadable) } }
+        }
+        if (one == null) later(talks.list(), view::list) else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it) }
+    }
+
+    /** [one] is null for all of them. */
+    private fun askDeleteTalks(one: Long?, question: String) {
+        dialog = AlertDialog.Builder(this).setMessage(question)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(if (one == null) R.string.delete_all else R.string.delete) { _, _ ->
+                val work = Talks.of(this).run { if (one == null) deleteAll() else delete(one) }
+                loginScope.launch {
+                    val gone = runCatching { work.get() }.getOrDefault(false)
+                    // A rotation can have put another activity in the place of this one.
+                    withContext(Dispatchers.Main) { (visible.value ?: this@MainActivity).deleted(one, gone) }
+                }
+            }.show()
+    }
+
+    private fun deleted(one: Long?, gone: Boolean) {
+        val problem = if (one == null) R.string.talks_not_deleted else R.string.talk_not_deleted
+        val view = current as? TalksView
+        if (isDestroyed || view == null) {
+            if (!gone) Toast.makeText(applicationContext, problem, Toast.LENGTH_LONG).show()
+        } else if (gone) showTalks(if (openTalk == one) null else openTalk)
+        else {
+            // What could not be deleted is still there, so the page stays, and shows what is left.
+            view.problem(problem)
+            readTalks(view)
+        }
+    }
+
+    /** Only after a tap, and only a web page. */
+    private fun openSource(url: String) {
+        if (Talks.site(url) == null) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "A web browser is required.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     /** They logged in, or don't want to now. */
     private fun afterUser() {
         val asked = setup.getBoolean("asked_user", false)
@@ -897,7 +962,9 @@ class MainActivity : ComponentActivity() {
                 },
                 Setting(R.string.workflows, { Skills(this).all().size.let { if (it == 0) getString(R.string.none) else it.toString() } }, personal = true) {
                     showWorkflows()
-                }),
+                },
+                // A page can ask Halo to look here, or to delete something.
+                Setting(R.string.talks, { getString(if (look.keepTalks) R.string.on else R.string.off) }, personal = true) { showTalks(null) }),
             R.string.settings_phone to listOf(
                 Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {
                     if (missingPermissions().isEmpty()) openAppSettings() else requestPermissions(missingPermissions(), PHONE)

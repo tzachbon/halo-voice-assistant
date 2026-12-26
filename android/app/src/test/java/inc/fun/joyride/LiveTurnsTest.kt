@@ -3,6 +3,7 @@ package inc.`fun`.joyride.skydive
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.PhoneActions
+import inc.`fun`.joyride.Talks
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -823,6 +824,81 @@ class LiveTurnsTest {
         round++
         ends("go back")
         assertTrue(requests.last().turn.old(round))
+    }
+
+    /** Nobody sorts "go home", and it is kept all the same. An answer is kept only up to the "no" that cut it. */
+    @Test fun aTalkHasWhatWasSaidWithoutSorting() {
+        val folder = java.nio.file.Files.createTempDirectory("talks").toFile()
+        try {
+            val talks = Talks(folder, { it.run() }, {})
+            val keeping = talks.keep(said) { true }
+            word = "TALK"
+            turns.simple = { Instant.read(it) != null }
+            repeat(4) { user("go home") }
+            assertEquals(4, talks.all().single().lines.size)
+            works = true
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"id":"a1","role":"assistant"}}"""))
+            turns.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"Rome is warm in May, and"}}"""))
+            begins()
+            turns.event(JSONObject("""{"type":"turn.done","turn":{"id":"a1","role":"assistant","transcript":"Rome is warm in"}}"""))
+            ends("no")
+            assertEquals("no", requests.last().said)
+            keeping.end()
+            assertEquals(List(4) { "go home" } + listOf("Rome is warm in", "no"), talks.all().single().lines.map { it.text })
+        } finally { folder.deleteRecursively() }
+    }
+
+    /** Halo learns about every word that follows "Texting Dana". For the talk, all of it is one line. */
+    @Test fun aLineThatGoesOnIsKeptOnce() {
+        val folder = java.nio.file.Files.createTempDirectory("talks").toFile()
+        try {
+            val talks = Talks(folder, { it.run() }, {})
+            val keeping = talks.keep(said) { true }
+            user("text Dana")
+            turns.read("Texting Dana") { told.add(it) }
+            talk("Texting Dana")
+            fire(1_000)
+            talk(" that you are")
+            talk(" late.")
+            assertEquals(listOf(true, false, false), told)
+            assertEquals(1, talks.all().single().lines.size)
+            turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+            keeping.end()
+            assertEquals(listOf("text Dana", "Texting Dana that you are late."), talks.all().single().lines.map { it.text })
+        } finally { folder.deleteRecursively() }
+    }
+
+    /** The session ends in the middle of an answer. What the user heard of it stays, and nobody hears about a line that was being read. */
+    @Test fun theEndOfTheCallKeepsWhatWasHeard() {
+        fun answers(id: String, words: String) {
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"id":"$id","role":"assistant"}}"""))
+            turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", words)))
+        }
+        val source = Said.Source("Weather", "https://example.com/weather")
+        user("What is Rome like?")
+        said.cite(listOf("Rome is warm."), listOf(source))
+        answers("a1", "Rome is warm in")
+        turns.close()
+        assertEquals(listOf("What is Rome like?", "Rome is warm in"), said.settled(0).map { it.heard })
+        assertEquals(listOf(source), said.settled(0).last().sources)
+        // It ends once, and its own end comes too late.
+        turns.close()
+        turns.event(JSONObject("""{"type":"turn.done","turn":{"id":"a1","role":"assistant","transcript":"Rome is warm in May."}}"""))
+        assertEquals(2, said.size)
+        // One of Halo's own lines is being read. Its callback could still start something, so it must not run.
+        turns.read("Sent.") { told.add(it) }
+        answers("a2", "Sen")
+        turns.close()
+        assertEquals("Sen", said.settled(0).last().heard)
+        assertTrue("$told", told.isEmpty())
+        // Nobody heard the rest of a question that was answered by touch.
+        turns.read("Should I send it?") { told.add(it) }
+        val before = told.size
+        answers("a3", "Should I")
+        turns.cut()
+        turns.close()
+        assertEquals("", said.settled(0).last().heard)
+        assertEquals("$told", before, told.size)
     }
 
     /** The user goes on, and the voice model hands the rest over as well. */

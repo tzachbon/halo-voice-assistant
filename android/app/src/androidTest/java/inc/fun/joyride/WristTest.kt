@@ -51,6 +51,7 @@ class WristTest {
     private val answers = LinkedBlockingQueue<() -> JSONObject>()
     private var enabled = ""
     private var voiceBefore: String? = null
+    private var keepBefore: Boolean? = null
     private var sendBefore: Set<String>? = null
     private lateinit var watch: Watch
     private var begun = false
@@ -166,6 +167,9 @@ class WristTest {
         begun = true
         val look = context.getSharedPreferences("look", Context.MODE_PRIVATE)
         voiceBefore = look.getString("voice", null)
+        // Every session is kept otherwise, beside the user's own talks.
+        keepBefore = look.all["keep_talks"] as? Boolean
+        Look(context).keepTalks = false
         for (permission in PhoneActions.PERMISSIONS + "android.permission.POST_NOTIFICATIONS") shell("pm grant ${context.packageName} $permission")
         enabled = shell("settings get secure enabled_accessibility_services")
         shell("settings put secure enabled_accessibility_services ${ComponentName(context, SkydiveWindows::class.java).flattenToString()}")
@@ -188,8 +192,8 @@ class WristTest {
         driver.runOnMainSync { SkydiveForeground.active?.end() }
         Outside.now = Outside()
         Memory(context).run { name = ""; notes.toList().forEach(::forget) }
-        context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putString("voice", voiceBefore)
-            .apply { if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
+        context.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putString("voice", voiceBefore).remove("keep_talks")
+            .apply { keepBefore?.let { putBoolean("keep_talks", it) }; if (sendBefore == null) remove("send_apps") else putStringSet("send_apps", sendBefore) }.commit()
         ServerSettings(context).store.edit().clear().commit()
         if (enabled.isNotEmpty()) shell(if (enabled == "null") "settings delete secure enabled_accessibility_services" else "settings put secure enabled_accessibility_services $enabled")
         // Last, because it can fail, and the next test needs all of the above.
@@ -646,6 +650,24 @@ class WristTest {
         }
         assertEquals(listOf("allergic to walnuts"), Memory(context).notes)
         assertFalse("sms was offered", asked.any { "\"name\":\"sms\"" in it.substringAfter("\"tools\"") })
+    }
+
+    /** Anyone could be talking there, so nothing of it stays. A watch with a PIN is the user's. */
+    @Test fun aWatchWithoutAPinKeepsNoTalk() {
+        val talks = Talks.of(context)
+        assumeTrue(talks.none)
+        Look(context).keepTalks = true
+        try {
+            for (secure in listOf(true, false)) {
+                open(locked = false, secure = secure)
+                watch.user("thanks")
+                if (secure) waitFor("the talk to be kept") { !talks.none } else settled()
+                driver.runOnMainSync { SkydiveForeground.active?.end() }
+                over()
+                assertEquals("$secure", if (secure) 1 else 0, talks.list().get().size)
+                assertTrue(talks.deleteAll().get())
+            }
+        } finally { talks.deleteAll().get() }
     }
 
     /** These need no model on the user's own watch. */

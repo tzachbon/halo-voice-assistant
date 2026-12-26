@@ -70,8 +70,9 @@ class TalkTest {
     @Test fun itsRequestHasOnlyItsOwnToolAndNoPicture() {
         talk.ask(question("What is Rome like?"))
         val body = sent.single().body
-        assertEquals("[\"use_phone\"]", JSONArray(body.getJSONArray("tools").let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function").getString("name") } }).toString())
+        assertEquals("[\"use_phone\",\"past_talks\"]", JSONArray(body.getJSONArray("tools").let { all -> List(all.length()) { all.getJSONObject(it).getJSONObject("function").getString("name") } }).toString())
         assertEquals("[\"change\"]", JSONArray(body.getJSONArray("tools").getJSONObject(0).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties").keys().asSequence().toList()).toString())
+        assertEquals(setOf("words", "day"), body.getJSONArray("tools").getJSONObject(1).getJSONObject("function").getJSONObject("parameters").getJSONObject("properties").keys().asSequence().toSet())
         assertEquals("auto", body.getString("tool_choice"))
         assertFalse("image" in body.toString())
         assertTrue(body.getJSONArray("messages").getJSONObject(0).getString("content").let { it.startsWith(Talk.PROMPT) && it.length > "\n- Battery: 80%".length && "80%" in it })
@@ -264,6 +265,26 @@ class TalkTest {
         assertEquals(ids, sent[1].messages.filter { it.getString("role") == "tool" }.map { it.getString("tool_call_id") })
         assertEquals("Rome was warm.", sent[1].results[0])
         assertTrue(sent[1].results[1], sent[1].results[1].startsWith("stopped"))
+    }
+
+    /** A page can ask for old talks, and the next search would carry them away. Looking there first, and then on the web, still works. */
+    @Test fun aSearchClosesTheOldTalks() {
+        // In the same answer.
+        talk.ask(question("What is new in Rome?"))
+        sent[0](answer("", pastTalks) { put("searched", true) })
+        assertEquals(listOf("marked"), log)
+        assertTrue(sent[1].results.single(), "already searched the web" in sent[1].results.single())
+        // And in every later one, also when that one searched nothing.
+        sent[1](answer("", pastTalks))
+        assertTrue(sent[2].results.last(), "already searched the web" in sent[2].results.last())
+        sent[2](answer("A new park."))
+        assertFalse("$log", log.any { it.startsWith("looked up") })
+        // The next question is one of its own.
+        log.clear()
+        talk.ask(question("What did we say about Rome? And is that still so?"))
+        sent[3](answer("", pastTalks))
+        sent[4](answer("Yes.") { put("searched", true) })
+        assertEquals(listOf("marked", "looked up Rome, ", "marked", "said Yes."), log)
     }
 
     /** As the ChatGPT plan answers it: the search first, then the phone. The search named no source. */
