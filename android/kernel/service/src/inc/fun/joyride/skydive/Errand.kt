@@ -296,7 +296,7 @@ internal class Errand {
      */
     fun after(call: ToolCall, outcome: String, first: Boolean, over: Boolean, announced: Boolean, told: String) {
         if (call.name in LIST) return
-        if (call.name !in COMMAND) aside = false
+        if ((if (call.name == "steps") Steps.tools(call) else listOf(call.name)).any { it !in COMMAND }) aside = false
         val counted = pressed && call.name in PROOF && outcome == "done"
         if (counted) pressed = false
         // There can be another way to send it, and only one that worked counts.

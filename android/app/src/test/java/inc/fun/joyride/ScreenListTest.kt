@@ -191,6 +191,14 @@ class ScreenListTest {
         assertNull(page(item("button", "", 50, key = 1)).again(plain, page(plain)))
     }
 
+    /** The button beside a search field goes back once the field has the focus. Any other name means another row. */
+    @Test fun aSearchFieldIsTheSameBesideABackButton() {
+        val field = item("field", "Search", 0, key = 1)
+        fun bar(name: String) = page(field, item("button", name, 0, x = 0, key = 2))
+        for ((name, same) in listOf("Back" to true, "Navigate up" to true, "חזרה" to true, "Beer" to false))
+            assertEquals(name, same, bar(name).again(field, bar("Search")) != null)
+    }
+
     @Test fun aScrolledListIsStillTheSame() {
         for (name in listOf("", "Messages")) {
             val list = item("list", name, 0, "scrolls down", key = 1)

@@ -69,11 +69,11 @@ class StepsTest {
     }
 
     @Test fun someButtonsNeedAPageThatWasSeen() {
-        for (label in listOf("OK", "ok", "Okay", "Yes", "Yes, I'm in", "Continue", "Continue as Dana", "Allow", "Don't allow", "Allow only while using the app", "Allow\nall",
+        for (label in listOf("OK", "ok", "Okay", "Yes", "Yes, I'm in", "Continue", "Continue as Dana", "Allow", "Don't allow", "Allow only while using the app", "Allow\nall", "I agree", "Accept all", "Turn on", "Enable", "אני מסכים", "הפעל",
             "כן", "אישור", "אוקיי", "אוקי", "בסדר", "המשך", "המשיכי", "המשיכו", "להמשיך", "אפשר", "אפשרי", "לאפשר", "לא לאפשר", "אִישׁוּר",
             // Nobody knows what it does.
             "", " \n", "\u200f")) assertTrue(label, Steps.confirms(label))
-        for (label in listOf("Book", "Tokyo", "Open", "Search", "+", "Allowance", "Discontinue", "ביטול", "חיפוש", "Read how we continue to improve your maps"))
+        for (label in listOf("Book", "Tokyo", "Open", "Search", "+", "Allowance", "Discontinue", "Turn off", "Agreement", "ביטול", "חיפוש", "Read how we continue to improve your maps"))
             assertFalse(label, Steps.confirms(label))
     }
 

@@ -39,6 +39,17 @@ class ErrandTest {
         }
     }
 
+    /** Going back in the middle of copying is done, and the copying is not, whichever tool does it. */
+    @Test fun aPlanThatOnlyGoesBackLeavesTheTaskOpen() {
+        for ((step, open) in listOf("back" to true, "scroll_down" to false)) {
+            copying()
+            errand.begin(errand.words + "\nThen the user said: go back", more = true, command = true)
+            after("steps", "done", """{"steps":[{"do":"$step"}]}""")
+            after("done", "finished")
+            assertEquals(step, open, errand.open)
+        }
+    }
+
     @Test fun anAnnouncedCallOrTextIsTheEnd() {
         for (name in listOf("call", "sms", "whatsapp")) {
             copying()

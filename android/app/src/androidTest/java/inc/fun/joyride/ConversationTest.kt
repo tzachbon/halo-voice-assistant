@@ -5300,13 +5300,46 @@ class ConversationTest {
 
     /** The same in one window, as the search bar of Google's Contacts. */
     @Test fun aTextAfterATapOnASearchBarGoesIntoTheFieldThatOpened() {
+        for (one in listOf(true, false)) {
+            fill {
+                field("Search").setOnFocusChangeListener { _, on ->
+                    if (on && page.all().filterIsInstance<EditText>().count() == 1) main.post { page.field("Search everywhere").requestFocus() }
+                }
+            }
+            assertEquals("done", plan { if (one) listOf(find("Search", ""","text":"zebra"""", "type")) else listOf(find("Search"), """{"do":"type","text":"zebra"}""") })
+            assertEquals(listOf("", "zebra"), typed())
+        }
+    }
+
+    /** Such as "Add label" in a note. The page needs a while, or never comes. */
+    @Test fun aTextAfterAButtonWaitsForTheFieldThatItOpens() {
+        for (opens in listOf(true, false)) {
+            lateinit var note: EditText
+            fill {
+                note = field("Note")
+                button("Add label") { if (opens) main.postDelayed({ page.field("Label").requestFocus() }, 1_500) }
+            }
+            onMain { note.requestFocus() }
+            SystemClock.sleep(1_000)
+            val result = plan { listOf(find("Add label"), """{"do":"type","text":"zebra"}""") }
+            rest()
+            if (opens) assertEquals("done", result) else assertSkipped(2, 2, result)
+            assertEquals(if (opens) listOf("", "zebra") else listOf(""), typed())
+        }
+    }
+
+    /** The second line of a row comes later, as in the settings of Android. */
+    @Test fun aRowThatIsStillLoadingIsPressed() {
         fill {
-            field("Search").setOnFocusChangeListener { _, on ->
-                if (on && page.all().filterIsInstance<EditText>().count() == 1) main.post { page.field("Search everywhere").requestFocus() }
+            button("Open") {
+                page.removeAllViews()
+                lateinit var storage: Button
+                val size = page.row("Counting") { storage = button("Storage").apply { isEnabled = false } }
+                main.postDelayed({ size.text = "Half full"; storage.isEnabled = true }, 1_500)
             }
         }
-        assertEquals("done", plan { listOf(find("Search"), """{"do":"type","text":"zebra"}""") })
-        assertEquals(listOf("", "zebra"), typed())
+        assertEquals("done", plan { listOf(find("Open"), find("Storage")) })
+        assertEquals(listOf("Open", "Storage"), pressed.toList())
     }
 
     /** The model wanted to leave the page that it saw. */
@@ -5351,7 +5384,12 @@ class ConversationTest {
         }
         onMain { note.requestFocus() }
         SystemClock.sleep(1_000)
-        assertEquals("done", plan { listOf(find("More"), find("Bold"), """{"do":"type","text":"zebra"}""") })
+        val type = """{"do":"type","text":"zebra"}"""
+        // Bold could also open a page, so the field needs its name.
+        assertSkipped(3, 3, plan { listOf(find("More"), find("Bold"), type) })
+        rest()
+        pressed.clear()
+        assertEquals("done", plan { listOf(find("More"), find("Bold"), find("Note", ""","text":"zebra"""", "type")) })
         assertEquals(listOf("More", "Bold"), pressed.toList())
         assertEquals(listOf("zebra"), typed())
     }
@@ -5824,6 +5862,14 @@ class ConversationTest {
         assertTrue("${list.scrollY}", list.scrollY > 0)
         assertEquals(0, row.scrollX)
         assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    @Test fun aPlanGoesOnAtTheEndOfAList() {
+        lateinit var list: android.widget.ScrollView
+        fill { list = scroller() }
+        onMain { list.scrollTo(0, 100_000) }
+        assertEquals("done", plan { listOf(item("list", act = "scroll_down"), find("Row 30")) })
+        assertEquals(listOf("Row 30"), pressed.toList())
     }
 
     @Test fun aListScrollsTwiceByItsNumber() {

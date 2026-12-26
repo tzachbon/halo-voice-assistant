@@ -37,7 +37,7 @@
 | AC32 | The watch app can't take Halo's place on a phone | `ReleaseTest` |
 | AC33 | Only going home, opening an app and highlighting start while the rest of the answer is still being written. Each runs once, and never after a stop or a newer request | `ServerChatTest`, `PlanChatTest`, `ConversationTest` |
 | AC36 | The first request of what the user says has no list of buttons and fields and no steps. That list leaves out every field that an app marks as a password, and there is none for an app that allows no screenshots or a page that Halo did not read completely. No name from the screen is in Halo's log | `ServerChatTest`, `ScreenListTest`, `ConversationTest` |
-| AC37 | Each of several steps is checked on a new reading of the page right before it. A plan ends when the user talks, a card is open or the thing is missing, covered, changed or there twice, and it presses OK, Yes, Continue or Allow only on a page that the model has seen | `StepsTest`, `ConversationTest` |
+| AC37 | Each of several steps is checked on a new reading of the page right before it. A plan ends when the user talks, a card is open or the thing is missing, covered, changed or there twice, and it presses a button that agrees, such as OK, Yes, Continue, Accept or Allow, only on a page that the model has seen | `StepsTest`, `ConversationTest` |
 
 ## Android facts
 
