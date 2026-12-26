@@ -99,6 +99,10 @@ class NotificationsDeviceTest {
         val hidden = mine().single()
         assertEquals("", hidden.from)
         assertFalse(hidden.replies || halo.reply(hidden, "Hi"))
+        // Only what the user wrote themselves.
+        phone.chat(1, "Dana", listOf("On my way"), mine = 0)
+        assertEquals("You: On my way", mine().single().text)
+        assertTrue(mine().single().run { from.isEmpty() && !replies })
     }
 
     @Test fun onlyTheRightOneIsRemoved() {

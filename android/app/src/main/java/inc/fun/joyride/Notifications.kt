@@ -99,7 +99,9 @@ internal class Notices(private val context: Context, private val skip: String = 
         val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java)?.let(Notification.MessagingStyle.Message::getMessagesFromBundleArray).orEmpty()
         // Its title is then the last person who wrote, and an answer would go to everyone.
         val crowd = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) && field(Notification.EXTRA_CONVERSATION_TITLE).isEmpty()
-        val from = Memory.clean(field(Notification.EXTRA_CONVERSATION_TITLE).ifEmpty { field(Notification.EXTRA_TITLE) }).take(80)
+        // Android puts the user's own name in the title when it doesn't know who wrote, such as for a message that it hides.
+        val nobody = messages.isNotEmpty() && messages.lastOrNull { it.senderPerson != null }?.senderPerson?.name.isNullOrBlank()
+        val from = Memory.clean(field(Notification.EXTRA_CONVERSATION_TITLE).ifEmpty { if (nobody) "" else field(Notification.EXTRA_TITLE) }).take(80)
         // Only a group has to say who wrote what.
         val said = messages.takeLast(MESSAGES).map { message ->
             // Android leaves out the sender of what the user wrote themselves.
