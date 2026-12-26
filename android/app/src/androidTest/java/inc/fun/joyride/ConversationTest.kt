@@ -1433,6 +1433,7 @@ class ConversationTest {
         hears(Phrases.needsTap.english)
         settled()
         assertTrue("$acts", acts.isEmpty())
+        shows()
         touch("Send")
         hears("Sent.")
     }
@@ -1462,6 +1463,7 @@ class ConversationTest {
         turn("turn.done", "b", "thanks")
         driver.runOnMainSync { word(" no") }
         SystemClock.sleep(3_000)
+        talks("Not yet.")
         turn("turn.done", "a", "are you done yet?")
         waitFor("the end of the wait") { "Cancelled." in said }
         settled()
@@ -3666,7 +3668,8 @@ class ConversationTest {
     @Test fun liveAnAnswerCallsNobody() {
         for ((question, needed) in listOf("Who was it, Dana or Robert?" to "done", "Say a name." to "wait")) {
             said.clear()
-            next("reply" to """{"text":"$question","next":"$needed"}""")
+            // Without a question mark, Halo first lets the model try something else, twice.
+            repeat(if (question.endsWith("?")) 1 else 3) { next("reply" to """{"text":"$question","next":"$needed"}""") }
             user("I missed something yesterday")
             hears(question)
             waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
@@ -3675,6 +3678,7 @@ class ConversationTest {
             hears("Should I call Dana Levi?")
             settled()
             assertTrue("$question $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+            shows()
             touch("Cancel")
             gone()
         }
@@ -3859,7 +3863,8 @@ class ConversationTest {
         sorts = { if (it == "I love you") "TALK" else "PHONE" }
         for (question in listOf("What should I write to her?", "Tell me what to write.")) {
             said.clear()
-            next("reply" to """{"text":"$question","next":"wait"}""")
+            // Without a question mark, Halo first lets the model try something else, twice.
+            repeat(if (question.endsWith("?")) 1 else 3) { next("reply" to """{"text":"$question","next":"wait"}""") }
             user("text Dana")
             hears(question)
             waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
@@ -3882,7 +3887,7 @@ class ConversationTest {
             held.countDown()
             settled()
             assertEquals(words, 1, asked.size)
-            startsNew("open the calendar")
+            startsNew("what is on the screen")
             assertFalse(asked.last(), "copy the oven times" in asked.last())
         }
     }
@@ -3894,8 +3899,11 @@ class ConversationTest {
         turn("turn.created", "a", "")
         turn("turn.created", "b", "")
         turn("turn.done", "a", "copy the oven times")
-        hears("Copied.")
-        assertTrue("$asked", asked.size == 1 && "copy the oven times" in asked.last())
+        waitFor("the late request") { asked.size == 1 }
+        assertTrue("$asked", "copy the oven times" in asked.last())
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        // The user is still talking, so Halo doesn't say yet that it is done.
+        assertFalse("$said", "Copied." in said)
         next("reply" to """{"text":"No new mail."}""")
         turn("turn.done", "b", "and read the mail")
         hears("No new mail.")
