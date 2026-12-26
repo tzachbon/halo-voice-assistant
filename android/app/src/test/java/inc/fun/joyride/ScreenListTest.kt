@@ -246,10 +246,10 @@ class ScreenListTest {
     /** Android gives a touch to the inner one. The reader finds it after the outer one. */
     @Test fun ofTwoThingsInOnePlaceTheInnerOneCounts() {
         val box = item("button", "Box", 0)
-        val list = item("list", "", 0, around = listOf(box.key))
+        val list = item("list", "", 0, "scrolls down", around = listOf(box.key))
         val field = item("field", "Search", 0, around = listOf(box.key, list.key))
         val page = page(box, list, field)
-        assertEquals("$head\n1 list\n2 field \"Search\"", page.text)
+        assertEquals("$head\n1 list scrolls down\n2 field \"Search\"", page.text)
         assertSame(field, page.at(250, 20))
         assertSame(list, page.scrollAt(250, 20))
     }
