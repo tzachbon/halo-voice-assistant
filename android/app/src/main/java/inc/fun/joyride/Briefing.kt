@@ -22,15 +22,19 @@ internal object Briefing {
     private const val MAX_EVENTS = 10
     private val clock = DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.US)
 
-    /** [workflows] are only for the side that can do them. */
-    fun collect(context: Context, workflows: Boolean = true): String {
+    /** Whether [events] hold words that others can have written. Not for an empty calendar, or one that Halo may not read. */
+    fun foreign(events: List<Event>?) = !events.isNullOrEmpty()
+
+    /** [workflows] are only for the side that can do them. [outside] runs when something in it can be from others. */
+    fun collect(context: Context, workflows: Boolean = true, outside: () -> Unit = {}): String {
         val memory = Memory(context)
+        val events = events(context).also { if (foreign(it)) outside() }
         val battery = context.getSystemService(BatteryManager::class.java)
         return text(memory.name, memory.notes, ZonedDateTime.now(),
             battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 },
             battery?.isCharging == true,
             context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime,
-            events(context)) + if (workflows) Skills(context).briefing() else ""
+            events) + if (workflows) Skills(context).briefing() else ""
     }
 
     /** Null without calendar access, so an empty day is not confused with an unknown one. */

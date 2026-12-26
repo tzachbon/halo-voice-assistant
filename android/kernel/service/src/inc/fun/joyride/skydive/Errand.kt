@@ -31,6 +31,14 @@ internal class Errand {
         private val COMMAND = setOf("go_home", "go_back", "open_app", "reply", "done")
         private val CONTACT = setOf("call", "sms", "whatsapp")
         private const val HANDED = " was handed to Android"
+        private fun reaches(text: String) = Names.words(text).any { it in Obstacle.messaging || Critical.of(it) }
+        /** Whether the user's words [text] ask for a call or a message. */
+        fun contacts(text: String) = reaches(text) || Consent.calls(text)
+        /** Whether both can be the same person. The model says "Dana Levi" for "Dana" sometimes. */
+        private fun same(one: String, other: String): Boolean {
+            val (a, b) = Names.words(one).toSet() to Names.words(other).toSet()
+            return a.isNotEmpty() && b.isNotEmpty() && (a.containsAll(b) || b.containsAll(a))
+        }
         // What a user can want in the middle of something else.
         private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add", "notification_reply", "notification_dismiss")
 
@@ -138,12 +146,23 @@ internal class Errand {
     private var midway = false
     // How much the user had said for it until then.
     private var since = 0
+    /** Whether the user held it in the middle of the work, and it is still there. */
+    val interrupted get() = midway && (open || underway)
+    /** What the user asked for in between, when that is a call or a message. */
+    val between get() = if (interrupted) spoken.drop(since).lastOrNull(::contacts) else null
+    /** The words of all that the user asked for in between, because a no can name any of it. */
+    val about get() = if (interrupted) spoken.drop(since).flatMap(Names::words).toSet() else emptySet()
+    /** Who the last call or message is for, as the model said it. */
+    val recipient get() = Names.words(whom)
     /** Whether the call or message that Halo asks about now can be something in between, and not a part of what the user held. */
-    val besides get() = midway && (open || underway) && spoken.drop(since).any { reaches(it) || Consent.calls(it) }
-    /** The user said no to a call or message. True when it only came in between. Then the task is held as before, and that is not done or offered again. */
-    fun decline(): Boolean {
-        if (!besides) return false
-        words += "\n(The user then said no to ${contact.removeSuffix(HANDED).ifEmpty { "that" }}. Never do or offer that again, unless they ask for it anew.)"
+    val besides get() = between != null
+    /**
+     * The user said no to a call or message. True when it only came in between. Then the task is held as before, and that is not done or offered
+     * again. [asked] has the user's own words for it while it is still being prepared, because until then nobody knows more.
+     */
+    fun decline(asked: String? = null): Boolean {
+        if (if (asked == null) !besides else !interrupted) return false
+        words += "\n(The user then said no to ${asked?.let { "\"${line(it)}\"" } ?: contact.removeSuffix(HANDED).ifEmpty { "that" }}. Never do or offer that again, unless they ask for it anew.)"
         open = true
         underway = false
         waiting = true
@@ -204,7 +223,6 @@ internal class Errand {
     private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
     /** Whether [part] can be a text or a call. */
     private fun reaches(part: Part) = reaches(part.text)
-    private fun reaches(text: String) = Names.words(text).any { it in Obstacle.messaging || Critical.of(it) }
     /** The only part that is left, when it is surely a text to [who] and to nobody else. */
     private fun last(who: String) = left.singleOrNull()?.takeIf { part -> names(part, who) &&
         Names.words(part.text).all { it in TEXTING || it in Names.words(who) || it.removePrefix("ל") in Names.words(who) } }
@@ -264,8 +282,18 @@ internal class Errand {
     /** An action was interrupted, so nobody knows whether it worked. */
     fun lost() { proven = false }
 
-    /** Halo pressed a button after the user's yes: [what] must never happen again by itself. It shows that one part is done, and the picture after it shows nothing more. */
-    fun did(what: String) { ran.add(line(what)); sure++; pressed = true; unsent.clear() }
+    /**
+     * Halo pressed a button that sends to [who], after the user's yes: [what] must never happen again by itself. It shows that one part is done, and
+     * the picture after it shows nothing more. A text to the same person that failed before went out this way. When the page didn't say who it
+     * is, that is sure only if no other message is left to send.
+     */
+    fun did(what: String, who: String = "") {
+        ran.add(line(what))
+        sure++
+        pressed = true
+        if (who.isNotBlank()) unsent.removeAll { same(it, who) }
+        else unsent.singleOrNull()?.let { one -> if (left.none { reaches(it) && !names(it, one) }) unsent.clear() }
+    }
 
     /**
      * The text that was announced goes to Android now. The function that this returns learns whether it went out, and tells whether Halo has to go on
@@ -298,12 +326,8 @@ internal class Errand {
     /** Whether [what] was done in this task, or is being done. */
     fun happened(what: String) = what in ran
 
-    /** Also when the model says "Dana Levi" for "Dana" this time. A second try that didn't go out changes nothing. */
-    private fun went(who: String, ok: Boolean) {
-        val name = Names.words(who).toSet()
-        if (!ok) unsent.add(who)
-        else if (name.isNotEmpty()) unsent.removeAll { old -> Names.words(old).toSet().let { name.containsAll(it) || it.containsAll(name) } }
-    }
+    /** A second try that didn't go out changes nothing. */
+    private fun went(who: String, ok: Boolean) { if (!ok) unsent.add(who) else unsent.removeAll { same(it, who) } }
     /** A message counts only for the part that names this person. Without such a part, the model has to know which one it was. */
     private fun count(who: String) { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
 
@@ -360,8 +384,6 @@ internal class Errand {
         if (call.name !in COMMAND) aside = false
         val counted = pressed && call.name in PROOF && outcome == "done"
         if (counted) pressed = false
-        // There can be another way to send it, and only a touch that worked can have been that.
-        if (call.name in setOf("tap", "tap_critical") && outcome == "done") unsent.clear()
         if (call.name in PROOF && !counted) { held += found; found = 0 }
         when {
             counted -> acted = true

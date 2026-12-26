@@ -556,6 +556,8 @@ class SkydiveForeground : android.app.Service() {
     }
     private val late = Runnable { answer(Card.Answer.LATE) }
     internal val carding get() = card != null
+    /** The card that is open, to tell it from another one. */
+    internal val shownCard: Any? get() = card
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {
@@ -623,8 +625,15 @@ class SkydiveForeground : android.app.Service() {
     private var carded: Question? = null
     /** A yes that began under another card is about that one. */
     internal fun yesToCard(turn: Turn): ((String) -> Boolean)? = carded?.takeIf { turn.question == null || turn.question === it }?.let { asked -> { asked.agreed(it) } }
-    /** The call or message that the card is about, also while Halo still reads the question. Only a no can come that early. */
-    internal fun contact(turn: Turn): Question? = carded?.takeIf { it.contacts && (turn.question == null || turn.question === it) }
+    /**
+     * What the open card asks, when [speech] is only a no to exactly that, also while Halo still reads the question. A yes has to wait until all of it
+     * was read. "Don't send it" is a stop too, see [Question.forbidden].
+     */
+    internal fun denied(turn: Turn, speech: String, besides: Boolean): Question? = carded?.takeIf {
+        it.meets(turn, card) && if (Consent.halts(speech)) it.forbidden(speech, besides) else it.refused(speech)
+    }
+    /** Whether [speech] is a no to something that is gone, while another card is open by now. It changes nothing there. */
+    internal fun outdated(turn: Turn, speech: String) = !pending && carded?.meets(turn, card) == false && !turn.expected && Consent.declinesOne(speech, peer?.about.orEmpty())
     internal fun remind() = say(Phrases.needsTap, own = true)
 
     /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
@@ -800,6 +809,8 @@ class SkydiveForeground : android.app.Service() {
         turns.passed = ::passed
         turns.revised = ::revised
         turns.observes = ::onlyLooks
+        turns.denies = { turn, speech -> peer?.denied(turn, speech) != null }
+        turns.outdated = ::outdated
     }
     /** A sentence of the user ended again with other words, such as "no, Robert instead" after "yes". Halo asks about Send again. */
     internal fun revised() { agreed = "" }
@@ -1011,7 +1022,7 @@ class SkydiveForeground : android.app.Service() {
                         agreeing = null
                         gesture!!.apply("click", p, w, h) { ok ->
                             Diary.note("agreed press ${if (ok) "done" else "refused"}")
-                            if (ok && active === this) peer?.pressed()
+                            if (ok && active === this) peer?.pressed(to)
                             if (active === this) say(if (ok) Phrases.pressed else Phrases.notPressed, keep = true)
                             done(ok)
                         }
@@ -1161,14 +1172,14 @@ class SkydiveForeground : android.app.Service() {
     /** The user says goodbye, so what still waits to be said is dropped. */
     internal fun hush() { if (active === this) spoken.hush() }
 
-    /** The user said stop. Ends all that Halo is doing or about to do, also what it remembers of the task, and says so once. */
-    internal fun stopAll() {
+    /** The user said stop. Ends all that Halo is doing or about to do, and says so once. [forget] ends what it remembers of the task too, unless only a part of it was stopped. */
+    internal fun stopAll(forget: () -> Unit = { peer?.over() }) {
         if (active !== this) return
         // Then only what Halo says ends, or nothing at all. "Cancelled" would sound as if an alarm that was just set were gone.
         val instead = if (underway || peer?.engaged == true) null else if (spoken.saying) Phrases.stopped else Phrases.idle
         spoken.hush()
         cancel(instead = instead)
-        peer?.over()
+        forget()
     }
     /** The same, but the task stays. With [change] it goes on in another way, so what the user said before that still counts. [undone]: something that was about to happen ends. [silent]: nobody hears about it. */
     internal fun steer(change: Boolean, undone: Boolean, silent: Boolean) {
@@ -1559,7 +1570,7 @@ class SkydiveForeground : android.app.Service() {
                     else refuse("no text field was ready for typing, or it is a password field, which is the user's", done)
                 "press_key" -> if (ax.performGlobalAction(if (p.getString("key") == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)) done(true)
                     else refuse("Android refused to go back or home", done)
-                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok && sending) { sending = false; peer?.pressed() }; if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
+                else -> gesture!!.apply(method, p, w, h) { ok -> if (ok && sending) { sending = false; peer?.pressed(agreedTo) }; if (ok) done(true) else refuse("the touch was interrupted, or one of Halo's own buttons is in that place", done) }
             }
         } catch (_: Exception) { refuse("something was wrong or missing in the call", done) }
     }

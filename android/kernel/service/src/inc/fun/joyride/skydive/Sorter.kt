@@ -63,15 +63,22 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         return if (Consent.drops(answer.said)) null else later.firstOrNull { !it.turn.chatted && Consent.drops(it.request.said) }?.turn
     }
 
-    /** Takes out what the user said after [turn], so that a stop doesn't reach it. The returned function puts it back for the round that counts then. */
-    fun after(turn: Turn): (Int) -> Unit {
+    /**
+     * Takes out what the user said after [turn], so that a stop doesn't reach it. The returned function puts it back for the round that counts
+     * then. [begun]: the newest sentences, also one that the user is still saying.
+     */
+    fun after(turn: Turn, begun: List<Turn>): (Int) -> Unit {
         val later = queue.drop(queue.indexOfFirst { it.turn === turn } + 1)
         queue.removeAll(later.toSet())
-        return { round -> for (each in later) {
-            each.turn.goesOn(round)
-            each.turn.expected = false
-            queue.add(each)
-        } }
+        val turns = later.map { it.turn } + begun.filter { it.number > turn.number && !it.old(round()) }
+        return { round ->
+            for (each in turns) {
+                each.goesOn(round)
+                // The question that they could have answered is over.
+                each.expected = false
+            }
+            queue.addAll(later)
+        }
     }
 
     /** Whether Halo has nothing to say to the sentence with this ID, so the voice model has to answer it. */

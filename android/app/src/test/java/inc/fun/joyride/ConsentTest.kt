@@ -237,9 +237,44 @@ class ConsentTest {
     /** It names the message or the call, so it can be about only that. */
     @Test fun aNoCanNameTheMessage() {
         for (words in listOf("don't send it", "no, don't text her", "please don't send it", "אל תשלח", "לא, אל תשלחי את זה")) assertTrue(words, Consent.forbids(words, false))
-        for (words in listOf("don't call her", "no, don't call", "אל תתקשר")) assertTrue(words, Consent.forbids(words, true) && !Consent.forbids(words, false))
+        for (words in listOf("don't call her", "no, don't call", "אל תתקשר", "don't dial", "no, don't phone her", "please don't ring him", "אל תחייג", "לא, אל תחייגי אליה")) assertTrue(words, Consent.forbids(words, true) && !Consent.forbids(words, false))
         for (words in listOf("no, don't", "don't", "don't do it", "please don't do that", "wait, don't", "לא, אל")) for (call in listOf(true, false)) assertTrue(words, Consent.forbids(words, call))
         for (words in listOf("no", "stop", "cancel", "never mind", "no, stop", "send it", "don't send it, call her", "", "stop, don't send it", "cancel, don't call", "don't, stop", "don't stop", "don't cancel it")) for (call in listOf(true, false)) assertFalse(words, Consent.forbids(words, call))
+    }
+
+    /** Only a no. Everything ends with a stop, and a wait is none of both. */
+    @Test fun aNoCanBeForOneThing() {
+        for (words in listOf("no", "no, don't", "don't dial", "don't send it", "no thanks", "לא", "אל תחייג", "לא, אל תשלח")) assertTrue(words, Consent.declinesOne(words))
+        for (words in listOf("stop", "cancel", "no, stop", "never mind", "forget it", "don't call, cancel", "wait", "no, call Robert", "don't stop", "yes", "עזוב", "רגע", "")) assertFalse(words, Consent.declinesOne(words))
+    }
+
+    /** A verb is refused only with its own "don't". What follows a plain no is what they want instead, and still no yes to a card. */
+    @Test fun aNoBeforeAVerbIsNoRefusalOfIt() {
+        for (words in listOf("no, phone her", "no, call her", "no, call", "no, text her", "no, message her", "no, send it", "don't call, text her", "don't text, call her", "don't call, message her", "no, write it", "לא, תחייגי אליה", "לא, תתקשר אליה", "לא, תכתבי לה", "אל תחייגי, תכתבי לה"))
+            for (call in listOf(true, false)) {
+                assertFalse(words, Consent.refuses(words, call) || Consent.forbids(words, call) || Consent.declinesOne(words) || Consent.drops(words))
+                assertFalse(words, Consent.agrees(words, call, listOf("Dana")) || Consent.lets(words, "Texting Dana Levi: I'm late", call) || Consent.calls(words))
+            }
+        for (words in listOf("no, save it", "no, remember that", "לא, תשמרי את זה", "no, add it")) assertFalse(words, Consent.declines(words) || Consent.declinesOwn(words))
+    }
+
+    @Test fun aRefusalHasManyWords() {
+        assertTrue(Consent.forbids("please ".repeat(2000) + "don't you send it", false))
+        for (words in listOf("don't tell her", "don't write it", "don't write to him", "do not message her", "don't send the message", "don't send a text", "please don't you send it", "never send that", "אל תכתבי לה", "אל תגיד לו", "לא לשלוח", "אל תשלחי את ההודעה"))
+            assertTrue(words, Consent.forbids(words, false) && Consent.declinesOne(words) && !Consent.refuses(words, true))
+        for (words in listOf("don't phone her", "don't ring him", "אל תחייג", "לא להתקשר", "אל תתקשרי אליה")) assertTrue(words, Consent.forbids(words, true) && Consent.declinesOne(words) && !Consent.refuses(words, false))
+        // Only the name of who it is for belongs to it.
+        val dana = setOf("dana", "levi")
+        for (words in listOf("don't call Dana", "no, don't call Dana Levi")) assertTrue(words, Consent.forbids(words, true, dana) && !Consent.forbids(words, true) && !Consent.forbids(words, true, setOf("robert")))
+        for (words in listOf("don't text Dana", "don't send it to Dana")) assertTrue(words, Consent.forbids(words, false, dana) && !Consent.forbids(words, false))
+        for (words in listOf("no, call Dana", "no, Dana", "don't call Robert, call Dana", "don't call, Dana is asleep")) assertFalse(words, Consent.refuses(words, true, dana))
+        // A stop in it means everything.
+        for (words in listOf("stop, don't call Dana", "don't send it, cancel", "never mind, don't text her")) assertFalse(words, Consent.forbids(words, true, dana) || Consent.forbids(words, false, dana))
+    }
+
+    @Test fun aNoToSomethingOfHalosOwnIsNoStop() {
+        for (words in listOf("no", "don't save that", "don't remember it", "do not keep this", "don't add it", "no, don't", "אל תשמרי את זה", "לא לשמור")) assertTrue(words, Consent.declinesOwn(words))
+        for (words in listOf("stop", "cancel", "never mind", "don't save that, stop", "wait", "yes", "save it", "no, save it", "don't save that, open the clock", "עזוב")) assertFalse(words, Consent.declinesOwn(words))
     }
 
     @Test fun aCallHasManyWords() {

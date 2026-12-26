@@ -160,15 +160,18 @@ class SorterTest {
         val weather = says("How is the weather?")
         val no = says("no")
         val next = says("what is on the screen")
+        // The user is still saying this one. An older one that never ended stays stopped.
+        val going = begins().also { it.number = ++number; it.expected = true }
         asked.single().answer("PHONE")
         assertSame(no.turn, sorter.takesBack(six))
-        val rest = sorter.after(no.turn)
+        val rest = sorter.after(no.turn, listOf(six.turn, weather.turn, no.turn, next.turn, going))
         assertEquals(listOf(weather, no), sorter.open)
         round++
         sorter.clear()
         rest(round)
         assertEquals(listOf(next), sorter.open)
-        assertFalse(next.turn.old(round) || next.turn.expected)
+        for (turn in listOf(next.turn, going)) assertFalse(turn.old(round) || turn.expected)
+        assertTrue(six.turn.old(round) && weather.turn.old(round) && no.turn.old(round))
         // The voice asked "Anything else?", or it is the answer to another question. The next one is no plain no, and the last answer was a no itself.
         for ((answer, later) in listOf("six" to { says("no", chatted = true) }, "six" to { says("no", wanted = 2) }, "six" to { says("no, seven") }, "no" to { says("no") })) {
             reset()

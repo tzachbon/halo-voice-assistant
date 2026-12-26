@@ -7,8 +7,11 @@ import inc.`fun`.joyride.skydive.Critical
  * call and message back and waits for a yes. Only a plain "call Dana" runs without that question.
  */
 internal object Consent {
+    // Whatever asks for a call also takes one back.
+    private const val DIAL = "call|phone|ring|dial"
+    private const val DIAL_HEBREW = "תתקשר|תתקשרי|התקשר|התקשרי|להתקשר|תחייג|תחייגי|חייג|חייגי|לחייג"
     private val call = Regex("^(?:(?:hey|hi|ok|okay|halo|please|can you|could you|היי|בבקשה|אתה יכול|את יכולה|תוכל|תוכלי) )*" +
-        "(?:(?:call|phone|ring|dial) (?:my )?|(?:תתקשר|תתקשרי|התקשר|התקשרי|להתקשר|תחייג|תחייגי|חייג|חייגי|לחייג) (?:ל ?|אל ))" +
+        "(?:(?:$DIAL) (?:my )?|(?:$DIAL_HEBREW) (?:ל ?|אל ))" +
         "(.+?)(?: (?:please|now|right now|for me|בבקשה|עכשיו))*$")
 
     private const val ASK = "^(?:(?:hey|hi|ok|okay|halo|please|and|also|can you|could you|i want you to|היי|הלו|בבקשה|וגם|אתה יכול|את יכולה|תוכל|תוכלי) )*"
@@ -132,18 +135,48 @@ internal object Consent {
         "לא", "אל", "עזוב", "עזבי", "תעזוב", "תעזבי", "תשכח", "תשכחי", "עצור", "עצרי", "רגע", "בטל", "בטלי", "תבטל", "תבטלי")
     private val extra = setOf("please", "thanks", "thank", "you", "it", "that", "this", "mind", "t", "now", "do", "her", "him", "them",
         "yes", "yeah", "ok", "okay", "actually", "save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי", "בבקשה", "תודה", "את", "זה", "עכשיו", "לה", "לו", "להם", "אליה", "אליו", "אליהם", "כן", "רבה")
-    private val calling = setOf("call", "תתקשר", "תתקשרי", "להתקשר")
-    private val sending = setOf("send", "text", "message", "תשלח", "תשלחי", "לשלוח")
+    private val calling = "$DIAL|$DIAL_HEBREW".split('|').toSet()
+    // ponytail: "don't let her know" is not in here, because "don't let it stop" is no refusal.
+    private val sending = setOf("send", "text", "message", "write", "tell", "whatsapp", "sms", "תשלח", "תשלחי", "שלח", "שלחי", "לשלוח", "תכתוב", "תכתבי", "כתוב", "כתבי", "לכתוב",
+        "תגיד", "תגידי", "להגיד", "תסמס", "תסמסי", "לסמס")
 
     private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "dismiss", "clear", "confirm", "send", "call",
-        "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "לשלוח", "תסיר", "תסירי", "להסיר", "על")
+        "add", "schedule", "change", "update", "replace", "תוסיף", "תוסיפי", "להוסיף", "תשנה", "תשני", "לשנות", "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "לשלוח", "תסיר", "תסירי", "להסיר", "על")
 
     private val again = no.joinToString("|").let { Regex("^((?:$it) (?:(?:$it|${extra.joinToString("|")}) )*)(?:$AGAIN) (?=(?:$it)(?: |$))|^(?:$AGAIN) | (?:$AGAIN)$") }
     /** "I said no" and "no thanks, I said stop" are only a no. "No, I said send it" and "text her I said no" are not, so they stay as they are. */
     private fun once(speech: String) = Names.words(speech).joinToString(" ").replace(again) { it.groupValues[1] }.split(' ')
 
+    // What a refused verb can be about, such as "the button". None of them is a no or a request by itself.
+    private val things = setOf("to", "the", "a", "an", "button", "הכפתור", "על", "הודעה", "ההודעה")
+    private val saving = setOf("save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי")
+    private val donts = setOf("not", "dont", "don", "never", "אל")
+    /**
+     * Whether [said] is only a no. One of the [verbs] belongs to it only right after its own "don't", or as in "לא להתקשר". "No, call her" and
+     * "לא, תחייגי אליה" ask for something else. [about]: names and other words that a refused verb can have with it.
+     */
+    private fun negates(said: List<String>, verbs: Set<String>, about: Set<String> = emptySet()): Boolean {
+        var refused = false
+        var before: String? = null
+        for ((i, word) in said.withIndex()) {
+            val next = said.getOrNull(i + 1)
+            when {
+                word == "do" && next == "not" -> {}
+                // "Don't send the message", and not "don't call, text her".
+                refused && (word == "message" || word == "text") && before in setOf("the", "a", "this", "that") && next !in setOf("her", "him", "them") -> {}
+                word in verbs && word !in things || word in saving || word == "do" ->
+                    if (before in donts || before == "לא" && word.startsWith("ל")) refused = true else return false
+                word in no || word in extra -> {}
+                refused && (word in things || word in about || word.removePrefix("ל") in about) -> {}
+                else -> return false
+            }
+            if (word != "t" && word != "you") before = word
+        }
+        return said.any(no::contains)
+    }
+
     /** The same for a no. */
-    fun declines(speech: String) = once(speech).let { said -> said.any(no::contains) && said.all { it in no || it in extra || it in pressing } }
+    fun declines(speech: String) = negates(once(speech), pressing)
 
     // ponytail: a list of verbs, because "don't you think" and "don't worry" stop nothing. Add the ones that users miss.
     // "על" belongs to a button there, and "אל על" is an airline.
@@ -252,15 +285,16 @@ internal object Consent {
     fun objects(speech: String) = Names.words(speech).let { said -> said.any(no::contains) || pausing.containsMatchIn(said.joinToString(" ")) }
 
     // A no with one of these in it means everything.
-    private val ending = no - setOf("no", "nope", "not", "dont", "don", "wait", "לא", "אל", "רגע")
-    private val donts = setOf("not", "dont", "don", "אל")
+    private val ending = no + "mind" - setOf("no", "nope", "not", "dont", "don", "never", "wait", "לא", "אל", "רגע")
+    private fun ends(speech: String) = Names.words(speech).any(ending::contains) || pauses(speech)
+    /** Whether [speech] is a no to only what Halo does or asks right now, such as "no" or "don't dial". A "stop", a "cancel" or a "never mind" means everything, and a "wait" is no no. [about] as in [refuses]. */
+    fun declinesOne(speech: String, about: Set<String> = emptySet()) = (refuses(speech, true, about) || refuses(speech, false, about)) && !ends(speech)
+    /** The same for a question of Halo's own, such as "don't save that". */
+    fun declinesOwn(speech: String) = declines(speech) && !ends(speech)
     /** Whether [speech] is a no to exactly the call or message that Halo asks about, such as "don't send it" or "no, don't". With a "stop" or "cancel" in it, it means everything. */
-    fun forbids(speech: String, call: Boolean) = refuses(speech, call) && Names.words(speech).let { said ->
-        said.none(ending::contains) && said.any { it in donts || it in (if (call) calling else sending) }
-    }
+    fun forbids(speech: String, call: Boolean, about: Set<String> = emptySet()) = refuses(speech, call, about) && !ends(speech) &&
+        Names.words(speech).any { it in donts || it in (if (call) calling else sending) }
 
-    /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
-    fun refuses(speech: String, call: Boolean) = once(speech).let { said ->
-        said.any(no::contains) && said.all { it in no || it in extra || it in (if (call) calling else sending) }
-    }
+    /** Whether [speech] is only a no. "No, call her" is a new request, whatever Halo does. [about] has the words that a refused call or message can name, such as who gets it. */
+    fun refuses(speech: String, call: Boolean, about: Set<String> = emptySet()) = negates(once(speech), if (call) calling else sending, about)
 }
