@@ -5326,7 +5326,8 @@ class ConversationTest {
     /** The search of Android's settings comes to the front with a field that has the focus. */
     @Test fun aTextNeverGoesIntoAnotherAppThatCameWithTheTap() {
         val search = Intent("android.settings.APP_SEARCH_SETTINGS")
-        assumeTrue("No search in the settings of this phone", search.resolveActivity(context.packageManager) != null)
+        // Android hides that app from Halo, so only the shell can tell whether it is there.
+        assumeTrue("No search in the settings of this phone", "packageName=" in shell("cmd package resolve-activity -a ${search.action}"))
         fill { field("Search").setOnFocusChangeListener { _, on -> if (on) page.context.startActivity(search) } }
         val result = plan { listOf(find("Search"), """{"do":"type","text":"zebra"}""") }
         rest()
