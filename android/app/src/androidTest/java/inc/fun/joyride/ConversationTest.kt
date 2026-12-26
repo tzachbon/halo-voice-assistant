@@ -4264,6 +4264,48 @@ class ConversationTest {
         assertFalse("$said", finished in said || Phrases.finished(true).english in said)
     }
 
+    /** The same for a slider. They need the page for it. */
+    @Test fun liveASecondJobWaitsForASliderThatIsTheUsers() {
+        val slide = slider()
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer(slide) }
+        user("pay for it")
+        waitFor("the request") { asked.size == 1 }
+        waits()
+        held.countDown()
+        hears(Phrases.yourSlider.english)
+        SystemClock.sleep(5_000)
+        assertEquals("$asked", 1, asked.size)
+        next("reply" to """{"text":"Two apps."}""")
+        begun(2)
+        hears("Two apps.")
+    }
+
+    /** Nobody answered the first one, so the second one had its turn. A no to its card is not about the first, and that one can still go on. */
+    @Test fun liveANoToACardKeepsThePausedTask() {
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"Which cook book is it?","next":"wait"}""") }
+        user("copy the oven times into my notes")
+        waitFor("the request") { asked.size == 1 }
+        waits("text Dana I'm late")
+        held.countDown()
+        hears("Which cook book is it?")
+        SystemClock.sleep(22_000)
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        hears(question)
+        opens()
+        user("no")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        sorts = { "CHANGE" }
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        user("go on with the oven times")
+        hears("All of them are in.")
+        for (part in listOf("not finished", "copy the oven times into my notes")) assertTrue("$part in ${asked.last()}", part in unquoted(asked.last()))
+        assertFalse(asked.last(), "text Dana" in unquoted(asked.last()))
+    }
+
     /** The last of 40 rounds is held back, so there is time for a second request. */
     private fun playsUntilTheLimit() {
         val held = CountDownLatch(1)
@@ -6402,6 +6444,14 @@ class ConversationTest {
     }
 
     @Test fun aSliderIsLeftToTheUser() {
+        val slide = slider()
+        next(slide)
+        next("done" to "{}")
+        say("pay")
+        hears(Phrases.yourSlider.english)
+    }
+    /** A page with "Slide to pay", and the stroke that would move it. */
+    private fun slider(): Pair<String, String> {
         page()
         driver.runOnMainSync { page.addView(android.widget.TextView(page.context).apply { text = "Slide to pay" }, 0) }
         SystemClock.sleep(500)
@@ -6409,10 +6459,7 @@ class ConversationTest {
         driver.runOnMainSync { page.getChildAt(0).getLocationOnScreen(at); at[1] += page.getChildAt(0).height / 2 }
         val screen = context.getSystemService(android.view.WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val y = at[1] * captureSize(screen.width(), screen.height()).second / screen.height()
-        next("draw" to """{"strokes":[[[60,$y],[400,$y]]]}""")
-        next("done" to "{}")
-        say("pay")
-        hears(Phrases.yourSlider.english)
+        return "draw" to """{"strokes":[[[60,$y],[400,$y]]]}"""
     }
 
     /** The first tap makes the list move up, and every row looks the same around its box. */
