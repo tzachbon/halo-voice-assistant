@@ -1637,19 +1637,14 @@ class ConversationTest {
         assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }
 
-    /** Android reads a null as the word "null". As an ID it would make every later sentence a repeat, also a "no". */
-    @Test fun liveANullIsNoIdOfASentence() {
-        fun nameless(text: String) = driver.runOnMainSync {
-            for (what in listOf("turn.created", "turn.done")) event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"$text"}}"""))
+    /** Android reads a null as the word "null". Taken for an ID, that would make this a yes like any other. */
+    @Test fun liveAYesWithANullIdSendsNothing() {
+        liveTextDana()
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        driver.runOnMainSync {
+            for (what in listOf("turn.created", "turn.done")) event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"yes"}}"""))
         }
-        waitFor("Halo to listen") { hearing != null }
-        nameless("hm")
-        next("call" to """{"who":"Dana"}""")
-        user("call Dana")
-        model("d1", "Call Dana")
-        hears("Calling Dana Levi")
-        nameless("no, wait")
-        hears("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
     }

@@ -603,6 +603,16 @@ class LiveTurnsTest {
         turn("turn.done", "b", "")
         turn("turn.done", "b", "no, wait")
         assertEquals(listOf("no, wait" to ""), work)
+        // And when its request comes only after the correction.
+        busy = false
+        for (words in listOf("no, wait", "call Robert", "")) {
+            work.clear()
+            turn("turn.created", "c$words")
+            turn("turn.done", "c$words", "call Dana")
+            turn("turn.done", "c$words", words)
+            handover("d$words", "c$words", "Call Dana")
+            assertTrue("$words $work", work.isEmpty())
+        }
     }
 
     /** A second start is no new sentence, so nothing waits for its end. */
