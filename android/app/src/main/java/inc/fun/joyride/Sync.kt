@@ -3,6 +3,8 @@ package inc.`fun`.joyride
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.ExecutionException
@@ -51,18 +53,22 @@ internal data class Synced(val name: String, val notes: List<String>, val look: 
 
 /** One person's document in Firestore. [renew] gets a new login, or tells that this user does not exist any more. [post] sends a body to a path below the database's documents and returns the status and the answer. */
 internal class CloudCopy(private val project: String, private val uid: String, private val renew: () -> Boolean, private val post: (path: String, body: JSONObject) -> Pair<Int, String>) {
-    enum class Outcome { DONE, TOO_LONG, GONE, BUSY }
+    /** [HALF]: the copy is deleted, and the login may still be there. The user has to log in once more to finish it. */
+    enum class Outcome { DONE, TOO_LONG, GONE, HALF, BUSY }
     class Result(val outcome: Outcome, val copy: Synced? = null)
     class Refused(val status: Int) : IOException()
 
+    private var deleted = false
     private val place = "projects/$project/databases/(default)/documents/users/$uid"
 
-    /** The document and when it last changed, or null when there is none. */
+    /** The document and when it last changed, or null when there is none or the user was [deleted]. */
     private fun get(): Pair<Synced, String>? {
         val (status, text) = post(":batchGet", JSONObject().put("documents", JSONArray().put(place)))
         if (status != 200) throw Refused(status)
         val found = JSONArray(text).let { all -> List(all.length(), all::getJSONObject) }.firstNotNullOfOrNull { it.optJSONObject("found") } ?: return null
-        return Synced.read(found.optJSONObject("fields") ?: JSONObject()) to found.getString("updateTime")
+        val fields = found.optJSONObject("fields") ?: JSONObject()
+        deleted = fields.has("deleted")
+        return if (deleted) null else Synced.read(fields) to found.getString("updateTime")
     }
 
     /** False when it changed since [seen]. */
@@ -76,11 +82,17 @@ internal class CloudCopy(private val project: String, private val uid: String, p
 
     /**
      * Blocks. Brings [phone] and the cloud together and returns what both should hold. [last] is what both held after the last sync,
-     * or null on a phone where this user has just logged in.
+     * or null on a phone where this user has just logged in. [gone] runs as soon as the user is known to be deleted here, before anything else is tried.
      */
-    fun sync(last: Synced?, phone: Synced): Result {
+    fun sync(last: Synced?, phone: Synced, gone: () -> Unit = {}): Result {
         repeat(2) {
             val cloud = get()
+            if (deleted) {
+                // Android can end Halo while it waits for Firebase, and then only this is left to know it by.
+                gone()
+                // The mark only stops uploads. A login that is still there is deleted when the user asks for it, never by a sync.
+                return Result(if (renew()) Outcome.HALF else Outcome.GONE)
+            }
             // Deleted from another phone. Only a new login may start again. The database accepts an old one for up to an hour, so ask Firebase.
             if (cloud == null && (last != null || !renew())) return Result(Outcome.GONE)
             val both = Synced.merge(last, phone, cloud?.first ?: Synced.EMPTY)
@@ -93,15 +105,52 @@ internal class CloudCopy(private val project: String, private val uid: String, p
         return Result(Outcome.BUSY)
     }
 
-    /** Blocks. Also fine when there is nothing to delete. */
-    fun delete() { if (!commit(JSONObject().put("delete", place))) throw Refused(409) }
+    /** Blocks. Puts a mark in place of everything, which the rules keep. So no phone can upload it again. */
+    fun delete() {
+        val mark = JSONObject().put("deleted", JSONObject().put("booleanValue", true))
+        if (!commit(JSONObject().put("update", JSONObject().put("name", place).put("fields", mark)))) throw Refused(409)
+    }
 }
+
+/**
+ * Deletes a user: first the mark in the cloud, then the login. [confirmed] asks Firebase again and gets a new login, because the address can be
+ * confirmed on another phone meanwhile. Only for someone who asked to be deleted, because it takes a confirmed user too.
+ */
+internal suspend fun erase(confirmed: suspend () -> Boolean, mark: suspend () -> Unit, remove: suspend () -> Unit) {
+    val before = confirmed()
+    try { mark() } catch (e: CloudCopy.Refused) {
+        // Only a confirmed login can have put something there, so this one is confirmed by now.
+        if (before || !confirmed()) throw e
+        mark()
+    }
+    remove()
+}
+
+/**
+ * Deletes the user who is logged in, in one [turn]. A sync that waited for its own turn could otherwise come in between, end the login, and leave
+ * the phone as it was. [exists] asks Firebase, [prove] logs in once more, and [leave] clears the phone. Throws when the login ended before.
+ */
+internal suspend fun deleteUser(turn: Mutex, who: () -> String?, exists: suspend () -> Boolean, prove: suspend () -> Unit, erase: suspend (String) -> Unit, leave: suspend () -> Unit) = turn.withLock {
+    // It can have ended for another reason, such as a new password, so nobody may be told that they are deleted.
+    val uid = checkNotNull(who()) { "The login ended" }
+    // Already deleted from another phone. Logging in with Google again would make a new user in its place.
+    if (exists()) { prove(); erase(uid) }
+    leave()
+}
+
+/**
+ * Whether logging out can lose something for good. [found] is what the sync right before it found, and null when it failed or could not run.
+ * Only a sync that has just reached the cloud shows that the copy is still there.
+ */
+internal fun loses(found: CloudCopy.Outcome?, here: Here) = found != CloudCopy.Outcome.DONE || here.read() != here.last()
 
 /** What a sync needs from this phone. See [PhoneCopy]. */
 internal interface Here {
     fun read(): Synced
     fun last(): Synced?
     fun apply(before: Synced, copy: Synced): Boolean
+    /** The user was deleted in the cloud, so this phone has the only copy. The login can still be there. It has to be known after a failed sync and a restart too, so it throws when it can't be written down. */
+    fun copyGone()
     /** Firebase ended the login. The user has to learn that, also when Android closes Halo first. */
     fun loginEnded()
 }
@@ -113,7 +162,7 @@ internal interface Here {
  */
 internal suspend fun syncOnce(here: Here, who: () -> String?, signOut: () -> Unit, cloud: suspend () -> CloudCopy?): CloudCopy.Outcome? {
     val before = here.read()
-    val result = runCatching { cloud()?.let { copy -> withContext(Dispatchers.IO) { copy.sync(here.last(), before) } } }
+    val result = runCatching { cloud()?.let { copy -> withContext(Dispatchers.IO) { copy.sync(here.last(), before, here::copyGone) } } }
     if (who() == null || result.getOrNull()?.outcome == CloudCopy.Outcome.GONE) {
         signOut()
         here.loginEnded()
