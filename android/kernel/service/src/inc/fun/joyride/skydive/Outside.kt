@@ -24,6 +24,8 @@ internal interface Ears : AutoCloseable {
     /** Whether it still waits for the words of an older sentence. */
     val overdue get() = false
     fun cut() {}
+    /** The user agreed to something by touch. */
+    fun tapped() {}
     /** Something it should know but not say. */
     fun note(text: String) {}
 }

@@ -2,6 +2,28 @@ package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
 
+/** What some words of the user stop. */
+internal enum class Halt {
+    /** Nothing. */
+    NONE,
+    /** Everything, also what Halo remembers of the task. */
+    ALL,
+    /** What Halo does now. The task waits for the user. */
+    PAUSE,
+    /** What is about to happen. The rest of the words changes the task, or is a request of its own. */
+    CHANGE;
+
+    companion object {
+        /** [dropped]: it is a plain no to what Halo does. [answers]: Halo asked for something, so "don't call me tonight" can be that. */
+        fun of(said: String, dropped: Boolean, answers: Boolean) = when {
+            Consent.pauses(said) -> PAUSE
+            dropped || Consent.onlyHalts(said) -> ALL
+            Consent.corrects(said) && !answers -> CHANGE
+            else -> NONE
+        }
+    }
+}
+
 /** Where a sentence of the user belongs. */
 internal enum class Lane {
     /** A job on the phone. */
@@ -18,11 +40,15 @@ internal enum class Lane {
  * What was true when the user began to speak: [round] grows with every stop, [question] was open, and [job] was running.
  * Words count only for what the user knew when they said them.
  */
-internal class Turn(val id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
+internal class Turn(id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
     /** The sentence that was still being sorted then. */
     private val before: Turn? = null,
     /** From here on, these words hold back no call and no text any more. Only the first time counts. */
     val leave: () -> Unit = {}) {
+    /** Empty until the service names the sentence. That comes after its first word, and all the rest here is from that word. */
+    var id = id
+        private set
+    fun named(id: String) { this.id = id }
     /** Whether the voice model waits for something from Halo. */
     var handed = false
     /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
@@ -37,6 +63,14 @@ internal class Turn(val id: String, private var round: Int, val locked: Boolean,
     fun unseen() { away = shut }
     /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
     var number = 0
+    /** Whether they arrived only after the user began to say the next thing. */
+    var overtaken = false
+        private set
+    /** Such words can still be a request. They agree to nothing, because nobody knows what they were about. */
+    fun overtake() {
+        overtaken = true
+        doubted = true
+    }
     /** What Halo began to do for these words. */
     var became: Job? = null
 
