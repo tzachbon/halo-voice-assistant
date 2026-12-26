@@ -8,15 +8,15 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
-import androidx.test.core.app.ActivityScenario
 import inc.`fun`.joyride.MainActivity
+import inc.`fun`.joyride.Page
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class AuraTest {
-    private fun ActivityScenario<MainActivity>.picture(): Bitmap {
+    private fun Page.picture(): Bitmap {
         lateinit var image: Bitmap
         val copied = CountDownLatch(1)
         onActivity {
@@ -31,7 +31,7 @@ class AuraTest {
     }
 
     @Test fun theGlowHugsTheEdgeAndTurnsGreyWhenMuted() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        Page.open { scenario ->
             lateinit var aura: AuraView
             scenario.onActivity { activity ->
                 aura = AuraView(activity).apply { state = Aura.WORKING }

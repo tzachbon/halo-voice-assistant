@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.widget.ScrollView
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import inc.`fun`.joyride.skydive.SkydiveGesture
 import inc.`fun`.joyride.skydive.SkydiveOverlays
@@ -41,7 +40,7 @@ class ScrollTest {
             shell("settings put secure accessibility_enabled 1")
             waitFor("Halo Controls") { SkydiveWindows.instance != null }
             val ax = SkydiveWindows.instance!!
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            Page.open { scenario ->
                 lateinit var page: ScrollView
                 scenario.onActivity { a ->
                     page = ScrollView(a).apply { addView(View(a).apply { minimumHeight = 60_000 }) }
