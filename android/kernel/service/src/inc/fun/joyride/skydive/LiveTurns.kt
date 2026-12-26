@@ -346,10 +346,13 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     fun event(event: JSONObject) {
         val what = event.optString("type")
+        // Android reads a null as the word "null". It would be the ID of every sentence, and all but the first would count as repeats.
+        for (part in listOf("turn", "item")) event.optJSONObject(part)?.run { for (key in listOf("id", "transcript", "user_bidi_turn_id")) if (isNull(key)) remove(key) }
         event.optJSONObject("turn")?.takeIf { it.optString("role") == "user" }?.optString("id")?.let {
             if (it.isEmpty() || came.add("$what $it")) return@let
-            // A second end can be a correction, such as "no, wait" after "thanks". So it takes back what waits, and agrees to nothing.
-            if (what == "turn.done" && pending()) { work("", ""); if (talking) talks(true) }
+            // A second end can be a correction, such as "no, wait" after "thanks". So it takes back what waits or is being prepared, and agrees to nothing.
+            val text = event.getJSONObject("turn").optString("transcript").trim()
+            if (what == "turn.done") if (pending()) { work("", ""); if (talking) talks(true) } else if (Consent.objects(text) && closes(text)) work(text, "")
             return
         }
         when (what) {

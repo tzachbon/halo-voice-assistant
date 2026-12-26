@@ -597,6 +597,21 @@ class LiveTurnsTest {
             pass(60_000)
             assertEquals(first, 0 to false, sent to waits)
         }
+        // Also when Halo still prepares it, and nothing was heard at first.
+        busy = true
+        turn("turn.created", "b")
+        turn("turn.done", "b", "")
+        turn("turn.done", "b", "no, wait")
+        assertEquals(listOf("no, wait" to ""), work)
+    }
+
+    /** A second start is no new sentence, so nothing waits for its end. */
+    @Test fun aStartThatComesTwiceHoldsNothing() {
+        turn("turn.created", "a")
+        turn("turn.done", "a", "hm")
+        val before = began
+        turn("turn.created", "a")
+        assertEquals(before, began)
     }
 
     /** Without an ID, "thanks" can be a repeat from before the "no, wait" that the user still says. */

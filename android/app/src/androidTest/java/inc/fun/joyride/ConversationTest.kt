@@ -1637,6 +1637,23 @@ class ConversationTest {
         assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }
 
+    /** Android reads a null as the word "null". As an ID it would make every later sentence a repeat, also a "no". */
+    @Test fun liveANullIsNoIdOfASentence() {
+        fun nameless(text: String) = driver.runOnMainSync {
+            for (what in listOf("turn.created", "turn.done")) event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"$text"}}"""))
+        }
+        waitFor("Halo to listen") { hearing != null }
+        nameless("hm")
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        hears("Calling Dana Levi")
+        nameless("no, wait")
+        hears("Cancelled.")
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     /** The end of a sentence can get lost after a mute, and a later tap still counts. */
     @Test fun liveATapAfterAMuteStillSends() {
         liveTextDana()
