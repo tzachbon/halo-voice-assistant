@@ -31,7 +31,7 @@ internal object AboutHalo {
             "Halo user: " + when {
                 !user.available -> "not part of this copy of Halo"
                 !user.loggedIn -> "not logged in"
-                user.deleting || user.half -> "deletion isn't finished"
+                user.deleting || user.half -> "deletion may not be finished"
                 user.foreign -> "logged in, but what is on the phone came from another user, so nothing is synced"
                 !user.confirmed -> "email not confirmed, so nothing is synced"
                 HaloUser.outcome == CloudCopy.Outcome.TOO_LONG -> "logged in, but the memory is too long to sync"

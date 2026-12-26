@@ -116,6 +116,11 @@ class HaloUserDeviceTest {
             assertEquals(listOf("likes tea"), Memory(context).notes)
             take("second")
             assertFalse("That was the first person's", half)
+            copyGone()
+            assertTrue(PhoneCopy(context).half)
+            seen()
+            assertFalse("They know now", PhoneCopy(context).half)
+            assertNotEquals("Still not in the cloud", read(), last())
         }
     }
 

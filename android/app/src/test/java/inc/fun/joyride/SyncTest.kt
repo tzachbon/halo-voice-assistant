@@ -1,6 +1,9 @@
 package inc.`fun`.joyride
 
 import inc.`fun`.joyride.CloudCopy.Outcome
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -171,6 +174,73 @@ class SyncTest {
         assertNotEquals("It would be lost for good", phone.read(), phone.last())
     }
 
+    /** Android ends Halo while Firebase is asked to delete the login. The phone was in sync before, so nothing else would tell. */
+    @Test fun theMarkIsKnownBeforeFirebaseIsAsked() {
+        val store = Store(copy("Sam", "note"))
+        val phone = Phone(copy("Sam", "note"), copy("Sam", "note"))
+        store.cloud.delete()
+        var asked = false
+        store.cloud.finish = {
+            asked = true
+            assertTrue(phone.half)
+            assertNull(phone.last())
+            throw java.util.concurrent.CancellationException("Android ended Halo")
+        }
+        assertThrows(java.util.concurrent.CancellationException::class.java) { phone.sync { store.cloud } }
+        assertTrue(asked && phone.half && phone.login == "sam")
+        assertTrue("A log out after the restart, offline", loses(null, phone))
+    }
+
+    @Test fun onlyAFreshSyncMakesALogOutHarmless() {
+        val phone = Phone(copy("Sam", "note"), copy("Sam", "note"))
+        assertFalse(loses(Outcome.DONE, phone))
+        for (other in listOf(null, Outcome.HALF, Outcome.GONE, Outcome.BUSY, Outcome.TOO_LONG)) assertTrue("$other", loses(other, phone))
+        phone.here = copy("Sam", "note", "newer")
+        assertTrue("Changed since then", loses(Outcome.DONE, phone))
+    }
+
+    /** What happens around a deletion. A sync ends the login when it finds the mark, as [syncOnce] does. */
+    private class Turns(var exists: Boolean = true) {
+        val turn = kotlinx.coroutines.sync.Mutex()
+        var login: String? = "sam"
+        val steps = mutableListOf<String>()
+        suspend fun sync() = turn.withLock { steps += if (login == null) "sync with nobody" else "sync"; login = null }
+        suspend fun delete(prove: suspend () -> Unit = {}) = deleteUser(turn, { login }, { exists }, { steps += "prove"; prove() }, { steps += "erase $it"; login = null }) { steps += "leave" }
+    }
+
+    /** Halo goes to the background while the user logs in once more, and that starts a sync. It waits, also when it asks first. */
+    @Test fun aSyncCannotComeBetweenTheLoginAndTheDeletion() = kotlinx.coroutines.runBlocking {
+        val halo = Turns()
+        var waiting: kotlinx.coroutines.Job? = null
+        halo.delete {
+            waiting = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { halo.sync() }
+            repeat(5) { kotlinx.coroutines.yield() }
+        }
+        waiting!!.join()
+        assertEquals(listOf("prove", "erase sam", "leave", "sync with nobody"), halo.steps)
+    }
+
+    /** The sync was there first and ended the login, so nobody is told that they are deleted, and the phone stays as it is. */
+    @Test fun aDeletionWithoutALoginIsNoSuccess() {
+        val halo = Turns()
+        assertThrows(IllegalStateException::class.java) { kotlinx.coroutines.runBlocking {
+            halo.turn.lock()
+            val deletion = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { halo.delete() }
+            halo.login = null
+            halo.turn.unlock()
+            deletion.await()
+        } }
+        assertEquals(emptyList<String>(), halo.steps)
+        assertFalse("The next one gets its turn", halo.turn.isLocked)
+    }
+
+    /** Someone who is deleted already only has to leave. Another login with Google would make a new user. */
+    @Test fun aDeletedUserOnlyLeaves() {
+        val halo = Turns(exists = false)
+        kotlinx.coroutines.runBlocking { halo.delete() }
+        assertEquals(listOf("leave"), halo.steps)
+    }
+
     /** What one phone does to a user, step by step. [between] runs right before the step with that name. */
     private class Deleting(val store: Store, var confirmed: Boolean) {
         val steps = mutableListOf<String>()
@@ -328,7 +398,7 @@ class SyncTest {
             last = copy
             return true
         }
-        override fun loginEnded() { asked++ }
+        override fun loginEnded() { asked++; half = false }
         override fun copyGone() { half = true; last = null }
         var half = false
         fun sync(cloud: () -> CloudCopy?) = kotlinx.coroutines.runBlocking { syncOnce(this@Phone, { login }, { login = null }) { cloud() } }
