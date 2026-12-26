@@ -53,6 +53,7 @@ class ErrandTest {
         assertFalse("It waits for an answer", errand.paused)
         errand.pause()
         assertTrue(errand.open && errand.waiting && errand.goes && errand.paused)
+        assertTrue(errand.progress(), "told Halo to wait" in errand.progress() && "answer" !in errand.progress())
         assertEquals(listOf("Plum cake: 35 minutes"), errand.kept)
         errand.begin(errand.words + "\nThen the user said: okay, go on", more = true)
         assertTrue("copy the oven times into my notes" in errand.words && !errand.waiting && !errand.paused)

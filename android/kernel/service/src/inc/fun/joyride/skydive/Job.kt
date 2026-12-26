@@ -17,7 +17,7 @@ internal enum class Halt {
         /** [dropped]: it is a plain no to what Halo does. [answers]: Halo asked for something, so "don't call me tonight" can be that. */
         fun of(said: String, dropped: Boolean, answers: Boolean) = when {
             Consent.pauses(said) -> PAUSE
-            dropped || Consent.onlyHalts(said) -> ALL
+            dropped || Consent.onlyHalts(said) && !(answers && Consent.leaves(said)) -> ALL
             Consent.corrects(said) && !answers -> CHANGE
             else -> NONE
         }

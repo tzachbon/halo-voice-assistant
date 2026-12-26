@@ -296,6 +296,7 @@ internal class Errand {
         val failed = parts.count { it.state == State.FAILED }
         return asked + (if (all == 0) "" else ". $done of $all parts are done") + (if (failed == 0) "" else ". $failed could not be done") + when {
             !open -> ". Its call or message was announced, and it is not known yet whether it went out."
+            paused -> ". The user told Halo to wait, so it goes on when they say so."
             waiting -> ". It waits for the user's answer."
             else -> ". It is not finished."
         }

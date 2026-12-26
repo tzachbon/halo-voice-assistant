@@ -3773,6 +3773,81 @@ class ConversationTest {
         }
     }
 
+    /** The user wants to think first, or asks something else in between. Then they answer, and it still counts. */
+    @Test fun liveAWaitKeepsTheQuestion() {
+        sorts = { if (it == "text Dana") "PHONE" else if (it.endsWith("?")) "ASK" else "TALK" }
+        for ((between, words) in listOf("hold on" to "I love you", "What is Rome like?" to "I love you", "\u05e8\u05d2\u05e2" to "yes")) {
+            said.clear()
+            // After Halo's own question, all words are the message. After one of the model's, the user can ask something else.
+            val question = if (between.endsWith("?")) "What should I write to her?" else Phrases.whatMessage.english
+            next(if (between.endsWith("?")) "reply" to """{"text":"$question","next":"wait"}""" else "sms" to """{"who":"Dana","message":""}""")
+            user("text Dana")
+            hears(question)
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            if (between.endsWith("?")) talks("Warm.")
+            user(between)
+            if (between.endsWith("?")) hears("Warm.") else waitFor("the pause") { Phrases.stopped.english in said || Phrases.stopped.hebrew in said }
+            next("reply" to """{"text":"Got it.","next":"done"}""")
+            user(words)
+            hears("Got it.")
+            assertTrue("$between ${asked.last()}", words in asked.last() && "text Dana" in asked.last())
+        }
+    }
+
+    /** A clear "go on" needs no sorter, and a sorter that takes it for small talk doesn't lose the task. */
+    @Test fun liveAGoOnResumesTheTask() {
+        for (words in listOf("go on", "thanks, you can continue")) {
+            asked.clear()
+            said.clear()
+            sorts = { "PHONE" }
+            val held = CountDownLatch(1)
+            works(held)
+            user("wait")
+            hears(Phrases.stopped.english)
+            held.countDown()
+            settled()
+            sorts = { "TALK" }
+            next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+            user(words)
+            hears("All of them are written down.")
+            assertTrue("$words ${asked.last()}", "copy the oven times into my notes" in asked.last())
+        }
+    }
+
+    /** It is about the note, so the model hears it, and nobody says "Cancelled". */
+    @Test fun liveForgetThatIsAboutTheNote() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = emptyList()
+        try {
+            next("remember" to """{"note":"my gate code is 1234"}""")
+            user("remember my gate code is 1234")
+            waitFor("the note") { memory.notes == listOf("my gate code is 1234") }
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            next("forget" to """{"words":"gate code"}""")
+            user("forget that")
+            shows()
+            assertFalse("$said", Phrases.cancelled.english in said)
+            touch("Delete")
+            waitFor("the note to go") { memory.notes.isEmpty() }
+        } finally { memory.notes = before }
+    }
+
+    /** The words of a request arrive late, while a card is open that only a tap answers. There is no room for it, and the user hears that. */
+    @Test fun liveALateRequestOverACardIsNotLostSilently() {
+        liveTextDana()
+        shows()
+        for (id in listOf("a", "b", "c")) turn("turn.created", id, "")
+        // Nobody knows what this was about, so from now on the card needs a tap.
+        turn("turn.done", "a", "hm")
+        hears(Phrases.needsTap.english)
+        turn("turn.done", "b", "copy the oven times")
+        touch("Cancel")
+        hears(Phrases.oneAtATime.english)
+        assertTrue("$acts", acts.isEmpty())
+        assertEquals("$asked", 1, asked.size)
+    }
+
     /** The model asked in its own words, and the answer sounds like small talk. */
     @Test fun liveAnAnswerThatSoundsLikeTalkCounts() {
         sorts = { if (it == "I love you") "TALK" else "PHONE" }
