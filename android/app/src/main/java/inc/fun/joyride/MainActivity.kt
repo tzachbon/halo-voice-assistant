@@ -779,6 +779,16 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun askNotifications() {
+        dialog = AlertDialog.Builder(this).setTitle(R.string.notifications).setMessage(R.string.notifications_help).setNegativeButton(android.R.string.cancel, null)
+            // Android blocks this for an app that did not come from a store, until the user lifts that in App info.
+            .setNeutralButton(R.string.app_info) { _, _ -> openAppSettings() }
+            .setPositiveButton(R.string.open_settings) { _, _ ->
+                try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, NotificationAccess.name(this).flattenToString())) }
+                catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            }.show()
+    }
+
     private fun askReset() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.reset)
             .setMessage(getString(R.string.reset_help) + if (user.available) " " + getString(R.string.reset_user) else "")
@@ -799,7 +809,7 @@ class MainActivity : ComponentActivity() {
     private fun <E : Enum<E>> choose(title: Int, options: List<E>, now: E, use: (E) -> Unit) {
         dialog = AlertDialog.Builder(this).setTitle(title)
             .setSingleChoiceItems(options.map { it.label }.toTypedArray(), options.indexOf(now)) { shown, index ->
-                use(options[index])
+                if (SkydiveForeground.active?.led == true) stopFirst() else use(options[index])
                 shown.dismiss()
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
@@ -902,6 +912,7 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.phone_access, { getString(if (missingPermissions().isEmpty()) R.string.allowed else R.string.not_allowed) }, personal = true) {
                     if (missingPermissions().isEmpty()) openAppSettings() else requestPermissions(missingPermissions(), PHONE)
                 },
+                Setting(R.string.notifications, { getString(if (NotificationAccess.allowed(this)) R.string.allowed else R.string.not_allowed) }, personal = true) { askNotifications() },
                 Setting(R.string.send_apps, { launchers().count { it in look.sendApps }.let { if (it == 0) getString(R.string.none) else resources.getQuantityString(R.plurals.apps, it, it) } }, personal = true) {
                     chooseSendApps()
                 },

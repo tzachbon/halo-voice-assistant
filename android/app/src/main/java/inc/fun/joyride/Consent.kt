@@ -80,6 +80,10 @@ internal object Consent {
     /** Whether [speech] is only a yes to deleting something of Halo's own. "Keep it" and "send it" are none. */
     fun deletes(speech: String) = toDelete.matches(Names.words(speech).joinToString(" "))
 
+    private val toDismiss = agreement("$PRESS|(?:dismiss|clear|delete|remove)$IT|(?:תסיר|תסירי|הסר|הסירי|להסיר|תמחק|תמחקי|למחוק|תנקה|תנקי|לנקות)(?: את זה)?")
+    /** The same for a notification. */
+    fun dismisses(speech: String) = toDismiss.matches(Names.words(speech).joinToString(" "))
+
     private val toPress = agreement(PRESS)
     /** Whether [speech] is only a yes to pressing the button that Halo asked about. */
     fun presses(speech: String) = toPress.matches(Names.words(speech).joinToString(" "))
@@ -136,8 +140,8 @@ internal object Consent {
     private val sending = setOf("send", "text", "message", "write", "tell", "whatsapp", "sms", "תשלח", "תשלחי", "שלח", "שלחי", "לשלוח", "תכתוב", "תכתבי", "כתוב", "כתבי", "לכתוב",
         "תגיד", "תגידי", "להגיד", "תסמס", "תסמסי", "לסמס")
 
-    private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "confirm", "send", "call",
-        "add", "schedule", "change", "update", "replace", "תוסיף", "תוסיפי", "להוסיף", "תשנה", "תשני", "לשנות", "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "על")
+    private val pressing = setOf("tap", "press", "submit", "pay", "buy", "order", "book", "post", "publish", "delete", "remove", "dismiss", "clear", "confirm", "send", "call", "reply", "answer",
+        "add", "schedule", "change", "update", "replace", "תוסיף", "תוסיפי", "להוסיף", "תשנה", "תשני", "לשנות", "button", "the", "הכפתור", "תלחץ", "תלחצי", "ללחוץ", "תשלם", "תשלמי", "לשלם", "תקנה", "תקני", "תזמין", "תזמיני", "תמחק", "תמחקי", "תפרסם", "תפרסמי", "תאשר", "תאשרי", "תשלח", "תשלחי", "לשלוח", "תענה", "תעני", "לענות", "תסיר", "תסירי", "להסיר", "על")
 
     private val again = no.joinToString("|").let { Regex("^((?:$it) (?:(?:$it|${extra.joinToString("|")}) )*)(?:$AGAIN) (?=(?:$it)(?: |$))|^(?:$AGAIN) | (?:$AGAIN)$") }
     /** "I said no" and "no thanks, I said stop" are only a no. "No, I said send it" and "text her I said no" are not, so they stay as they are. */
@@ -172,7 +176,7 @@ internal object Consent {
     }
 
     /** The same for a no. */
-    fun declines(speech: String) = negates(once(speech), pressing)
+    fun declines(speech: String, about: Set<String> = emptySet()) = negates(once(speech), pressing, about)
 
     // ponytail: a list of verbs, because "don't you think" and "don't worry" stop nothing. Add the ones that users miss.
     // "על" belongs to a button there, and "אל על" is an airline.
@@ -286,7 +290,7 @@ internal object Consent {
     /** Whether [speech] is a no to only what Halo does or asks right now, such as "no" or "don't dial". A "stop", a "cancel" or a "never mind" means everything, and a "wait" is no no. [about] as in [refuses]. */
     fun declinesOne(speech: String, about: Set<String> = emptySet()) = (refuses(speech, true, about) || refuses(speech, false, about)) && !ends(speech)
     /** The same for a question of Halo's own, such as "don't save that". */
-    fun declinesOwn(speech: String) = declines(speech) && !ends(speech)
+    fun declinesOwn(speech: String, about: Set<String> = emptySet()) = declines(speech, about) && !ends(speech)
     /** Whether [speech] is a no to exactly the call or message that Halo asks about, such as "don't send it" or "no, don't". With a "stop" or "cancel" in it, it means everything. */
     fun forbids(speech: String, call: Boolean, about: Set<String> = emptySet()) = refuses(speech, call, about) && !ends(speech) &&
         Names.words(speech).any { it in donts || it in (if (call) calling else sending) }

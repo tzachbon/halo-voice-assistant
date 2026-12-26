@@ -18,7 +18,8 @@ internal class Errand {
         // What can show that a part of the task is done.
         private val PROOF = setOf("tap", "tap_critical", "swipe", "draw", "zoom", "type_text", "go_back", "go_home", "open_app", "read_screen")
         // These say themselves whether they worked, so no picture has to show it.
-        private val SURE = QuickActions.NAMES + "calendar_read"
+        private val FOUND = setOf("calendar_read", "notifications_read")
+        private val SURE = QuickActions.NAMES + FOUND
         // What a part calls the thing that such a tool does. Without one of these words, the model decides which part it was.
         private val CALLED = mapOf("set_timer" to listOf("timer", "timers", "טיימר"), "set_alarm" to listOf("alarm", "wake", "מעורר"),
             "flashlight" to listOf("flashlight", "torch", "פנס"), "volume" to listOf("volume", "ווליום"))
@@ -39,7 +40,7 @@ internal class Errand {
             return a.isNotEmpty() && b.isNotEmpty() && (a.containsAll(b) || b.containsAll(a))
         }
         // What a user can want in the middle of something else.
-        private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add")
+        private val ASIDE = setOf("remember", "forget", "offer_to_remember", "save_workflow", "delete_workflow", "change_setting", "calendar_add", "notification_reply", "notification_dismiss")
 
         /** On one line, without letters that nobody sees, so a text from a page can never look like the next line of a request, such as "Then the user said: ...". */
         fun line(text: String) = text.replace(ToolCall.tags, "").replace(Regex("[\\s\\p{Z}\\p{Cc}]+"), " ").replace('"', '\'').trim()
@@ -306,10 +307,9 @@ internal class Errand {
         ran.add(what)
         return result@{ ok ->
             if (mine != task) return@result false
-            // A second try that didn't go out changes nothing.
-            if (!ok) { ran.remove(what); unsent.add(who) } else unsent.removeAll { same(it, who) }
-            // It counts only for the part that names this person. Without such a part, the model has to know which one it was.
-            fun count() { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
+            if (!ok) ran.remove(what)
+            went(who, ok)
+            fun count() = count(who)
             // The user went on meanwhile, maybe with another text. The model learns it with the next picture, and marks the part.
             if (!underway || number != latest) { if (ok) count(); return@result false }
             underway = false
@@ -326,13 +326,23 @@ internal class Errand {
     /** Whether [what] was done in this task, or is being done. */
     fun happened(what: String) = what in ran
 
-    /** The user agreed to put [what] in the calendar. The function that this returns learns whether it is there. One of an older task changes nothing here. */
-    fun adding(what: String): (Boolean) -> Unit {
+    /** A second try that didn't go out changes nothing. */
+    private fun went(who: String, ok: Boolean) { if (!ok) unsent.add(who) else unsent.removeAll { same(it, who) } }
+    /** A message counts only for the part that names this person. Without such a part, the model has to know which one it was. */
+    private fun count(who: String) { if (parts.any { names(it, who) }) sent.add(who) else sure++ }
+
+    /** The user agreed to [what], such as an event in the calendar. The function that this returns learns whether it was done. One of an older task changes nothing here. [who] gets it when it is a message. */
+    fun adding(what: String, who: String = ""): (Boolean) -> Unit {
         val mine = task
+        // A notification says "Dana Levi", and the part can say "Dana".
+        @Suppress("NAME_SHADOWING") val who = Consent.names(who).firstOrNull { name -> parts.any { names(it, name) } } ?: who
         ran.add(what)
         return { ok ->
             // The model marks the part, because only it knows which one this was.
-            if (mine == task) { if (ok) saved++ else ran.remove(what) }
+            if (mine == task) {
+                if (!ok) ran.remove(what)
+                if (who.isNotEmpty()) { went(who, ok); if (ok) count(who) } else if (ok) saved++
+            }
         }
     }
 
@@ -381,7 +391,7 @@ internal class Errand {
             counted -> acted = true
             call.name in SURE -> if (listOf("failed", "stopped", "skipped").none(outcome::startsWith)) {
                 val thing = CALLED[call.name]?.firstOrNull { word -> left.count { names(it, word) } > sent.count(word::equals) }
-                if (thing != null) sent.add(thing) else if (call.name == "calendar_read") found++ else sure++
+                if (thing != null) sent.add(thing) else if (call.name in FOUND) found++ else sure++
             }
             call.name !in PROOF -> {}
             outcome != "done" && call.name != "read_screen" || outcome.startsWith("failed") -> missed = true
@@ -402,6 +412,8 @@ internal class Errand {
                 open = waiting || aside && call.name != "close"
                 if (waiting) asked(call.text("text"))
             }
+            // Halo asked what to write, and the next words are the answer.
+            call.name == "notification_reply" && outcome == "stopped" && call.text("message").isBlank() -> { open = true; asked(told) }
             // It was all that the user wanted, or it came in between. Then the rest is still left, and so are the parts of a list.
             call.name in ASIDE -> if (first && !joined && !over && left.isEmpty() && (outcome == "said" || outcome == "stopped")) open = false
             // An unclear name, a missing message and a question that the user has not answered are not the end.

@@ -23,6 +23,8 @@ import inc.`fun`.joyride.Instant.Companion.taught
 import inc.`fun`.joyride.MainActivity
 import inc.`fun`.joyride.Memory
 import inc.`fun`.joyride.Names
+import inc.`fun`.joyride.Notice
+import inc.`fun`.joyride.Notices
 import inc.`fun`.joyride.Person
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
@@ -108,6 +110,8 @@ class SkydiveForeground : android.app.Service() {
     internal val muted get() = microphone?.muted
     /** Whether a touch that arrives now can be Halo's own. */
     internal val touching get() = gesture?.touching == true
+    /** Whether a touch now is Halo's own, after it read something that others wrote. That could have asked for it. */
+    internal val led get() = marked && touching
     private var target: SkydiveWindows.Target? = null
     private var targetAt = 0L
     /** What stood on the screen just before the next [dispatch], when it was read already. */
@@ -176,8 +180,8 @@ class SkydiveForeground : android.app.Service() {
         if (now) shut = true
         Diary.note(if (now) "no phone screen" else "phone screen")
         if (now) {
-            // A press that was agreed to belongs to a screen that nobody sees any more. A call or text doesn't need one.
-            if (agreeing?.presses == true) { cancel(stopped = false); peer?.refused() }
+            // A press that was agreed to belongs to a screen that nobody sees any more, and notifications are left alone. A call or text needs no screen.
+            if (agreeing?.unlocked == true) { cancel(stopped = false); peer?.refused() }
             agreed = ""
             hideScreen()
         } else {
@@ -722,30 +726,64 @@ class SkydiveForeground : android.app.Service() {
         return true
     }
 
+    /** Something that others wrote can ask for a change too. False when there is nothing to ask, such as for the panel or an option that doesn't exist. */
+    internal fun offerSetting(setting: String, value: String): Boolean {
+        val label = Look(this).label(setting, value) ?: return false
+        if (active !== this) return false
+        ask(Phrases.offerSetting(setting, label), Question(false, null, yes = { Consent.keeps(it, change = true) }) { done ->
+            say(Look(this).change(setting, value, ::panel))
+            peer?.proved()
+            done(false)
+        }, Phrases.settingTitle, "", "$setting: $label", Phrases.change)
+        return true
+    }
+
     /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it and [place] on the card.
      * [adding] runs after the yes, and what it returns learns whether the phone took it. */
     internal fun offerEvent(event: CalendarEvent, place: CalendarPlace, adding: () -> (Boolean) -> Unit) {
         if (active !== this) return
         val at = shown(Phrases.moment(event))
+        val question = lasting(Consent::adds, Phrases.eventAdded, Phrases.eventNotAdded, adding) { CalendarActions(this).add(event, place) }
+        ask(Phrases.offerEvent(event, place), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+    }
+
+    /** Halo can't take [act] back, so the rest of a sentence such as "no, make it three" comes first. [act] is not for the main thread, and tells whether the phone did it. */
+    private fun lasting(yes: (String) -> Boolean, worked: Line, failed: Line, doing: () -> (Boolean) -> Unit, unlocked: Boolean = false, whom: List<String> = emptyList(), act: () -> Boolean): Question {
         lateinit var question: Question
-        // Halo can't take an event back, so the rest of a sentence such as "no, make it three" comes first.
-        question = Question(false, null, yes = Consent::adds, late = Phrases.eventNotAdded) { done ->
+        question = Question(false, null, yes = yes, late = failed, unlocked = unlocked, whom = whom) { done ->
             Settling(question).wait { ok ->
                 if (!ok) { question.worked = null; return@wait done(false) }
                 agreeing = null
-                val known = adding()
+                // A tap on the watch can come after the lock.
+                look()
+                if (unlocked && away) { question.worked = null; say(Phrases.unlockFirst); return@wait done(false) }
+                val known = doing()
                 contacts.execute {
-                    val added = runCatching { CalendarActions(this).add(event, place) }.getOrDefault(false)
+                    val did = runCatching(act).getOrDefault(false)
                     main.post {
-                        say(if (added) Phrases.eventAdded else Phrases.eventNotAdded, keep = true)
-                        question.worked = added
-                        known(added)
+                        say(if (did) worked else failed, keep = true)
+                        question.worked = did
+                        known(did)
                         done(false)
                     }
                 }
             }
         }
-        ask(Phrases.offerEvent(event, place), question, Phrases.eventTitle, event.title, listOf(at, event.place, shown(Phrases.intoCalendar(place.title))).filter(String::isNotEmpty).joinToString("\n"), Phrases.add)
+        return question
+    }
+
+    /** An answer goes to the person that the notification was from when the user heard it, or nowhere. */
+    internal fun offerReply(notices: Notices, notice: Notice, message: String, doing: () -> (Boolean) -> Unit) {
+        if (active !== this) return
+        val about = if (notices.twin(notice)) notice.newest else ""
+        ask(Phrases.reply(notice.whom, notice.label, message, about), lasting({ Consent.agrees(it, false, Consent.names(notice.whom)) }, Phrases.replied(notice.label), Phrases.notSent(notice.whom), doing, unlocked = true, whom = listOf(notice.whom)) {
+            notices.reply(notice, message) }, Phrases.contactTitle("sms", notice.whom), listOf(notice.label, about).filter(String::isNotEmpty).joinToString(" · "), message, Phrases.send)
+    }
+
+    internal fun offerDismissal(notices: Notices, notice: Notice, doing: () -> (Boolean) -> Unit) {
+        if (active !== this) return
+        ask(Phrases.dismissal(notice.whom, notice.label), lasting(Consent::dismisses, Phrases.dismissed, Phrases.notDismissed, doing, unlocked = true, whom = listOf(notice.whom)) { notices.dismiss(notice) },
+            Phrases.dismissTitle, listOf(notice.label, notice.from).filter(String::isNotEmpty).joinToString(" · "), notice.text, Phrases.dismiss)
     }
 
     internal fun offerForgetting(words: String) {
@@ -832,7 +870,9 @@ class SkydiveForeground : android.app.Service() {
         if (!touch && method != "pinch") return false
         val points = points(method, p)
         val (x, y) = points.first()
-        if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return false
+        if (touch && controls?.panel(x.toFloat(), y.toFloat()) == true) return marked.also {
+            if (it) why = "Halo read something that others wrote, so its settings need the user's yes. Use change_setting"
+        }
         val now = glance ?: ax.glance(points, titleHeight)
         val button = now.buttons.first()
         val label = button?.label.orEmpty().replace(Regex("\\s+"), " ").trim()

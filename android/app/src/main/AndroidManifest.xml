@@ -73,6 +73,11 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/halo/"/>
             </intent-filter>
         </service>
+        <!-- Reads only when the user asks. Off until the user allows it in Android's settings. -->
+        <service android:name=".NotificationAccess" android:exported="true" android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
         <service android:name=".SignInService" android:exported="false"
             android:foregroundServiceType="shortService"/>
         <service android:name=".skydive.SkydiveForeground" android:exported="false"

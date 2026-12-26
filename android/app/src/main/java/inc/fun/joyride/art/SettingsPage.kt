@@ -18,6 +18,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import inc.`fun`.joyride.R
+import inc.`fun`.joyride.skydive.SkydiveForeground
 
 /** One row. Only the user may use a [personal] one, so it is locked while Halo can tap the screen. */
 internal class Setting(val title: Int, val value: () -> String = { "" }, val personal: Boolean = false,
@@ -112,7 +113,7 @@ internal class SettingsPage(context: Context, version: String, val groups: List<
         addView(words(context.getString(setting.title), 17f), LayoutParams(0, WRAP_CONTENT, 3f))
         addView(value, LayoutParams(0, WRAP_CONTENT, 2f).apply { marginStart = context.dp(12) })
         setOnClickListener {
-            if (setting.personal && (live() || pressedLive)) locked() else setting.tap()
+            if (setting.personal && (live() || pressedLive) || SkydiveForeground.active?.led == true) locked() else setting.tap()
             pressedLive = false
         }
         updates.add {

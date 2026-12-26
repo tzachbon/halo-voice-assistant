@@ -402,7 +402,7 @@ class ErrandTest {
         assertNull(errand.mark(2, "done"))
         after("calendar_read", "Nothing in the calendar from Friday until Saturday.")
         assertNull(errand.mark(3, "done"))
-        assertTrue(Errand.blind(listOf("set_timer", "mark", "done")) && Errand.blind(listOf("calendar_read")))
+        assertTrue(Errand.blind(listOf("set_timer", "mark", "done")) && Errand.blind(listOf("calendar_read")) && Errand.blind(listOf("notifications_read")))
         assertFalse(Errand.blind(listOf("set_timer", "tap")) || Errand.blind(listOf("reply")) || Errand.blind(emptyList()))
     }
 
@@ -433,6 +433,34 @@ class ErrandTest {
         errand.begin("copy", more = false)
         late(true)
         assertTrue(errand.open && !errand.happened(lunch))
+    }
+
+    /** An answer from a notification is a message like any other: it counts for that person only, and one that failed is not done. */
+    @Test fun anAnswerCountsForWhoGetsIt() {
+        fun list() { errand.begin("tell Dana and Robert", more = false); assertTrue(errand.plan(listOf("text Dana", "text Robert"))) }
+        list()
+        after("notifications_read", "The notifications")
+        errand.adding("the reply to Dana", "Dana")(false)
+        assertNotNull("It failed, and what was read is no proof", errand.mark(1, "done"))
+        assertFalse(errand.happened("the reply to Dana"))
+        errand.adding("the reply to Dana", "Dana Levi")(true)
+        assertNull(errand.mark(1, "done"))
+        assertTrue(errand.happened("the reply to Dana"))
+        // The notification has the full name, and the part only the first one.
+        list()
+        after("notifications_read", "The notifications")
+        errand.adding("the reply", "Dana Levi")(false)
+        assertNotNull(errand.mark(1, "done"))
+        errand.adding("the reply", "Dana Levi")(true)
+        assertNull(errand.mark(1, "done"))
+        assertTrue(errand.known, "1. text Dana (done)" in errand.known)
+        // Halo asks what to write, and what the user says next is the answer.
+        errand.begin("answer Dana", more = false)
+        after("notification_reply", "stopped", """{"id":"n1","message":""}""", first = true, told = "What should the message say?")
+        assertTrue(errand.open && "What should the message say?" in errand.words)
+        errand.begin("answer Dana that I'm late", more = false)
+        after("notification_reply", "stopped", """{"id":"n1","message":"I'm late"}""", first = true)
+        assertFalse("That was all of it", errand.open)
     }
 
     /** A text counts only once Android says so. Then the other parts go on, and it never goes out twice. */

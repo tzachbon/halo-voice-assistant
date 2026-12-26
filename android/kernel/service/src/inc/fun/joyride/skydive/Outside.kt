@@ -3,6 +3,7 @@ package inc.`fun`.joyride.skydive
 import android.content.Context
 import android.os.Handler
 import inc.`fun`.joyride.ChatCredentials
+import inc.`fun`.joyride.Notices
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.QuickActions
 
@@ -40,6 +41,7 @@ internal class Outside(
     val plan: ((Boolean) -> ChatCredentials, String, Role) -> ServerChat = ::PlanChat,
     val phone: (Context) -> PhoneActions = ::PhoneActions,
     val quick: (Context) -> QuickActions = ::QuickActions,
+    val notices: (Context) -> Notices = { Notices(it) },
     val whatsapp: String = "com.whatsapp",
     /** Trades what a call with GPT-Live needs to know, with the user's sign-in. Null for the real service. */
     val trade: ((String) -> String)? = null,

@@ -13,6 +13,10 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     val presses: Boolean = false,
     /** Not null when it waits until the user has finished talking, because nobody can undo it. Halo says this when that end never comes. */
     val late: Line? = if (presses) Phrases.notPressed else null,
+    /** Whether it may only happen while the phone is unlocked. */
+    val unlocked: Boolean = presses,
+    /** Who a no can name, also when a yes has rules of its own. */
+    whom: List<String> = names.orEmpty(),
     val act: (done: (Boolean) -> Unit) -> Unit) {
     /** The job that asked. After a yes, that one goes on. */
     var job: Job? = null
@@ -25,16 +29,16 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     /** Whether it still happens after [speech], which came after the yes. [line] is what Halo said. */
     fun lets(speech: String, line: String) = Consent.letsPress(speech, line) || own && agreed(speech)
     fun agreed(speech: String) = if (names == null) yes(speech) else Consent.agrees(speech, toCall, names) || presses && Consent.presses(speech)
-    /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button. */
-    fun agreed(request: Request) = request.turn.answers(this) && !(presses && request.turn.away) && agreed(request.said)
+    /** The last check before [act]. A yes that began before this question, or under another one, is none. One from a locked phone presses no button and answers no notification. */
+    fun agreed(request: Request) = request.turn.answers(this) && !(unlocked && request.turn.away) && agreed(request.said)
     /** Whether [turn] can be a no to this question, whose card is [shown]. They began while that card was there, or before any card, but after they had asked for exactly this. */
     fun meets(turn: Turn, shown: Any?) = shown != null && (turn.card === shown ||
         turn.card == null && !turn.chatted && !turn.expected && job.let { it != null && turn.number > it.request.turn.number })
     /** Who a no can name. */
-    private val who = names.orEmpty().flatMap(Names::words).toSet()
-    fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall, who) || presses && Consent.declines(speech)
+    private val who = whom.flatMap(Names::words).toSet()
+    fun refused(speech: String) = if (names == null) Consent.declines(speech, who) else Consent.refuses(speech, toCall, who) || presses && Consent.declines(speech)
     /** Whether [speech] is a stop by its words, and still only a no to this, such as "don't save that". With a message that came [besides] something else, that has to stay. */
-    fun forbidden(speech: String, besides: Boolean) = if (own) Consent.declinesOwn(speech) else contacts && besides && Consent.forbids(speech, toCall, who)
+    fun forbidden(speech: String, besides: Boolean) = if (own) Consent.declinesOwn(speech, who) else contacts && besides && Consent.forbids(speech, toCall, who)
 }
 
 /** Holds one question. It counts only for the very next thing the user says, and only when all of it was read aloud. */
