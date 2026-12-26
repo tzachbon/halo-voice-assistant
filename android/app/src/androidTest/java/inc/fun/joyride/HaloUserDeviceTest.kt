@@ -124,6 +124,26 @@ class HaloUserDeviceTest {
         }
     }
 
+    /** Android tells that it could not write, and Halo must not go on as if it had. */
+    @Test fun aFailedWriteIsNotIgnored() {
+        val full = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = context.getSharedPreferences(name, mode).let { real ->
+                object : SharedPreferences by real {
+                    override fun edit() = editor(real.edit())
+                    private fun editor(it: SharedPreferences.Editor): SharedPreferences.Editor = object : SharedPreferences.Editor by it {
+                        override fun putBoolean(key: String, value: Boolean) = editor(it.putBoolean(key, value))
+                        override fun remove(key: String) = editor(it.remove(key))
+                        override fun commit() = false
+                    }
+                }
+            }
+        }
+        assertThrows(IllegalStateException::class.java) { PhoneCopy(full).startDeleting() }
+        assertThrows(IllegalStateException::class.java) { PhoneCopy(full).copyGone() }
+        assertFalse(phone.deleting || phone.half)
+    }
+
     /** The deletion only began. Nobody may be told that the copy is gone. */
     @Test fun aDeletionThatOnlyBeganIsNotHalf() {
         live()

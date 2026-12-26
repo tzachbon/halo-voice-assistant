@@ -197,6 +197,22 @@ class SyncTest {
         assertTrue("A log out after the restart, offline", loses(null, phone))
     }
 
+    /** The phone is full, for example. Then nothing is asked of Firebase, the login stays, and a log out still warns. */
+    @Test fun aMarkThatCannotBeWrittenDownStopsTheSync() {
+        val store = Store(copy("Sam", "note"))
+        store.cloud.delete()
+        val phone = Phone(copy("Sam", "note"), copy("Sam", "note"))
+        phone.full = true
+        val asked = store.renewed
+        assertThrows(IllegalStateException::class.java) { phone.sync { store.cloud } }
+        assertEquals(asked, store.renewed)
+        assertEquals("sam" to 0, phone.login to phone.asked)
+        assertEquals(copy("Sam", "note"), phone.here)
+        // After a restart nothing of it is known, so only the sync before the log out can tell.
+        assertFalse(phone.half)
+        assertTrue(loses(null, phone))
+    }
+
     @Test fun onlyAFreshSyncMakesALogOutHarmless() {
         val phone = Phone(copy("Sam", "note"), copy("Sam", "note"))
         assertFalse(loses(Outcome.DONE, phone))
@@ -406,7 +422,8 @@ class SyncTest {
             return true
         }
         override fun loginEnded() { asked++; half = false }
-        override fun copyGone() { half = true; last = null }
+        override fun copyGone() { check(!full); half = true; last = null }
+        var full = false
         var half = false
         fun sync(cloud: () -> CloudCopy?) = kotlinx.coroutines.runBlocking { syncOnce(this@Phone, { login }, { login = null }) { cloud() } }
     }
@@ -438,12 +455,14 @@ class SyncTest {
     }
 
     @Test fun homeSaysWhatIsWrongForAsLongAsItIs() {
-        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false) = notice(message, live, ended, outcome, half)
+        fun home(message: String = "", live: Boolean = false, ended: Boolean = false, outcome: Outcome? = null, half: Boolean = false, deleting: Boolean = false) = notice(message, live, ended, outcome, half, deleting)
         assertNull("The session comes first", home("Listening", live = true, ended = true, outcome = Outcome.TOO_LONG))
         assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
         assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
         assertEquals(R.string.user_half_help, home(half = true))
         assertEquals("What an older sync found is over", R.string.user_half_help, home(half = true, outcome = Outcome.TOO_LONG))
+        assertEquals("The answer to the mark never came", R.string.user_pending_help, home(deleting = true, outcome = Outcome.TOO_LONG))
+        assertEquals("Now it is known", R.string.user_half_help, home(deleting = true, half = true))
         assertNull("An error of the session comes first", home("Halo Controls didn\u2019t connect.", ended = true))
         for (fine in listOf(Outcome.DONE, Outcome.BUSY, Outcome.GONE, null)) assertNull("$fine", home(outcome = fine))
     }

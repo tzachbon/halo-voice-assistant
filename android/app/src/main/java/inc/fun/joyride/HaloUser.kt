@@ -63,8 +63,8 @@ internal class PhoneCopy(private val context: Context) : Here {
 
     /** Whether the cloud copy is surely gone. The login can still be there. */
     val half get() = store.getBoolean("half", false)
-    // Without a last copy, everything here counts as not synced.
-    override fun copyGone() { store.edit().putBoolean("half", true).remove("last").commit() }
+    // Without a last copy, everything here counts as not synced. When the phone can't write it down, what comes next must not happen either.
+    override fun copyGone() = check(store.edit().putBoolean("half", true).remove("last").commit()) { "Not written" }
 
     override fun loginEnded() {
         store.edit().putBoolean("ended", true).remove("half").apply()
@@ -76,7 +76,7 @@ internal class PhoneCopy(private val context: Context) : Here {
 
     /** The user asked to be deleted, and it can stop halfway. */
     val deleting get() = store.getBoolean("deleting", false)
-    fun startDeleting() { store.edit().putBoolean("deleting", true).commit() }
+    fun startDeleting() = check(store.edit().putBoolean("deleting", true).commit()) { "Not written" }
     /** The phone is being cleared. The mark is written first and goes last, so it is always finished. */
     val leaving get() = store.getBoolean("leaving", false)
     fun startLeaving() { store.edit().putBoolean("leaving", true).commit() }

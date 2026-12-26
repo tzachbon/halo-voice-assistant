@@ -149,7 +149,7 @@ internal interface Here {
     fun read(): Synced
     fun last(): Synced?
     fun apply(before: Synced, copy: Synced): Boolean
-    /** The user was deleted in the cloud, so this phone has the only copy. The login can still be there. It has to be known after a failed sync and a restart too. */
+    /** The user was deleted in the cloud, so this phone has the only copy. The login can still be there. It has to be known after a failed sync and a restart too, so it throws when it can't be written down. */
     fun copyGone()
     /** Firebase ended the login. The user has to learn that, also when Android closes Halo first. */
     fun loginEnded()
