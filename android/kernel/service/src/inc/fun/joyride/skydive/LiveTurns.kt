@@ -612,7 +612,7 @@ internal class LiveTurns(
             turn.overtake()
             return sort(Request(turn, null, text))
         }
-        if (id.isNotEmpty()) dropped.add(id)
+        if (id.isNotEmpty() && (!stop || bye)) dropped.add(id)
         if (mine != null && text.isEmpty() && !mine.back && turn.handed && turn.after == null) missing(mine)
         turn.leave()
     }
