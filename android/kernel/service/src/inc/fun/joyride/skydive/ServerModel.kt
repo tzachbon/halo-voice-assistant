@@ -587,7 +587,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val announced = owner.pending
         val works = worker.active || sorting || errand.goes
         // A task that has not begun yet is not in [errand].
-        val base = known?.base ?: job?.takeIf { (halt == Halt.CHANGE || request.lane == Lane.CHANGE) && it !== last }?.words
+        val base = known?.base ?: job?.takeIf { (halt == Halt.CHANGE || request.lane == Lane.CHANGE || request.turn.overtaken) && it !== last }?.words
         if (!closing && !stop && old(request)) {
             mark("that began before a stop")
             // It could still have been a no to something newer.

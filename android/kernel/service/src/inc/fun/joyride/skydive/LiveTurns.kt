@@ -598,7 +598,8 @@ internal class LiveTurns(
             }
             work(Request(turn, null, if (stop && !bye) text else "", late = true))
         }
-        if (mine != null && (asks || !stop && open() == null && !pending() && text.isNotEmpty() && !mine.back && turn.after == null)) {
+        // A late "yes" was about something that nobody knows any more.
+        if (mine != null && (asks || !stop && open() == null && !pending() && text.isNotEmpty() && !Consent.goOn(text) && !mine.back && turn.after == null)) {
             turn.overtake()
             return sort(Request(turn, null, text))
         }
