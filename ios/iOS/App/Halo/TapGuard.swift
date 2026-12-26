@@ -163,7 +163,9 @@ enum TapGuard {
         }
         let around = now.parents(of: first)
         let all = hit.filter { !around.contains($0) }.map { Button(texts: called($0, now, reach), index: $0) }
-        if let critical = all.first(where: { users($0.texts, app) }) { return critical }
+        // Of two in one place, Send is the one that a yes could press.
+        let critical = all.filter { users($0.texts, app) }
+        if let button = critical.first(where: { !ButtonWords.writes($0.texts.first ?? "") }) ?? critical.first { return button }
         // "Pay now" right under the finger counts, whatever the button around it is called. In a row of a list it is what someone wrote.
         if !now.elements[first].cell, let text = there.first(where: { !now.elements[$0].pressable && area($0) <= area(first) }), users([now.elements[text].label], app) {
             return Button(texts: [now.elements[text].label], index: text)
@@ -239,6 +241,7 @@ enum TapGuard {
         let texts = filled(now)
         guard texts.count == 1 else { return .left(texts.isEmpty ? "Halo can't see what this would send" : "more than one field is filled in") }
         if now.elements.contains(where: { $0.named && ButtonWords.money($0.label) }) || ButtonWords.money(texts[0]) { return .left("there is an amount of money on this page") }
+        if ButtonWords.numbered(texts[0]) { return .left("only a number is written there, and that could be an amount") }
         let draft = Draft(app: front.app ?? "\(front.pid)", heading: heading(now), text: texts[0], button: button)
         guard let yes = step.agreed else { return .asked(draft) }
         let fits = yes.app == draft.app && yes.heading == draft.heading && yes.text == draft.text && (yes.button == nil ? ButtonWords.sends(button) : yes.button == button)
