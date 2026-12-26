@@ -274,12 +274,14 @@ class ConsentTest {
 
     /** People don't begin with the "don't" itself. After it, the same words make something else of it. */
     @Test fun aRefusalCanHaveFillers() {
-        for (words in listOf("oh, don't send it", "sorry, don't send it", "um, don't send it", "Halo, don't send it", "just don't send it", "well, um, please don't send it", "don't send it right now", "בעצם אל תשלחי", "אה, אל תשלחי לה"))
+        for (words in listOf("oh, don't send it", "sorry, don't send it", "um, don't send it", "Halo, don't send it", "just don't send it", "well, um, please don't send it", "hold on, don't send it", "hang on, don't send it", "right, don't send it", "all right, don't send it", "don't send it right now", "בעצם אל תשלחי", "אה, אל תשלחי לה"))
             assertTrue(words, Consent.forbids(words, false) && Consent.declinesOne(words))
         assertTrue(Consent.forbids("don't call her right now", true))
         assertTrue(Consent.declinesOwn("oh, don't save that"))
         for (words in listOf("don't just send it", "oh, send it", "just send it", "um, call her")) for (call in listOf(true, false)) assertFalse(words, Consent.refuses(words, call) || Consent.declinesOne(words))
         assertFalse("nobody refused anything", Consent.drops("oh no"))
+        for (words in listOf("hold on", "hang on")) assertTrue(words, Consent.pauses(words) && !Consent.refuses(words, false) && !Consent.declinesOne(words))
+        assertFalse(Consent.forbids("don't hang on", false))
         // Also quickly.
         assertTrue(Consent.forbids("um ".repeat(2_000) + "don't send it", false))
     }
@@ -306,8 +308,15 @@ class ConsentTest {
         }
         for (words in listOf("don't call Dana, stop", "don't send it, cancel")) assertTrue(words, Consent.ceases(words, setOf("dana")))
         for (words in listOf("don't call Dana", "don't call Dana, stop the music", "stop, call Dana")) assertFalse(words, Consent.ceases(words, setOf("dana")))
+        // The other way around, also with more than the bare word.
+        for (words in listOf("don't send it, stop everything", "don't call Dana, cancel everything", "don't call her, never mind", "אל תשלחי, עצרי הכל", "stop everything, don't send it", "stop, don't call Dana")) {
+            assertTrue(words, Consent.ceases(words, setOf("dana")))
+            assertEquals(words, Halt.ALL, if (Consent.ceases(words, setOf("dana"))) Halt.ALL else Halt.of(words, dropped = false, answers = true))
+        }
+        for (words in listOf("don't call Dana, stop the music", "don't call Dana, text her, stop", "don't call Robert, stop", "no, stop", "don't call Dana, wait", "stop, don't call Dana, text her", "tell her don't call, stop"))
+            assertFalse(words, Consent.ceases(words, setOf("dana")))
         val row = "don't call Dana ".repeat(1_000)
-        assertFalse(Consent.onlyHalts("stop $row"))
+        assertFalse(Consent.onlyHalts("stop $row") || Consent.ceases("$row stop", setOf("dana")))
     }
 
     @Test fun aNoToSomethingOfHalosOwnIsNoStop() {

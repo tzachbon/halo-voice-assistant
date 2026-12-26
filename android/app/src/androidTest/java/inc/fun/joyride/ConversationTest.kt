@@ -4632,7 +4632,7 @@ class ConversationTest {
 
     /** People say no to a text in many ways, and also with the name. */
     @Test fun liveANaturalNoToATextKeepsTheTask() {
-        for (no in listOf("don't tell her", "don't send the message", "don't text Dana", "don't text Dana Levi", "oh, don't send it")) for (announced in listOf(false, true)) {
+        for (no in listOf("don't tell her", "don't send the message", "don't text Dana", "don't text Dana Levi", "oh, don't send it", "hold on, don't send it")) for (announced in listOf(false, true)) {
             textsDuringAWait()
             if (announced) { user("yes"); waitFor("the announcement") { SkydiveForeground.active?.pending == true } }
             said.clear()
@@ -4763,7 +4763,7 @@ class ConversationTest {
 
     /** The task that they held ends too, with a stop in the sentence. */
     @Test fun liveAStopWithADontEndsTheTask() {
-        for (no in listOf("stop, don't send it", "stop, don't text Dana", "don't text Dana, stop")) {
+        for (no in listOf("stop, don't send it", "don't text Dana, stop", "don't send it, stop everything", "don't text Dana, cancel everything")) {
             textsDuringAWait()
             user(no)
             hears("Cancelled.")
@@ -4792,7 +4792,7 @@ class ConversationTest {
     /** Halo needs to know more about the call or text in between, and the user doesn't want it any more. */
     @Test fun liveANoToAQuestionAboutAContactKeepsTheTask() {
         twoDanas = true
-        for (no in listOf("don't call her", "don't call Dana", "stop")) {
+        for (no in listOf("don't call her", "don't call Dana", "stop", "don't call Dana, stop", "stop, don't call Dana")) {
             holdsCopying()
             next("call" to """{"who":"Dana"}""")
             user("call Dana")
@@ -4800,7 +4800,7 @@ class ConversationTest {
             waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
             user(no)
             ended()
-            if (no == "stop") { settled(); startsNew("what is on the screen") } else copiesOn()
+            if ("stop" in no) { settled(); assertEquals("$no $asked", 2, asked.size); startsNew("what is on the screen") } else copiesOn()
         }
     }
 

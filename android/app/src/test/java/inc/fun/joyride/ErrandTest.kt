@@ -254,6 +254,39 @@ class ErrandTest {
         assertNull(errand.mark(1, "done"))
     }
 
+    /** Two people called Levi. What went out to one of them says nothing about the other, and a page about someone is no text. */
+    @Test fun aSharedNameGivesNoCredit() {
+        errand.begin("text Levi", more = false)
+        errand.plan(listOf("text Levi"))
+        after("tap", "done", first = true)
+        errand.looked(changed = false)
+        errand.pause()
+        errand.begin(errand.words + "\nThen the user said: text Dana Levi I'm late", more = true)
+        errand.said("text Dana Levi I'm late")
+        after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+        assertTrue(errand.sending()(true))
+        assertEquals(0 to 1, errand.done)
+        for (others in listOf(listOf("open the page of Dana Levi"), listOf("remember that Dana Levi is late"), emptyList())) {
+            errand.begin("text her", more = false)
+            errand.plan(listOf("text Dana") + others)
+            after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+            errand.sending()(false)
+            after("tap", "done")
+            errand.looked(changed = true)
+            assertNotNull("$others", errand.mark(1, "done"))
+            // A part can be only a name, so one with the whole name waits as well.
+            if (others.isNotEmpty()) assertNotNull("$others", errand.mark(2, "done"))
+        }
+    }
+
+    /** "Text" and "write" are also what someone copies and where they put it. Only a message to someone makes "don't send it" unclear. */
+    @Test fun onlyARequestToReachSomeoneIsOne() {
+        for (words in listOf("text Dana", "please text Dana I'm late", "copy the times and text Dana", "find the time, then call Dana", "write to Dana", "write Dana that I'm late", "copy the times and write them to Dana", "send it to Robert", "phone Dana", "whatsapp Dana",
+            "שלחי הודעה לדנה", "תעתיקי את השעות ותשלחי לדנה", "תתקשרי לדנה", "תכתבי לדנה")) assertTrue(words, Obstacle.reaches(words))
+        for (words in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes", "copy it and write it down", "read the message", "open my phone settings", "copy the call times", "תעתיקי את השעות ותכתבי אותן בפתקים", "ו", "")) assertFalse(words, Obstacle.reaches(words))
+        assertFalse(Obstacle.reaches("call Dana", calls = false))
+    }
+
     /** "No", and then "don't send it": that is one no. It says so only for what was refused, and when it can't be about the task that they held. */
     @Test fun aNoThatComesTwiceIsOneNo() {
         fun refuses(held: String, asked: String, tool: String, who: String) {
@@ -280,6 +313,11 @@ class ErrandTest {
         refuses("text Robert the oven times", "text Dana I'm late", "sms", "Dana")
         assertTrue(errand.repeats("don't text Dana"))
         for (words in listOf("don't send it", "don't text Robert")) assertFalse(words, errand.repeats(words))
+        for (held in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes")) {
+            refuses(held, "text Dana I'm late", "sms", "Dana")
+            assertTrue(held, errand.repeats("don't send it"))
+            assertFalse(held, errand.repeats("stop"))
+        }
     }
 
     /** Halo asks which Dana. What the user asked for in between is still there to say no to, until they go on. */
@@ -292,6 +330,9 @@ class ErrandTest {
             assertNull(errand.unsure)
             after("sms", "stopped", """{"who":"Dana"}""", told = question)
             assertEquals("text Dana", errand.unsure)
+            // With two of them in one sentence, the last one is who they want.
+            if ("Cohen" in question) assertTrue(errand.picks("don't text Dana Levi, Dana Cohen") && errand.picks("don't text Dana Cohen, Dana Levi"))
+            for (words in listOf("don't text Dana", "don't text Dana Levi", "don't send it")) assertFalse(words, errand.picks(words))
             assertTrue(errand.named.toString(), "dana" in errand.named || question == Phrases.whatMessage.english)
             assertTrue(errand.decline(errand.unsure))
             assertNull(errand.unsure)

@@ -130,7 +130,11 @@ internal class Job(val request: Request, val words: String = request.said) {
 internal class Behind(
     /** Whether something is under way that the user said yes to. */
     private val delivering: () -> Boolean, private val later: (Long, () -> Unit) -> Unit) {
-    companion object { private const val LOOK_MS = 100L }
+    companion object {
+        private const val LOOK_MS = 100L
+        // Nothing sorts that long. Each one keeps its card and its job.
+        private const val KEPT = 20
+    }
     private val finished = mutableSetOf<Turn>()
     private val older = mutableSetOf<Turn>()
     private var waiting: Any? = null
@@ -138,10 +142,11 @@ internal class Behind(
     val waits get() = waiting != null
 
     /** The user finished this sentence, and it is not known yet where it belongs. */
-    fun ended(turn: Turn) { finished.add(turn) }
+    fun ended(turn: Turn) { finished.add(turn); if (finished.size > KEPT) finished.remove(finished.first()) }
     /** The user said yes to something. */
     fun agreed() {
         older.addAll(finished)
+        while (older.size > KEPT) older.remove(older.first())
         finished.clear()
     }
     /** Runs [work] for [request], now or once nothing is under way that it could take back. A newer one takes its place, as always. */

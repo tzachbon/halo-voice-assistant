@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 
 /**
@@ -36,6 +37,24 @@ internal class Obstacle {
         private val pressing = words("press tap click hit push לחץ לחצי תלחץ תלחצי ללחוץ הקש הקישי להקיש")
         private val written = words("it that this them now את זה עכשיו")
         private val joining = words("and then also ואז וגם")
+        private val writing = words("write כתוב כתבי תכתוב תכתבי לכתוב")
+        private val leading = joining + words("to please first later afterwards")
+        private val content = words("it this that them the a an all down את זה אותו אותה אותם אותן הכל")
+        private val places = words("note notes list document doc file sheet calendar פתק פתקים בפתק בפתקים לפתקים ברשימה לרשימה במסמך ביומן")
+        /**
+         * Whether [request] asks for a message to someone, or with [calls] also for a call. The verb has to stand where a request can begin, so "copy
+         * the text" is none, and neither is "write them in my notes". When in doubt it is one.
+         */
+        fun reaches(request: String, calls: Boolean = true) = request.split(stop).any { part ->
+            val all = Names.words(part).dropWhile(polite::contains)
+            all.indices.any { i ->
+                val verb = all[i].removePrefix("ו").ifEmpty { return@any false }
+                val rest = all.drop(i + 1)
+                (i == 0 || all[i - 1] in leading || verb[0] in 'א'..'ת') && rest.firstOrNull() !in setOf("me", "לי") &&
+                    (calls && Consent.dials(verb) || verb in messaging - writing || verb in writing && rest.none(places::contains) &&
+                        (rest.firstOrNull() !in content || "to" in rest || "הודעה" in rest || rest.take(2) in listOf(listOf("a", "message"), listOf("a", "text")) || rest.any { it.startsWith("ל") && it.length > 2 }))
+            }
+        }
         private fun command(request: String) = Names.words(request).dropWhile(polite::contains)
         /** "Send it" is about what is already written, so that Send is the user's. */
         private fun sends(request: String) = command(request).let { it.firstOrNull() in messaging && it.drop(1).all { word -> word in written || word in polite } }

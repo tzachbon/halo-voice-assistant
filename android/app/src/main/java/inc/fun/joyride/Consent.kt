@@ -45,6 +45,8 @@ internal object Consent {
     /** "*123#" is not 123. */
     private fun dial(text: String) = text.filter { it.isDigit() || it in "+*#" }
 
+    /** Whether [word] asks for a call. "Phone" can also be the thing. */
+    fun dials(word: String) = word in calling
     /** Whether [speech] is a request to call someone, whoever that is. */
     fun calls(speech: String) = call.containsMatchIn(Names.words(speech).joinToString(" "))
 
@@ -148,7 +150,7 @@ internal object Consent {
     private val saving = setOf("save", "remember", "keep", "תשמור", "תשמרי", "לשמור", "תזכור", "תזכרי")
     private val donts = setOf("not", "dont", "don", "never", "אל")
     // They change nothing, unless they come right after a "not": "don't just send it" and "not so" are no refusals.
-    private val fillers = Regex("oh|just|well|um+|uh+|uhm|erm?|ah|hm+|so|and|alright|sorry|halo|hey|אה+|אמ+|אז|טוב|בעצם|סליחה|אמרתי|הלו|היילו|היי|אוקיי|אוקי")
+    private val fillers = Regex("oh|just|well|um+|uh+|uhm|erm?|ah|hm+|so|and|right|alright|sorry|halo|hey|אה+|אמ+|אז|טוב|בעצם|סליחה|אמרתי|הלו|היילו|היי|אוקיי|אוקי")
     // What asks for something, so it is never a name, also when the user's request had that word: "don't text her, call her" after "text Dana to call me".
     private val wanting = setOf("instead", "use", "make", "only", "but", "then", "במקום", "רק", "אבל", "אלא")
     private fun asksFor(word: String) = word in acting || word in saving || word in wanting
@@ -168,7 +170,7 @@ internal object Consent {
                 word in verbs && word !in things || word in saving || word == "do" ->
                     if (before in donts || before == "לא" && word.startsWith("ל")) refused = true else return false
                 word in no || word in extra -> {}
-                word == "right" && next == "now" || fillers.matches(word) -> if (before in donts || before == "לא" && word == "טוב") return false
+                (word == "hold" || word == "hang") && next == "on" || word == "on" && (before == "hold" || before == "hang") || word == "all" && next == "right" || fillers.matches(word) -> if (before in donts || before == "לא" && word == "טוב") return false
                 refused && (word in things || !asksFor(word) && (word in about || word.removePrefix("ל") in about)) -> {}
                 else -> return false
             }
@@ -233,8 +235,12 @@ internal object Consent {
     /** Whether [said] is a stop for everything, and then only says what must not be done: "stop, don't call Dana". With anything else after it, that is what they want. */
     private fun ceases(said: List<String>) = (1..minOf(said.size - 2, 8)).any { at ->
         said[at] in donts + "do" && said.take(at).any(ending::contains) && refusals.matches(said.drop(at).joinToString(" ")) &&
-            said.take(at).joinToString(" ").let { onlyStops(it) && !holds(it) }
+            said.take(at).joinToString(" ").let { onlyStops(it) && !holds(it) } ||
+            // "Don't send it, stop everything". Each of the two ends everything also by itself. A name in it needs [ceases] with that name.
+            ends(said, at) && said.take(at).joinToString(" ").let { refusals.matches(it) && onlyStops(it) }
     }
+    /** Whether [said] from [at] on is only a stop for everything. "Stop the music" is none. */
+    private fun ends(said: List<String>, at: Int) = said.drop(at).let { rest -> rest.any(ending::contains) && rest.joinToString(" ").let { onlyStops(it) && !holds(it) } }
 
     private val bare = Regex("^(?:(?:$FILLER) )*+(?:stop|עצור|עצרי|תעצור|תעצרי|תפסיק|תפסיקי)(?: (?:$FILLER)(?= |$))*+$")
     /** Whether [speech] is a stop that can also mean something that is done already, such as "cancel that" or "never mind". A bare "stop" can't. */
@@ -310,7 +316,12 @@ internal object Consent {
     /** The same, and it says what must not happen. "No" alone can answer a question such as "Did you mean Dana?". */
     fun forbidsOne(speech: String, about: Set<String> = emptySet()) = forbids(speech, true, about) || forbids(speech, false, about)
     /** Whether [speech] refuses a call or message and ends everything too, such as "don't call Dana, stop". */
-    fun ceases(speech: String, about: Set<String>) = (refuses(speech, true, about) || refuses(speech, false, about)) && Names.words(speech).any(ending::contains)
+    fun ceases(speech: String, about: Set<String>) = Names.words(speech).let { said ->
+        fun refuses(part: List<String>) = part.any { it in donts || it == "לא" } && part.last() !in setOf("to", "the", "a", "an", "על") && part.none(ending::contains) && part.any { it in calling || it in sending } &&
+            (negates(part, calling, about) || negates(part, sending, about))
+        // ponytail: nobody says more than this to stop. A longer sentence goes to the model.
+        said.size in 2..30 && (1 until said.size).any { at -> ends(said, at) && refuses(said.take(at)) || ends(said.take(at), 0) && refuses(said.drop(at)) }
+    }
     /** Whether [speech] has a word of [about] in it that can be a name. "It" and "her" are none. */
     fun names(speech: String, about: Set<String>) = Names.words(speech).any { word ->
         word !in no && word !in extra && word !in things && !asksFor(word) && !fillers.matches(word) && (word in about || word.removePrefix("ל") in about) }

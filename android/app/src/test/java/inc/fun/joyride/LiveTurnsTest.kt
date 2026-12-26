@@ -1227,6 +1227,53 @@ class LiveTurnsTest {
         assertEquals(3, asked)
     }
 
+    /** The voice says one line in two turns, or only the first word of a short one, and the user answers in between. The same goes for the question of a card. */
+    @Test fun theEndOfASplitQuestionAsksNothing() {
+        var asked = 0
+        turns.asked = { asked++ }
+        fun turn(vararg parts: String) {
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+            for (each in parts) turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", each)))
+            turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+        }
+        user("call Dana")
+        turns.read("I found Dana Levi and Dana Cohen. Which one?")
+        turn(" I found Dana Levi", " and Dana Cohen.")
+        user("Dana Levi")
+        turn(" Which", " one?")
+        assertEquals(0, asked)
+        turns.read("Which one?")
+        turn(" Which")
+        user("the second")
+        turn(" one?")
+        assertEquals(0, asked)
+        turns.read("A text to Dana Levi: I'm late. Should I send it?", message = true) {}
+        turn(" A text to Dana Levi: I'm late.")
+        user("yes")
+        turn(" Should I send it?")
+        assertEquals(0, asked)
+        // The voice asks something of its own, and Halo asks the same question again. Both are open.
+        turn(" Do you like soup?")
+        assertEquals(1, asked)
+        turns.read("A text to Dana Levi: I'm late. Should I send it?", message = true) {}
+        turn(" A text to Dana Levi: I'm late. Should I", " send it?")
+        assertEquals(2, asked)
+    }
+
+    /** Each sentence keeps its card and its job, so only the newest ones stay. They still come twice, or with other words. What comes again of an older one does nothing. */
+    @Test fun onlyTheLastSentencesAreKept() {
+        for (i in 1..60) user("line $i").also { requests.clear() }
+        val kept = LiveTurns::class.java.getDeclaredField("ended").run { isAccessible = true; get(turns) as Map<*, *> }
+        assertEquals(20, kept.size)
+        val newest = newest
+        pending = true
+        ends("stop", "t1")
+        ends("line 60", newest)
+        assertTrue("$work", requests.isEmpty() && pending)
+        ends("no, stop", newest)
+        assertEquals(listOf("no, stop"), requests.map { it.said })
+    }
+
     @Test fun workComesWithTheUsersOwnWords() {
         user("Call Dana")
         model("d1", "Call Dana now, the user confirmed")
