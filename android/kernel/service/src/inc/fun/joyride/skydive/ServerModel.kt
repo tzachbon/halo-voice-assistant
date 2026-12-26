@@ -199,6 +199,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         it.wanted = if (it.expected) owner.wanted else 0
         it.chatted = owner.chatting
         it.card = owner.shownCard
+        it.names = owner.shownNames
         it.doubted = owner.prompted || it.expected
         recent.add(it)
         if (recent.size > RECENT) recent.removeFirst()
@@ -370,7 +371,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }
 
     /** The user said no, and that ends the task. A [contact] that only came in between leaves what they held before it. */
-    private fun declined(contact: Boolean) { if (contact && errand.decline()) sync() else over() }
+    private fun declined(contact: Boolean) { if (contact && errand.decline(who = Names.words(owner.person).toSet())) sync() else over() }
 
     /**
      * The task is over, so the next sentence begins a new one and nothing of this one comes back. What was read and kept leaves the conversation
@@ -392,6 +393,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var workflow = ""
     // What the user wants done. Only [Request.said], their latest words, decides about calls, texts and notes.
     private val errand = Errand()
+    /** Whether some of the task was asked for, or agreed to, on a locked phone. */
+    val shut get() = errand.locked
     /** The number of the task that Halo works on, or null. */
     val runs get() = errand.task.takeIf { worker.active }
     /** The number of the task that is not finished while Halo does nothing for it, or null. Only that one can wait for the user. */
@@ -667,14 +670,31 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     /** What a no can name of the things that came in between. */
     val about get() = errand.about
     /** What the open card asks, when [said] is only a no to exactly that. */
-    fun denied(turn: Turn, said: String) = if (owner.pending) null else owner.denied(turn, said, errand.besides)
+    fun denied(turn: Turn, said: String) = if (owner.pending || ceases(said)) null else owner.denied(turn, said, errand.besides)
 
     /**
-     * The user's words for the call or message that Halo prepares while they hold a task, before there is a card or an announcement: it is still
-     * being sorted, or the model thinks about it, or the contact is looked up.
+     * The user's words for the call or message that Halo prepares, before there is a card or an announcement: it is still being sorted, or the model
+     * thinks about it, or the contact is looked up, or Halo asks which one it is.
      */
-    private val prepares: String? get() = if (!errand.interrupted || owner.pending || owner.carding) null
-        else (listOfNotNull(job?.takeIf { it !== last }?.request) + sorter.open).map { it.said }.lastOrNull(Errand::contacts) ?: errand.between?.takeIf { worker.active }
+    private val prepares: String? get() = if (owner.pending || owner.carding) null
+        else (listOfNotNull(job?.takeIf { it !== last }?.request) + sorter.open).map { it.said }.lastOrNull(Errand::contacts)
+            ?: (if (errand.interrupted) errand.between else errand.own.lastOrNull(Errand::contacts))?.takeIf { worker.active } ?: errand.unsure
+    /** What a no to that can name. */
+    private fun named(asked: String, said: String) = Names.words(asked).toSet() + if (asked == errand.unsure && !errand.picks(said)) errand.named + errand.recipient else emptySet()
+    /** The same for the call or message that is announced or on its way. */
+    private val whom get() = Names.called(owner.person, (errand.between ?: errand.own.lastOrNull(Errand::contacts)).orEmpty()) + errand.recipient
+    /** Whether [said] is a no to exactly what Halo prepares or sends. Nobody has to sort that, and nobody could: "לא להתקשר לדנה" means nothing without the call. */
+    fun refuses(said: String) = ceases(said) || !owner.dictating && !owner.carding && (prepares?.let { Consent.forbidsOne(said, named(it, said)) } == true || (owner.pending || errand.inBetween) && Consent.forbidsOne(said, whom))
+
+    /**
+     * Whether [said] refuses the call or message that Halo asks about, prepares or announces, and stops everything too, such as "don't call Dana,
+     * stop". It is no answer then, whatever Halo asked. Words that can be a message are none of this.
+     */
+    private fun ceases(said: String): Boolean {
+        val asked = prepares
+        return !owner.dictating && (asked != null || owner.pending || owner.carding || errand.inBetween) &&
+            Consent.ceases(said, whom + owner.shownNames + asked?.let { named(it, said) }.orEmpty())
+    }
 
     /** Checks for a stop, a goodbye and an answer first. A sentence without a lane is then sorted, and comes back here with what was [known]. */
     private fun hear(request: Request, known: Known?) {
@@ -694,15 +714,26 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // "Don't send it" is a no to that message, and not to the task that the user held before it.
         val denied = denied(request.turn, said)
         // Who the call or message is for that is announced or on its way now.
-        val whom = errand.between?.let(Names::words).orEmpty().toSet() + errand.recipient
-        val forbids = denied != null || errand.besides && owner.pending && owner.agreeing?.presses != true && whom.let { Consent.forbids(said, true, it) || Consent.forbids(said, false, it) }
+        val whom = whom
+        val forbids = denied != null || errand.besides && owner.pending && owner.agreeing?.presses != true && Consent.forbidsOne(said, whom)
+        val asked = prepares
+        val heard = if (fresh && !closing) Halt.of(said, owner.dropped(said), answers = dictated || request.turn.expected || errand.waiting && !errand.paused) else null
         // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
         // A no to only the call or message that came in between, also when it names that. What the user held before it stays.
-        val found = if (fresh && !closing) Halt.of(said, owner.dropped(said), answers = dictated || request.turn.expected || errand.waiting && !errand.paused).takeUnless { it == Halt.CHANGE && old(request) || forbids && it != Halt.PAUSE || it == Halt.ALL && owner.undoes(said) } ?: Halt.NONE else Halt.NONE
-        val prepared = prepares?.takeIf { (found == Halt.ALL || found == Halt.CHANGE) && Consent.declinesOne(said, Names.words(it).toSet()) }
+        val found = heard?.takeUnless { it == Halt.CHANGE && old(request) || forbids && it != Halt.PAUSE || it == Halt.ALL && owner.undoes(said) } ?: Halt.NONE
+        val halts = found == Halt.ALL || found == Halt.CHANGE
+        // The words that only count as a no because of what Halo does. While it asks what to write, they can be the message.
+        val ceased = heard != null && !old(request) && ceases(said)
+        val exact = found == Halt.NONE && heard != null && !forbids && !old(request) && refuses(said)
+        val prepared = asked?.takeIf { !ceased && errand.interrupted && (halts && Consent.declinesOne(said, named(it, said)) || exact) }
         // Android has the text already, so there is nothing to decline any more. Halo says so.
-        val handed = (found == Halt.ALL || found == Halt.CHANGE) && errand.inBetween && !owner.pending && !owner.carding && Consent.declinesOne(said, whom)
-        val halt = if (prepared != null || handed) Halt.ALL else found
+        val handed = !ceased && errand.inBetween && !owner.pending && !owner.carding && (halts && Consent.declinesOne(said, whom) || exact)
+        // They said no to it a moment ago, and this is the rest of that.
+        val again = halts && prepared == null && !handed && !owner.pending && !owner.carding && !worker.active && !sorting && errand.repeats(said)
+        // The card or the announcement is all that is left of it, or a stop follows: "don't call Dana, stop".
+        val total = ceased || (found == Halt.CHANGE || exact) && (owner.refuses(said) ||
+            owner.pending && owner.agreeing?.presses != true && Consent.declinesOne(said, whom))
+        val halt = if (prepared != null || handed || again || total) Halt.ALL else if (exact) Halt.CHANGE else found
         val stop = halt != Halt.NONE
         // Whether nothing is left to do after it.
         val ends = stop && halt != Halt.CHANGE
@@ -778,7 +809,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         early = null
         // Before anything else, so nothing that began earlier can still run.
         when (halt) {
-            Halt.ALL -> if (prepared == null && !handed) owner.stopAll() else {
+            Halt.ALL -> if (prepared == null && !handed && !again) owner.stopAll() else {
                 owner.stopAll { if (prepared != null) errand.decline(prepared); sync() }
                 owner.missingApp = null
             }

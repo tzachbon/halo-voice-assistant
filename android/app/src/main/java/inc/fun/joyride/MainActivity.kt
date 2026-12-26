@@ -37,9 +37,13 @@ import kotlinx.coroutines.flow.first
 import java.net.UnknownHostException
 
 /** What Home says about the last sync, once nothing else is there and no session runs. It goes away with the problem. */
-internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?): Int? = when {
+internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?, half: Boolean = false, deleting: Boolean = false): Int? = when {
     live || message.isNotEmpty() -> null
     ended -> R.string.user_ended
+    // Before anything about an older sync.
+    half -> R.string.user_half_help
+    // The deletion began, and nobody knows whether the copy is gone.
+    deleting -> R.string.user_pending_help
     outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
     else -> null
 }
@@ -342,7 +346,7 @@ class MainActivity : ComponentActivity() {
                         ControlsWait.Result.IDLE -> Unit
                     }
                 }
-                val notice = notice(message, live, user.ended, HaloUser.outcome)
+                val notice = notice(message, live, user.ended, HaloUser.outcome, user.half, user.deleting)
                 if (!widgetStart && !live && !pendingStart && message.isEmpty() && notice == null && visible.value === this) {
                     offerWidget = offerWidget || StartWidget.takeOffer(this, setup)
                 }
@@ -864,7 +868,7 @@ class MainActivity : ComponentActivity() {
                 Setting(R.string.halo_user, {
                     when {
                         !user.loggedIn -> getString(R.string.user_not_logged_in)
-                        user.deleting -> getString(R.string.user_unfinished)
+                        user.deleting || user.half -> getString(R.string.user_unfinished)
                         user.foreign -> getString(R.string.user_foreign)
                         !user.confirmed -> getString(R.string.user_unconfirmed)
                         // It would be in the next picture.

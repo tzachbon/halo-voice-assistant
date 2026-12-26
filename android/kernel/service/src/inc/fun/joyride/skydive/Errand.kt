@@ -66,6 +66,8 @@ internal class Errand {
         spoken.add(text)
         if (parts.isNotEmpty()) revised = true
         if (joined) corrected = true
+        refused = null
+        unclear = ""
     }
     // Whether the newest words came to something that was not finished.
     private var joined = false
@@ -107,6 +109,9 @@ internal class Errand {
         whom = ""
         midway = false
         since = 0
+        first = 0
+        refused = null
+        unclear = ""
         proven = false
         sure = 0
         saved = 0
@@ -137,12 +142,14 @@ internal class Errand {
     /** The user said "wait". It goes on when they say "go on" or ask for something. [asked]: Halo had just asked them something, so they only think about that. */
     fun pause(asked: Boolean = false) {
         if (!open) return
-        if (!asked && !waiting) { midway = true; since = spoken.size }
+        if (!asked && !waiting) { midway = true; since = spoken.size; first = since }
         waiting = true
         paused = true
     }
     // Whether the user held it in the middle of the work, and has not said "go on". What they ask for then can be something in between.
     private var midway = false
+    // The same without anything that came in between.
+    private var first = 0
     // How much the user had said for it until then.
     private var since = 0
     /** Whether the user held it in the middle of the work, and it is still there. */
@@ -159,8 +166,11 @@ internal class Errand {
      * The user said no to a call or message. True when it only came in between. Then the task is held as before, and that is not done or offered
      * again. [asked] has the user's own words for it while it is still being prepared, because until then nobody knows more.
      */
-    fun decline(asked: String? = null): Boolean {
+    fun decline(asked: String? = null, who: Set<String> = emptySet()): Boolean {
         if (if (asked == null) !besides else !interrupted) return false
+        val said = asked ?: between.orEmpty()
+        refused = Refused(if (contact.isEmpty() || unclear.isEmpty() && asked != null) Consent.calls(said) else contact.startsWith("call"), Names.words(said).toSet() + recipient + who)
+        unclear = ""
         words += "\n(The user then said no to ${asked?.let { "\"${line(it)}\"" } ?: contact.removeSuffix(HANDED).ifEmpty { "that" }}. Never do or offer that again, unless they ask for it anew.)"
         open = true
         underway = false
@@ -168,6 +178,30 @@ internal class Errand {
         paused = true
         since = spoken.size
         return true
+    }
+    private class Refused(val call: Boolean, val who: Set<String>)
+    // The call or message in between that the user said no to last, until they ask for something.
+    private var refused: Refused? = null
+    /**
+     * Whether [said] is that no once more, such as "don't send it" after "no". When what they held is a call or message too, only a name that is
+     * not in there tells the two apart. Without one it can be about all of it, so it ends everything.
+     */
+    fun repeats(said: String): Boolean {
+        val it = refused?.takeIf { interrupted && waiting } ?: return false
+        if (!Consent.forbids(said, it.call, it.who)) return false
+        val held = spoken.take(first)
+        return held.none { Obstacle.reaches(it) } || Consent.names(said, it.who - held.flatMap(Names::words).toSet())
+    }
+    // Halo's question about the last call or message, such as "Which one?", until the user goes on.
+    private var unclear = ""
+    /** What the user asked for in between while Halo still needs something for it, such as which Dana. */
+    val unsure get() = between?.takeIf { open && unclear.isNotEmpty() }
+    /** The words of that question, because it names people. */
+    val named get() = Names.words(unclear).toSet()
+    /** Whether [said] names more than one of them, such as "don't call Dana Levi, Dana Cohen". Then the last one is who they want. */
+    fun picks(said: String): Boolean {
+        val all = Names.words(said).map { if (it in named) it else it.removePrefix("ל") }.filter { Consent.names(it, named) }
+        return all.size > 1 && " ${all.joinToString(" ")} " !in " ${Names.words(unclear).joinToString(" ")} "
     }
     /** Whether it is closed only because its call or text was about to go out. Nobody knows yet whether it did. */
     var underway = false
@@ -220,6 +254,12 @@ internal class Errand {
     private val unsent = mutableSetOf<String>()
     /** Whether [part] is about [who]. "לדנה" is "to דנה". */
     private fun names(part: Part, who: String) = Names.words(who).let { name -> name.isNotEmpty() && Names.words(part.text).let { all -> name.all { it in all || "ל$it" in all } } }
+    /**
+     * Whether a text to [who] that failed can be the one of [part]. The list can say "text Dana" for "Dana Levi", unless another text on it has the
+     * whole name. This only ever holds a part back. "Text Levi" can be someone else, so what went out counts only by the whole name, see [names].
+     */
+    private fun lacks(part: Part, who: String) = names(part, who) || reaches(part) && left.none { it !== part && Obstacle.reaches(it.text, calls = false) && names(it, who) } &&
+        Names.words(who).any { word -> word !in TEXTING && Names.words(part.text).let { word in it || "ל$word" in it } }
     /** Whether [part] can be a text or a call. */
     private fun reaches(part: Part) = reaches(part.text)
     /** The only part that is left, when it is surely a text to [who] and to nobody else. */
@@ -242,7 +282,8 @@ internal class Errand {
         when (state) {
             "done" -> {
                 val mine = sent.filter { names(part, it) }.distinct()
-                val lacks = unsent.any { it !in mine && names(part, it) }
+                // What went out for exactly this part says more than a failure that only sounds like it.
+                val lacks = unsent.any { it !in mine && (names(part, it) || mine.isEmpty() && lacks(part, it)) }
                 if (lacks && (saved == 0 || reaches(part))) return "that call or message did not go out, and what else worked does not count for it"
                 if (lacks) saved-- else if (mine.isNotEmpty()) mine.forEach(sent::remove) else if (sure > 0) sure-- else if (saved > 0) saved-- else if (found > 0) found-- else if (!proven) return if (blind) "nothing shows that this part is done, and each action that worked counts for one part only. Mark it as failed if it can't be done now, and go on with the rest" else "no new picture confirms it, and each one confirms only one part. If it is done already, don't do it again: look closely or use read_screen, and mark it after that" else proven = false
                 part.state = State.DONE
@@ -392,6 +433,7 @@ internal class Errand {
         if (call.name in CONTACT) {
             whom = line(call.text("who"))
             contact = "${call.name} to $whom$HANDED"
+            unclear = if (outcome == "stopped" && !announced) told else ""
         }
         when {
             // A question in the middle of it went to the side that answers those. The rest is still left.

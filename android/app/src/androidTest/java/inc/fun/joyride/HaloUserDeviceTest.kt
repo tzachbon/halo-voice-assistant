@@ -103,6 +103,59 @@ class HaloUserDeviceTest {
         assertEquals("They kept it", listOf("likes tea"), Memory(context).notes)
     }
 
+    /** Logging out asks first when nothing would come back. That has to hold after a restart too. */
+    @Test fun aDeletedCloudCopyIsRememberedAfterARestart() {
+        live()
+        phone.take("first")
+        assertTrue(phone.apply(phone.read(), phone.read()))
+        assertEquals("In sync", phone.read(), phone.last())
+        phone.copyGone()
+        PhoneCopy(context).run {
+            assertTrue(half)
+            assertNotEquals("Nothing here is in the cloud any more", read(), last())
+            assertEquals(listOf("likes tea"), Memory(context).notes)
+            take("second")
+            assertFalse("That was the first person's", half)
+            copyGone()
+            assertTrue(PhoneCopy(context).half)
+            seen()
+            assertFalse("They know now", PhoneCopy(context).half)
+            assertNotEquals("Still not in the cloud", read(), last())
+        }
+    }
+
+    /** Android tells that it could not write, and Halo must not go on as if it had. */
+    @Test fun aFailedWriteIsNotIgnored() {
+        val full = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = context.getSharedPreferences(name, mode).let { real ->
+                object : SharedPreferences by real {
+                    override fun edit() = editor(real.edit())
+                    private fun editor(it: SharedPreferences.Editor): SharedPreferences.Editor = object : SharedPreferences.Editor by it {
+                        override fun putBoolean(key: String, value: Boolean) = editor(it.putBoolean(key, value))
+                        override fun remove(key: String) = editor(it.remove(key))
+                        override fun commit() = false
+                    }
+                }
+            }
+        }
+        assertThrows(IllegalStateException::class.java) { PhoneCopy(full).startDeleting() }
+        assertThrows(IllegalStateException::class.java) { PhoneCopy(full).copyGone() }
+        assertFalse(phone.deleting || phone.half)
+    }
+
+    /** The deletion only began. Nobody may be told that the copy is gone. */
+    @Test fun aDeletionThatOnlyBeganIsNotHalf() {
+        live()
+        phone.take("first")
+        phone.startDeleting()
+        assertTrue(phone.deleting && !phone.half)
+        // They correct the address instead, so nothing here may be cleared at the next start.
+        phone.release("first")
+        assertFalse(phone.deleting || HaloUser(context).unfinished)
+        assertEquals(listOf("likes tea"), Memory(context).notes)
+    }
+
     @Test fun aCorrectedAddressIsNotAnotherPerson() {
         live()
         phone.own("typo")

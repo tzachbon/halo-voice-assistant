@@ -559,6 +559,12 @@ class SkydiveForeground : android.app.Service() {
     internal val opened get() = actions.opened
     /** The card that is open, to tell it from another one. */
     internal val shownCard: Any? get() = card
+    internal val shownNames get() = carded?.who.orEmpty()
+    /** The name of the person that the last call or message is for, as in the contacts. The user hears it on the card or in the announcement. */
+    internal var person = ""
+        private set
+    /** Whether [speech] refuses the call or message on the card. */
+    internal fun refuses(speech: String) = carded?.takeIf { it.contacts }?.refused(speech) == true
 
     /** Something of Halo's own now covers the screen, or no longer does. */
     private fun moved() {
@@ -634,7 +640,7 @@ class SkydiveForeground : android.app.Service() {
         it.meets(turn, card) && if (Consent.halts(speech)) it.forbidden(speech, besides) else it.refused(speech)
     }
     /** Whether [speech] is a no to something that is gone, while another card is open by now. It changes nothing there. */
-    internal fun outdated(turn: Turn, speech: String) = !pending && carded?.meets(turn, card) == false && !turn.expected && Consent.declinesOne(speech, peer?.about.orEmpty())
+    internal fun outdated(turn: Turn, speech: String) = !pending && carded?.meets(turn, card) == false && !turn.expected && Consent.declinesOne(speech, peer?.about.orEmpty() + turn.names)
     internal fun remind() = say(Phrases.needsTap, own = true)
 
     /** Asks aloud and with a card. The first answer counts, by touch or by voice. */
@@ -1207,7 +1213,7 @@ class SkydiveForeground : android.app.Service() {
     /** Whether [speech] only asks how far Halo is. It can also be what a message should say. */
     internal fun onlyLooks(speech: String) = Status.asks(speech) && !dictating
     /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, a stop, or a no to what it is doing. */
-    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) && !undoes(speech) || dropped(speech)
+    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) && !undoes(speech) || dropped(speech) || peer?.refuses(speech) == true
     /** Whether [speech] is about something that is done, such as "cancel that" after an alarm was set. Nothing is left to stop, so "Cancelled" would be wrong, and only the model can undo it. */
     internal fun undoes(speech: String) = Consent.undoes(speech) && !underway && flying.isEmpty() && !questions.needs && peer?.engaged != true
 
@@ -1368,6 +1374,7 @@ class SkydiveForeground : android.app.Service() {
 
     private fun reach(command: PhoneCommand, person: Person, request: Request?, turn: Turn, tell: (Line) -> Unit, done: (Boolean) -> Unit) {
         if (person !is Person.Found) return tell((person as Person.Unclear).question)
+        this.person = person.name
         val toCall = command.verb == "call"
         // Without a sound the user could not stop a call to the wrong person, so they have to tap. The Hebrew model on the phone mixes up names, and can lose a "don't".
         if (!toCall || person.close || request == null || wrist != null || inaudible || !allows(turn, Phrases.calling(person.name)) || peer?.sure(request.said) == false || !Consent.plainCall(command.target, request.said)) {
@@ -1428,8 +1435,8 @@ class SkydiveForeground : android.app.Service() {
                     }
                 }
             }
-            // The phone can have been locked since the question.
-            "whatsapp" -> if (away) say(Phrases.unlockFirst) else if (actions.whatsapp(person.number, command.text)) {
+            // The phone can have been locked since the question. After a yes from a locked phone it stays closed, also when it is open by now.
+            "whatsapp" -> if (away || peer?.shut == true) say(Phrases.unlockFirst) else if (actions.whatsapp(person.number, command.text)) {
                 panel(false)
                 return true
             } else say(Phrases.noWhatsapp)

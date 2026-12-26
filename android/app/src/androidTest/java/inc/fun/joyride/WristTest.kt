@@ -838,6 +838,22 @@ class WristTest {
         assertEquals(listOf("I'm late"), pressed.toList())
     }
 
+    /** The yes began while the phone was locked, and its words came after the unlock. Nobody at the phone asked for that chat. */
+    @Test fun aYesFromALockedPhoneOpensNoChat() {
+        whatsappToDana()
+        lock()
+        waitFor("a dark phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == true }
+        watch.began()
+        waitFor("the beginning") { SkydiveForeground.active?.bornAway == true }
+        unlock()
+        waitFor("the open phone") { driver.runOnMainSync { SkydiveForeground.active?.observe() }; SkydiveForeground.active?.away == false }
+        watch.ends("yes")
+        says(Phrases.unlockFirst.english)
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
     @Test fun aLateNoStopsAWhatsappMessageToo() {
         whatsappToDana()
         watch.beforePong = { watch.user("no, wait") }

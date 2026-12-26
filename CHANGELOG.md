@@ -10,9 +10,10 @@ Versions up to 0.1.27 are Joyride releases, before Halo.
 - Changed: with ChatGPT's voice, work begins when you finish your sentence. A drawing starts about a second later than before.
 - Changed: after Halo has read something from outside, such as a web page or your calendar, it asks before each call and before it remembers something new, until the session ends. If Halo reads any events coming up in the next 24 hours when a session starts, it asks before every call and every new note for that whole session.
 - Changed: with ChatGPT's voice, a small ChatGPT model also gets most of your sentences as text, with the request that Halo works on and the two lines said before it, to tell whether it is work for Halo.
-- Changed: with ChatGPT's voice, only a stop alone ends a task, such as “stop” or “never mind”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say “go on” or ask for something.
+- Changed: with ChatGPT's voice, only a stop ends a task, such as “stop”, “never mind” or “stop, don't send it”. “Don't add milk, add oat milk” changes the task and keeps the rest. “Wait” holds it until you say “go on” or ask for something.
 - Safer: with ChatGPT's voice, “stop”, “never mind” and “don't call Dana” also end a contact search and an agreed press on Send. The other voices don't hear you while Halo works.
 - Safer: a plain “call Dana” or “remember …” asks first when it answered a question of Halo's, or when you said something else after it, except thanks or “how far are you?”.
+- Fixed: in the source code, a Halo user that you delete stays deleted, so no other phone uploads your data again. If Halo can't tell whether a deletion worked, it says so and tells you how to finish it. This release still leaves the login out, so nothing changes in the app that you install.
 
 ## 0.14.0
 

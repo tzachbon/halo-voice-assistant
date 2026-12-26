@@ -64,6 +64,8 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     fun meets(number: Int) = expected && wanted == number
     /** The card that was on the screen then, also when it could not be answered aloud yet. */
     var card: Any? = null
+    /** Who that card was for, as it named them. */
+    var names: Set<String> = emptySet()
     /** The sentence that these words are the rest of. A doubt about it can come later, such as when it ends again with other words. */
     var from: Turn? = null
     /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
@@ -77,6 +79,7 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
         away = shut
         // So they are no answer to a card either.
         card = null
+        names = emptySet()
         number = -1
     }
     /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
@@ -127,7 +130,11 @@ internal class Job(val request: Request, val words: String = request.said) {
 internal class Behind(
     /** Whether something is under way that the user said yes to. */
     private val delivering: () -> Boolean, private val later: (Long, () -> Unit) -> Unit) {
-    companion object { private const val LOOK_MS = 100L }
+    companion object {
+        private const val LOOK_MS = 100L
+        // Nothing sorts that long. Each one keeps its card and its job.
+        private const val KEPT = 20
+    }
     private val finished = mutableSetOf<Turn>()
     private val older = mutableSetOf<Turn>()
     private var waiting: Any? = null
@@ -135,10 +142,11 @@ internal class Behind(
     val waits get() = waiting != null
 
     /** The user finished this sentence, and it is not known yet where it belongs. */
-    fun ended(turn: Turn) { finished.add(turn) }
+    fun ended(turn: Turn) { finished.add(turn); if (finished.size > KEPT) finished.remove(finished.first()) }
     /** The user said yes to something. */
     fun agreed() {
         older.addAll(finished)
+        while (older.size > KEPT) older.remove(older.first())
         finished.clear()
     }
     /** Runs [work] for [request], now or once nothing is under way that it could take back. A newer one takes its place, as always. */

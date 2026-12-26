@@ -241,6 +241,137 @@ class ErrandTest {
         assertNull(errand.mark(1, "done"))
     }
 
+    /** The list says "text Dana", and the text that failed was for "Dana Levi". Nothing else that works stands in for it. */
+    @Test fun aFailedTextBelongsToTheShortNameToo() {
+        fun fails(vararg parts: String) {
+            errand.begin("text them", more = false)
+            errand.plan(parts.toList())
+            after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+            errand.sending()(false)
+        }
+        for (tap in listOf("tap", "tap_critical")) for (part in listOf("text Dana", "text Dana that I'm late", "שלחי הודעה לדנה")) {
+            errand.begin("text them", more = false)
+            errand.plan(listOf(part))
+            after("sms", "stopped", if ("Dana" in part) """{"who":"Dana Levi"}""" else """{"who":"דנה לוי"}""", announced = true)
+            errand.sending()(false)
+            after(tap, "done")
+            errand.looked(changed = true)
+            assertNotNull("$tap $part", errand.mark(1, "done"))
+        }
+        // The other Dana has the whole name on the list.
+        fails("text Dana", "text Dana Levi")
+        after("tap", "done")
+        errand.looked(changed = true)
+        assertNull(errand.mark(1, "done"))
+        after("tap", "done")
+        errand.looked(changed = true)
+        assertNotNull(errand.mark(2, "done"))
+        // A page about her is no text.
+        fails("open the page of Dana", "text Dana Levi")
+        after("tap", "done")
+        errand.looked(changed = true)
+        assertNull(errand.mark(1, "done"))
+        // The second try worked.
+        fails("text Dana")
+        after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+        errand.sending()(true)
+        assertNull(errand.mark(1, "done"))
+    }
+
+    /** Two people called Levi. What went out to one of them says nothing about the other, and a page about someone is no text. */
+    @Test fun aSharedNameGivesNoCredit() {
+        errand.begin("text Levi", more = false)
+        errand.plan(listOf("text Levi"))
+        after("tap", "done", first = true)
+        errand.looked(changed = false)
+        errand.pause()
+        errand.begin(errand.words + "\nThen the user said: text Dana Levi I'm late", more = true)
+        errand.said("text Dana Levi I'm late")
+        after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+        assertTrue(errand.sending()(true))
+        assertEquals(0 to 1, errand.done)
+        for (others in listOf(listOf("open the page of Dana Levi"), listOf("remember that Dana Levi is late"), emptyList())) {
+            errand.begin("text her", more = false)
+            errand.plan(listOf("text Dana") + others)
+            after("sms", "stopped", """{"who":"Dana Levi"}""", announced = true)
+            errand.sending()(false)
+            after("tap", "done")
+            errand.looked(changed = true)
+            assertNotNull("$others", errand.mark(1, "done"))
+            // A part can be only a name, so one with the whole name waits as well.
+            if (others.isNotEmpty()) assertNotNull("$others", errand.mark(2, "done"))
+        }
+    }
+
+    /** "Text" and "write" are also what someone copies and where they put it. Only a message to someone makes "don't send it" unclear. */
+    @Test fun onlyARequestToReachSomeoneIsOne() {
+        for (words in listOf("text Dana", "please text Dana I'm late", "copy the times and text Dana", "find the time, then call Dana", "write to Dana", "write Dana that I'm late", "copy the times and write them to Dana", "send it to Robert", "phone Dana", "whatsapp Dana",
+            "שלחי הודעה לדנה", "תעתיקי את השעות ותשלחי לדנה", "תתקשרי לדנה", "תכתבי לדנה")) assertTrue(words, Obstacle.reaches(words))
+        for (words in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes", "copy it and write it down", "read the message", "open my phone settings", "copy the call times", "תעתיקי את השעות ותכתבי אותן בפתקים", "ו", "")) assertFalse(words, Obstacle.reaches(words))
+        assertFalse(Obstacle.reaches("call Dana", calls = false))
+    }
+
+    /** "No", and then "don't send it": that is one no. It says so only for what was refused, and when it can't be about the task that they held. */
+    @Test fun aNoThatComesTwiceIsOneNo() {
+        fun refuses(held: String, asked: String, tool: String, who: String) {
+            errand.begin(held, more = false)
+            errand.said(held)
+            after("tap", "done", first = true)
+            errand.pause()
+            errand.begin(errand.words + "\nThen the user said: $asked", more = true)
+            errand.said(asked)
+            after(tool, "stopped", """{"who":"$who"}""")
+            assertTrue(errand.decline(who = setOf("dana", "levi")))
+        }
+        refuses("copy the oven times", "text Dana I'm late", "sms", "Dana")
+        for (words in listOf("don't send it", "don't text Dana Levi", "oh, don't send it", "אל תשלחי")) assertTrue(words, errand.repeats(words))
+        for (words in listOf("stop", "don't call her", "don't text Robert", "stop, don't send it", "no")) assertFalse(words, errand.repeats(words))
+        // They asked for something else since then.
+        errand.begin(errand.words + "\nThen the user said: open the clock", more = true)
+        errand.said("open the clock")
+        assertFalse(errand.repeats("don't send it"))
+        refuses("copy the oven times", "call Dana", "call", "Dana")
+        assertTrue(errand.repeats("don't call her"))
+        assertFalse(errand.repeats("don't send it"))
+        // What they held is a text too, so only the name tells.
+        refuses("text Robert the oven times", "text Dana I'm late", "sms", "Dana")
+        assertTrue(errand.repeats("don't text Dana"))
+        for (words in listOf("don't send it", "don't text Robert")) assertFalse(words, errand.repeats(words))
+        for (held in listOf("copy the text from the recipe into my notes", "copy the oven times and write them in my notes")) {
+            refuses(held, "text Dana I'm late", "sms", "Dana")
+            assertTrue(held, errand.repeats("don't send it"))
+            assertFalse(held, errand.repeats("stop"))
+        }
+    }
+
+    /** Halo asks which Dana. What the user asked for in between is still there to say no to, until they go on. */
+    @Test fun aQuestionAboutAContactCanBeRefused() {
+        for (question in listOf(Phrases.whichContact(listOf("Dana Levi", "Dana Cohen")), Phrases.sameName("Dana Levi"), Phrases.didYouMean("Dana Levi"), Phrases.whatMessage).map { it.english }) {
+            copying()
+            errand.pause()
+            errand.begin(errand.words + "\nThen the user said: text Dana", more = true)
+            errand.said("text Dana")
+            assertNull(errand.unsure)
+            after("sms", "stopped", """{"who":"Dana"}""", told = question)
+            assertEquals("text Dana", errand.unsure)
+            // With two of them in one sentence, the last one is who they want.
+            if ("Cohen" in question) assertTrue(errand.picks("don't text Dana Levi, Dana Cohen") && errand.picks("don't text Dana Cohen, Dana Levi"))
+            for (words in listOf("don't text Dana", "don't text Dana Levi", "don't send it")) assertFalse(words, errand.picks(words))
+            assertTrue(errand.named.toString(), "dana" in errand.named || question == Phrases.whatMessage.english)
+            assertTrue(errand.decline(errand.unsure))
+            assertNull(errand.unsure)
+            assertTrue(errand.waiting && "copy the oven times into my notes" in errand.words && "said no to \"text Dana\"" in errand.words)
+        }
+        // Halo asked, the user said yes, and Android has the text. Now nothing is left to say no to.
+        errand.begin(errand.words + "\nThen the user said: text Dana I'm late", more = true)
+        errand.said("text Dana I'm late")
+        after("sms", "stopped", """{"who":"Dana"}""", told = "A text to Dana Levi: I'm late. Should I send it?")
+        errand.close(announced = true)
+        errand.sending()
+        assertTrue(errand.inBetween)
+        assertNull(errand.unsure)
+    }
+
     /** The text in between did not go out. The task is still there for a "go on", and that is no order to try again. */
     @Test fun aFailedTextInBetweenLeavesTheTask() {
         copying()
