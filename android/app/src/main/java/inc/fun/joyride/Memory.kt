@@ -3,7 +3,7 @@ package inc.`fun`.joyride
 import android.content.Context
 import org.json.JSONArray
 
-/** What the user asked Halo to remember. It stays in this app and is shared with ChatGPT, or the user's own server, when a session starts. */
+/** What the user asked Halo to remember. It is shared with ChatGPT, or the user's own server, when a session starts, and synced for a Halo user. See [HaloUser]. */
 internal class Memory(context: Context) {
     private val store = context.getSharedPreferences("memory", Context.MODE_PRIVATE)
 

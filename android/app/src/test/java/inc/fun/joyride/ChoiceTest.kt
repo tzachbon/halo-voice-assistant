@@ -4,6 +4,7 @@ import inc.`fun`.joyride.Choice.Need.*
 import inc.`fun`.joyride.skydive.Phrases
 import inc.`fun`.joyride.skydive.Provider
 import inc.`fun`.joyride.skydive.Provider.CHATGPT
+import inc.`fun`.joyride.skydive.Provider.PHONE
 import inc.`fun`.joyride.skydive.Provider.SELF
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,33 +16,36 @@ class ChoiceTest {
         .associate { it.groupValues[1] to it.groupValues[2] }
     private fun name(id: Int) = R.string::class.java.fields.first { it.getInt(null) == id }.name
 
-    /** Vision and intelligence, voice, and conversation. "C" is ChatGPT and "S" is self-hosted. */
-    private fun choice(letters: String) = letters.map { if (it == 'C') CHATGPT else SELF }.let { (brain, voice, talk) -> Choice(brain, voice, talk) }
-    private val all = listOf("CCC", "CCS", "CSC", "CSS", "SCC", "SCS", "SSC", "SSS")
+    /** Vision and intelligence, voice, and conversation. "C" is ChatGPT, "S" is self-hosted and "P" is the phone itself, which can only be the voice. */
+    private fun choice(letters: String) = letters.map { when (it) { 'C' -> CHATGPT; 'S' -> SELF; else -> PHONE } }.let { (brain, voice, talk) -> Choice(brain, voice, talk) }
+    private val all = listOf("CCC", "CCS", "CSC", "CSS", "SCC", "SCS", "SSC", "SSS", "CPC", "CPS", "SPC", "SPS")
+    private val sides = listOf(CHATGPT, SELF)
 
     /** With questions go Halo's memory and the facts about the day, so an update gives them to nobody new. */
     @Test fun withoutAPickQuestionsGoToWhoeverSeesTheScreen() {
-        for (brain in Provider.entries) for (voice in Provider.entries) assertEquals("$brain $voice", brain, Choice(brain, voice, null).talk)
+        for (brain in sides) for (voice in Provider.entries) assertEquals("$brain $voice", brain, Choice(brain, voice, null).talk)
         assertFalse(Choice(SELF, SELF, null).chatGpt)
         assertFalse(R.string.sharing_talk in Choice(SELF, CHATGPT, null).shares(CHATGPT))
     }
 
     @Test fun aPickStaysWhateverElseChanges() {
-        for (picked in Provider.entries) for (brain in Provider.entries) for (voice in Provider.entries)
+        for (picked in sides) for (brain in sides) for (voice in Provider.entries)
             assertEquals("$brain $voice", picked, Choice(CHATGPT, SELF, picked).copy(brain = brain, voice = voice).talk)
     }
 
     @Test fun everyCombinationAsksOnlyForWhatItNeeds() {
         val needs = mapOf("CCC" to listOf(SIGN_IN), "CCS" to listOf(SIGN_IN, SERVER), "CSC" to listOf(SIGN_IN, VOICE), "CSS" to listOf(SIGN_IN, SERVER, VOICE),
-            "SCC" to listOf(SIGN_IN, SERVER), "SCS" to listOf(SIGN_IN, SERVER), "SSC" to listOf(SIGN_IN, SERVER, VOICE), "SSS" to listOf(SERVER, VOICE))
+            "SCC" to listOf(SIGN_IN, SERVER), "SCS" to listOf(SIGN_IN, SERVER), "SSC" to listOf(SIGN_IN, SERVER, VOICE), "SSS" to listOf(SERVER, VOICE),
+            "CPC" to listOf(SIGN_IN, OWN_VOICE), "CPS" to listOf(SIGN_IN, SERVER, OWN_VOICE), "SPC" to listOf(SIGN_IN, SERVER, OWN_VOICE), "SPS" to listOf(SERVER, OWN_VOICE))
         assertEquals(all.toSet(), needs.keys)
         for ((letters, wanted) in needs) choice(letters).run {
-            assertEquals(letters, wanted, missing(signedIn = false, serverReady = false, voiceReady = false))
+            assertEquals(letters, wanted, missing(signedIn = false, serverReady = false, voiceReady = false, ownVoiceReady = false))
             assertEquals(letters, SIGN_IN in wanted, chatGpt)
             assertEquals(letters, SERVER in wanted, server)
-            assertEquals(letters, wanted - SIGN_IN, missing(signedIn = true, serverReady = false, voiceReady = false))
-            assertEquals(letters, wanted - SERVER, missing(signedIn = false, serverReady = true, voiceReady = false))
-            assertEquals(letters, wanted - VOICE, missing(signedIn = false, serverReady = false, voiceReady = true))
+            assertEquals(letters, wanted - SIGN_IN, missing(signedIn = true, serverReady = false, voiceReady = false, ownVoiceReady = false))
+            assertEquals(letters, wanted - SERVER, missing(signedIn = false, serverReady = true, voiceReady = false, ownVoiceReady = false))
+            assertEquals(letters, wanted - VOICE, missing(signedIn = false, serverReady = false, voiceReady = true, ownVoiceReady = false))
+            assertEquals(letters, wanted - OWN_VOICE, missing(signedIn = false, serverReady = false, voiceReady = false, ownVoiceReady = true))
         }
     }
 
@@ -55,7 +59,12 @@ class ChoiceTest {
             "SCC" to ("sharing_talk sharing_voice" to "sharing_screen"),
             "SCS" to ("sharing_voice" to "sharing_screen sharing_talk_too"),
             "SSC" to ("sharing_talk" to "sharing_screen"),
-            "SSS" to ("" to "sharing_screen sharing_talk_too"))
+            "SSS" to ("" to "sharing_screen sharing_talk_too"),
+            // The voice on the phone shares nothing.
+            "CPC" to ("sharing_screen sharing_talk_too" to ""),
+            "CPS" to ("sharing_screen" to "sharing_talk"),
+            "SPC" to ("sharing_talk" to "sharing_screen"),
+            "SPS" to ("" to "sharing_screen sharing_talk_too"))
         assertEquals(all.toSet(), parts.keys)
         for ((letters, wanted) in parts)
             assertEquals(letters, wanted, choice(letters).run { shares(CHATGPT).joinToString(" ", transform = ::name) to shares(SELF).joinToString(" ", transform = ::name) })
@@ -63,7 +72,7 @@ class ChoiceTest {
 
     /** What the requests of each side really hold: Briefing, Quotes, the picture, and about_halo. */
     @Test fun whoeverGetsSomethingIsNamedWithIt() {
-        for (letters in all) for (who in Provider.entries) {
+        for (letters in all) for (who in sides) {
             val mine = choice(letters)
             val text = mine.shares(who).joinToString(" ") { strings.getValue(name(it)) }
             fun says(yes: Boolean, vararg words: String) = words.forEach { assertEquals("$letters $who $it: $text", yes, it in text) }
@@ -82,6 +91,16 @@ class ChoiceTest {
             says(screen || questions || voice, "When Halo goes on with a talk", "the last part of that talk")
             assertEquals("$letters $who", screen || questions || voice, text.isNotEmpty())
         }
+    }
+
+    /** It has no model that could see the screen or answer a question, and not every phone can run it. */
+    @Test fun thePhoneItselfCanOnlyBeTheVoice() {
+        assertEquals(sides, Choice.offered(voice = false, fits = true))
+        assertEquals(sides, Choice.offered(voice = true, fits = false))
+        assertEquals(sides + PHONE, Choice.offered(voice = true, fits = true))
+        // Also when an older or broken setting says so.
+        for (brain in sides) assertEquals(brain, Choice(brain, PHONE, PHONE).talk)
+        for (letters in listOf("CPC", "SPS")) assertEquals(emptyList<Int>(), choice(letters).shares(PHONE))
     }
 
     /** "Want me to try again?" would not help. */

@@ -1,8 +1,8 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
-import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.Names
+import inc.`fun`.joyride.PhoneActions
 
 /** Where a sentence of the user belongs. */
 internal enum class Lane {
@@ -20,7 +20,7 @@ internal enum class Lane {
  * What was true when the user began to speak: [round] grows with every stop, [question] was open, and [job] was running.
  * Words count only for what the user knew when they said them.
  */
-internal class Turn(val id: String, val round: Int, val locked: Boolean, val question: Any?, val job: Job?,
+internal class Turn(val id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
     /** The sentence that was still being sorted then. */
     private val before: Turn? = null,
     /** From here on, these words hold back no call and no text any more. Only the first time counts. */
@@ -29,6 +29,16 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     var handed = false
     /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
     var doubted = false
+    /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
+    var away = false
+        private set
+    private var shut = false
+    /** [away] is true now, and [shut] was true at any time in this session. */
+    fun phone(away: Boolean, shut: Boolean) { this.away = away; this.shut = shut }
+    /** Nobody saw these words begin, so they could be from before an unlock. On a phone that was never locked, nothing is. */
+    fun unseen() { away = shut }
+    /** Which sentence of the session this is. Only for a voice that hears the user all the time. */
+    var number = 0
     /** What Halo began to do for these words. */
     var became: Job? = null
     /** Another request was going on or waiting too, and nobody can be sure which one these words are about. */
@@ -39,6 +49,8 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
     var takes = false
     /** They only ask for Maps, and nothing that the user taught Halo is about that. */
     var maps = false
+    /** The app that was not on the phone when they ended. "Try again" means that one, also when these words had to wait. */
+    var missing: String? = null
     /** They closed a card. */
     var closed = false
     /** Something without a card waited for an answer when the user said them, or they stopped a call or text. */
@@ -54,6 +66,10 @@ internal class Turn(val id: String, val round: Int, val locked: Boolean, val que
 
     /** Nobody knows what these words changed, so every call that they can be about asks first. */
     fun doubt() { for (each in listOfNotNull(about, job, other)) each.request.turn.doubted = true }
+    /** The sentence that the user is already saying, when the words of this one come late. */
+    var after: Turn? = null
+    /** The user began to say this only after the stop that [now] comes from. */
+    fun goesOn(now: Int) { round = now }
 
     /** Whether these words can answer the question that is [open] now. A yes that began under one card can't answer the next one. */
     fun answers(open: Any?) = open != null && open === question
@@ -71,9 +87,16 @@ internal class Request(val turn: Turn, val lane: Lane?, val said: String, val mo
  */
 internal class Job(val request: Request, val words: String = request.said,
     /** The one that this goes on with. Both are the same task, so they share what is known about it. No other job ever sees that. */
-    from: Job? = null) {
+    from: Job? = null,
+    /** Its words only answer something, such as "no" to a note. They are no part of the task. */
+    answer: Boolean = false) {
     /** What the user said for it and its [errand] doesn't have yet. */
-    val own: List<String> = from?.takeIf { it.errand.own.isEmpty() }?.own.orEmpty() + request.said
+    val own: List<String> = from?.takeIf { it.errand.own.isEmpty() }?.own.orEmpty() + listOfNotNull(request.said.takeUnless { answer })
+    /** Whether it is from a locked phone, or goes on with something that was. No yes changes that. [Errand.locked] keeps it for the whole task. */
+    val away: Boolean get() = request.turn.away || earlier?.away == true
+    private val earlier = from
+    /** Halo does it without the model, so nothing of it is left for what the user says next. */
+    var quick = false
     val errand: Errand = from?.errand ?: Errand()
     /** All of the task until now, also before its work began. */
     val all get() = errand.words.ifEmpty { words }
@@ -83,9 +106,10 @@ internal class Job(val request: Request, val words: String = request.said,
         private set
     /** Its work begins, or goes on. From here on, its [errand] has all of it. */
     fun begin(root: String = words, more: Boolean = errand.words.isNotEmpty(), command: Boolean = false) {
-        errand.begin(root, more, command)
+        errand.begin(root, more, command, locked = away)
         if (!begun) own.forEach(errand::said)
         begun = true
+        quick = false
     }
     /** The user said something else while it ran. */
     var talked = false
@@ -150,17 +174,19 @@ internal enum class Detour {
         private fun words(said: String) = Names.words(said).joinToString(" ")
         private fun now(said: String) = words(said).replace(first, "").replace(last, "")
 
-        /** Whether [wish] is for Maps. */
-        private fun maps(wish: Instant?) = wish?.verb == "open" && listOf("Maps", "Google Maps").any { Instant.same(wish.app, it) }
-        /** Whether [said] asks for Maps and nothing else, now or later. */
-        fun asks(said: String) = maps(Instant.read(now(said)))
+        private val greeting = Regex("^(?:(?:hey|hi|ok|okay|halo|please|היי|הלו|היילו|אוקיי|אוקי) )+")
+        /** The app that [said] asks for and nothing else, now or later: Maps, or the one that was [missing]. */
+        fun app(said: String, missing: String?) = PhoneActions.appRequest(now(said).replace(greeting, ""), missing)
+
+        /** Whether [said] asks for that now, and nothing else. */
+        fun plain(said: String, missing: String?) = now(said) == words(said) && app(said, missing) != null
 
         /**
          * [works]: Halo is busy with a request, or one waits. [card]: one is open, or these words closed it. It takes only a yes or a no.
          * [called]: a call or text is announced. [asked]: Halo or its voice asked something without a card. [taught]: a note or a workflow can be about it.
          */
-        fun of(said: String, works: Boolean, card: Boolean, called: Boolean, asked: Boolean, taught: Boolean) = when {
-            !works && !card || !asks(said) -> USUAL
+        fun of(said: String, works: Boolean, card: Boolean, called: Boolean, asked: Boolean, taught: Boolean, missing: String? = null) = when {
+            !works && !card || app(said, missing) == null -> USUAL
             called -> ANSWER
             // Nobody answers a question with "then". Under a card, all words but a yes take its place.
             now(said) != words(said) -> if (card) ANSWER else WAIT
@@ -175,19 +201,19 @@ internal enum class Detour {
 internal class Detours(
     private val works: () -> Boolean, private val card: () -> Boolean, private val called: () -> Boolean, private val asked: () -> Boolean,
     /** Finds out whether the user taught Halo something about such a sentence. The returned function ends that. */
-    private val taught: (String, (Boolean) -> Unit) -> () -> Unit,
+    private val taught: (Request, (Boolean) -> Unit) -> () -> Unit,
     /** Opens it. False when that went wrong. */
     private val open: (Request) -> Boolean,
     /** Ends what runs, and keeps what is known about it. */
     private val end: () -> Unit) {
-    private fun way(request: Request, taught: Boolean) = Detour.of(request.said, works(), card() || request.turn.closed, called(), request.turn.asked || asked(), taught)
+    private fun way(request: Request, taught: Boolean) = Detour.of(request.said, works(), card() || request.turn.closed, called(), request.turn.asked || asked(), taught, request.turn.missing)
 
     /**
      * For the [Sorter]. What runs goes on meanwhile, and it can end or ask something, so this decides once more at the end. All of a
      * sentence that asks for Maps is never a correction, so the sorter's model only hears it when it can answer something.
      */
     fun look(request: Request, done: (String?) -> Unit): (() -> Unit)? = when (way(request, taught = false)) {
-        Detour.NOW -> taught(request.said) { taught ->
+        Detour.NOW -> taught(request) { taught ->
             val way = way(request, taught)
             request.turn.maps = way == Detour.NOW
             done(if (way == Detour.ANSWER) null else Lane.PHONE.name)
@@ -302,7 +328,11 @@ internal class Asking(private val now: () -> Long) {
         until = now() + Confirmation.ANSWER_MS + text.length * 100L
         at = talked
     }
+    /** The user answered it with a tap. */
+    fun over() { until = 0L }
     fun began() { talked++ }
+    /** How many sentences the user began. */
+    val count get() = talked
     /** With a voice that hears the user all the time, they can have begun before the question. Then their words are no answer to it. */
     private fun heard(live: Boolean) = !live || talked != at
     /** The user said something. */

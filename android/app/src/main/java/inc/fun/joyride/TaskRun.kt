@@ -116,7 +116,7 @@ internal object TaskRun {
             }, { 0 }, { "Said before in this talk, for \"that\" and \"it\" only:\n" + before.recent.dropLastWhile { it.you && it.text == task.request }.joinToString("\n") { "> $it" } + "\n\n" }, {}, talks::find,
                 { text, from -> sources = from; end = { tasks.complete(task.id, text) } },
                 { end = { tasks.wait(task.id, context.getString(R.string.task_needs_you)) } },
-                { e -> end = {
+                { _, e -> end = {
                     Diary.note("task failed: " + e.javaClass.simpleName)
                     // Without a network, or with a server that is busy, it goes on later.
                     if (e is ServerChat.Refused && e.status in 400..403) tasks.fail(task.id, context.getString(R.string.task_refused)) else null
@@ -139,9 +139,12 @@ internal object TaskRun {
     }
 
     private suspend fun send(chat: ServerChat, body: JSONObject, limit: Long): JSONObject = withTimeoutOrNull(limit) {
-        val answer = async(Dispatchers.IO) { chat.send(body) { isActive } }
+        // A blocking read can outlive disconnect, so nobody waits for it.
+        val request = ServerChat.Call { isActive }
+        val answer = scope.async(Dispatchers.IO) { chat.send(body, request) }
         try { answer.await() } catch (e: CancellationException) {
-            withContext(NonCancellable + Dispatchers.IO) { chat.abort() }
+            answer.cancel()
+            scope.launch(NonCancellable + Dispatchers.IO) { runCatching { request.connection?.disconnect() } }
             throw e
         }
     } ?: throw IOException()
@@ -151,6 +154,8 @@ internal object TaskRun {
         // A session that goes on in the same talk writes it itself.
         val live = withContext(Dispatchers.Main) { SkydiveForeground.active?.result(task.talk, task.result, sources) == true }
         if (live || withContext(Dispatchers.IO) { Talks.of(context).add(task.talk, task.result, sources).get() }) tasks(context).told(task.id)
+        // It was deleted meanwhile, such as for the next person.
+        if (tasks(context).one(task.id) == null) return
         // They are looking at it.
         if (withContext(Dispatchers.Main) { MainActivity.arrived(task.talk) }) return
         context.getSystemService(NotificationManager::class.java)!!.notify("task", task.id.hashCode(), note(context, when (task.state) {
@@ -169,6 +174,14 @@ internal object TaskRun {
         context.getSystemService(NotificationManager::class.java)!!.createNotificationChannel(
             NotificationChannel(channel, context.getString(if (quiet) R.string.task_channel_running else R.string.task_channel), if (quiet) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT))
         return Notification.Builder(context, channel).setSmallIcon(R.drawable.notification_cursor).setContentTitle(context.getString(title))
+    }
+
+    /** Someone else uses Halo from now on. False when something is still there. */
+    fun forget(context: Context): Boolean {
+        val gone = tasks(context).delete(null)
+        // They hold what the last person asked for.
+        context.getSystemService(NotificationManager::class.java)!!.run { activeNotifications.filter { it.tag == "task" }.forEach { cancel(it.tag, it.id) } }
+        return gone
     }
 
     /** The user stopped everything that goes on in the background. */

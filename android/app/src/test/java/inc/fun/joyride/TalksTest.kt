@@ -291,6 +291,23 @@ class TalksTest {
         assertTrue(files.isEmpty())
     }
 
+    /** The talks were deleted right after the session, such as for the next person, and an answer was still on its way. */
+    @Test fun nothingIsWrittenAfterTheEnd() {
+        begin()
+        keeping.named()
+        you("secret one")
+        keeping.end()
+        assertFalse(talks.none)
+        assertTrue(talks.deleteAll().get())
+        you("secret two")
+        keeping.named()
+        keeping.did("sms", JSONObject(), "done")
+        keeping.outside()
+        keeping.end()
+        assertTrue(talks.none)
+        assertTrue(files.isEmpty())
+    }
+
     @Test fun whatCannotBeReadIsSkipped() {
         talk("What about Rome?", "Warm.")
         val file = folder.listFiles()!!.single()

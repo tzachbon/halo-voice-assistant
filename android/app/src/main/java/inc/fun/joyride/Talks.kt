@@ -35,7 +35,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         // A line of its own in the file.
         private const val OUTSIDE = "{\"outside\":true}"
         // These only read, plan or answer. What they hold, such as the text of a page, is not kept.
-        private val SILENT = setOf("reply", "done", "discuss", "plan", "mark", "keep", "drop", "read_screen", "highlight", "about_halo", "use_workflow")
+        private val SILENT = setOf("reply", "done", "discuss", "plan", "mark", "keep", "drop", "read_screen", "highlight", "about_halo", "use_workflow", "calendar_read")
         // It can be a password.
         private val SECRET = setOf("type_text")
         private fun act(line: String) = if (!line.startsWith("{\"did\":")) null else runCatching { JSONObject(line).run { getString("did") + optString("with").let { if (it.isEmpty()) "" else " $it" } + ": " + getString("outcome") } }.getOrNull()
@@ -50,11 +50,11 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private val name = Regex("(\\d{1,18})\\.jsonl")
         private val clock = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US)
 
-        // One for the whole app, because the page in Settings and a session must share its thread.
-        private var only: Talks? = null
+        // One for each folder, because the page in Settings and a session must share its thread. Only a test has a folder of its own.
+        private val open = mutableMapOf<File, Talks>()
         // Android never copies this folder to a backup or another phone, like Halo's workflows.
-        @Synchronized fun of(context: Context) = only ?: Talks(File(context.noBackupFilesDir, "talks"),
-            Executors.newSingleThreadExecutor { Thread(it, "Halo-talks").apply { isDaemon = true } }, Diary::note).also { only = it }
+        @Synchronized fun of(context: Context) = open.getOrPut(File(context.noBackupFilesDir, "talks")) { Talks(File(context.noBackupFilesDir, "talks"),
+            Executors.newSingleThreadExecutor { Thread(it, "Halo-talks").apply { isDaemon = true } }, Diary::note) }
 
         // Hebrew writes "in", "to", "the" and the like into the word.
         private fun forms(word: String) = (0..3).filter { it == 0 || word.length - it >= 3 && word.take(it).all { sign -> sign in "ובלהמכש" } }.map(word::drop)
@@ -121,6 +121,9 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         // When it can't be read, nobody knows.
         return Kept(id, lines.getOrDefault(emptyList()), outside || lines.isFailure, acts)
     }
+
+    /** Whether there is none. It reads only the folder. */
+    val none get() = files().none()
 
     /** All of them, newest first, also the one that is running. It reads files, so not on the main thread. */
     fun all(): List<Kept> = each().toList()
@@ -239,8 +242,11 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         // A greeting that nobody answered is no talk. What goes on is one already.
         private var counts = from != null
         private fun counts(lines: List<Said.Line>) = counts || lines.any { it.who == Said.Who.YOU && !it.muted && !it.heard.isNullOrEmpty() }.also { counts = it }
+        private var over = false
 
         private fun next() {
+            // An answer can still arrive after the end, when the talks were deleted for the next person.
+            if (over) return
             // Until it counts, everything waits in [said].
             if (!keeps()) mark = said.size
             else said.settled(mark).let {
@@ -254,14 +260,17 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         fun named(): Future<Long?> { counts = true; next(); return FutureTask { id }.also(worker::execute) }
 
         /** A model read something that others wrote. */
-        fun outside() = worker.execute {
-            marked = true
-            if (id != null) save(emptyList())
+        fun outside() {
+            if (!over) worker.execute {
+                marked = true
+                if (id != null) save(emptyList())
+            }
         }
 
         /** Halo carried out the action [name] for a model, and this came of it. */
         fun did(name: String, arguments: JSONObject, outcome: String) {
-            if (name in SILENT || !keeps()) return
+            // After the end the talks can have been deleted for the next person.
+            if (over || name in SILENT || !keeps()) return
             val with = if (name in SECRET) "" else arguments.toString().take(300)
             // Built by hand, so that the first name in it is always the same.
             val line = "{\"did\":${JSONObject.quote(name)},\"with\":${JSONObject.quote(with)},\"outcome\":${JSONObject.quote(outcome.take(200))}}"
@@ -273,6 +282,8 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
 
         /** The session is over. A line that is still being said has no end any more, so it is left out. */
         fun end() {
+            if (over) return
+            over = true
             said.finished = {}
             if (keeps()) said.settled(mark, over = true).let { if (counts(it)) write(it) }
             worker.execute { running.remove(this) }

@@ -82,5 +82,5 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
     @Synchronized fun told(id: Long) = one(id)?.let { write(it.copy(told = true)) }
 
     /** The talk was deleted, or with null all of them. False when something is still there. What works on one of its tasks learns that with its next step. */
-    @Synchronized fun delete(talk: Long?) = if (talk == null) folder.deleteRecursively() else all().filter { it.talk == talk }.all { file(it.id).delete() }
+    @Synchronized fun delete(talk: Long?) = if (talk == null) folder.deleteRecursively() || !folder.exists() else all().filter { it.talk == talk }.all { file(it.id).delete() }
 }

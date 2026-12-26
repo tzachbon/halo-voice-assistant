@@ -20,6 +20,20 @@
     <string name="chatgpt_help">Uses your ChatGPT plan. Needs sign-in.</string>
     <string name="self_help">Uses your own server and key.</string>
     <string name="self_voice_help">Your phone listens. Your phone or your own server reads.</string>
+    <string name="own_voice_help">Listens and talks without internet. Your voice stays on your phone.</string>
+    <string name="own_voice_title">Voice on this phone</string>
+    <string name="own_voice_notice">Halo listens with small models on your phone, in English and Hebrew. No sound leaves your phone. Your phone’s own voices read aloud, and only the ones that work without internet.\n\nIt is a 314 MB download over Wi‑Fi from Hugging Face.\n\nHebrew is weaker than English. It can get names and messages wrong, so check the card and tap it. That is the safe way. By voice, only a plain “כן” counts as a yes, and Halo can also miss a “לא” or “רגע”. It asks before every call in Hebrew. You can’t interrupt this voice by talking.\n\nThe models: Parakeet by NVIDIA and zipformer2‑66m‑streaming‑he by Yakov Kolani, with ivrit.ai (both CC BY 4.0), Whisper by OpenAI and Silero VAD (both MIT License).</string>
+    <string name="own_voice_note">Your phone listens and reads aloud by itself. No sound leaves it.</string>
+    <string name="own_voice_download">Download</string>
+    <string name="own_voice_download_title">Halo’s voice</string>
+    <string name="own_voice_waiting">Waiting for Wi‑Fi…</string>
+    <string name="own_voice_loading">Downloading: %1$d%%</string>
+    <string name="own_voice_checking">Checking the files…</string>
+    <string name="own_voice_failed">The download failed. Check your Wi‑Fi and that 600 MB is free, then try again.</string>
+    <string name="own_voice_ready">Ready to use.</string>
+    <string name="own_voice_remove">Remove from this phone</string>
+    <string name="own_voice_stop">Stop download</string>
+    <string name="step_own_voice">download the voice</string>
     <string name="connections">Connections</string>
     <string name="your_server">Your server</string>
     <string name="this_server">This server</string>
@@ -48,10 +62,10 @@
         <item quantity="one">Connected. %1$d model.</item>
         <item quantity="other">Connected. %1$d models.</item>
     </plurals>
-    <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen, and text and links from it. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo. When Halo goes on with a talk, it also gets the last part of that talk.</string>
+    <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen, and text and links from it. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo. When Halo goes on with a talk, it also gets the last part of that talk.</string>
     <string name="sharing_talk">%1$s answers your questions. It gets them as text, with what you and Halo said in the session, which can mention contacts and what is on your screen, your name and what you asked Halo to remember, and your time, battery, alarm and upcoming calendar events. It gets no pictures. When Halo goes on with a talk, it gets the last part of that talk. When you ask about an earlier one, it also gets the parts that fit from the talks that Halo kept on this phone. Only ChatGPT can search the web for an answer, not your own server. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
     <string name="sharing_talk_too">It also answers your questions. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. Only ChatGPT can search the web for an answer, not your own server. OpenAI can then pass the search words on to other search services, with roughly where you are.</string>
-    <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. It answers small talk and simple questions itself. When Halo goes on with a talk, the voice gets the last part of that talk. A small ChatGPT model also gets each sentence of yours as text, with the request Halo works on or does next and the two lines before it, to sort out what is work for Halo.</string>
+    <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. It also hears how far Halo is with a task: what you asked for in your own words, and how many parts are done. It answers small talk and simple questions itself. When Halo goes on with a talk, the voice gets the last part of that talk. A small ChatGPT model also gets each sentence of yours as text, with the request Halo works on or does next and the two lines before it, to sort out what is work for Halo.</string>
     <string name="needs_screenshots">Halo Controls can’t take screenshots right now. Turn Halo Controls off and on, then try again.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
     <string name="server_model">Model name</string>
@@ -74,6 +88,9 @@
     <string name="settings_look">Look</string>
     <string name="settings_answers">Answers</string>
     <string name="settings_phone">On this phone</string>
+    <string name="copy_log">Copy last session log</string>
+    <string name="log_empty">No session log yet. Start a session first.</string>
+    <string name="log_failed">Couldn’t copy the session log. Try again.</string>
     <string name="settings_account">Account</string>
     <string name="microphone">Microphone</string>
     <string name="on">On</string>
@@ -104,6 +121,7 @@
     <string name="settings_hint">Or tell Halo: “Make your pointer Comet.”</string>
     <string name="reset">Reset Halo</string>
     <string name="reset_help">Run setup again keeps your sign-in, memory, talks and settings.\n\nErase everything makes Halo like new. It also deletes your talks, memory and workflows. You sign in and allow access again. This can’t be undone.</string>
+    <string name="reset_user">It doesn’t delete what your Halo user has in the cloud. For that, choose Delete my Halo user first.</string>
     <string name="reset_erase">Erase everything</string>
     <string name="reset_setup">Run setup again</string>
     <string name="sign_out">Sign out</string>
@@ -123,7 +141,7 @@
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots, reads text and links, and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
-    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, and Halo’s settings and log when you ask about Halo. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. ChatGPT can also search the web for an answer. OpenAI can then pass the search words on to other search services, with roughly where you are. When Halo goes on with a talk, ChatGPT also gets the last part of that talk.</string>
+    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, and Halo’s settings and log when you ask about Halo. When you ask about an earlier talk, it also gets the parts that fit from the talks that Halo kept on this phone. ChatGPT can also search the web for an answer. OpenAI can then pass the search words on to other search services, with roughly where you are. When Halo goes on with a talk, ChatGPT also gets the last part of that talk.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>

@@ -17,6 +17,24 @@ class DetourTest {
 
     @Test fun openMapsSwitchesAtOnce() { for (said in plain) assertEquals(said, Detour.NOW, of(said)) }
 
+    /** The same recognition as everywhere else, so going back to Maps is no other request. */
+    @Test fun returningToMapsSwitchesToo() {
+        for (said in listOf("return to Maps", "Return to Google Maps", "go back to maps, please", "תחזור למפות")) {
+            assertEquals(said, Detour.NOW, of(said))
+            assertTrue(said, Detour.plain(said, null))
+        }
+        assertEquals(Detour.WAIT, of("then return to Maps"))
+        assertFalse(Detour.plain("then return to Maps", null))
+    }
+
+    /** "Try again" is about the app that was not there when the user said it. Without one, it is a request like any other. */
+    @Test fun tryAgainMeansTheMissingApp() {
+        assertEquals(Detour.USUAL, of("try again"))
+        assertEquals(Detour.NOW, Detour.of("try again", works = true, card = false, called = false, asked = false, taught = false, missing = "Google Maps"))
+        assertEquals("Google Maps", Detour.app("then try again", "Google Maps"))
+        assertEquals("Maps", Detour.app("open Maps", "Another"))
+    }
+
     /** The model knows the notes, and it gets this once what runs is done. */
     @Test fun whatTheUserTaughtWaits() { for (said in plain) assertEquals(said, Detour.WAIT, of(said, taught = true)) }
 
