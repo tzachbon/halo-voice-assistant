@@ -834,7 +834,7 @@ class SkydiveForeground : android.app.Service() {
         val row = Texts.row(texts, x, y)
         // Its thumb often has no name of its own.
         if ((method == "draw" || method == "drag") && row.lines().any(Critical::slides)) {
-            handed = true
+            leaves()
             why = "Halo leaves such a slider to the user"
             say(Phrases.yourSlider)
             return true
@@ -1016,6 +1016,11 @@ class SkydiveForeground : android.app.Service() {
         }
     }
 
+    /** The rest is the user's. They need this page for it, so the next request does not leave it at once. */
+    private fun leaves() {
+        handed = true
+        peer?.hold()?.let { main.postDelayed(it, ServerModel.MARK_MS) }
+    }
     /** Whether the last [dispatch] left the rest to the user, so the request ends there. */
     internal var handed = false
         private set
@@ -1031,11 +1036,9 @@ class SkydiveForeground : android.app.Service() {
         val (x, y) = it.x to it.y
         val label = it.label
         val row = it.row
-        handed = true
+        leaves()
         left = null
         Diary.note("handed over")
-        // The user needs this page for that tap, so the next request does not leave it at once.
-        peer?.hold()?.let { main.postDelayed(it, ServerModel.MARK_MS) }
         // A name that the button only has inside its app says nothing to the user.
         if (aloud) say(Phrases.yours(if (it.shown) label else ""))
         circled(it.spot, x, y)
@@ -1151,16 +1154,19 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting. */
-    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false) {
+    /**
+     * An answer in the model's own words. After a long part of it, Halo asks whether to go on. One from the [talk] keeps no request waiting, and
+     * another one only when it [waits] for the user, with or without a question mark.
+     */
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), talk: Boolean = false, waits: Boolean = false) {
         if (active !== this || text.isBlank()) return
         val parts = SpokenActions.parts(text)
         val part = parts.first()
         val more = if (parts.size > 1) shown(Phrases.goOn) else null
         val pieces = if (peer?.talks == true) SpokenActions.pieces(part) + listOfNotNull(more) else listOf(listOfNotNull(part, more).joinToString(" "))
-        listOfNotNull(part, more).joinToString(" ").let { if (talk) asked(it) else asks(it) }
+        listOfNotNull(part, more).joinToString(" ").let { if (talk) asked(it) else asks(it, waits || more != null) }
         var first = true
-        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), talk = talk) } }) { piece ->
+        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), talk = talk, waits = waits) } }) { piece ->
             if (first) {
                 said.cite(pieces, sources)
                 // Not earlier, because it can wait behind a card.
@@ -1196,9 +1202,10 @@ class SkydiveForeground : android.app.Service() {
     internal fun asked(text: String) = questions.asked(text)
     // Halo's own question, and not one of its voice. Only that keeps another request waiting, and not for long.
     private var asks = 0L
-    private fun asks(text: String) {
-        asked(text)
-        if ('?' in text) asks = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
+    private fun asks(text: String, waits: Boolean = '?' in text) {
+        // "Tell me which one" is a question too, and a "no" can answer it.
+        asked(if (waits) "$text?" else text)
+        if (waits) asks = SystemClock.uptimeMillis() + Confirmation.ANSWER_MS + text.length * 100L
     }
     /** Whether the user can still answer what Halo asked. */
     internal val awaits get() = SystemClock.uptimeMillis() < asks

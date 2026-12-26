@@ -112,4 +112,13 @@ class SaidTest {
         assertFalse(Said.half("", "one"))
         assertTrue(Said.half("מחר יורד גשם ברומא", "אז מחר יורד שלג"))
     }
+
+    /** For a word such as "it". Null is a sentence whose words are not known yet. */
+    @Test fun whatWasSaidAfterASentenceIsKnown() {
+        for ((id, text) in listOf("y1" to "set an alarm", "y2" to "um")) { said.open(YOU, id); said.close(YOU, id, text); said.add(HALO, "Okay.") }
+        said.open(YOU, "y3")
+        assertEquals(listOf("um", null), said.later("y1"))
+        assertEquals(emptyList<String?>(), said.later("y3"))
+        assertEquals(emptyList<String?>(), said.later("") + said.later("other"))
+    }
 }

@@ -140,6 +140,62 @@ class JobTest {
         assertEquals(Way.WAIT, way(Lane.PHONE, waits = waiting, busy = false))
     }
 
+    /** From the beginning of a sentence to its way, as [ServerModel] does it. [between] is what the user said since they asked for the second one. */
+    private fun way(said: String, one: String, two: String, between: List<String?> = emptyList(), answers: Boolean = false): Way {
+        val (runs, waits) = job(one).also { it.begin() } to job(two)
+        val turn = Turn("t", 0, false, null, Meant.first(runs, waits, answers))
+        if (!answers) if (Meant.of(said, runs, waits, between) === waits) turn.mean(waits, runs) else turn.mean(runs, waits)
+        assertTrue("Both can be meant when it was a guess", turn.about in listOf(runs, waits) && (answers || turn.other in listOf(runs, waits)))
+        return Way.of(Lane.CHANGE, turn.about, waits, takes = false, busy = !answers) { it === runs || it === waits }
+    }
+
+    /** NOW is a change of the one that runs, and CHANGE one of the one that waits. */
+    @Test fun theWordsSayWhichRequestIsMeant() {
+        val copy = "copy the addresses of the restaurants into my notes"
+        val alarm = "set an alarm for seven"
+        for ((said, way) in listOf("use the second address" to Way.NOW, "no, only the restaurants in Haifa" to Way.NOW, "make the alarm eight" to Way.CHANGE, "no, seven thirty" to Way.CHANGE,
+            // Both, or none: the last one that they asked for.
+            "put the alarm into the notes" to Way.CHANGE, "make it eight" to Way.CHANGE, "no, Robert instead" to Way.CHANGE)) assertEquals(said, way, way(said, copy, alarm))
+        // With something else in between, it is about the one that runs. Thanks is nothing.
+        assertEquals(Way.NOW, way("make it blue", copy, alarm, listOf("what a day")))
+        assertEquals(Way.NOW, way("make it blue", copy, alarm, listOf(null)))
+        assertEquals(Way.CHANGE, way("make it eight", copy, alarm, listOf("okay, thanks", "um")))
+        assertEquals(Way.CHANGE, way("make the alarm eight", copy, alarm, listOf("what a day")))
+        assertEquals(Way.NOW, way("the second address", copy, "text Dana I'm late", answers = true))
+        val hebrew = "תעתיק את הכתובות של המסעדות לפתקים"
+        val clock = "תשים שעון מעורר לשבע"
+        for ((said, way) in listOf("רק המסעדות בחיפה" to Way.NOW, "תשתמש בכתובות השנייה" to Way.NOW, "את השעון לשמונה" to Way.CHANGE, "לא, לשבע וחצי" to Way.CHANGE, "לא, רוברט במקום" to Way.CHANGE))
+            assertEquals(said, way, way(said, hebrew, clock))
+        assertEquals(Way.NOW, way("תעשה את זה כחול", hebrew, clock, listOf("איזה יום")))
+    }
+
+    /** "Don't set the alarm" takes it away. When it could ask for anything else too, all of it stays with the request. */
+    @Test fun aRequestThatWaitsCanBeTakenBack() {
+        val copy = job("copy the addresses into my notes").also { it.begin() }
+        val alarm = job("set an alarm for seven")
+        for (said in listOf("don't set the alarm", "cancel the alarm", "no, don't set the alarm, thanks", "forget the alarm for seven", "never mind the alarm", "no need for the alarm", "skip the alarm, please")) assertTrue(said, Meant.drops(said, copy, alarm))
+        assertTrue(Meant.drops("don't set the alarm", null, alarm))
+        for (said in listOf("don't set the alarm, set a timer", "don't set the alarm but wake me", "don't set the alarm for seven set it for eight", "don't copy the addresses", "don't add milk", "don't forget the alarm", "don't cancel the alarm", "never skip the alarm", "the alarm")) assertFalse(said, Meant.drops(said, copy, alarm))
+        val clock = job("תשים שעון מעורר לשבע")
+        for (said in listOf("אל תשים שעון מעורר", "תבטל את השעון המעורר, תודה", "לא צריך את השעון")) assertTrue(said, Meant.drops(said, copy, clock))
+        for (said in listOf("אל תשים שעון מעורר, תשים טיימר", "אל תשים שעון ותפעיל טיימר", "אל תשכח את השעון", "אל תבטל את השעון")) assertFalse(said, Meant.drops(said, copy, clock))
+    }
+
+    /** "Open Maps", then something short, then something else. The drawing can still go on after all of that. */
+    @Test fun anOpenTaskOutlastsTheNextOnes() {
+        val drawing = job("draw a house").also { it.begin() }
+        val short = job("what time is it").also { it.begin() }
+        assertSame(drawing, Job.paused(short, drawing, null))
+        short.errand.close()
+        val third = job("count the apps").also { it.begin() }
+        assertSame(drawing, Job.paused(third, short, drawing))
+        // It goes on, so it is no longer the paused one.
+        val on = Job(job("go on with the drawing").request, "both", drawing)
+        assertSame(third, Job.paused(on, third, drawing))
+        third.errand.close()
+        assertNull(Job.paused(on, third, drawing))
+    }
+
     @Test fun aCorrectionChangesTheRightOne() {
         assertEquals(Way.NOW, way(Lane.CHANGE))
         assertEquals(Way.NOW, way(Lane.CHANGE, waits = waiting))
@@ -253,6 +309,16 @@ class JobTest {
             mine.request.turn.over = replaced
             assertEquals("$talked $spoke $done $replaced", talked && !spoke && done && !replaced, mine.unsaid(done))
         }
+    }
+
+    /** "That's done" would be wrong when a part failed or is open. */
+    @Test fun aSilentJobWithAFailedPartIsNotDone() {
+        val other = job("copy both").also { it.begin(); it.talked = true; it.errand.plan(listOf("the first", "the second")); it.errand.proved() }
+        assertNull(other.errand.mark(1, "done"))
+        assertNull(other.errand.mark(2, "failed"))
+        other.errand.after(ToolCall("c", "done", org.json.JSONObject()), "finished", first = false, over = false, announced = false, told = "")
+        assertFalse(other.errand.open)
+        assertFalse(other.unsaid(done = true))
     }
 
     /** Another app takes the place of the drawing, and "go on with the drawing" has all of it. Its first step can still have been on its way. */

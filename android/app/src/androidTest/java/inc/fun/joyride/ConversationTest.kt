@@ -150,7 +150,7 @@ class ConversationTest {
         override fun whatsapp(number: String, text: String): Boolean { acts.add("whatsapp $number $text"); chat(); return true }
         override fun sms(number: String, text: String, sent: (Boolean) -> Unit) {
             acts.add("sms $number $text")
-            main.postDelayed({ sent(textArrives) }, 300)
+            main.postDelayed({ sent(textArrives) }, textTakes)
         }
     }
 
@@ -166,6 +166,8 @@ class ConversationTest {
     /** The first action of an answer whose rest is still being written. */
     private fun begins(name: String, arguments: String, to: ServerChat.Call = request!!) =
         to.offer(JSONObject().put("id", "c0").put("function", JSONObject().put("name", name).put("arguments", arguments)))
+    /** How long Android takes to report a text. */
+    @Volatile private var textTakes = 300L
     private val maps = "open_app" to """{"name":"Google Maps"}"""
     /** What the server or the ChatGPT plan would answer to the side that [role] belongs to. */
     private fun fake(address: String, key: String, model: String, briefing: String, role: Role): ServerChat {
@@ -2420,7 +2422,8 @@ class ConversationTest {
             }
         }
         hears("A horse.")
-        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+        // Another request waits for Maps to open. A correction takes the place of what it corrects.
+        assertEquals(listOf("sms 0501111111 I'm late") + if (first == "Draw a cat") emptyList() else listOf("open Google Maps"), acts.toList())
         assertEquals(2, asked.size)
         assertEquals(asked.last(), 2, asked.last().split("Halo told the user: Sent.").size)
         assertTrue(asked.last(), "Draw a horse" in asked.last())
@@ -4590,20 +4593,102 @@ class ConversationTest {
         begun(3)
     }
 
-    /** It begins like a stop, and changes only the one that runs. */
+    /** It begins like a stop. Its words are about the one that runs, so only that one changes. */
     @Test fun liveAChangeLeavesTheOneThatWaits() {
         val held = CountDownLatch(1)
         works(held)
         waits()
-        next("reply" to """{"text":"Oat milk it is.","next":"done"}""")
+        next("reply" to """{"text":"Only the cakes.","next":"done"}""")
         next("reply" to """{"text":"Two apps."}""")
-        user("don't add milk, add oat milk")
+        user("don't write the oven times for soup, only the cakes")
         held.countDown()
-        hears("Oat milk it is.")
-        assertTrue(asked[1], unquoted(asked[1]).let { "copy the oven times into my notes" in it && "add oat milk" in it && second !in it })
+        hears("Only the cakes.")
+        assertTrue(asked[1], unquoted(asked[1]).let { "copy the oven times into my notes" in it && "only the cakes" in it && second !in it })
         hears("Two apps.")
         begun(3)
         assertFalse("$said", Phrases.cancelled.english in said || Phrases.stopped.english in said)
+    }
+
+    /** "Don't set the alarm": it never begins, the user hears that, and what runs is not touched. */
+    @Test fun liveTheOneThatWaitsCanBeTakenBack() {
+        for (more in listOf(false, true)) {
+            anew()
+            val held = CountDownLatch(1)
+            works(held)
+            waits()
+            if (more) next("reply" to """{"text":"Three pictures."}""")
+            user(if (more) "don't count the apps, find a picture" else "don't count the apps")
+            hears(if (more) Phrases.doneNext.english else Phrases.dropped.english)
+            assertTrue(SkydiveForeground.active!!.working)
+            held.countDown()
+            hears("All of them are in.")
+            if (more) hears("Three pictures.")
+            settled()
+            assertEquals("$asked", if (more) 2 else 1, asked.size)
+            if (more) assertTrue(asked.last(), "find a picture" in unquoted(asked.last()) && "oven times" !in unquoted(asked.last()))
+        }
+    }
+
+    /** The sorter hears about the one that the words name, and the other one stays as it is. */
+    @Test fun liveACorrectionOfTheRunningOneReachesIt() {
+        val held = CountDownLatch(1)
+        works(held)
+        waits()
+        sorts = { "CHANGE" }
+        next("reply" to """{"text":"Only the cakes.","next":"done"}""")
+        next("reply" to """{"text":"Two apps."}""")
+        user("the oven times for cakes only")
+        held.countDown()
+        hears("Only the cakes.")
+        assertTrue(sortSide.asked.last(), "running now: copy the oven times" in sortSide.asked.last())
+        assertTrue(asked[1], unquoted(asked[1]).let { "copy the oven times into my notes" in it && "for cakes only" in it && second !in it })
+        hears("Two apps.")
+        begun(3)
+    }
+
+    /** "Tell me which one" asks as well, without a question mark. */
+    @Test fun liveAQuestionWithoutAMarkHoldsTheNextOne() {
+        val held = CountDownLatch(1)
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"Tell me which cook book.","next":"wait"}""") }
+        user("copy the oven times into my notes")
+        waitFor("the request") { asked.size == 1 }
+        waits()
+        held.countDown()
+        hears("Tell me which cook book.")
+        settled()
+        assertEquals("$asked", 1, asked.size)
+        next("reply" to """{"text":"All of them are in.","next":"done"}""")
+        next("reply" to """{"text":"Two apps."}""")
+        user("the red one")
+        hears("All of them are in.")
+        assertTrue(asked[1], unquoted(asked[1]).let { "the red one" in it && "oven times" in it && second !in it })
+        hears("Two apps.")
+        begun(3)
+    }
+
+    /** Android tells only after a while that the text went out. By then the next request runs, so the user hears that the first one is not finished. */
+    @Test fun liveATextThatIsReportedLateLeavesItsTaskUnfinished() {
+        val held = CountDownLatch(1)
+        textTakes = 14_000
+        answers.add { held.await(20, TimeUnit.SECONDS); answer("plan" to """{"parts":["text Dana","copy the oven times"]}""", "sms" to """{"who":"Dana","message":"I'm late"}""") }
+        user("text Dana I'm late and copy the oven times")
+        waitFor("the request") { asked.size == 1 }
+        waits()
+        held.countDown()
+        hears(question)
+        opens()
+        val long = CountDownLatch(1)
+        answers.add { long.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"Two apps."}""") }
+        user("yes")
+        waitFor("the text") { acts.isNotEmpty() }
+        // A third one in these seconds is refused, and does not push the second one forward.
+        user("open the calendar")
+        hears(Phrases.oneAtATime.english)
+        assertEquals("$asked", 1, asked.size)
+        waitFor("the second request") { asked.size == 2 }
+        hears(Phrases.unfinished.english)
+        long.countDown()
+        hears("Two apps.")
     }
 
     /** Its words come after those of the next sentence, which waits already. */
