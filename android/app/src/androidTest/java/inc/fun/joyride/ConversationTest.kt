@@ -269,6 +269,7 @@ class ConversationTest {
                 override val asks get() = turns!!.busy
                 override val overdue get() = turns!!.overdue
                 override fun cut() = turns!!.cut()
+                override fun tapped() = turns!!.tapped()
                 override fun note(text: String) { notes.add(text); turns!!.note(text) }
                 override fun close() { hearing = null; lines.clear() }
             } },
@@ -1437,12 +1438,18 @@ class ConversationTest {
         assertTrue("$acts $asked", acts.isEmpty() && asked.isEmpty())
     }
 
-    /** Only the first word of "no, wait" arrives after the yes, and nobody ever learns the rest. */
+    /** Only the first word of "no, wait" arrives after the yes, and nobody ever learns the rest. An older sentence that ends in between changes nothing about that. */
     @Test fun liveALostFirstWordCancelsAText() {
+        sorts = { if (it == "thanks") "TALK" else "PHONE" }
         liveTextDana()
         user("yes")
         hears("Texting Dana Levi")
+        turn("turn.created", "a", "")
+        turn("turn.created", "b", "")
+        turn("turn.done", "b", "thanks")
         driver.runOnMainSync { word(" no") }
+        SystemClock.sleep(3_000)
+        turn("turn.done", "a", "are you done yet?")
         waitFor("the end of the wait", 15_000) { "Cancelled." in said }
         settled()
         assertTrue("$acts", acts.isEmpty())

@@ -274,6 +274,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         mark("approved by touch")
         // The phone can still be hearing the end of a sentence, such as "no, wait". What nobody can undo waits for it.
         if (question.late == null || !spoke) tapped()
+        ears.tapped()
         agree(question, owner.away)
         turn { go(question) }
     }

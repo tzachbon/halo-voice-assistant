@@ -18,11 +18,15 @@ internal enum class Lane {
  * What was true when the user began to speak: [round] grows with every stop, [question] was open, and [job] was running.
  * Words count only for what the user knew when they said them.
  */
-internal class Turn(val id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
+internal class Turn(id: String, private var round: Int, val locked: Boolean, val question: Any?, val job: Job?,
     /** The sentence that was still being sorted then. */
     private val before: Turn? = null,
     /** From here on, these words hold back no call and no text any more. Only the first time counts. */
     val leave: () -> Unit = {}) {
+    /** Empty until the service names the sentence. That comes after its first word, and all the rest here is from that word. */
+    var id = id
+        private set
+    fun named(id: String) { this.id = id }
     /** Whether the voice model waits for something from Halo. */
     var handed = false
     /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */

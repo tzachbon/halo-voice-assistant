@@ -2199,6 +2199,21 @@ class LiveTurnsTest {
         assertFalse(unsettled)
     }
 
+    /** The user muted Halo in the middle of a sentence and tapped Send after that. The end that never comes takes the tap back no more. A real "no" still does. */
+    @Test fun aTapAfterAMuteStillCounts() {
+        for (first in listOf(false, true)) for (late in listOf(null, "no, wait")) Texting().run {
+            val case = "$first, $late"
+            if (first) live.event(JSONObject().put("type", "input_transcript.added").put("item", JSONObject().put("text", " so"))) else turn("turn.created", "a")
+            live.rest()
+            live.tapped()
+            pass(500)
+            if (late != null) { if (first) turn("turn.created", "a"); turn("turn.done", "a", late) }
+            pass(60_000)
+            assertEquals(case, (if (late == null) 1 else 0) to false, sent to waits)
+            assertFalse(case, unsettled)
+        }
+    }
+
     /** The same handover can come twice after its sentence, also when the user said something else meanwhile. The sentence itself starts the work, once. */
     @Test fun aLateHandoverRunsOnce() {
         for ((i, ends) in listOf(true, false).withIndex()) {
