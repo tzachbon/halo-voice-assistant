@@ -72,6 +72,13 @@ class SetupTest {
 
     private fun MainActivity.controls() = window.decorView.descendants().filter { it.isShown }
     private fun MainActivity.button(name: String) = controls().filterIsInstance<Button>().single { it.text == name }
+    private fun ActivityScenario<MainActivity>.awaitDialog(find: () -> View?) {
+        val deadline = SystemClock.uptimeMillis() + 6000
+        var found = false
+        while (!found && SystemClock.uptimeMillis() < deadline) { onActivity { found = find() != null }; SystemClock.sleep(40) }
+        assertTrue("No question", found)
+        SystemClock.sleep(500)
+    }
     private fun ActivityScenario<MainActivity>.awaitText(text: String) {
         val deadline = SystemClock.uptimeMillis() + 4000
         while (SystemClock.uptimeMillis() < deadline) {
@@ -293,7 +300,21 @@ class SetupTest {
             assumeTrue(PhoneCopy(context).run { bare && owner == null })
             Memory(context).run { name = "Dana"; notes = listOf("likes tea") }
             PhoneCopy(context).startLeaving()
+            // Android doesn't delete what is in a folder that nobody may change, so clearing can't be finished yet.
+            val stuck = java.io.File(context.noBackupFilesDir, "skills/stuck").apply { mkdirs(); java.io.File(this, "SKILL.md").writeText("x"); setWritable(false) }
+            fun dialog(name: Int) = android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<TextView>().lastOrNull { it.isShown && it.text.toString() == context.getString(name) }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                try {
+                    // Nobody can set up anything that would be cleared later, with or without a login in this build.
+                    repeat(2) {
+                        scenario.awaitDialog { dialog(R.string.user_clearing) }
+                        assertTrue(PhoneCopy(context).leaving)
+                        scenario.onActivity { a -> assertFalse("Only the question can be used", a.hasWindowFocus()) }
+                        if (it == 0) scenario.onActivity { dialog(R.string.user_clear_again)!!.performClick() }
+                        SystemClock.sleep(1_000)
+                    }
+                } finally { stuck.setWritable(true) }
+                scenario.onActivity { dialog(R.string.user_clear_again)!!.performClick() }
                 scenario.awaitText(context.getString(if (HaloUser(context).available) R.string.user_title else R.string.providers_first))
                 assertTrue(PhoneCopy(context).run { bare && !leaving })
             }
@@ -325,7 +346,9 @@ class SetupTest {
                 setup.edit().remove("asked_user").commit()
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     scenario.awaitText(context.getString(R.string.user_title))
-                    scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().any { it.text.startsWith(context.getString(R.string.user_unsure_help)) }) }
+                    scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().any { it.text.startsWith(context.getString(R.string.user_unsure_help)) })
+                        a.button(context.getString(R.string.reset)).performClick() }
+                    scenario.awaitDialog { android.view.inspector.WindowInspector.getGlobalWindowViews().flatMap { it.descendants() }.filterIsInstance<Button>().lastOrNull { it.isShown && it.text.toString() == context.getString(R.string.reset_erase) } }
                 }
             }
         } finally {

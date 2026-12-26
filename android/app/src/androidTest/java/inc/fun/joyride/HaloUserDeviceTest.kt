@@ -100,6 +100,9 @@ class HaloUserDeviceTest {
         assertFalse("They don't want to log in now", HaloUser(context).unsure)
         phone.own("first")
         assertTrue("The same person logs in again and can finish it", phone.deleting && !phone.foreign("first"))
+        phone.arrive()
+        assertEquals("When that login ends too, they are told again", available(), HaloUser(context).unsure)
+        phone.seen()
         phone.startDeleting()
         assertEquals("Another try is told again", available(), HaloUser(context).unsure)
         phone.startLeaving()
@@ -199,19 +202,25 @@ class HaloUserDeviceTest {
         }
     }
 
-    /** They correct the address after a deletion that failed, and the phone is full. Neither that nor another try may bring the deletion back. */
+    /** They correct the address while the phone is full, with and without a deletion that failed before. A stranger can open the link meanwhile. */
     @Test fun anAddressThatCouldNotBeCorrectedKeepsEverything() {
         live()
+        fun PhoneCopy.uploads() = confirmed("typo", google = false, verified = true) && syncs("typo")
+        for (start in listOf(mapOf("uid" to "typo"), mapOf("uid" to "typo", "deleting" to true))) {
+            val disk = start.toMutableMap<String, Any?>()
+            val store = Store(disk).apply { room = 0 }
+            // "Use another address" stops here, before it logs out.
+            assertThrows(IllegalStateException::class.java) { on(store).release("typo") }
+            // A sync comes before the next try, also after a restart that brings the login back.
+            for ((where, now) in listOf("in memory" to on(store), "after a restart" to on(Store(disk)))) {
+                now.own("typo")
+                assertNull("Nothing to sync with, $where", runBlocking { syncOnce(now, { "typo" }, { fail("Signed out") }) { if (now.uploads()) throw AssertionError("Uploads $where") else null } })
+                assertEquals("What was known stays known $where", start, mapOf("uid" to now.owner) + if (now.deleting) mapOf("deleting" to true) else emptyMap())
+            }
+        }
         val disk = mutableMapOf<String, Any?>("uid" to "typo", "deleting" to true)
         val store = Store(disk).apply { room = 0 }
-        // "Use another address" stops here, before it logs out.
         assertThrows(IllegalStateException::class.java) { on(store).release("typo") }
-        // They confirm the address after all, and a sync comes before the next try. It may not upload to the address that they gave up.
-        for ((where, now) in listOf("in memory" to on(store), "after a restart" to on(Store(disk)))) {
-            now.own("typo")
-            assertEquals("Nothing to sync with, $where", null, runBlocking { syncOnce(now, { "typo" }, { fail("Signed out") }) { if (now.syncs("typo")) throw AssertionError("Uploads $where") else null } })
-            assertTrue("The deletion is still known $where", now.deleting && now.owner == "typo")
-        }
         assertThrows("The second try fails too", IllegalStateException::class.java) { on(store).release("typo") }
         store.room = Int.MAX_VALUE
         on(store).release("typo")
@@ -232,6 +241,23 @@ class HaloUserDeviceTest {
         val other = mutableMapOf<String, Any?>("uid" to "someone", "last" to "{}")
         on(Store(other)).release("typo")
         assertEquals("What belongs to someone else stays theirs", mapOf("uid" to "someone", "last" to "{}"), other)
+    }
+
+    /** That Firebase knows the address isn't enough, because a stranger can have opened the link. Only what the user says here counts, and losing it uploads nothing. */
+    @Test fun onlyTheUserConfirmsTheirAddress() {
+        val disk = mutableMapOf<String, Any?>("uid" to "first")
+        val store = Store(disk)
+        assertFalse(on(store).confirmed("first", google = false, verified = true))
+        assertTrue("Google's can't be mistyped", on(store).confirmed("first", google = true, verified = true))
+        store.room = 0
+        on(store).agree("first")
+        assertTrue(on(store).confirmed("first", google = false, verified = true))
+        assertFalse("Not without the mail", on(store).confirmed("first", google = false, verified = false))
+        assertFalse("Nobody else", on(store).confirmed("second", google = false, verified = true))
+        assertFalse("It could not be written down, so Halo asks again", on(Store(disk)).confirmed("first", google = false, verified = true))
+        store.room = Int.MAX_VALUE
+        on(store).agree("first")
+        assertTrue("Also after a restart", on(Store(disk)).confirmed("first", google = false, verified = true))
     }
 
     /** Everything is cleared, and only that can't be written down. It is still finished later, and nothing is synced before. */

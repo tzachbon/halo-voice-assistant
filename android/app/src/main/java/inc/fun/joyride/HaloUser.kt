@@ -70,10 +70,19 @@ internal class PhoneCopy(private val context: Context) : Here {
     fun syncs(uid: String) = !foreign(uid) && !deleting && !leaving
     /** [uid] is not used here any more, and what is here stays with whoever logs in next. A deletion of [uid] that failed ends with it.
      * Android can end Halo before it logs out, so it also writes down that this login is given up. */
-    fun release(uid: String) { if (owner == uid) write { remove("uid").remove("last").remove("deleting").remove("half").putString("given_up", uid) } }
+    fun release(uid: String) { if (owner == uid) write { remove("uid").remove("last").remove("deleting").remove("half").remove("agreed").putString("given_up", uid) } }
     fun gaveUp(uid: String) = store.getString("given_up", null) == uid
-    /** Someone has just logged in. That can be the login that was given up before. */
-    fun arrive() = store.edit().remove("last").remove("given_up").apply()
+    /** Someone has just logged in. That can be the login that was given up before. When it ends, a deletion is worth telling again. */
+    fun arrive() = store.edit().remove("last").remove("given_up").remove("told").apply()
+
+    /**
+     * The user says here that the address of [uid] is theirs. For a mistyped one, a stranger can open the link.
+     * A full phone can't write down that an address was given up. So only this lets a password login sync, and when it is missing or lost, nothing is uploaded.
+     */
+    fun agree(uid: String) = store.edit().putString("agreed", uid).apply()
+    fun agreed(uid: String) = store.getString("agreed", null) == uid
+    /** Google's own logins can't be mistyped. For a password, Firebase has to have [verified] the address too. */
+    fun confirmed(uid: String, google: Boolean, verified: Boolean) = google || verified && agreed(uid)
 
     /** A Halo that was new when it asked for a login asks again at the next start. */
     fun askAgain() { prefs("setup").run { if (getBoolean("needs_user", false)) edit().remove("asked_user").apply() } }
@@ -146,8 +155,10 @@ internal class HaloUser(private val context: Context) {
     val email get() = current?.email.orEmpty()
     val loggedIn get() = current != null
     val byGoogle get() = current?.providerData?.any { it.providerId == GoogleAuthProvider.PROVIDER_ID } == true
-    /** Google has checked the address. For a password, the user has to open the mail first, because anyone can type someone else's. */
-    val confirmed get() = byGoogle || current?.isEmailVerified == true
+    /** What Firebase and its rules go by. For a password, someone opened the mail to that address. */
+    private val verified get() = byGoogle || current?.isEmailVerified == true
+    /** The same, and the user said here that it was them. */
+    val confirmed get() = current?.let { phone.confirmed(it.uid, byGoogle, it.isEmailVerified) } == true
     val foreign get() = current?.uid?.let(phone::foreign) == true
     val settled get() = confirmed && !foreign
     /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. Someone else can't. */
@@ -208,15 +219,25 @@ internal class HaloUser(private val context: Context) {
 
     private fun arrive() {
         outcome = null
+        val uid = auth.currentUser!!.uid
+        // They typed the password of a confirmed address. One that was given up here is asked about again.
+        val agrees = verified && !phone.gaveUp(uid)
         phone.seen()
         phone.arrive()
-        phone.own(current!!.uid)
+        if (agrees) phone.agree(uid)
+        phone.own(uid)
     }
 
-    suspend fun keep() = turn.withLock { phone.take(current!!.uid) }
-    suspend fun clearOthers() = turn.withLock {
-        withContext(Dispatchers.IO) { phone.wipe() }
+    suspend fun keep() = turn.withLock {
+        check(!phone.leaving) { "Clearing has begun" }
         phone.take(current!!.uid)
+    }
+    suspend fun clearOthers() = turn.withLock {
+        val uid = current!!.uid
+        val agreed = phone.agreed(uid)
+        withContext(Dispatchers.IO) { phone.wipe() }
+        phone.take(uid)
+        if (agreed) phone.agree(uid)
     }
 
     /** Ends the login and touches nothing else. */
@@ -226,28 +247,30 @@ internal class HaloUser(private val context: Context) {
     }
 
     /**
-     * For a mistyped address. It only ends the login, and what is on the phone stays. False when that address stays registered without being confirmed.
+     * For a mistyped address. It only ends the login, and what is on the phone stays. A stranger can have opened the link, so that changes nothing.
      * It deletes nothing: another phone can confirm the address at any moment, and Firebase can't delete a user only while they are unconfirmed.
+     * When it can't be written down, they stay logged in, and still nothing is synced, see [PhoneCopy.agree].
      */
-    suspend fun discard(): Boolean = turn.withLock {
-        // The link was opened after all, so this is a real user.
-        if (check()) return true
+    suspend fun discard() = turn.withLock {
         // Nothing was synced with that address, so this is still their own data and nobody has to be asked.
         phone.release(current!!.uid)
         auth.signOut()
         phone.askAgain()
-        false
     }
 
     suspend fun sendConfirmation() { await(current!!.sendEmailVerification()) }
     suspend fun forgot(email: String) { await(auth.sendPasswordResetEmail(email)) }
 
-    /** Whether the user has opened the mail by now. The old login still says no, so it is renewed at once. */
-    suspend fun check(): Boolean {
+    /** The user says that they opened the mail. The old login still says no, so it is renewed at once. */
+    suspend fun check(): Boolean = turn.withLock {
         val user = current ?: return false
         await(user.reload())
-        if (confirmed) await(user.getIdToken(true))
-        return confirmed
+        // Without this, a phone that can't write asks again after a restart, and uploads nothing until then.
+        if (verified) {
+            await(user.getIdToken(true))
+            phone.agree(user.uid)
+        }
+        confirmed
     }
 
     private fun cloud(uid: String) =
@@ -258,7 +281,7 @@ internal class HaloUser(private val context: Context) {
     private suspend fun fresh(): Boolean {
         await(current!!.reload())
         await(current!!.getIdToken(true))
-        return confirmed
+        return verified
     }
     private suspend fun mark(uid: String) = withContext(Dispatchers.IO) { cloud(uid).delete() }
     /** Also fine when another phone was faster. */
@@ -283,8 +306,6 @@ internal class HaloUser(private val context: Context) {
         phone.own(uid)
         outcome = try {
             syncOnce(phone, { current?.uid }, auth::signOut) {
-                // The link can have been opened meanwhile.
-                if (!confirmed) check()
                 if (confirmed && phone.syncs(uid)) cloud(uid) else null
             }
         } catch (e: Exception) {

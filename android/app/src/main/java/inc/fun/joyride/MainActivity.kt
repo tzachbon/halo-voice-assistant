@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private var dialog: AlertDialog? = null
     // Stays until the phone is cleared, so nothing personal can be opened or changed meanwhile.
     private var waiting: AlertDialog? = null
+    private var clearing: AlertDialog? = null
     private var wasLive = false
 
     override fun onCreate(state: Bundle?) {
@@ -128,10 +129,7 @@ class MainActivity : ComponentActivity() {
         setContentView(container)
         val tidied = user.unfinished
         // Android ended Halo while it was clearing the phone.
-        if (tidied) runCatching { user.tidy() }.onFailure {
-            android.util.Log.w("Joyride", "Not cleared: " + it.javaClass.simpleName)
-            Toast.makeText(this, R.string.user_clearing, Toast.LENGTH_LONG).show()
-        }
+        if (tidied) runCatching { user.tidy() }.onFailure { android.util.Log.w("Joyride", "Not cleared: " + it.javaClass.simpleName) }
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
@@ -147,7 +145,7 @@ class MainActivity : ComponentActivity() {
         show(when {
             tidied && user.available -> Page.USER
             live -> if (saved == Page.SETTINGS) saved else Page.HOME
-            saved != null -> saved
+            saved != null && !tidied -> saved
             !setup.getBoolean("welcomed", false) -> Page.WELCOME
             // Closing Halo is no answer to whose data this is.
             user.foreign -> Page.USER
@@ -195,7 +193,7 @@ class MainActivity : ComponentActivity() {
                 show(if (user.loggedIn && !user.foreign || !user.available) Page.PROVIDERS else Page.USER)
             }
             // A new Halo needs a user, also after they left.
-            Page.USER -> UserView(this, user, ::goBack, if (needsUser) null else ::afterUser, ::afterUser)
+            Page.USER -> UserView(this, user, ::goBack, if (needsUser) null else ::afterUser, ::afterUser, ::askReset)
             Page.PROVIDERS -> ProvidersView(this, { brain }, { voice }, ::connections, ::providersNote, first = firstSetup, pick = { nextBrain, nextVoice ->
                 if (!live) {
                     brain = nextBrain
@@ -272,6 +270,16 @@ class MainActivity : ComponentActivity() {
         else if (waiting == null) {
             dialog?.dismiss()
             waiting = AlertDialog.Builder(this).setMessage(R.string.user_wait).setCancelable(false).show()
+        }
+        // Whatever someone set up now would be cleared with the rest, so nothing else can be used before.
+        if (user.unfinished) {
+            if (clearing == null) {
+                dialog?.dismiss()
+                clearing = AlertDialog.Builder(this).setMessage(R.string.user_clearing).setCancelable(false)
+                    .setNegativeButton(R.string.reset_erase) { _, _ -> eraseAll() }
+                    .setPositiveButton(R.string.user_clear_again) { _, _ -> recreate() }.show()
+            }
+            return
         }
         // Also when the login ended on a screen that is gone.
         if (page == Page.USER && !live && !UserView.busy && !HaloUser.working && user.settled) return afterUser()
@@ -622,8 +630,6 @@ class MainActivity : ComponentActivity() {
 
     /** They logged in, or don't want to now. */
     private fun afterUser() {
-        // Starting again clears the phone first.
-        if (user.unfinished) return recreate()
         val asked = setup.getBoolean("asked_user", false)
         setup.edit().putBoolean("asked_user", true).apply()
         UserView.reset()
@@ -781,14 +787,14 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
+    /** Android erases the data, takes back the permissions and closes the app. */
+    private fun eraseAll() { getSystemService(ActivityManager::class.java)!!.clearApplicationUserData() }
+
     private fun askReset() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.reset)
             .setMessage(getString(R.string.reset_help) + if (user.available) " " + getString(R.string.reset_user) else "")
             .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(R.string.reset_erase) { _, _ ->
-                // Android erases the data, takes back the permissions and closes the app.
-                getSystemService(ActivityManager::class.java)!!.clearApplicationUserData()
-            }
+            .setNeutralButton(R.string.reset_erase) { _, _ -> eraseAll() }
             .setPositiveButton(R.string.reset_setup) { _, _ ->
                 setup.edit().remove("asked_assistant").apply()
                 show(Page.WELCOME)
@@ -1008,6 +1014,7 @@ class MainActivity : ComponentActivity() {
         refresh()
         HaloUser.syncSoon(this)
         HaloUser.pickerGone()
+        if (user.unfinished) widgetStart = false
         if (widgetStart) {
             widgetStart = false
             // Setup must not swallow a shortcut. Start asks for anything that is still missing.
@@ -1037,6 +1044,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         dialog?.dismiss()
         waiting?.dismiss()
+        clearing?.dismiss()
         super.onDestroy()
     }
 

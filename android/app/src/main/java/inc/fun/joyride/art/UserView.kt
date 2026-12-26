@@ -56,7 +56,7 @@ private fun Activity.field(hint: Int, type: Int, fill: String) = EditText(this).
  * It moves on by itself once the user is settled, see MainActivity.refresh. [next] goes on without that.
  */
 internal class UserView(private val activity: Activity, private val user: HaloUser, private val back: () -> Unit,
-    private val later: (() -> Unit)?, private val next: () -> Unit) : LinearLayout(activity) {
+    private val later: (() -> Unit)?, private val next: () -> Unit, private val reset: () -> Unit) : LinearLayout(activity) {
     companion object {
         // Turning the phone makes a new screen while a login is still running, so these outlive the old one.
         var busy = false
@@ -89,7 +89,7 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
     /** Draws only what changed, so typed text stays. */
     fun update() {
         line.text = if (busy) words(R.string.user_wait) else status
-        val now = listOf(user.loggedIn, user.confirmed, user.foreign, typing)
+        val now = listOf(user.loggedIn, user.confirmed, user.foreign, user.unsure, typing)
         if (now != drawn) { drawn = now; draw() }
     }
 
@@ -120,11 +120,11 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
         addView(View(activity), LayoutParams(MATCH_PARENT, activity.dp(24), 1f))
         if (foreign) {
             button(R.string.user_foreign_keep, true) { run { user.keep() } }
-            button(R.string.user_foreign_clear) { HaloUser.hold({ user.clearOthers() }) { status = it?.let(::wrong)?.let { id -> words(id) }.orEmpty() } }
+            button(R.string.user_foreign_clear) { HaloUser.hold({ user.clearOthers() }) { status = it?.let(::loginError)?.let { id -> words(id) }.orEmpty() } }
         } else if (confirming) {
             button(R.string.user_confirmed, true) { run { if (!user.check()) status = words(R.string.user_not_confirmed) } }
             button(R.string.user_again) { run { user.sendConfirmation(); status = words(R.string.user_sent, user.email) } }
-            button(R.string.user_other) { run { val was = user.email; typing = true; if (!user.discard()) status = words(R.string.user_address_stays, was) } }
+            button(R.string.user_other) { run { val was = user.email; typing = true; user.discard(); status = words(R.string.user_address_stays, was) } }
             button(R.string.user_continue) { next() }
         } else if (typing) {
             button(R.string.user_log_in, true) { typed { address, secret -> user.password(address, secret) } }
@@ -137,10 +137,11 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
             button(R.string.user_google, true) { run { user.google(activity) } }
             button(R.string.user_email) { typing = true; status = ""; update() }
             later?.let { button(R.string.user_later, tap = it) }
+            // Someone who has to log in can't reach Settings, and their login can be gone.
+            if (user.unsure) button(R.string.reset, tap = reset)
         }
     }
 
-    private fun wrong(failure: Throwable) = if (user.unfinished) R.string.user_clearing else loginError(failure)
     private fun say(id: Int) { status = words(id); update() }
     private fun typed(use: suspend (String, String) -> Unit) {
         val to = address
@@ -157,7 +158,7 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
             busy = false
             if (failure != null) {
                 Log.w("Joyride", "Login failed: " + failure.javaClass.simpleName)
-                status = wrong(failure)?.let { words(it) }.orEmpty()
+                status = loginError(failure)?.let { words(it) }.orEmpty()
             }
             // This screen may be gone by now.
             update()
@@ -210,7 +211,8 @@ internal object UserMenu {
     /** The phone is clear, or [failure] says why not. */
     private fun left(user: HaloUser, failure: Throwable?, done: Int?) = MainActivity.whenVisible { activity ->
         // Firebase ended the login while it tried, see syncOnce.
-        val words = if (failure == null) done else if (user.unfinished) R.string.user_clearing else if (user.loggedIn) loginError(failure) else if (user.unsure) R.string.user_unsure_help else R.string.user_ended
+        // Home says it when the phone isn't clear yet, and offers another try.
+        val words = if (user.unfinished) null else if (failure == null) done else if (user.loggedIn) loginError(failure) else if (user.unsure) R.string.user_unsure_help else R.string.user_ended
         if (!user.loggedIn) activity.afterLeaving()
         if (words != null) activity.show(AlertDialog.Builder(activity).setMessage(words).setPositiveButton(android.R.string.ok, null).show())
     }
