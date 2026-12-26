@@ -404,8 +404,12 @@ class LiveTurnsTest {
     }
 
     /** Without IDs, the words of two overlapping sentences can arrive in any order. So neither calls anybody by itself, and neither is a yes. */
-    @Test fun overlappingSentencesWithoutAnIdAgreeToNothing() {
+    @Test fun wordsWithoutAnIdAgreeToNothing() {
         word = "PHONE"
+        // Also a sentence that stands alone.
+        begins("")
+        ends("call Dana", "")
+        assertTrue("$work", requests.none { it.said == "call Dana" && !it.turn.doubted })
         for (waits in listOf(false, true)) for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
             requests.clear()
             pending = waits
@@ -1232,12 +1236,12 @@ class LiveTurnsTest {
         for (words in listOf("yes", "no, make it ten minutes", "")) {
             told.clear()
             ask()
-            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            begins()
             talk(question)
             fire(1_000)
             asking = true
             assertEquals(listOf(true), told)
-            turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user"}}""").apply { getJSONObject("turn").put("transcript", words) })
+            ends(words)
             assertEquals(words, listOf(true, false), told)
             assertTrue(work.isEmpty())
             asking = false
@@ -1248,9 +1252,9 @@ class LiveTurnsTest {
     @Test fun anAnnouncedCallHearsWordsThatBeganBeforeIt() {
         for (words in listOf("actually, call Robert instead", "")) {
             requests.clear()
-            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            begins()
             pending = true
-            turns.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", words)))
+            ends(words)
             assertEquals(listOf(words to words), work)
             // The voice model's own request for the same words is a repeat.
             model("d1", "Call Robert")
@@ -1340,12 +1344,12 @@ class LiveTurnsTest {
         ask()
         model("turn.created")
         talk("A text to Dana Levi:")
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        begins()
         model("turn.done")
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        begins()
         fire(3_000)
         assertTrue(told.isEmpty())
-        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"no, make it ten minutes"}}"""))
+        ends("no, make it ten minutes")
         assertTrue(told.isEmpty())
         fire(3_000)
         assertEquals(listOf(false), told)
@@ -1637,10 +1641,10 @@ class LiveTurnsTest {
         fire(1_000)
         asking = true
         talk(" I se")
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        begins()
         model("turn.done")
         assertEquals(listOf(true), told)
-        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+        ends("yes")
         assertEquals(listOf("yes" to "yes"), work)
     }
 
@@ -1649,12 +1653,12 @@ class LiveTurnsTest {
         ask()
         model("turn.created")
         talk("A text to Dana Levi:")
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        begins()
         talk(" I'm late. Should I")
         fire(1_000)
         asking = true
         assertEquals(listOf(true), told)
-        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+        ends("yes")
         assertTrue(work.isEmpty())
         assertEquals(listOf(true, false), told)
     }
@@ -1736,7 +1740,7 @@ class LiveTurnsTest {
         ask()
         talk(question)
         fire(1_000)
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        begins()
         talk("Or should I cancel instead?")
         assertEquals(listOf(true, false), told)
     }
@@ -1744,12 +1748,12 @@ class LiveTurnsTest {
     /** The user began before the question was over, so their words are no answer. Then the voice model asks something else. */
     @Test fun anotherQuestionAfterWordsThatWereNoAnswerClosesIt() {
         ask()
-        turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+        begins()
         talk(question)
         fire(1_000)
         assertEquals(listOf(true), told)
         asking = true
-        turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"make it ten minutes"}}"""))
+        ends("make it ten minutes")
         assertTrue(work.isEmpty())
         assertEquals(listOf(true, false), told)
         asking = false
@@ -1848,8 +1852,8 @@ class LiveTurnsTest {
         val line = "Texting Dana"
         live.read(line) { told.add(it) }
         fire(8_000L + line.length * 100L)
-        live.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-        live.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"okay"}}"""))
+        live.event(JSONObject("""{"type":"turn.created","turn":{"id":"a","role":"user"}}"""))
+        live.event(JSONObject("""{"type":"turn.done","turn":{"id":"a","role":"user","transcript":"okay"}}"""))
         live.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
         live.event(JSONObject("""{"type":"output_transcript.added","item":{"text":"Texting Dana"}}"""))
         assertEquals(listOf(false, false, true), told)
@@ -2274,6 +2278,47 @@ class LiveTurnsTest {
             pass(60_000)
             assertEquals("$words $ids", 0 to false, sent to waits)
         }
+    }
+
+    /** The words of a sentence can be corrected. A "no, wait" still counts then, and a "yes" that comes again is no second one. */
+    @Test fun aSecondEndStopsAndAgreesToNothing() {
+        for (first in listOf("thanks", "are you done yet?")) Texting().run {
+            turn("turn.created", "a")
+            turn("turn.done", "a", first)
+            turn("turn.done", "a", "no, wait")
+            pass(60_000)
+            assertEquals(first, 0 to false, sent to waits)
+        }
+        // Also when Halo still prepares it, and nothing was heard at first.
+        begins()
+        ends("")
+        ends("stop")
+        assertTrue("$work", requests.any { it.said == "stop" })
+        val answers = mutableListOf<String>()
+        onCard = { answers.add(it) }
+        begins()
+        ends("yes")
+        val once = answers.size to requests.size
+        onCard = { answers.add(it) }
+        ends("yes")
+        assertEquals("$work", once, answers.size to requests.size)
+        // And when its handover comes only after the correction. What comes of it then needs a yes.
+        onCard = null
+        for (words in listOf("no, wait", "call Robert", "")) {
+            requests.clear()
+            user("call Dana")
+            ends(words)
+            model("late $words", "Call Dana")
+            assertTrue("$words $work", requests.none { it.said == "call Dana" && !it.turn.doubted })
+        }
+    }
+
+    /** Without an ID, "thanks" can be a repeat from before the "no, wait" that the user still says. */
+    @Test fun wordsWithoutAnIdSendNothing() = Texting().run {
+        turn("turn.created", "")
+        turn("turn.done", "", "thanks")
+        pass(60_000)
+        assertEquals(0 to false, sent to waits)
     }
 
     /** That one was only about how far Halo is, so the text still goes out. */

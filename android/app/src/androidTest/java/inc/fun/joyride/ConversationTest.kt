@@ -2551,6 +2551,18 @@ class ConversationTest {
         }
     }
 
+    /** Android reads a null as the word "null". Taken for an ID, that would make this a yes like any other. */
+    @Test fun liveAYesWithANullIdSendsNothing() {
+        liveTextDana()
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        driver.runOnMainSync {
+            for (what in listOf("turn.created", "turn.done")) turns!!.event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"yes"}}"""))
+        }
+        settled()
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     /** The end of a sentence can get lost after a mute, and a later tap still counts. */
     @Test fun liveATapAfterAMuteStillSends() {
         liveTextDana()
