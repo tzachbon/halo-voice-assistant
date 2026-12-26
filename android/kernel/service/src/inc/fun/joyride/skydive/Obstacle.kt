@@ -17,7 +17,7 @@ internal class Obstacle {
 
         private fun words(text: String) = text.split(' ').toSet()
         private val polite = words("hey hi ok okay halo please and also can could will would you i want need to just now then היי הלו בבקשה וגם אתה את יכול יכולה תוכל תוכלי אפשר אני רוצה צריך צריכה")
-        private val messaging = words("text message write tell sms whatsapp send reply answer let שלח שלחי תשלח תשלחי לשלוח כתוב כתבי תכתוב תכתבי לכתוב תגיד תגידי להגיד סמס תסמס תסמסי תענה תעני לענות")
+        val messaging = words("text message write tell sms whatsapp send reply answer let שלח שלחי תשלח תשלחי לשלוח כתוב כתבי תכתוב תכתבי לכתוב תגיד תגידי להגיד סמס תסמס תסמסי תענה תעני לענות")
         private val money = words("pay buy donate checkout purchase order subscribe transfer bid rent invest deposit withdraw sell tip renew upgrade premium trial " +
             "שלם שלמי לשלם לתשלום תשלום קנה קני לקנות רכוש לרכוש רכישה הזמן הזמיני להזמין הזמנה העבר העברה להעביר תרום תרמי לתרום תרומה לקופה מנוי מינוי")
 

@@ -27,11 +27,12 @@ internal class Worker(private val scope: CoroutineScope,
     /** Runs [body], unless a newer one comes before its turn. [over] runs after it when nothing newer came. */
     fun start(over: () -> Unit = {}, body: suspend () -> Unit) {
         newest?.cancel()
+        // Already now, because a "no" can come before this begins.
+        busy(true)
         newest = scope.launch {
             val mine = coroutineContext[kotlinx.coroutines.Job]
             // Someone who was cancelled never gets it, and whoever has it keeps it until its cleanup is over.
             one.withLock {
-                busy(true)
                 try { body() } finally { if (newest === mine) busy(false) }
                 if (newest !== mine) return@launch
                 newest = null

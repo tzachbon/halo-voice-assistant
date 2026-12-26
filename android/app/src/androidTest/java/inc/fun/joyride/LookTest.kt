@@ -72,7 +72,7 @@ class LookTest {
             assertEquals(look.brain, look.talk)
         }
         look.voice = Provider.CHATGPT
-        val other = Provider.entries.single { it != look.brain }
+        val other = Provider.entries.single { it != look.brain && it != Provider.PHONE }
         store.edit().putString("talk", other.name).commit()
         assertEquals(other, look.talk)
     }
