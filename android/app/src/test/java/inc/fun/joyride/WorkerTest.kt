@@ -37,4 +37,25 @@ class WorkerTest {
             assertFalse(busy || worker.active)
         }
     }
+
+    /** After a stop nothing takes its place, and the next one still waits until the stopped one has cleaned up. */
+    @Test fun aStopEndsItAndTheNextOneWaits() = runBlocking {
+        val log = mutableListOf<String>()
+        val cleaned = CompletableDeferred<Unit>()
+        var busy = false
+        val worker = Worker(this) { busy = it }
+        worker.start({ log.add("A over") }) {
+            try { awaitCancellation() } finally { withContext(NonCancellable) { cleaned.await(); log.add("A cleaned") } }
+        }
+        yield()
+        worker.cancel()
+        assertFalse(busy || worker.active)
+        worker.start({ log.add("B over") }) { log.add("B") }
+        repeat(5) { yield() }
+        assertTrue(log.isEmpty())
+        cleaned.complete(Unit)
+        repeat(5) { yield() }
+        assertEquals(listOf("A cleaned", "B", "B over"), log)
+        assertFalse(busy || worker.active)
+    }
 }

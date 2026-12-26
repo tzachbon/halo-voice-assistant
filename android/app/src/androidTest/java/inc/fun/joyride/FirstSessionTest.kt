@@ -63,6 +63,8 @@ class FirstSessionTest {
         val role = "android.app.role.ASSISTANT"
         assumeFalse(shell("cmd role get-role-holders $role") == context.packageName)
         val title = context.getString(R.string.assistant_title)
+        val look = context.getSharedPreferences("look", 0)
+        val talk = look.getString("talk", null)
         try {
             // Only the presence of an account. No browser, network or session.
             account.edit().putString("session", "test-only").commit()
@@ -102,6 +104,8 @@ class FirstSessionTest {
         } finally {
             account.edit().remove("session").commit()
             setup.edit().clear().commit()
+            // A finished setup stores who answers questions.
+            look.edit().putString("talk", talk).commit()
         }
     }
 

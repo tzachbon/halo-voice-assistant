@@ -33,6 +33,9 @@ class AboutHaloTest {
         assertEquals("", Diary.lastSession(listOf(time + "asking")))
         val own = listOf("session 0.13.5 chatgpt phone", "text ready", "Your phone has too little free memory for its own voice right now. Close some apps and try again. · 0 pictures")
         assertEquals(own.joinToString("\n") { time + it }, Diary.lastSession(own.map { time + it }))
+        // The third one is who answers questions, since there are three choices.
+        for (three in listOf("session 0.14.0 chatgpt chatgpt self", "session 0.14.0 self phone chatgpt")) assertEquals(time + three, Diary.lastSession(listOf(time + three)))
+        assertEquals("", Diary.lastSession(listOf(time + "session 0.14.0 self self phone")))
         assertEquals(201, Diary.lastSession(listOf(time + header) + List(250) { time + "asking" }).lines().size)
     }
 

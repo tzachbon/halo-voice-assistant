@@ -14,6 +14,8 @@
     <string name="brain">Vision and intelligence</string>
     <string name="brain_help">Sees your screen and does the work</string>
     <string name="voice_help">Listens and talks to you</string>
+    <string name="talk">Conversation</string>
+    <string name="talk_help">Answers your questions</string>
     <string name="chatgpt">ChatGPT</string>
     <string name="chatgpt_help">Uses your ChatGPT plan. Needs sign-in.</string>
     <string name="self_help">Uses your own server and key.</string>
@@ -34,6 +36,7 @@
     <string name="step_own_voice">download the voice</string>
     <string name="connections">Connections</string>
     <string name="your_server">Your server</string>
+    <string name="this_server">This server</string>
     <string name="signed_in">Signed in</string>
     <string name="not_signed_in">Not signed in</string>
     <string name="off">Off</string>
@@ -59,12 +62,11 @@
         <item quantity="one">Connected. %1$d model.</item>
         <item quantity="other">Connected. %1$d models.</item>
     </plurals>
-    <string name="sharing_self">Your server gets what you ask for as text, pictures of your screen, text and links from it, what you asked Halo to remember, your workflows, your time, battery, alarm and calendar events, upcoming ones and others you ask about, what Halo says itself, such as matching contact names, and its settings and log when you ask about Halo.</string>
-    <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound and the text Halo says, including your server’s answers, which can mention what is on your screen. It also hears how far Halo is with a task: what you asked for in your own words, and how many parts are done. It passes your requests on to your server, sometimes in its own words, and can answer small talk itself. Pictures of your screen go only to your server.</string>
-    <string name="sharing_brain">ChatGPT gets your words as text, pictures of your screen, text and links from it, what you asked Halo to remember, your workflows, your time, battery, alarm and calendar events, upcoming ones and others you ask about, what Halo says itself, such as matching contact names, and its settings and log when you ask about Halo. Your phone turns your voice into text, and can send the sound to its speech provider. When it reads aloud, it prefers an online voice, whose provider gets the text.</string>
-    <string name="sharing_brain_only">ChatGPT gets your words as text, pictures of your screen, text and links from it, what you asked Halo to remember, your workflows, your time, battery, alarm and calendar events, upcoming ones and others you ask about, what Halo says itself, such as matching contact names, and its settings and log when you ask about Halo.</string>
+    <string name="sharing_screen">%1$s sees your screen and does the work. It alone gets pictures of your screen, and text and links from it. It also gets what you and Halo said in the session as text, your questions too, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, what Halo says itself, such as matching contact names, and Halo’s settings and log when you ask about Halo.</string>
+    <string name="sharing_talk">%1$s answers your questions. It gets them as text, with what you and Halo said in the session, which can mention contacts and what is on your screen, your name and what you asked Halo to remember, and your time, battery, alarm and upcoming calendar events. It gets no pictures.</string>
+    <string name="sharing_talk_too">It also answers your questions.</string>
+    <string name="sharing_voice">For Halo’s voice, ChatGPT gets your microphone sound unless you mute it, and everything Halo says, which can mention contacts and what is on your screen. It also hears how far Halo is with a task: what you asked for in your own words, and how many parts are done. It answers small talk and simple questions itself. A small ChatGPT model also gets most of your sentences as text, with the request Halo works on and the two lines before it, to sort out what is work for Halo.</string>
     <string name="needs_screenshots">Halo Controls can’t take screenshots right now. Turn Halo Controls off and on, then try again.</string>
-    <string name="server_notice">This server sees your screen and does the work. It gets what you ask for as text, pictures of your screen, text and links from it, what you asked Halo to remember, your workflows, your time, battery, alarm and calendar, what Halo says itself, such as matching contact names, and its settings and log when you ask about Halo.</string>
     <string name="server_address">Address, such as https://example.com/v1</string>
     <string name="server_model">Model name</string>
     <string name="server_key">API key</string>
@@ -139,7 +141,7 @@
     <string name="microphone_muted">Microphone muted</string>
     <string name="connecting_muted">Connecting with microphone muted…</string>
     <string name="access">During a session, Halo reads the focused window, taps, swipes and edits text on your behalf. It also takes screenshots, reads text and links, and shares them with the provider you chose for vision and intelligence: ChatGPT or your own server. Tap Stop Halo in the notification to end control.</string>
-    <string name="sharing_notice">While in use, Halo shares your microphone, pictures of your screen, text and links from it, what you asked it to remember, your workflows, your time, battery, alarm and calendar events, upcoming ones and others you ask about, what Halo says itself, such as matching contact names, and its settings and log when you ask about Halo, with ChatGPT.</string>
+    <string name="sharing_notice">During a session, ChatGPT gets your microphone sound unless you mute it, everything you and Halo say, which can mention contacts, pictures of your screen, text and links from it, your name and what you asked Halo to remember, your workflows, your time, battery, alarm and upcoming calendar events, others you ask about, and Halo’s settings and log when you ask about Halo.</string>
     <string name="enable_controls">Turn on %1$s to let Halo use any apps you have installed.</string>
     <string name="access_help_title">Did Android block Halo?</string>
     <string name="access_help">In App info, tap the three-dot menu (⋮), then <b>Allow restricted settings</b>.\nNot there, or not blocked yet? Do step 1 again.</string>

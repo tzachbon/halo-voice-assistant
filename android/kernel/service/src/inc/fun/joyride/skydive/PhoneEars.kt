@@ -58,6 +58,8 @@ internal class PhoneEars(private val context: Context, private val events: Liste
             return events.failed(SpeechRecognizer.ERROR_AUDIO)
         }
         microphone = record
+        // What was true when the user began to talk.
+        var stamp = events.stamp("$mine")
         worker.execute {
             fun tell(what: () -> Unit) = main.post { if (mine == turn) what() }
             try {
@@ -70,13 +72,13 @@ internal class PhoneEars(private val context: Context, private val events: Liste
                         size += read
                     }
                     size == part.size
-                }, { mine == turn }, { tell(events::began) }) { tell { events.loud(it) } }
+                }, { mine == turn }, { tell { stamp = events.stamp("$mine"); events.began() } }) { tell { events.loud(it) } }
                 record.stop()
                 if (mine != turn) return@execute
                 if (sound == null) { tell(events::nothing); return@execute }
                 tell(events::ended)
                 val text = engine.write(sound, Voices.heard(engine.language(sound), language, hebrew))
-                tell { if (text.none(Char::isLetterOrDigit)) events.nothing() else events.heard(text) }
+                tell { if (text.none(Char::isLetterOrDigit)) events.nothing() else events.heard(Request(stamp, Lane.PHONE, text)) }
             } catch (_: java.io.IOException) {
                 tell { events.failed(SpeechRecognizer.ERROR_AUDIO) }
             } catch (_: RuntimeException) {

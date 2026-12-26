@@ -1,6 +1,7 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Consent
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,8 +19,38 @@ class StatusTest {
     /** Otherwise a stop, a goodbye or a yes would be taken for a question, because this is asked first. */
     @Test fun noneOfThemIsAnAnswer() {
         for (each in questions) {
-            assertFalse(each, Consent.closes(each) || Consent.objects(each) || Consent.declines(each) || Consent.presses(each) || Consent.keeps(each))
+            assertFalse(each, Consent.halts(each) || Consent.closes(each) || Consent.drops(each) || Consent.goOn(each) || Consent.presses(each))
+            assertFalse(each, Consent.objects(each) || Consent.declines(each) || Consent.keeps(each))
             for (call in listOf(true, false)) assertFalse(each, Consent.agrees(each, call, listOf("Dana Levi")) || Consent.refuses(each, call))
         }
+    }
+
+    /** Other providers get this, so it has the user's own words and nothing from the screen or a model. */
+    @Test fun theProgressShowsNothingFromTheScreen() {
+        val errand = Errand()
+        assertEquals("", errand.progress())
+        errand.begin("copy the oven times\n(Then Halo said: \"Which book?\")", more = false)
+        errand.said("copy the oven times")
+        errand.keep("Plum cake: 35 minutes")
+        errand.plan(listOf("Walnut bread"))
+        errand.did("the button in Pelican was pressed")
+        assertEquals("The user asked: \"copy the oven times\". 0 of 1 parts are done. It is not finished.", errand.progress())
+        errand.after(ToolCall("c1", "reply", JSONObject("""{"text":"Which page of Pelican?","next":"wait"}""")), "finished", first = true, over = false, announced = false, told = "")
+        errand.progress().let {
+            assertTrue(it, it.endsWith("It waits for the user's answer."))
+            for (hidden in listOf("Plum", "Pelican", "book", "Walnut")) assertFalse(it, hidden in it)
+        }
+        // A correction belongs to the same task, and its words can't look like the end of the line.
+        errand.begin("all", more = true)
+        errand.said("only \"three\"\nof them")
+        assertEquals("The user asked: \"copy the oven times\", then \"only 'three' of them\". 0 of 1 parts are done. It is not finished.", errand.progress())
+        for (i in 1..20) errand.said("and $i " + "x".repeat(500))
+        assertTrue("${errand.progress().length}", errand.progress().length < 2_000 && "copy the oven times" in errand.progress() && "and 20" in errand.progress())
+        errand.close()
+        assertEquals("", errand.progress())
+        // The next task has nothing of the last one.
+        errand.begin("open the clock", more = false)
+        errand.said("open the clock")
+        assertEquals("The user asked: \"open the clock\". It is not finished.", errand.progress())
     }
 }

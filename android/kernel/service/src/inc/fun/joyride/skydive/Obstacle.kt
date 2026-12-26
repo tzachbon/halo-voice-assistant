@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 
 /**
@@ -36,6 +37,36 @@ internal class Obstacle {
         private val pressing = words("press tap click hit push לחץ לחצי תלחץ תלחצי ללחוץ הקש הקישי להקיש")
         private val written = words("it that this them now את זה עכשיו")
         private val joining = words("and then also ואז וגם")
+        private val writing = words("write כתוב כתבי תכתוב תכתבי לכתוב")
+        private val leading = joining + words("to please first later afterwards")
+        private val content = words("it this that these those them everything the a an all down my our את זה אותו אותה אותם אותן הכל")
+        private val places = words("note notes notebook list document documents doc docs file sheet sheets calendar clipboard folder google keep notion evernote onenote " +
+            "פתק פתקים בפתק בפתקים לפתק לפתקים ברשימה לרשימה במסמך למסמך ביומן ליומן גוגל בגוגל לגוגל קיפ")
+        private val into = words("to into in on")
+        private val after = into + joining + words("from with for about that because when at")
+        /**
+         * Whether [request] asks for a message to someone, or with [calls] also for a call. The verb has to stand where a request can begin, so "copy
+         * the text" is none, and neither is "write it to Google Keep" or "send them to my notes". When in doubt it is one.
+         * ponytail: an app that is not in the list counts as a person. Then an unclear second no ends everything, and that is the safe side.
+         */
+        fun reaches(request: String, calls: Boolean = true) = request.split(stop).any { part ->
+            val all = Names.words(part).dropWhile(polite::contains)
+            all.indices.any { i ->
+                val verb = all[i].removePrefix("ו").ifEmpty { return@any false }
+                val rest = all.drop(i + 1).takeWhile { it !in joining }
+                if (i > 0 && all[i - 1] !in leading && verb[0] !in 'א'..'ת' || rest.firstOrNull() in setOf("me", "לי")) return@any false
+                if (calls && Consent.dials(verb)) return@any true
+                if (verb !in messaging) return@any false
+                // "Write Dana" and "send Dana my list", and not "write it".
+                val named = rest.isNotEmpty() && rest[0] !in content && rest[0] !in into && rest[0] !in places
+                val goals = rest.indices.filter { rest[it] in into }.map { at -> rest[at] to rest.drop(at + 1).takeWhile { it !in after } }
+                val placed = goals.any { (_, goal) -> goal.any(places::contains) } || rest.any { it in places && it[0] in 'א'..'ת' }
+                val person = goals.any { (word, goal) -> word == "to" && goal.isNotEmpty() && goal.none(places::contains) } || rest.any { it.startsWith("ל") && it.length > 2 && it !in places } ||
+                    named && (!placed || rest.getOrNull(1) == "that" || verb !in writing)
+                val message = "הודעה" in rest || rest.take(2) in listOf(listOf("a", "message"), listOf("a", "text"))
+                person || message || verb !in writing && !placed
+            }
+        }
         private fun command(request: String) = Names.words(request).dropWhile(polite::contains)
         /** "Send it" is about what is already written, so that Send is the user's. */
         private fun sends(request: String) = command(request).let { it.firstOrNull() in messaging && it.drop(1).all { word -> word in written || word in polite } }

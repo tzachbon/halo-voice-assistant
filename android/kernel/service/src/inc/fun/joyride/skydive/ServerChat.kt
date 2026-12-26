@@ -30,15 +30,41 @@ internal data class ToolCall(val id: String, val name: String, val arguments: JS
         else -> text("text").lastOrNull() in asking
     }
 
+    /** Whether it brings in a text that others wrote. */
+    val foreign get() = name == "read_screen" || name == "keep" || name == "calendar_read"
+
     /** Without a message, Halo asks the user what to write. */
     val complete get() = ServerChat.fields(name).all { it == "message" || it == "next" || text(it).isNotEmpty() }
 }
 
+/** What one side of Halo asks a model with. */
+internal class Role(val prompt: String, val tools: JSONArray,
+    /** For the ChatGPT plan. A server has the model that the user chose. */
+    val model: String, val effort: String,
+    /** The longest answer, for a server. The plan refuses a limit. */
+    val tokens: Int,
+    /** How long an answer may take, in milliseconds. */
+    val limit: Long,
+    /** How long a connection may stay silent. A server is silent until its whole answer is ready. */
+    val silence: Int,
+    /** Whether it may search the web. No request uses it yet. */
+    val search: Boolean = false) {
+    companion object {
+        /** Sees the screen and uses the phone. */
+        val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
+        /** Talks with the user, and never gets a picture. [Talk] adds the tools of its own. */
+        val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000)
+        /** Says with one word where a sentence of the user belongs. */
+        val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
+    }
+}
+
 /** The conversation with an OpenAI-compatible server. Only the newest picture is kept. */
-internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String) {
+internal open class ServerChat(private val address: String, private val key: String, private val model: String, briefing: String,
+    protected val role: Role = Role.PHONE) {
     class Refused(val status: Int) : IOException()
 
-    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", PROMPT + briefing))
+    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", role.prompt + briefing))
 
     // What stays of the newest request once there is another one.
     private var brief = ""
@@ -87,8 +113,10 @@ internal open class ServerChat(private val address: String, private val key: Str
             .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$picture")))
         outgoing.put(user(parts))
         // In pieces, so a harmless first action can start before the rest is written.
-        return JSONObject().put("model", model).put("stream", !plain).put("messages", outgoing).put("tools", TOOLS).put("tool_choice", "auto").apply {
-            if (!plain) for ((name, value) in EXTRAS) put(name, value)
+        return JSONObject().put("model", model).put("stream", role.tools.length() > 0 && !plain).put("messages", outgoing).apply {
+            // Some servers refuse an empty list.
+            if (role.tools.length() > 0) put("tools", role.tools).put("tool_choice", "auto")
+            if (!plain) for ((name, value) in extras) put(name, value)
         }
     }
 
@@ -132,7 +160,7 @@ internal open class ServerChat(private val address: String, private val key: Str
     }
 
     /** [early] gets the first action of the answer when it may start before the rest is there. It is called from another thread, and at most once. */
-    class Request(private val early: (ToolCall) -> Unit = {}, private val wanted: () -> Boolean) {
+    class Call(private val early: (ToolCall) -> Unit = {}, private val wanted: () -> Boolean) {
         @Volatile var connection: HttpsURLConnection? = null
         @Volatile var begun = false
             private set
@@ -149,10 +177,11 @@ internal open class ServerChat(private val address: String, private val key: Str
     }
 
     // Some models refuse a request that has these.
+    private val extras = mapOf("max_tokens" to role.tokens, "reasoning_effort" to role.effort)
     @Volatile private var plain = false
 
     /** Blocks. Sends nothing once [wanted] is false. Android keeps the connection open between requests. */
-    open fun send(body: JSONObject, wanted: Request): JSONObject {
+    open fun send(body: JSONObject, wanted: Call): JSONObject {
         var broke = false
         try {
             val answer = post(body, wanted)
@@ -161,25 +190,26 @@ internal open class ServerChat(private val address: String, private val key: Str
             // A thinking model can use up the limit before it answers, and some servers can't stream actions. What began must not run twice.
             if (plain || wanted.begun || choice?.optString("finish_reason") != "length" && !empty) return answer
         } catch (e: Refused) {
-            broke = e.status >= 500
+            // Without a stream in the request, the same one again would not help.
+            broke = e.status >= 500 && body.optBoolean("stream")
             if (plain || wanted.begun || !broke && e.status !in listOf(400, 422)) throw e
         }
         if (!wanted()) throw IOException()
         // A server that broke can also just be down for a moment. Only an answer shows that it was the stream.
         if (!broke) plain = true
-        EXTRAS.keys.forEach(body::remove)
+        extras.keys.forEach(body::remove)
         body.put("stream", false)
         return post(body, wanted).also { plain = true }
     }
 
-    internal open fun post(body: JSONObject, wanted: Request): JSONObject {
+    internal open fun post(body: JSONObject, wanted: Call): JSONObject {
         if (!wanted()) throw IOException()
         val request = URL("$address/chat/completions").openConnection() as HttpsURLConnection
         wanted.connection = request
         // A redirect could carry the key and the screen to another host.
         request.instanceFollowRedirects = false
         request.connectTimeout = 10_000
-        request.readTimeout = 30_000
+        request.readTimeout = role.silence
         request.requestMethod = "POST"
         request.doOutput = true
         request.setRequestProperty("Content-Type", "application/json")
@@ -212,7 +242,6 @@ internal open class ServerChat(private val address: String, private val key: Str
     companion object {
         private const val LIMIT = 262_144
         private const val MOST = 60
-        private val EXTRAS = mapOf("max_tokens" to 1000, "reasoning_effort" to "low")
         // They change nothing that the user can't undo at once, and Halo never asks before them.
         private val EARLY = setOf("go_home", "open_app", "highlight")
 
@@ -301,10 +330,12 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             "screens. If the request needs the screen, say that this one is hidden from you and that the user has to finish or close it first.)"
 
         /** For a session from the user's watch while there is no phone screen. */
-        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, write on WhatsApp, set alarms or timers, control sound or the flashlight, or use the calendar tools now. " +
-            "Everything else works: answers, call, sms, what you remember, workflows without the screen, and Halo's settings. If the request needs any of that, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        const val LOCKED = "(The phone is locked, and the user talks through their watch. You can't see or use the screen, open apps, set alarms or timers, or write on WhatsApp now. " +
+            "Everything else works: answers, call, sms, the calendar, media, volume, flashlight, what you remember, workflows without the screen, and Halo's settings. If the request needs the screen, tell the user with reply, and next done, to unlock the phone and ask again.)"
+        // ponytail: set_alarm and set_timer open the clock app, and nobody has seen yet that it takes them behind a lock. A missing alarm is worse than unlocking the phone.
         /** What works without a screen. Anything else is refused then, also a tool that is new and that nobody thought about here. */
-        val BLIND_TOOLS = setOf("reply", "done", "close", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting")
+        val BLIND_TOOLS = setOf("reply", "done", "close", "discuss", "plan", "mark", "keep", "drop", "call", "sms", "remember", "offer_to_remember", "forget", "use_workflow", "save_workflow", "delete_workflow", "about_halo", "change_setting",
+            "media", "volume", "flashlight", "calendar_read", "calendar_add")
 
         /** Takes the place of the briefing on a watch without a PIN, which could be on anyone's wrist. */
         const val STRANGER = "\n\nThis time the user talks through a watch without a PIN, so you don't know who it is. You can only answer general questions, with reply. " +
@@ -366,6 +397,8 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("delete_workflow", "Delete a workflow, only when the user asks", "name" to "string"),
             tool("forget", "Forget something the user takes back. Halo asks the user first. Call it after the rest of the request", "words" to "string"),
             tool("about_halo", "What Halo can and can't do, its settings and state right now, and why something failed or stopped. Call it before you answer a question about Halo itself"),
+            tool("discuss", "Hand a question that needs no phone and no screen to the part of Halo that talks things through: general knowledge, advice, opinions, or a longer explanation. " +
+                "It gets the user's own words and answers them itself, so say nothing yourself"),
             tool("change_setting", "Change Halo's own settings, only when the user asks. panel: open or close. pointer: halo, arrow or comet. " +
                 "glow: calm, normal or vivid. speed: slow, normal or fast. close button, a small × at the edge: on or off.", "setting" to "string", "value" to "string"),
             tool("reply", "Say one short sentence to the user: an answer, a question or the result. next: done when every part of the request is finished, " +

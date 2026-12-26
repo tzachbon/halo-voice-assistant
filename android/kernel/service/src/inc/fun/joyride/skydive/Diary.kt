@@ -64,14 +64,14 @@ internal object Diary {
     }
 
     // Every word and sound is a line too, and what went well explains nothing.
-    private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|window ready|still the same there")
+    private val noise = Regex("live (?!link|voice).*|voice (?:begins|ended .*)|\\w+ done in .*|asking|text ready|speech ended|speaking|spoken|listening|say with .*|read aloud|sorted .*|window ready|still the same there")
 
     /** The last [most] lines that say what Halo did and what went wrong. */
     fun recent(most: Int = 60): List<String> = runCatching { problems(File(folder ?: return emptyList(), "halo-log.txt").readLines(), most) }.getOrDefault(emptyList())
     fun problems(lines: List<String>, most: Int) = lines.filterNot { noise.matches(it.split(' ', limit = 3).getOrElse(2) { "" }) }.takeLast(most)
 
     // Copy only timing events we recognize. Never export arbitrary log lines, even from an older version.
-    private val timing = Regex("""\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (?:session [\d.]+ (?:chatgpt|self) (?:chatgpt|self|phone)|connected in \d+ ms|""" +
+    private val timing = Regex("""\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (?:session [\d.]+ (?:chatgpt|self) (?:chatgpt|self|phone)(?: (?:chatgpt|self))?|connected in \d+ ms|""" +
         """voice begins|voice ended \d+ ms ago|speech ended|text ready|asking(?: without a picture)?|answered(?: [a-z_]+){1,40}|""" +
         """command open|app (?:opened|unavailable)|request interrupted|(?:click|drag|draw|pinch|type_text|press_key) (?:done|refused) in \d+ ms|""" +
         """drew \d+(?: of \d+)?|nothing changed|main thread stalled \d+ ms|server request failed: [A-Za-z]+(?: \d+)?|""" +

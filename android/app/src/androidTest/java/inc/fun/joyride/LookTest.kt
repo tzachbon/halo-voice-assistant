@@ -18,16 +18,18 @@ class LookTest {
 
     private val store = context.getSharedPreferences("look", 0)
     private var voice: String? = null
+    private var talk: String? = null
 
     @Before fun save() {
         before = Triple(look.pointer, look.glow, look.speed)
         voice = store.getString("voice", null)
+        talk = store.getString("talk", null)
     }
     @After fun restore() {
         look.pointer = before.first
         look.glow = before.second
         look.speed = before.third
-        store.edit().putString("voice", voice).commit()
+        store.edit().putString("voice", voice).putString("talk", talk).commit()
     }
 
     private fun View.all(): Sequence<View> = sequence {
@@ -60,6 +62,19 @@ class LookTest {
         for (mark in listOf("pointer | dragon", "volume | normal", "panel", "panel | closed", "name | Dana"))
             assertEquals(mark, Phrases.noSetting to null, ask(mark))
         assertEquals(Pointer.COMET, look.pointer)
+    }
+
+    /** Nobody chose yet. ConversationTest has the case where everything goes to the user's own server. */
+    @Test fun questionsGoToWhoeverSeesTheScreen() {
+        store.edit().remove("talk").commit()
+        for (voice in Provider.entries) {
+            look.voice = voice
+            assertEquals(look.brain, look.talk)
+        }
+        look.voice = Provider.CHATGPT
+        val other = Provider.entries.single { it != look.brain && it != Provider.PHONE }
+        store.edit().putString("talk", other.name).commit()
+        assertEquals(other, look.talk)
     }
 
     /** A voice change shows in the open panel, and a tap in the panel changes the pointer in place. */
