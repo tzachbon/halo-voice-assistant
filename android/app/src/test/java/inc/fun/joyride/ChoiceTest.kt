@@ -121,11 +121,13 @@ class ChoiceTest {
             val mine = choice(letters)
             val text = mine.shares(who).joinToString(" ") { strings.getValue(name(it)) }
             assertEquals("$letters $who: $text", mine.talk == who, "search the web" in text && "search services" in text && "ChatGPT" in text)
+            if (mine.talk == who) assertTrue("$letters $who: $text", "trick it into giving" in text)
         }
         for (file in listOf("README.md", "docs/index.html", "SECURITY.md", "fastlane/metadata/android/en-US/full_description.txt", "android/app/src/main/assets/skills/about-halo/SKILL.md")) {
             val text = File(root, file).readText()
             assertTrue(file, "search the web" in text && "search services" in text)
             assertFalse(file, "can't search the web yet" in text)
+            if ("SKILL" !in file) assertTrue(file, Regex("trick (it|ChatGPT) into giving").containsMatchIn(text))
         }
     }
 }

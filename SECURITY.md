@@ -24,7 +24,7 @@ Examples of what to report:
 
 Text on the screen can trick the model that Halo uses, and Halo can't fully prevent that. The [README](README.md#use) says what can happen. Please do report it when such a text gets past one of Halo's own checks: a call or a message without your yes, a button that Halo leaves to you, or a change to its memory without your words or your yes.
 
-When ChatGPT is the provider for conversation, it can search the web for an answer, and OpenAI can pass the search words on to other search services. A web page can make that answer wrong. Please do report it when anything that such a search found, other than what Halo said aloud, reaches the side that uses the phone.
+When ChatGPT is the provider for conversation, it can search the web for an answer, and OpenAI can pass the search words on to other search services. A web page can make that answer wrong, or try to trick ChatGPT into giving away something it knows, such as a note from Halo's memory or something from an earlier talk, in its next search or in an address that it opens. Halo can't fully prevent either. Please do report it when anything that such a search found, other than what Halo said aloud, reaches the side that uses the phone.
 
 Halo keeps talks as text in a folder that only the app can read, never in a backup, until you delete them. They are not encrypted beyond Android's own storage encryption. When you ask about an earlier talk, your provider for conversation gets the parts that fit.
 
