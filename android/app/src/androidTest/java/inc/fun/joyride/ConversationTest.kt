@@ -2110,28 +2110,31 @@ class ConversationTest {
         assertTrue("$acts", acts.isEmpty())
     }
 
+    /** Forty steps, and then Halo asks whether to go on. That takes about two minutes, so each test does it once. */
+    private fun playToTheLimit() {
+        sorts = { "PHONE" }
+        repeat(40) { next("tap" to """{"x":4,"y":600}""") }
+        user("play the game")
+        for (round in 1..40) waitFor("round $round") { asked.size >= round }
+        hears(Phrases.tooManySteps.english)
+        shows()
+        sorts = { "TALK" }
+    }
+
     /** Any words are an answer while Halo asks whether to go on, also ones that the sorter takes for small talk. */
     @Test fun liveALongTaskCanGoOn() {
-        fun play() {
-            asked.clear()
-            said.clear()
-            sorts = { "PHONE" }
-            repeat(40) { next("tap" to """{"x":4,"y":600}""") }
-            user("play the game")
-            for (round in 1..40) waitFor("round $round") { asked.size >= round }
-            hears(Phrases.tooManySteps.english)
-            shows()
-            sorts = { "TALK" }
-        }
-        play()
+        playToTheLimit()
         next("reply" to """{"text":"Checkmate."}""")
         user("yeah, sure")
         hears("Checkmate.")
         gone()
         assertTrue(asked.last(), "yeah, sure" in asked.last() && "play the game" in asked.last())
         assertFalse("${sortSide.asked}", sortSide.asked.any { "yeah, sure" in it })
-        // The next time, nobody answers.
-        play()
+    }
+
+    /** Nobody answers. Later words are no answer to it any more. */
+    @Test fun liveALongTaskEndsWithoutAnAnswer() {
+        playToTheLimit()
         SystemClock.sleep(28_000)
         gone()
         user("okay")
