@@ -584,7 +584,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // The first action can run while the answer is still coming.
             opening = false
             pressed.clear()
-            keyboard.forget()
+            keyboard.looked()
             val (whole, started) = answer(body, seen)
             val calls = chat.read(whole)
             begun = null
@@ -595,6 +595,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             var said = false
             var told = 0
             val ran = mutableListOf<String>()
+            val free = !obstacle.blocked
             try { for ((i, call) in calls.withIndex()) {
                 if (i > 0 && !dropped) delay(BETWEEN_MS)
                 val ahead = started.takeIf { i == 0 }
@@ -632,8 +633,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             next = picture(acted = true) ?: if (screenless || !owner.trusted || Errand.blind(calls.map { it.name })) null else return owner.tell(Phrases.cannotSee)
             val now = next
             front = now?.let { page(it) }
-            // What was refused or skipped led nowhere.
-            front?.let { obstacle.moved(ran, it) }
+            // What was refused or skipped led nowhere, and what came before the first refusal was the way to that button.
+            front?.let { obstacle.moved(if (free && obstacle.blocked) emptyList() else ran, it) }
             // A long task can outlast the conversation that is kept.
             text = (if (now == null) "The request was: $root" else "The screen now. The request was: $root") + errand.hint + known()
             brief = if (now == null) "Halo went on without a picture." else "The screen then."
@@ -991,7 +992,6 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val field = if (method == "click" && typing) withContext(Dispatchers.Default) { points!!.first().let { (x, y) -> ax.field(x, y) } } else null
         val editor = if (field == null) null else ax.target()?.editor
         val inputs = ax.inputs
-        if (method == "click") keyboard.tapping()
         val height = owner.titleHeight
         var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical"), later = method == "click") } }
         val now = glance?.texts
@@ -1023,6 +1023,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             return "skipped".since("another window is in that place now")
         // Nothing may be awaited between this and the dispatch.
         val judged = if (last == null) glance else (last() ?: return "skipped").glance
+        keyboard.acting()
         val ran = withTimeoutOrNull(if (method == "draw") DRAW_MS else ACTION_MS) {
             suspendCancellableCoroutine { done ->
                 // The user went on, so a long stroke must not.

@@ -91,31 +91,59 @@ class StepsTest {
         assertEquals(emptyList<String>(), tools("""[5,{"do":"wiggle"}]""") + tools("\"tap\""))
     }
 
+    private var field: Any? = "Title"
+    private var inputs = 3
+    private var connected = true
+    private fun keyboard() = Keyboard({ field }, { inputs }, { connected }).apply { looked() }
+
     /** A slow app connects a field long after the tap. */
     @Test fun aTextWaitsUntilTheKeyboardHasTheField() {
-        var field: Any? = "Title"
-        var inputs = 3
-        var connected = true
-        val keyboard = Keyboard({ field }, { inputs }, { connected })
-        assertTrue("Nothing was tapped", keyboard.ready)
-        keyboard.tapping()
+        val keyboard = keyboard()
+        assertTrue("Nothing moved", keyboard.ready)
+        keyboard.acting()
         assertTrue("The tap moved nothing", keyboard.ready)
         field = "Note"
         assertFalse(keyboard.ready)
-        // Another tap comes before the app is done, such as on Bold.
-        keyboard.tapping()
+        keyboard.looked()
+        assertFalse("A new picture connects nothing", keyboard.ready)
+        inputs++
+        assertTrue(keyboard.ready)
+        // After the text, such as in the fields of a code.
+        keyboard.acting()
+        field = "Address"
+        assertFalse(keyboard.ready)
+        connected = false
+        assertTrue("The text goes straight to the field", keyboard.ready)
+    }
+
+    /** The first field that connects can be the one before. */
+    @Test fun twoTapsInARowAreNotClear() {
+        for (last in listOf("Address", "Title")) {
+            field = "Title"
+            val keyboard = keyboard()
+            keyboard.acting()
+            field = "Note"
+            keyboard.acting()
+            field = last
+            inputs++
+            assertFalse(last, keyboard.ready)
+            // The next picture comes seconds later.
+            keyboard.looked()
+            assertTrue(last, keyboard.ready)
+        }
+    }
+
+    /** Back closes a dialog with a field in it. */
+    @Test fun aFieldBehindADialogWaitsToo() {
+        val keyboard = keyboard()
+        keyboard.acting()
+        field = null
+        assertTrue("There is no field", keyboard.ready)
+        keyboard.acting()
+        field = "Note"
         assertFalse(keyboard.ready)
         inputs++
         assertTrue(keyboard.ready)
-        keyboard.tapping()
-        field = "Address"
-        assertFalse(keyboard.ready)
-        // Then the text goes straight to the field.
-        connected = false
-        assertTrue(keyboard.ready)
-        connected = true
-        keyboard.forget()
-        assertTrue("A new picture came since", keyboard.ready)
     }
 
     /** Letters that no phone shows could hide a text for someone else. */

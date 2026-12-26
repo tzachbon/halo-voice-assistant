@@ -5012,7 +5012,7 @@ class ConversationTest {
     @Test fun withoutAListTheFirstStepIsStillAboutWhatThePictureShowed() {
         lateinit var person: android.widget.TextView
         lateinit var box: android.widget.CheckBox
-        for ((name, change) in listOf<Pair<String, (() -> Unit)?>>("Archive" to null, "Archive" to { person.text = "Robert" }, "Milk" to { box.isChecked = true })) {
+        for ((name, change) in listOf<Pair<String, (() -> Unit)?>>("Archive" to null, "Archive" to { person.text = "Robert" }, "Archive" to { person.text = "Dana 2" }, "Milk" to { box.isChecked = true })) {
             fill { person = row("Dana") { button("Archive") }; box = android.widget.CheckBox(context).apply { text = "Milk" }.also(::addView) }
             val window = (page.context as MainActivity).window
             onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
@@ -5039,7 +5039,7 @@ class ConversationTest {
     }
 
     /** Another app can come to that place on a split screen while the focus stays. The window has its own thread, so Android knows it before the reading goes on. */
-    @Test fun aWindowThatComesDuringAnyReadingIsNotTouched() {
+    private fun coveredDuringAnyReading(step: String, target: LinearLayout.() -> View) {
         val thread = android.os.HandlerThread("cover").apply { start() }
         val other = Handler(thread.looper)
         lateinit var windows: android.view.WindowManager
@@ -5049,14 +5049,14 @@ class ConversationTest {
             other.post { cover?.let(windows::removeViewImmediate); cover = null; gone.countDown() }
             assertTrue(gone.await(5, java.util.concurrent.TimeUnit.SECONDS))
         }
-        lateinit var note: EditText
+        lateinit var there: View
         fill {
             button("Open") { arm() }
-            note = field("Note")
-            note.setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) { due = 0; pressed.add("Note") }; false }
+            there = target()
+            there.setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) { due = 0; pressed.add("there") }; false }
         }
         windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
-        val at = spot(note)
+        val at = spot(there)
         try {
             sweep("skipped at step 2 of 2: ", {
                 other.post {
@@ -5072,10 +5072,37 @@ class ConversationTest {
                 SystemClock.sleep(1_000)
             }) {
                 uncover()
-                onMain { note.setText(""); page.getChildAt(0).requestFocus() }
-                plan { listOf(find("Open"), find("Note", ""","text":"zebra"""", "type")) }
+                onMain { (there as? EditText)?.setText(""); page.getChildAt(0).requestFocus() }
+                plan { listOf(find("Open"), step) }
             }
         } finally { uncover(); thread.quitSafely() }
+    }
+
+    @Test fun aWindowThatComesOverAFieldDuringAnyReadingIsNotTouched() = coveredDuringAnyReading(find("Note", ""","text":"zebra"""", "type")) { field("Note") }
+    @Test fun aWindowThatComesOverAButtonDuringAnyReadingIsNotTouched() = coveredDuringAnyReading(find("Next")) { Button(context).apply { text = "Next" }.also(::addView) }
+
+    /** As a slow app does, also when it moves the focus itself after a text, such as in the fields of a code. */
+    @Test fun aTextOfAPlanNeverLandsInTheFieldBefore() {
+        val type = { text: String -> """{"do":"type","text":"$text"}""" }
+        for (itself in listOf(false, true)) {
+            lateinit var first: EditText
+            lateinit var second: EditText
+            fill {
+                first = field("Title")
+                second = field("Note")
+                second.setOnFocusChangeListener { _, on -> if (on) main.postAtFrontOfQueue { SystemClock.sleep(600) } }
+                if (itself) first.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun afterTextChanged(text: android.text.Editable) { if (text.isNotEmpty()) second.requestFocus() }
+                    override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
+                })
+            }
+            onMain { first.requestFocus() }
+            SystemClock.sleep(1_000)
+            val result = if (itself) plan { listOf(type("zebra"), type("quokka")) } else result(go({ listOf("tap" to field(second), steps(type("quokka"))) }), 1)
+            rest()
+            assertEquals(result, listOf(if (itself) "zebra" else "", if (result == "done") "quokka" else ""), typed())
+        }
     }
 
     /** The user opened something else while the model was thinking. */

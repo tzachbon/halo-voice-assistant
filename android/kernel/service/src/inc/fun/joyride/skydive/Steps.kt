@@ -20,15 +20,24 @@ internal typealias Last = suspend () -> Proof?
 /**
  * Whether the keyboard belongs to the [field] with the focus. The focus moves first, the app connects the field after that, and until then a text would go
  * to the field before. [inputs] is how often an app connected one.
+ * ponytail: nobody can tell which field was connected, so one that connects itself again when it loses the focus looks like the new one.
  */
 internal class Keyboard(private val field: () -> Any?, private val inputs: () -> Int, private val connected: () -> Boolean) {
-    // Before the last tap that began with the keyboard in the right field.
+    // Before the last thing that Halo did, because each can move the focus.
     private var before: Any? = null
     private var count = -1
-    val ready get() = field() == before || inputs() != count || !connected()
-    /** Runs before each tap. One that follows too soon must not take a field that still waits for the one that has the keyboard. */
-    fun tapping() { if (ready) { before = field(); count = inputs() } }
-    fun forget() { before = null; count = -1 }
+    // Something came while a field still waited. Then the next connection can be for either.
+    private var unsure = false
+    private val settled get() = field().let { it == null || it == before } || inputs() != count || !connected()
+    val ready get() = !unsure && settled
+    /** Runs directly before Halo does anything on the screen. */
+    fun acting() {
+        if (!ready) unsure = true
+        before = field()
+        count = inputs()
+    }
+    /** A new picture came. A field that still waits goes on waiting. */
+    fun looked() { if (unsure || settled) { unsure = false; before = field(); count = inputs() } }
 }
 
 /** One step of a plan. It aims at an [item] of the list that the model got, at a name to [find], or at neither. */
@@ -131,14 +140,17 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                         }
                         act(picture, "drag", swipe(thing.spot, list))
                     } else if (step.act == TYPE && list.only(ScreenList.FIELD, FOCUSED) === thing) {
-                        if (!keyboard.ready) { no(ELSEWHERE); continue }
                         act(picture, "type_text", JSONObject().put("text", step.text))
                     } else {
                         // Once is enough. An app can send the focus somewhere else.
                         if (tapped) { no(ELSEWHERE); continue }
                         focusing = step.act == TYPE
                         val (x, y) = list.point(thing.spot)
-                        act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(texts ?: picture.texts, x, y)).put("critical", step.critical))
+                        if (texts != null) {
+                            if (texts.any { it.cut }) { never(NO_LIST); continue }
+                            if (!Texts.alike(owner.row(texts, x, y), owner.row(picture.texts, x, y), SystemClock.uptimeMillis() - seen!!.at)) { no(OTHER); continue }
+                        }
+                        act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(picture.texts, x, y)).put("critical", step.critical))
                             .also { if (it.first == DONE) pressed.add(thing to list) }
                     }
                 }
@@ -168,7 +180,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 else -> "no field has the focus"
             })
             else if (first?.let { (old, from) -> list.again(old, from) === found } == false || aim != null && list.again(aim, seen!!.list!!) !== found)
-                no("it is about something else by now")
+                no(OTHER)
             else if (saw.any { old -> list.again(old, seen!!.list!!)?.let { it.chosen != old.chosen } == true }) never("something was turned on, off or chosen after the picture")
             else return found
             return null
@@ -211,7 +223,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val thing = thing(now) ?: return false
             if (!thing.enabled) return no(DISABLED)
             // An app can use a field again for another row, and then only its row says so. That was compared above.
-            if (method == "type_text") return now.only(ScreenList.FIELD, FOCUSED) === thing && thing.key == first!!.first.key || no(ELSEWHERE)
+            if (method == "type_text") return if (now.only(ScreenList.FIELD, FOCUSED) !== thing || thing.key != first!!.first.key) no(ELSEWHERE) else keyboard.ready || no(SLOW)
             if (glance!!.texts.any { it.cut } || glance.buttons.any { it?.known == false }) return no(UNREAD)
             val way = way(method, p)
             // Reading took a while, and another app can have come to that place while the focus stayed.
@@ -230,7 +242,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                     button.spot.run { Spot(left, top, right, bottom) } != thing.spot) return no(COVERED)
             // A longer second line must not hide what the button says. A name that only the app knows says nothing to anyone.
             if (button?.shown != false && !confirms(thing.label) && !confirms(thing.title)) return true
-            val known = seen?.list ?: return never("you got no list of this page, so tap that by its point")
+            val known = seen?.list ?: return never(NO_LIST)
             // The same button again can mean that the next page is still loading.
             if (!now.seen(known, SystemClock.uptimeMillis() - seen.at) || pressed.any { (old, from) -> now.again(old, from) === thing }) return never("look at this page first")
             return true
@@ -265,6 +277,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         private const val UNREAD = "Halo could not read all of the page"
         private const val DISABLED = "it can't be used right now"
         private const val ELSEWHERE = "that field doesn't have the focus"
+        private const val SLOW = "the app has not connected that field to the keyboard yet"
+        private const val OTHER = "it is about something else by now"
+        private const val NO_LIST = "you got no list of this page, so tap that by its point"
         private const val COVERED = "something else is in that place too, so tap it by its point if you see it"
         private const val MOST = 8
         private const val LONGEST = 8_192
