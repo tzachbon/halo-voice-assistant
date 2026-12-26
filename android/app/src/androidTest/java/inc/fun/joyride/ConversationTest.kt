@@ -2566,6 +2566,7 @@ class ConversationTest {
             for (what in listOf("turn.created", "turn.done")) turns!!.event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"yes"}}"""))
         }
         settled()
+        assertTrue("$said", said.none { "Texting Dana Levi" in it })
         assertTrue("$acts", acts.isEmpty())
     }
 
@@ -2902,7 +2903,7 @@ class ConversationTest {
             assertEquals(1L, finished.count)
         } finally { release.countDown() }
         assertTrue(finished.await(5, TimeUnit.SECONDS))
-        driver.waitForIdleSync()
+        settled()
         assertTrue(acts.isEmpty())
     }
 
