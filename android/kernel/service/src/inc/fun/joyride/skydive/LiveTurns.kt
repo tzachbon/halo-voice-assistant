@@ -346,7 +346,12 @@ internal class LiveTurns(private val asking: () -> Boolean,
 
     fun event(event: JSONObject) {
         val what = event.optString("type")
-        event.optJSONObject("turn")?.takeIf { it.optString("role") == "user" }?.optString("id")?.let { if (it.isNotEmpty() && !came.add("$what $it")) return }
+        event.optJSONObject("turn")?.takeIf { it.optString("role") == "user" }?.optString("id")?.let {
+            if (it.isEmpty() || came.add("$what $it")) return@let
+            // A second end can be a correction, such as "no, wait" after "thanks". So it takes back what waits, and agrees to nothing.
+            if (what == "turn.done" && pending()) { work("", ""); if (talking) talks(true) }
+            return
+        }
         when (what) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 // The end of the last sentence never came.

@@ -573,19 +573,30 @@ class LiveTurnsTest {
 
     /** An old yes that comes again must not answer the next question. */
     @Test fun aSentenceThatComesTwiceAnswersOneQuestion() {
-        val answers = mutableListOf<String>()
-        fun ask() { card = { answers.add(it) }; asking = true }
-        ask()
-        turn("turn.created", "a")
-        turn("turn.done", "a", "yes")
-        assertEquals("$work $answers", 1, work.size + answers.size)
-        ask()
-        turn("turn.created", "a")
-        turn("turn.done", "a", "yes")
-        assertEquals("$work $answers", 1, work.size + answers.size)
-        turn("turn.created", "b")
-        turn("turn.done", "b", "yes")
-        assertEquals("$work $answers", 2, work.size + answers.size)
+        for (id in listOf("a", "b")) {
+            work.clear()
+            asking = true
+            turn("turn.created", id)
+            turn("turn.done", id, "yes")
+            assertEquals(listOf("yes" to "yes"), work)
+            // The next question is open by now.
+            asking = true
+            turn("turn.done", id, "yes")
+            turn("turn.created", id)
+            turn("turn.done", id, "yes")
+            assertEquals(listOf("yes" to "yes"), work)
+        }
+    }
+
+    /** The words of a sentence can be corrected. A "no, wait" still counts then. */
+    @Test fun aCorrectedNoStopsAText() {
+        for (first in listOf("thanks", "are you done yet?")) Texting().run {
+            turn("turn.created", "a")
+            turn("turn.done", "a", first)
+            turn("turn.done", "a", "no, wait")
+            pass(60_000)
+            assertEquals(first, 0 to false, sent to waits)
+        }
     }
 
     /** Without an ID, "thanks" can be a repeat from before the "no, wait" that the user still says. */
