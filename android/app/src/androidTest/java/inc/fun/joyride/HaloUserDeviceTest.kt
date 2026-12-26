@@ -10,6 +10,7 @@ import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import kotlinx.coroutines.runBlocking
 
 /** What stays on the phone when people come and go. It works on stores of its own. Only the key of the ChatGPT sign-in is shared with the installed Halo. */
 class HaloUserDeviceTest {
@@ -143,7 +144,8 @@ class HaloUserDeviceTest {
 
     /** Android's own store, as far as Halo uses it: a write that fails is lost at the next start, and until then Halo sees it. */
     private class Store(private val disk: MutableMap<String, Any?>) : SharedPreferences {
-        var full = false
+        /** How many writes still fit. */
+        var room = Int.MAX_VALUE
         private val now = disk.toMutableMap()
         override fun getAll() = now.toMap()
         override fun getString(key: String, or: String?) = now[key] as String? ?: or
@@ -168,8 +170,11 @@ class HaloUserDeviceTest {
             override fun clear() = later { now.clear() }
             override fun commit(): Boolean {
                 changes.forEach { it() }
-                if (!full) { disk.clear(); disk.putAll(now) }
-                return !full
+                if (room == 0) return false
+                room--
+                disk.clear()
+                disk.putAll(now)
+                return true
             }
             override fun apply() { commit() }
         }
@@ -184,11 +189,11 @@ class HaloUserDeviceTest {
     @Test fun aFailedWriteIsNotIgnored() {
         for (write in listOf(PhoneCopy::startDeleting, PhoneCopy::copyGone, PhoneCopy::startLeaving)) {
             val disk = mutableMapOf<String, Any?>("uid" to "first")
-            val store = Store(disk).apply { full = true }
+            val store = Store(disk).apply { room = 0 }
             assertThrows(IllegalStateException::class.java) { write(on(store)) }
             assertEquals("Nothing of it after a restart", mapOf("uid" to "first"), disk)
             assertFalse("Halo said that it didn't work, so nothing may be cleared later", on(store).leaving)
-            store.full = false
+            store.room = Int.MAX_VALUE
             write(on(store))
             assertNotEquals("Another try writes it", mapOf("uid" to "first"), disk)
         }
@@ -198,13 +203,26 @@ class HaloUserDeviceTest {
     @Test fun anAddressThatCouldNotBeCorrectedKeepsEverything() {
         live()
         val disk = mutableMapOf<String, Any?>("uid" to "typo", "deleting" to true)
-        val store = Store(disk).apply { full = true }
+        val store = Store(disk).apply { room = 0 }
         // "Use another address" stops here, before it logs out.
         assertThrows(IllegalStateException::class.java) { on(store).release("typo") }
-        assertTrue("Still there after a restart", on(Store(disk)).run { deleting && owner == "typo" })
+        // They confirm the address after all, and a sync comes before the next try. It may not upload to the address that they gave up.
+        for ((where, now) in listOf("in memory" to on(store), "after a restart" to on(Store(disk)))) {
+            now.own("typo")
+            assertEquals("Nothing to sync with, $where", null, runBlocking { syncOnce(now, { "typo" }, { fail("Signed out") }) { if (now.syncs("typo")) throw AssertionError("Uploads $where") else null } })
+            assertTrue("The deletion is still known $where", now.deleting && now.owner == "typo")
+        }
         assertThrows("The second try fails too", IllegalStateException::class.java) { on(store).release("typo") }
-        store.full = false
+        store.room = Int.MAX_VALUE
         on(store).release("typo")
+        // Android can end Halo right here, before it logs out.
+        assertTrue("The next start knows that this login is given up", on(Store(disk)).run { gaveUp("typo") && !gaveUp("right") })
+        on(Store(disk.toMutableMap())).run {
+            arrive()
+            assertFalse("They log in with it again after all", gaveUp("typo"))
+        }
+        assertTrue("The right address may sync", on(store).run { own("right"); syncs("right") })
+        on(store).release("right")
         on(Store(disk)).run {
             assertFalse(deleting || leaving)
             assertNull(owner)
@@ -214,6 +232,26 @@ class HaloUserDeviceTest {
         val other = mutableMapOf<String, Any?>("uid" to "someone", "last" to "{}")
         on(Store(other)).release("typo")
         assertEquals("What belongs to someone else stays theirs", mapOf("uid" to "someone", "last" to "{}"), other)
+    }
+
+    /** Everything is cleared, and only that can't be written down. It is still finished later, and nothing is synced before. */
+    @Test fun clearingThatCannotBeWrittenDownIsFinishedLater() {
+        live()
+        val disk = mutableMapOf<String, Any?>("uid" to "first", "last" to "{}")
+        val store = Store(disk).apply { room = 1 }
+        repeat(2) {
+            assertThrows(IllegalStateException::class.java) { on(store).wipe() }
+            for (now in listOf(on(store), on(Store(disk)))) assertTrue("Still to do", now.leaving && !now.left && !now.syncs("first"))
+        }
+        assertTrue(phone.bare)
+        on(Store(disk.toMutableMap())).run {
+            arrive()
+            own("second")
+            assertTrue("Someone else logs in, and it is still to do", leaving && !syncs("second"))
+        }
+        store.room = Int.MAX_VALUE
+        on(store).wipe()
+        assertEquals(mapOf("left" to true), disk)
     }
 
     /** The deletion only began. Nobody may be told that the copy is gone. */

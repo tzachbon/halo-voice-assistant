@@ -128,7 +128,10 @@ class MainActivity : ComponentActivity() {
         setContentView(container)
         val tidied = user.unfinished
         // Android ended Halo while it was clearing the phone.
-        if (tidied) runCatching { user.tidy() }.onFailure { android.util.Log.w("Joyride", "Not cleared: " + it.javaClass.simpleName) }
+        if (tidied) runCatching { user.tidy() }.onFailure {
+            android.util.Log.w("Joyride", "Not cleared: " + it.javaClass.simpleName)
+            Toast.makeText(this, R.string.user_clearing, Toast.LENGTH_LONG).show()
+        }
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
         pendingStart = state?.getBoolean("pendingStart") == true
@@ -619,6 +622,8 @@ class MainActivity : ComponentActivity() {
 
     /** They logged in, or don't want to now. */
     private fun afterUser() {
+        // Starting again clears the phone first.
+        if (user.unfinished) return recreate()
         val asked = setup.getBoolean("asked_user", false)
         setup.edit().putBoolean("asked_user", true).apply()
         UserView.reset()

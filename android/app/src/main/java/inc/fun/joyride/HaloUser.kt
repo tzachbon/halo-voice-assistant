@@ -2,6 +2,7 @@ package inc.`fun`.joyride
 
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -44,6 +45,17 @@ internal class PhoneCopy(private val context: Context) : Here {
     private val look = prefs("look")
     private val memory = Memory(context)
 
+    /**
+     * Throws when the phone can't write it down. Android keeps such a change in memory until the next start, so what was there is put back first.
+     * Otherwise a sync could go on as if a deletion was over, or nobody would finish clearing the phone.
+     */
+    private fun write(change: SharedPreferences.Editor.() -> Unit) {
+        val before = store.all
+        if (store.edit().apply(change).commit()) return
+        store.edit().clear().apply { for ((key, value) in before) if (value is Boolean) putBoolean(key, value) else putString(key, value as String) }.commit()
+        error("Not written")
+    }
+
     val owner get() = store.getString("uid", null)
     /** Nothing here came from anyone yet, so there is nothing to ask about. */
     val bare get() = read() == Synced.EMPTY && SERVERS.all { prefs(it).all.isEmpty() } && !ChatLogin(context).signedIn && Skills(context).all().isEmpty()
@@ -54,10 +66,14 @@ internal class PhoneCopy(private val context: Context) : Here {
     fun foreign(uid: String) = owner != null && owner != uid && !bare
     /** What is here joins the first person who logs in. Anything from another login stays [foreign] until the user answers. */
     fun own(uid: String) { if (owner != uid && !foreign(uid)) take(uid) }
+    /** Whether what is here may go to the cloud of [uid]. Never while a deletion or the clearing of this phone isn't finished. */
+    fun syncs(uid: String) = !foreign(uid) && !deleting && !leaving
     /** [uid] is not used here any more, and what is here stays with whoever logs in next. A deletion of [uid] that failed ends with it.
-     * Throws when it can't be written down. Android has forgotten it already then, only not on the disk, so another try has to write again. */
-    fun release(uid: String) { if (owner == null || owner == uid) check(store.edit().remove("uid").remove("last").remove("deleting").remove("half").commit()) { "Not written" } }
-    fun forgetLast() = store.edit().remove("last").apply()
+     * Android can end Halo before it logs out, so it also writes down that this login is given up. */
+    fun release(uid: String) { if (owner == uid) write { remove("uid").remove("last").remove("deleting").remove("half").putString("given_up", uid) } }
+    fun gaveUp(uid: String) = store.getString("given_up", null) == uid
+    /** Someone has just logged in. That can be the login that was given up before. */
+    fun arrive() = store.edit().remove("last").remove("given_up").apply()
 
     /** A Halo that was new when it asked for a login asks again at the next start. */
     fun askAgain() { prefs("setup").run { if (getBoolean("needs_user", false)) edit().remove("asked_user").apply() } }
@@ -65,6 +81,7 @@ internal class PhoneCopy(private val context: Context) : Here {
     /** Whether the cloud copy is surely gone. The login can still be there. */
     val half get() = store.getBoolean("half", false)
     // Without a last copy, everything here counts as not synced. When the phone can't write it down, what comes next must not happen either.
+    // It is true all the same, so until the next start Halo goes on knowing it.
     override fun copyGone() = check(store.edit().putBoolean("half", true).remove("last").commit()) { "Not written" }
 
     override fun loginEnded() {
@@ -79,15 +96,10 @@ internal class PhoneCopy(private val context: Context) : Here {
 
     /** The user asked to be deleted, and it can stop halfway. */
     val deleting get() = store.getBoolean("deleting", false)
-    fun startDeleting() = check(store.edit().putBoolean("deleting", true).remove("told").commit()) { "Not written" }
+    fun startDeleting() = write { putBoolean("deleting", true).remove("told") }
     /** The phone is being cleared. The mark is written first and goes last, so it is always finished. */
     val leaving get() = store.getBoolean("leaving", false)
-    fun startLeaving() {
-        if (store.edit().putBoolean("leaving", true).commit()) return
-        // Android keeps it until the next start, and then the phone would be cleared after Halo said that it didn't work.
-        store.edit().remove("leaving").commit()
-        error("Not written")
-    }
+    fun startLeaving() = write { putBoolean("leaving", true) }
 
     override fun read() = Synced(memory.name, memory.notes, Synced.LOOK.associateWith { look.getString(it, null).orEmpty() }.filterValues(String::isNotEmpty))
     /** What the phone and the cloud both held after the last sync. */
@@ -114,8 +126,8 @@ internal class PhoneCopy(private val context: Context) : Here {
         check(Skills(context).clear())
         // It names nobody, but the next person could ask Halo what went wrong here.
         Diary.clear(context)
-        prefs("setup").edit().remove("finished").remove("providers").remove("asked_user").putBoolean("needs_user", true).commit()
-        check(store.edit().clear().putBoolean("left", true).commit()) { "Not written" }
+        check(prefs("setup").edit().remove("finished").remove("providers").remove("asked_user").putBoolean("needs_user", true).commit())
+        write { clear().putBoolean("left", true) }
     }
     /** Cleared, and nobody has logged in since. */
     val left get() = store.getBoolean("left", false)
@@ -128,7 +140,7 @@ internal class HaloUser(private val context: Context) {
     private val auth by lazy { FirebaseAuth.getInstance(app(context.applicationContext)) }
     /** False in a build without a Firebase project, such as a contributor's. Then nothing asks for a login. */
     val available = listOf(R.string.firebase_project, R.string.firebase_app, R.string.firebase_key, R.string.google_login_client).all { context.getString(it).isNotEmpty() }
-    private val current get() = if (available) auth.currentUser else null
+    private val current get() = if (available) auth.currentUser?.takeUnless { phone.gaveUp(it.uid) } else null
     private val phone = PhoneCopy(context)
 
     val email get() = current?.email.orEmpty()
@@ -138,8 +150,8 @@ internal class HaloUser(private val context: Context) {
     val confirmed get() = byGoogle || current?.isEmailVerified == true
     val foreign get() = current?.uid?.let(phone::foreign) == true
     val settled get() = confirmed && !foreign
-    /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. */
-    val deleting get() = loggedIn && phone.deleting
+    /** A deletion that stopped halfway. Nothing is synced any more, and the user can finish it. Someone else can't. */
+    val deleting get() = loggedIn && !foreign && phone.deleting
     /** The same, and the copy in the cloud is surely gone. Also when another phone began it. */
     val half get() = phone.half && phone.owner.let { it != null && it == current?.uid }
     /** The user asked to be deleted, and then the login ended. It can have been deleted, or ended for another reason, and nobody can ask Firebase any more. */
@@ -177,22 +189,27 @@ internal class HaloUser(private val context: Context) {
     suspend fun password(email: String, password: String) = enter(EmailAuthProvider.getCredential(email, password))
 
     private suspend fun enter(credential: AuthCredential) = turn.withLock {
+        finishLeaving()
         await(auth.signInWithCredential(credential))
         arrive()
     }
 
     suspend fun create(email: String, password: String) {
         turn.withLock {
+            finishLeaving()
             await(auth.createUserWithEmailAndPassword(email, password))
             arrive()
         }
         sendConfirmation()
     }
 
+    /** Nobody logs in on a phone that is still being cleared, because the next start would clear what is theirs. */
+    private suspend fun finishLeaving() { if (phone.leaving) withContext(Dispatchers.IO) { phone.wipe() } }
+
     private fun arrive() {
         outcome = null
         phone.seen()
-        phone.forgetLast()
+        phone.arrive()
         phone.own(current!!.uid)
     }
 
@@ -260,13 +277,15 @@ internal class HaloUser(private val context: Context) {
     suspend fun sync(): Outcome? = turn.withLock { syncNow() }
 
     private suspend fun syncNow(): Outcome? {
-        val uid = current?.uid ?: return null
+        // Android can have ended Halo right before it logged out.
+        val uid = current?.uid ?: return null.also { if (available) auth.signOut() }
+        if (phone.leaving) return null
         phone.own(uid)
         outcome = try {
             syncOnce(phone, { current?.uid }, auth::signOut) {
                 // The link can have been opened meanwhile.
                 if (!confirmed) check()
-                if (settled && !deleting) cloud(uid) else null
+                if (confirmed && phone.syncs(uid)) cloud(uid) else null
             }
         } catch (e: Exception) {
             outcome = null

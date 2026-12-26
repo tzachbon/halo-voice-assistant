@@ -111,7 +111,7 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
             isAccessibilityHeading = true
             setPadding(activity.dp(8), activity.dp(4), activity.dp(8), 0)
         })
-        addView(activity.text(if (foreign) words(R.string.user_foreign_help, user.email) else if (confirming) words(R.string.user_confirm_help, user.email) else words(R.string.user_help), 15f, GREY).apply {
+        addView(activity.text(if (foreign) words(R.string.user_foreign_help, user.email) else if (confirming) words(R.string.user_confirm_help, user.email) else (if (user.unsure) words(R.string.user_unsure_help) + "\n\n" else "") + words(R.string.user_help), 15f, GREY).apply {
             setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(12))
         })
         if (typing && !user.loggedIn) for (view in listOf(email, password))
@@ -120,7 +120,7 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
         addView(View(activity), LayoutParams(MATCH_PARENT, activity.dp(24), 1f))
         if (foreign) {
             button(R.string.user_foreign_keep, true) { run { user.keep() } }
-            button(R.string.user_foreign_clear) { HaloUser.hold({ user.clearOthers() }) { status = it?.let(::loginError)?.let { id -> words(id) }.orEmpty() } }
+            button(R.string.user_foreign_clear) { HaloUser.hold({ user.clearOthers() }) { status = it?.let(::wrong)?.let { id -> words(id) }.orEmpty() } }
         } else if (confirming) {
             button(R.string.user_confirmed, true) { run { if (!user.check()) status = words(R.string.user_not_confirmed) } }
             button(R.string.user_again) { run { user.sendConfirmation(); status = words(R.string.user_sent, user.email) } }
@@ -140,6 +140,7 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
         }
     }
 
+    private fun wrong(failure: Throwable) = if (user.unfinished) R.string.user_clearing else loginError(failure)
     private fun say(id: Int) { status = words(id); update() }
     private fun typed(use: suspend (String, String) -> Unit) {
         val to = address
@@ -156,7 +157,7 @@ internal class UserView(private val activity: Activity, private val user: HaloUs
             busy = false
             if (failure != null) {
                 Log.w("Joyride", "Login failed: " + failure.javaClass.simpleName)
-                status = loginError(failure)?.let { words(it) }.orEmpty()
+                status = wrong(failure)?.let { words(it) }.orEmpty()
             }
             // This screen may be gone by now.
             update()
@@ -209,7 +210,7 @@ internal object UserMenu {
     /** The phone is clear, or [failure] says why not. */
     private fun left(user: HaloUser, failure: Throwable?, done: Int?) = MainActivity.whenVisible { activity ->
         // Firebase ended the login while it tried, see syncOnce.
-        val words = if (failure == null) done else if (user.loggedIn || user.unfinished) loginError(failure) else if (user.unsure) R.string.user_unsure_help else R.string.user_ended
+        val words = if (failure == null) done else if (user.unfinished) R.string.user_clearing else if (user.loggedIn) loginError(failure) else if (user.unsure) R.string.user_unsure_help else R.string.user_ended
         if (!user.loggedIn) activity.afterLeaving()
         if (words != null) activity.show(AlertDialog.Builder(activity).setMessage(words).setPositiveButton(android.R.string.ok, null).show())
     }

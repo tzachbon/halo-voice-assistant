@@ -320,6 +320,14 @@ class SetupTest {
                 }
                 assertEquals("Dana" to listOf("likes tea"), Memory(context).run { name to notes })
             }
+            // Someone who had to log in from the start gets the login first, and not Home.
+            if (HaloUser(context).available) {
+                setup.edit().remove("asked_user").commit()
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.awaitText(context.getString(R.string.user_title))
+                    scenario.onActivity { a -> assertTrue(a.controls().filterIsInstance<TextView>().any { it.text.startsWith(context.getString(R.string.user_unsure_help)) }) }
+                }
+            }
         } finally {
             phone.release("first")
             Memory(context).run { name = ""; notes = emptyList() }
