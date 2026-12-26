@@ -1924,7 +1924,7 @@ class ConversationTest {
             assertEquals(1L, finished.count)
         } finally { release.countDown() }
         assertTrue(finished.await(5, TimeUnit.SECONDS))
-        driver.waitForIdleSync()
+        settled()
         assertTrue(acts.isEmpty())
     }
 
