@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
     private var pendingStart = false
     // On the Talks page, the one that is open. Null for the list.
     private var openTalk: Long? = null
+    // The talk that the session goes on with once it can start.
+    private var nextTalk: Long? = null
     private var dialog: AlertDialog? = null
     // Stays until the phone is cleared, so nothing personal can be opened or changed meanwhile.
     private var waiting: AlertDialog? = null
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
         replaying = state?.getBoolean("replaying") == true
         voiceSettled = state?.getBoolean("voiceSettled") == true
         openTalk = state?.takeIf { it.containsKey("openTalk") }?.getLong("openTalk")
+        nextTalk = state?.takeIf { it.containsKey("nextTalk") }?.getLong("nextTalk")
         val saved = state?.getString("page")?.let(Page::valueOf)
         show(when {
             tidied && user.available -> Page.USER
@@ -160,6 +163,7 @@ class MainActivity : ComponentActivity() {
             !widgetStart && !isAssistant && offerAssistant -> Page.ASSISTANT
             else -> Page.HOME
         })
+        if (state == null) openFrom(intent)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -178,6 +182,7 @@ class MainActivity : ComponentActivity() {
         out.putBoolean("pendingStart", pendingStart)
         out.putLong("controlsDeadline", controlsWait.deadline)
         openTalk?.let { out.putLong("openTalk", it) }
+        nextTalk?.let { out.putLong("nextTalk", it) }
     }
 
     private fun show(next: Page, rebuild: Boolean = false) {
@@ -491,7 +496,7 @@ class MainActivity : ComponentActivity() {
         val resumeStart = pendingStart
         pendingStart = false
         show(if (offer && !resumeStart && offerAssistant) Page.ASSISTANT else Page.HOME)
-        if (resumeStart) startVoice()
+        if (resumeStart) startVoice(nextTalk)
     }
 
     /** Android lets only the user choose the assistant, so this opens the page where they can. */
@@ -636,7 +641,29 @@ class MainActivity : ComponentActivity() {
         show(Page.TALKS, rebuild = true)
     }
 
-    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::goBack).also(::readTalks)
+    private fun talksPage() = TalksView(this, openTalk, look, getString(if (look.talk == Provider.CHATGPT) R.string.chatgpt else R.string.your_server), ::showTalks, ::askDeleteTalks, ::openSource, ::talkIn, { (current as? TalksView)?.let(::readTalks) }, ::write, ::goBack).also(::readTalks)
+
+    /** Typing needs no session. The answer comes into the talk, also when the user left the app meanwhile. */
+    private fun write(text: String) {
+        val view = current as? TalksView ?: return
+        val one = openTalk
+        val talks = Talks.of(this)
+        loginScope.launch {
+            val talk = runCatching { if (one == null) talks.begin(text).get() else one.takeIf { talks.add(it, text, you = true).get() } }.getOrNull()
+            if (talk != null) TaskRun.add(applicationContext, talk, text, typed = true)
+            withContext(Dispatchers.Main) {
+                if (current !== view) return@withContext
+                if (talk == null) return@withContext view.problem(R.string.not_sent)
+                view.written()
+                if (one == null) showTalks(talk) else readTalks(view)
+            }
+        }
+    }
+
+    private fun talkIn(talk: Long) {
+        show(Page.HOME)
+        startVoice(talk)
+    }
 
     private fun readTalks(view: TalksView) {
         val one = openTalk
@@ -647,7 +674,9 @@ class MainActivity : ComponentActivity() {
             // The user can have left the page, and a session can have closed it.
             withContext(Dispatchers.Main) { if (current === view) found.onSuccess(done).onFailure { view.problem(R.string.talks_unreadable) } }
         }
-        if (one == null) later(talks.list(), view::list) else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it) }
+        val words = view.query
+        // An older search can end after a newer one.
+        if (one == null) later(talks.list(words)) { if (view.query == words) view.list(it) } else later(talks.one(one)) { if (it == null) showTalks(null) else view.talk(it, TaskRun.tasks(this).works(it.id)) }
     }
 
     /** [one] is null for all of them. */
@@ -656,6 +685,8 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(if (one == null) R.string.delete_all else R.string.delete) { _, _ ->
                 val work = Talks.of(this).run { if (one == null) deleteAll() else delete(one) }
+                // Its tasks go with it.
+                TaskRun.tasks(this).delete(one)
                 loginScope.launch {
                     val gone = runCatching { work.get() }.getOrDefault(false)
                     // A rotation can have put another activity in the place of this one.
@@ -999,12 +1030,14 @@ class MainActivity : ComponentActivity() {
     private fun openAppSettings() =
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
-    private fun startVoice() {
+    /** In the [talk] with this ID, or null for the one that was used last. */
+    private fun startVoice(talk: Long? = null) {
         if (page != Page.HOME || signing || live || pendingStart || HaloUser.working) return
         offerWidget = false
         message = ""
         if (!chosen) return show(Page.PROVIDERS)
         if (needsLogin) return show(Page.SIGN_IN)
+        nextTalk = talk
         // The user can have removed it, or an update of Halo can need other files.
         if (look.voice == Provider.PHONE && !ownVoice.ready) {
             openProviders()
@@ -1053,7 +1086,8 @@ class MainActivity : ComponentActivity() {
         if (user.unfinished) return recreate()
         if (!needsLogin && !live && !HaloUser.working) {
             if (!connected) message = getString(R.string.controls_timeout)
-            else startForegroundService(Intent(this, SkydiveForeground::class.java))
+            else startForegroundService(Intent(this, SkydiveForeground::class.java).apply { nextTalk?.let { putExtra(SkydiveForeground.TALK, it) } })
+            nextTalk = null
         }
         refresh()
     }
@@ -1065,12 +1099,23 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         widgetStart = isWidgetStart(intent)
+        openFrom(intent)
+    }
+
+    /** A notification about a task opens its talk. */
+    private fun openFrom(source: Intent) {
+        val talk = source.getLongExtra(SkydiveForeground.TALK, 0)
+        if (talk == 0L || live || page != Page.HOME && page != Page.TALKS && page != Page.SETTINGS) return
+        source.removeExtra(SkydiveForeground.TALK)
+        showTalks(talk)
     }
 
     override fun onResume() {
         super.onResume()
         visible.value = this
         refresh()
+        // An answer can have come meanwhile.
+        if (openTalk != null) (current as? TalksView)?.let(::readTalks)
         HaloUser.syncSoon(this)
         HaloUser.pickerGone()
         if (widgetStart) {
@@ -1114,6 +1159,12 @@ class MainActivity : ComponentActivity() {
         private const val MICROPHONE = 1
         private const val PHONE = 3
         private val visible = MutableStateFlow<MainActivity?>(null)
+        /** Shows what came into this [talk]. False when the user isn't looking at it. Main thread. */
+        fun arrived(talk: Long): Boolean {
+            val a = visible.value?.takeIf { it.openTalk == talk } ?: return false
+            a.readTalks(a.current as? TalksView ?: return false)
+            return true
+        }
         private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("ChatGPT sign-in"))
         private const val RETURN_TIMEOUT_MS = 180_000L
         private suspend fun awaitActivity() = withTimeout(RETURN_TIMEOUT_MS) { visible.filterNotNull().first() }

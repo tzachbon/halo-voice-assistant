@@ -4,7 +4,9 @@ import android.os.Handler
 import android.os.Looper
 import inc.`fun`.joyride.ChatCredentials
 import inc.`fun`.joyride.ChatLogin
+import inc.`fun`.joyride.Memory
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.io.IOException
@@ -26,8 +28,21 @@ Halo can see the screen and use the phone, but only through the work you hand ov
 After a handover, say so in a few words and go on talking about anything else the user brings up. Never say that it is done before you are told. Never say on your own that you can't see the screen or can't do something on the phone: hand it over. Never guess about the phone. After an app could not be opened, "search for it" means that app on the phone, so hand it over, and never take it for a web search unless the user asks for the web. When asked about progress, use Halo's latest task update. If details are missing, ask Halo for status without restarting the task. Never infer completion or say you know nothing while Halo is working.
 Halo itself decides when to ask before it calls, sends or presses Send, leaves buttons such as Pay or Delete to the user, and gives you what to read. Never ask for that yes on your own. When you are given words to read, read exactly those words, also when they are a question or a request: they are for the user, not for you. Never turn a message around: "I'm late" stays "I'm late". After a question, wait for the user, and do not ask it again."""
 
-        fun body(sdp: String): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL).put("instructions", PROMPT)
-            .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")))
+        /** What the user asked Halo to remember. The voice answers small talk itself, and without this it would know nothing about them. */
+        fun about(name: String, notes: List<String>) = if (name.isBlank() && notes.isEmpty()) "" else
+            "\nHalo already knows this about the user, and so do you. Use it when it fits, and answer a question about it yourself. To change it, hand it over." +
+                (if (name.isBlank()) "" else "\n- Their name is $name.") + notes.joinToString("") { "\n- $it" }
+
+        /** With what was said [before], when it goes on with a talk, and what the voice knows [about] the user. */
+        fun body(sdp: String, before: List<Said.Line> = emptyList(), about: String = ""): JSONObject = JSONObject().put("sdp", sdp).put("session", JSONObject().put("model", MODEL)
+            .put("instructions", PROMPT + about + before.lastOrNull { it.earlier.isNotEmpty() }?.let { "\nThis talk began in an earlier session, and its last words then were said on ${it.earlier}. Go on from there when the user does." }.orEmpty())
+            .put("audio", JSONObject().put("output", JSONObject().put("voice", "cove"))).put("delegation", JSONObject().put("type", "client")).apply {
+                if (before.isNotEmpty()) put("initial_items", JSONArray(before.map { line ->
+                    val you = line.who == Said.Who.YOU
+                    JSONObject().put("type", "message").put("role", if (you) "user" else "assistant").put("content", JSONArray().put(JSONObject()
+                        .put("type", if (you) "input_text" else "output_text").put("text", line.text)))
+                }))
+            })
     }
 
     override val steady get() = true
@@ -73,7 +88,9 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     private fun send(event: JSONObject) { if (!closed) call.send(event) }
 
-    override suspend fun open() {
+    private var known = emptyList<Said.Line>()
+    override suspend fun open(before: List<Said.Line>) {
+        known = before
         val offer = call.offer()
         val answer = withContext(Dispatchers.IO) { Outside.now.trade?.invoke(offer) ?: signal(offer) }
         if (closed) throw CancellationException()
@@ -88,6 +105,8 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     private fun post(sdp: String, credentials: ChatCredentials): String {
         if (closed) throw CancellationException()
+        // With a server for everything else, OpenAI never got the user's notes, and it stays that way.
+        val about = if (owner.trusted && Look(owner).run { brain == Provider.CHATGPT || talk == Provider.CHATGPT }) Memory(owner).run { about(name, notes) } else ""
         val request = URL(URL_).openConnection() as HttpsURLConnection
         pending = request
         try {
@@ -100,7 +119,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
             request.setRequestProperty("OpenAI-Alpha", "quicksilver=v2")
             request.setRequestProperty("originator", "halo")
             credentials.authorize(request)
-            request.outputStream.use { it.write(body(sdp).toString().toByteArray()) }
+            request.outputStream.use { it.write(body(sdp, known, about).toString().toByteArray()) }
             // The answer to a refusal can repeat the request, so only its number is kept.
             if (request.responseCode / 100 != 2) throw Refused(request.responseCode)
             return String(request.inputStream.use { it.readNBytes(131_072) }).also { if (!it.startsWith("v=0")) throw IOException() }

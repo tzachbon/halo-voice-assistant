@@ -1,5 +1,9 @@
 package inc.`fun`.joyride.skydive
 
+import android.app.KeyguardManager
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import inc.`fun`.joyride.TaskRun
 import android.accessibilityservice.AccessibilityService
 import android.app.*
 import android.content.*
@@ -38,6 +42,7 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** A call or message starts only from a current picture. [seen] is the window in its picture, or null without one. */
 internal fun outdated(seen: Long?, now: Long) = seen != now || now < 0
@@ -61,6 +66,9 @@ class SkydiveForeground : android.app.Service() {
         val session = current.asStateFlow()
         val active get() = current.value
         private const val UNREAD = "Halo could not read the whole page, so it can't tell what that Send would do"
+        /** Which talk the session goes on with: its ID, or [NEW]. Without this, the one that was used last. */
+        const val TALK = "talk"
+        const val NEW = 0L
         private const val CONNECT_MS = 15_000L
         private const val LONGEST_MS = 600_000L
         private const val BANNER_MS = 6_500L
@@ -267,7 +275,8 @@ class SkydiveForeground : android.app.Service() {
         } }?.also { it.idle = { spoken.idle() } }
         // Android can start the next session in this same service.
         said = Said()
-        kept = Look(this).let { look -> Talks.of(this).keep(said) { look.keepTalks && trusted } }
+        kept = null
+        wanted = intent?.takeIf { it.hasExtra(TALK) }?.getLongExtra(TALK, NEW)
         marked = false
         away = false
         bornAway = false
@@ -387,7 +396,47 @@ class SkydiveForeground : android.app.Service() {
     internal var marked = false
         private set
     /** Call this for any result that came from outside, such as a web page, before anything else happens with it. It counts until the session ends. */
-    internal fun outside() { marked = true }
+    internal fun outside() {
+        if (!marked) kept?.outside()
+        marked = true
+    }
+    /** What Halo did in the earlier part of this talk, for the first request, so that it does nothing twice. */
+    internal var acts = emptyList<String>()
+    // The talk that the user chose, or null for the one that was used last.
+    private var wanted: Long? = null
+    /** The talk that this session goes on with, or null for a new one. It reads files, so not on the main thread. When that takes too long, a new one begins. */
+    internal fun earlier(): Talks.Kept? {
+        // Anyone can hold a locked phone, or wear a watch without a PIN.
+        if (!Look(this).keepTalks || !trusted || getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked) return null
+        val talks = Talks.of(this)
+        return runCatching { (wanted?.let(talks::one) ?: talks.last()).get(2, TimeUnit.SECONDS) }.getOrNull()?.takeIf { it.lines.isNotEmpty() }
+    }
+    /** Leaves [request] to [TaskRun], for this talk. False when talks are not kept, because then the result would have no place. */
+    internal suspend fun handOver(request: String): Boolean {
+        val mine = kept?.takeIf { Look(this).keepTalks && trusted } ?: return false
+        val named = mine.named()
+        val id = withContext(Dispatchers.IO) { named.get() } ?: return false
+        TaskRun.add(this, id, request)
+        return true
+    }
+    /** What came of a task. True when this session goes on in the same [talk], and then it keeps the [text] too. */
+    internal fun result(talk: Long, text: String, sources: List<Said.Source>): Boolean {
+        if (active !== this || kept?.id != talk) return false
+        outside()
+        said.cite(listOf(text), sources)
+        said.add(Said.Who.HALO, text)
+        return true
+    }
+    /** Before anyone can say something. */
+    internal fun goOn(talk: Talks.Kept?) {
+        if (active !== this) return
+        val look = Look(this)
+        val talks = Talks.of(this)
+        marked = talk?.outside == true
+        acts = talk?.acts.orEmpty().takeLast(10)
+        kept = if (talk == null) talks.keep(said) { look.keepTalks && trusted } else talks.goOn(said, talk) { look.keepTalks }
+        Diary.note(if (talk == null) "a new talk" else "goes on with a talk")
+    }
     private val unreported = Unreported({ peer?.overdue == true }, SystemClock::uptimeMillis)
     private val spoken = SpokenActions(SystemClock::uptimeMillis,
         { time, run -> main.postAtTime({ if (active === this) run() }, waiting, time) },
@@ -715,6 +764,18 @@ class SkydiveForeground : android.app.Service() {
         }
         ask(Phrases.offerMemory(clean), question, Phrases.rememberTitle, "", clean, Phrases.save)
         return true
+    }
+
+    /** Asks whether [note] takes the place of the note [old], which nothing else may remove. Null when there is no such note. */
+    internal fun correctsMemory(old: String, note: String): Unit? {
+        if (active !== this || old.isEmpty()) return null
+        val before = Memory.match(Memory(this).notes, old) ?: return null
+        val clean = Memory.clean(note)
+        if (clean.isEmpty() || clean.equals(before, true)) return null
+        return ask(Phrases.offerReplacing(before, clean), Question(false, null, yes = { Consent.keeps(it, change = true) }) { done ->
+            say(if (Memory(this).replace(before, clean)) Phrases.remembered(clean) else Phrases.notRemembered)
+            done(false)
+        }, Phrases.replaceTitle, "", "$before\n\n$clean", Phrases.save)
     }
 
     /** The calendar can go to other phones and people, and a title in it can ask for more of them. So the user always agrees first, with all of it and [place] on the card.

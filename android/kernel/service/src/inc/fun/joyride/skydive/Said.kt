@@ -1,6 +1,10 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.Names
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** What one side of Halo doesn't know yet of the talk. It can come from a web page that was read aloud, so it is only quoted. */
 internal class Quotes(private val said: Said) {
@@ -35,7 +39,9 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis) {
 
     class Line(val who: Who, val id: String,
         /** When it began. */
-        val at: Long = 0) {
+        val at: Long = 0,
+        /** When it was said, if that was in an earlier session. "Tomorrow" meant another day then. */
+        val earlier: String = "") {
         /** Null while it is being said, and empty when nothing came of it. */
         var text: String? = null
             internal set
@@ -45,10 +51,11 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis) {
         /** Where an answer comes from. */
         var sources = emptyList<Source>()
             internal set
-        override fun toString() = "${who.label}: $text"
+        override fun toString() = who.label + (if (earlier.isEmpty()) "" else " ($earlier)") + ": $text"
     }
 
     companion object {
+        private val day = DateTimeFormatter.ofPattern("EEEE, d MMMM, HH:mm", Locale.US)
         private fun clean(text: String) = text.trim().replace(Regex("\\s+"), " ")
 
         /** Whether [said] has at least half of the words of [line]. */
@@ -66,6 +73,9 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis) {
     var finished: () -> Unit = {}
 
     private fun begin(who: Who, id: String) = Line(who, id, now()).also(lines::add)
+
+    /** A line from the earlier part of this talk, before anything is said now. */
+    fun recall(who: Who, text: String, at: Long) { lines.add(Line(who, "", at, earlier = day.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))).also { it.text = clean(text); it.heard = it.text }) }
 
     /** Someone begins to talk. The line stays open until [close]. */
     fun open(who: Who, id: String) { begin(who, id) }
@@ -111,6 +121,9 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis) {
         return lines.subList(minOf(mark, this.mark), this.mark).filter { !it.text.isNullOrEmpty() }
             .takeLastWhile { left -= it.toString().length; left >= 0 }
     }
+
+    /** What was said until now, for a voice that starts now. The service takes 128 lines at most. */
+    val known get() = lines.filter { !it.text.isNullOrEmpty() }.takeLast(60)
 
     /** How many lines there are, also open and empty ones. */
     val size get() = lines.size

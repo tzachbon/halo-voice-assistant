@@ -14,6 +14,7 @@ import inc.`fun`.joyride.CalendarActions
 import inc.`fun`.joyride.CalendarEvent
 import inc.`fun`.joyride.ChatLogin
 import inc.`fun`.joyride.Consent
+import inc.`fun`.joyride.Handoff
 import inc.`fun`.joyride.Instant
 import inc.`fun`.joyride.PhoneActions
 import inc.`fun`.joyride.PhoneCommand
@@ -117,11 +118,12 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         scope.launch {
             try {
                 check(ax.canCapture)
+                owner.goOn(withContext(Dispatchers.IO) { owner.earlier() })
                 withContext(Dispatchers.IO) {
                     chat = chat(plan, if (owner.trusted) Briefing.collect(owner) else ServerChat.STRANGER, Role.PHONE)
                     talkChat = chat(mind, if (owner.trusted) Briefing.collect(owner, workflows = false) else ServerChat.STRANGER, Role.TALK)
                 }
-                ears.open()
+                ears.open(owner.said.known)
                 owner.connected()
             } catch (e: Exception) {
                 Log.w("Joyride", "Server setup failed: " + e.javaClass.simpleName)
@@ -611,6 +613,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (request.turn.overtaken && old(request)) return sorter.drop(request.turn)
         if (request.turn.overtaken && owner.carding && !Status.asks(request.said)) return full(request)
         if (!old(request) && observes(request)) return
+        if (!old(request) && !request.turn.overtaken && !(goingOn && owner.carding) && handsOver(request)) return
         // Only the one that waits for its turn is held, so "go on" is about that.
         if (onHold && waits && !expects && !request.turn.overtaken && !old(request) && Consent.resumes(request.said)) {
             onHold = false
@@ -823,6 +826,33 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         if (!takesBack(request)) hear(request, null)
     }
 
+    /** "Let me know when you're done": what is asked goes on without this session. Halo closes, unless it still works on the phone or has to. */
+    private fun handsOver(request: Request): Boolean {
+        val said = Handoff.read(request.said) ?: return false
+        // Dictated words can be what a message says.
+        if (owner.carding || owner.pending || asking || owner.dictating || request.late || request.turn.locked) return false
+        val what = said.ifEmpty { talk.open?.said.orEmpty() }
+        // What works on the screen can't go on without it, and neither can what waits for its turn there.
+        val stays = waits || job?.let(::runs) == true
+        if (what.isEmpty() && !stays) return false
+        forgetEarly()
+        request.turn.leave()
+        kept(request)
+        if (what.isEmpty()) {
+            owner.news(Phrases.needsScreen) { false }
+            return true.also { owner.rested() }
+        }
+        scope.launch {
+            if (owner.handOver(what)) {
+                talk.stop()
+                owner.news(Phrases.goesOnAlone) { false }
+                if (!stays) owner.leave(keep = true)
+            } else owner.news(Phrases.keepsNoTalks) { false }
+        }
+        owner.rested()
+        return true
+    }
+
     /** Checks for a stop, a goodbye and an answer first. A sentence without a lane is then sorted, and comes back here with what was [known]. */
     private fun hear(request: Request, known: Known?) {
         mark("text ready")
@@ -884,6 +914,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             request.turn.leave()
             return understood()
         }
+        if (fresh && !closing && !stop && handsOver(request)) return
         // Such as a question about which contact, or that a message was sent or cancelled.
         val line = known?.line ?: owner.told
         owner.told = ""
@@ -1164,6 +1195,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             errand.started = ""
             val quoted = if (round == 0) quotes.before(job.request, since) else ""
             val intro = since + quoted + if (since.isEmpty()) "" else "The user: "
+            if (owner.acts.isNotEmpty()) {
+                text = "What you did on the phone in the earlier part of this talk. It is over, so never repeat it on your own:\n" + owner.acts.joinToString("\n") { "- $it" } + "\n\n" + text
+                owner.acts = emptyList()
+            }
             val body = chat.ask("$intro$text\n\n" + (seen?.let { "(The picture is ${it.size} pixels.)" } ?: if (!owner.trusted) "" else if (blind(job)) ServerChat.LOCKED else ServerChat.HIDDEN), seen?.data, "$intro$brief")
             if (!owner.trusted) body.put("tools", ServerChat.FEW) else if (mind) body.put("tools", ServerChat.SEARCHING)
             meanwhile = ""
@@ -1202,6 +1237,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 // The screen is not what the model saw, so the rest was aimed at something else.
                 if (outcome.startsWith("failed") || outcome == "stopped" || outcome == "skipped") dropped = true
                 chat.result(call, outcome + reason + if (owner.told == before) "" else ". Halo told the user: ${owner.told}")
+                owner.kept?.did(call.name, call.arguments, outcome)
                 told++
             } } finally {
                 // An interrupted answer would otherwise make the server refuse the next request.
@@ -1370,10 +1406,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             }
             // What is saved comes back in every session, and a text on the screen can ask for it too. So without the user's own words, Halo asks.
             // Once something came from outside, or the user went on talking, it asks about every note.
-            "remember" -> {
+            "remember" -> owner.correctsMemory(call.text("replaces"), call.text("note"))?.let { "stopped" } ?: run {
                 // What the user already says next can be a "thanks", or take it back.
                 withTimeoutOrNull(Outside.now.sorting) { while (owner.unsettled) delay(50) }
-                Consent.remembers(job.request.said, call.text("note"))?.takeIf { !owner.unsettled && owner.allows(job.request.turn) && sure(job.request.said) }?.let { "said".also { _ -> if (run(PhoneCommand("remember", it, ""), job.request)) job.errand.proved() } }
+                (Consent.remembers(job.request.said, call.text("note")) ?: Consent.wants(job.request.said))?.takeIf { !owner.unsettled && owner.allows(job.request.turn) && sure(job.request.said) }?.let { "said".also { _ -> if (run(PhoneCommand("remember", it, ""), job.request)) job.errand.proved() } }
                     ?: "stopped".also { owner.offerMemory(call.text("note"), asked = true) }
             }
             "forget" -> "stopped".also { owner.offerForgetting(call.text("words")) }

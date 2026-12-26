@@ -69,9 +69,12 @@ class HaloUserDeviceTest {
         session(Said({ 1_000L })).end()
         assertEquals(1, Talks.of(context).list().get().size)
         assertFalse("They are about someone", phone.bare)
+        // What Halo still works on is about them too.
+        TaskRun.tasks(context).add(1_000L, "Find a present for Robert")
         Look(context).keepTalks = false
         phone.wipe()
         assertTrue(Talks.of(context).list().get().isEmpty())
+        assertTrue(TaskRun.tasks(context).all().isEmpty())
         assertFalse("Saving never turns itself on again", Look(context).keepTalks)
         assertTrue(phone.bare)
     }

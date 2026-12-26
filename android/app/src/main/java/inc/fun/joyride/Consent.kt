@@ -36,6 +36,19 @@ internal object Consent {
         }?.let { said.substring(it, it + wanted.length) + spaced(speech).drop(it + wanted.length).takeWhile { sign -> sign == '!' } }
     }
 
+    private val wish = Regex("^(?:(?:hey|hi|ok|okay|halo|please|can you|could you|i want you to|היי|הלו|בבקשה|אתה יכול|את יכולה|תוכל|תוכלי),? )*" +
+        "(?:remember|memorize|don'?t forget|do not forget|keep in mind|תזכור|תזכרי|זכור|זכרי|לזכור|אל תשכח|אל תשכחי)(?: that)?,? (.+?)(?:,? (?:please|thanks|thank you|בבקשה|תודה))*$", RegexOption.IGNORE_CASE)
+    // A question about what Halo knows, or something that only the screen or the talk explains.
+    private val unclear = Regex("^(?:when|what|who|whom|whose|where|why|how|which|if|מתי|מה|מי|איפה|למה|איך|אם)(?: |$)|^(?:it|this|that|these|those|them|everything|all of it|זה|את זה|הכול|הכל)(?: |$)", RegexOption.IGNORE_CASE)
+    // What follows can be another request, such as "and find me a restaurant".
+    private val joint = Regex("(?:^|[ ,;.])(?:and|then|also|but)(?: |$)|[.;!?] | (?:ו?אז|ו?גם|אבל) | ו(?:ת|ל)", RegexOption.IGNORE_CASE)
+
+    /**
+     * What the user asked Halo to remember, in their own words, or null when only a model can tell where it ends. A model often words its note
+     * in another way, and these words can't come from a page.
+     */
+    fun wants(speech: String): String? = wish.matchEntire(plain(speech))?.groupValues?.get(1)?.takeIf { !unclear.containsMatchIn(it) && !joint.containsMatchIn(it) && Names.words(it).isNotEmpty() }
+
     private fun spaced(text: String) = text.replace('’', '\'').replace(Regex("\\s+"), " ").trim()
     private fun plain(text: String) = spaced(text).trimEnd('.', ',', '!', '?')
 

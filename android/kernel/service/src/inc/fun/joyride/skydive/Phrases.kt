@@ -34,6 +34,9 @@ internal data class Line(val english: String, val hebrew: String) {
 internal object Phrases {
     fun greeting(name: String) = if (name.isEmpty()) Line("Hey, how can I help?", "היי, איך אפשר לעזור?")
         else Line("Hey $name, how can I help?", "היי $name, איך אפשר לעזור?")
+    val goesOnAlone = Line("Okay, I'll go on without you and let you know.", "סבבה, אני ממשיך לבד ואעדכן כשזה מוכן.")
+    val needsScreen = Line("I need the screen for this, so I'll keep going here.", "אני צריך את המסך בשביל זה, אז אני ממשיך כאן.")
+    val keepsNoTalks = Line("I can only do that when I keep our talks. You can turn that on in Settings, under Talks.", "אפשר את זה רק כשהשיחות נשמרות. מפעילים את זה בהגדרות, תחת Talks.")
     val sample = Line("Hey, I'm Halo. This is how I sound.", "היי, אני Halo. ככה נשמע הקול שלי.")
 
     /** Said once, in the first session after setup. */
@@ -171,6 +174,7 @@ internal object Phrases {
     fun updateWorkflow(title: String) = Line("Should I change your workflow $title?", "לשנות את התהליך $title?")
     fun deleteWorkflow(title: String) = Line("Should I delete your workflow $title?", "למחוק את התהליך $title?")
     fun offerMemory(note: String) = Line("Should I remember this: $note?", "לזכור את זה: $note?")
+    fun offerReplacing(old: String, note: String) = Line("Should I remember this: $note, instead of: $old?", "לזכור את זה: $note, במקום: $old?")
     fun offerForgetting(note: String) = Line("Should I delete this from my memory: $note?", "למחוק את זה מהזיכרון: $note?")
     fun workflowSaved(title: String) = Line("Saved. Next time, just ask for $title.", "נשמר. בפעם הבאה פשוט לבקש $title.")
     fun workflowDeleted(title: String) = Line("Okay, I deleted $title.", "סבבה, מחקתי את $title.")
@@ -181,6 +185,7 @@ internal object Phrases {
     val updateTitle = Line("Change this workflow?", "לשנות את התהליך?")
     val deleteTitle = Line("Delete this workflow?", "למחוק את התהליך?")
     val forgetTitle = Line("Delete from memory?", "למחוק מהזיכרון?")
+    val replaceTitle = Line("Replace the first one with the second?", "להחליף את הראשון בשני?")
     private val hebrew = java.util.Locale.forLanguageTag("he")
     /** When something in the calendar is, with the year only if it is not this one. */
     fun moment(event: CalendarEvent, today: java.time.LocalDate = java.time.LocalDate.now()): Line {

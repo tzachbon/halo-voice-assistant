@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <!-- For what the user left to Halo, also after a restart. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- For a session that the user starts on their watch. The phone only stays awake during it. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
@@ -75,6 +78,9 @@
         </service>
         <service android:name=".SignInService" android:exported="false"
             android:foregroundServiceType="shortService"/>
+        <service android:name=".TaskService" android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+        <service android:name=".TaskJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".skydive.SkydiveForeground" android:exported="false"
             android:foregroundServiceType="microphone|connectedDevice"/>
         <service android:name=".skydive.SkydiveWindows" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"

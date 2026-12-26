@@ -84,6 +84,11 @@ class HaloTest {
         assertEquals(listOf("B", "a b"), Memory.remember(listOf("A B", "B"), " a \n b "))
         assertNull(Memory.remember(emptyList(), " "))
         assertNull(Memory.remember(listOf("x".repeat(Memory.MAX_CHARS)), "y"))
+        assertEquals(listOf("I am vegan."), Memory.remember(listOf("I'm vegan"), "I am vegan."))
+        for ((old, new) in listOf("my blood type is O+" to "my blood type is O-", "I owe 50" to "I owe -50", "I'm vegan" to "I'm not vegan"))
+            assertEquals(listOf(old, new), Memory.remember(listOf(old), new))
+        assertEquals(listOf("B", "I live in Tel Aviv"), Memory.replace(listOf("I live in Haifa", "B"), "I live in Haifa", "I live in Tel Aviv"))
+        assertNull(Memory.replace(listOf("B"), "I live in Haifa", "I live in Tel Aviv"))
         // Nobody could see these on the card.
         assertEquals(listOf("vegan"), Memory.remember(emptyList(), "ve\u200Bgan\uDB40\uDC41"))
         val notes = listOf("Never call before 9", "Never text Dana", "Call")

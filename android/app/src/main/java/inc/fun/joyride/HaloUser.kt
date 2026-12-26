@@ -48,7 +48,7 @@ internal class PhoneCopy(private val context: Context) : Here {
 
     val owner get() = store.getString("uid", null)
     /** Nothing here came from anyone yet, so there is nothing to ask about. */
-    val bare get() = read() == Synced.EMPTY && SERVERS.all { prefs(it).all.isEmpty() } && !ChatLogin(context).signedIn && Skills(context).all().isEmpty() && Talks.of(context).none
+    val bare get() = read() == Synced.EMPTY && SERVERS.all { prefs(it).all.isEmpty() } && !ChatLogin(context).signedIn && Skills(context).all().isEmpty() && Talks.of(context).none && TaskRun.tasks(context).all().isEmpty()
 
     /** Without a last copy nothing counts as forgotten, also when the cloud copy was deleted meanwhile. */
     fun take(uid: String) = store.edit().putString("uid", uid).remove("last").remove("deleting").remove("left").apply()
@@ -105,6 +105,8 @@ internal class PhoneCopy(private val context: Context) : Here {
         check(look.edit().clear().apply { if (!keeps) putBoolean("keep_talks", false) }.commit())
         check(Skills(context).clear())
         // It waits for the thread that writes them, so the last line of a session that just ended is gone too.
+        // Before the talks, so nothing that still works can write into one.
+        check(TaskRun.forget(context))
         check(Talks.of(context).deleteAll().get())
         // It names nobody, but the next person could ask Halo what went wrong here.
         Diary.clear(context)

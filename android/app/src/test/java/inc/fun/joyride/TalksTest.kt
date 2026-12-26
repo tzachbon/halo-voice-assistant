@@ -316,6 +316,8 @@ class TalksTest {
         assertFalse(talks.none)
         assertTrue(talks.deleteAll().get())
         you("secret two")
+        keeping.did("sms", JSONObject(), "done")
+        keeping.outside()
         keeping.end()
         assertTrue(talks.none)
         assertTrue(files.isEmpty())
@@ -404,5 +406,176 @@ class TalksTest {
         you("secret four")
         keeping.end()
         assertEquals(listOf("secret one", "secret two", "secret three", "secret four"), texts.single())
+    }
+
+    /** A new session that goes on with the talk that was used last. */
+    private fun goOn() {
+        said = Said({ now++ })
+        keeping = talks.goOn(said, talks.last().get()!!) { on }
+    }
+
+    @Test fun aLaterSessionGoesOnInTheSameTalk() {
+        talk("What should we do in Rome?", "Start in Trastevere.")
+        val file = files
+        now = day("2026-12-02")
+        goOn()
+        // Every side of Halo reads this.
+        assertEquals(listOf("You: What should we do in Rome?", "Halo: Start in Trastevere."), said.known.map { "${it.who.label}: ${it.text}" })
+        // They say when that was, because "tomorrow" meant another day then.
+        assertTrue("${said.known}", said.since(0, 4_000).all { "(Tuesday, 1 December, 12:00)" in it.toString() })
+        // It is a talk already, so the first sentence is kept.
+        you("And for dinner?")
+        assertEquals(listOf(listOf("What should we do in Rome?", "Start in Trastevere.", "And for dinner?")), texts)
+        halo("Try Testaccio.")
+        keeping.end()
+        goOn()
+        you("Thanks")
+        keeping.end()
+        assertEquals(file, files)
+        assertEquals(listOf("What should we do in Rome?", "Start in Trastevere.", "And for dinner?", "Try Testaccio.", "Thanks"), texts.single())
+    }
+
+    @Test fun aTalkGoesOnAfterHaloWasKilledInTheMiddleOfALine() {
+        talk("Rome?", "Yes.")
+        File(folder, files.single()).appendText("{\"at\":17,\"who\":\"yo")
+        goOn()
+        you("When?")
+        keeping.end()
+        assertEquals(listOf("Rome?", "Yes.", "When?"), texts.single())
+        assertEquals(3, File(folder, files.single()).readLines().size)
+    }
+
+    @Test fun onlyTheEarlierPartOfARunningTalkIsFound() {
+        talk("Is Trastevere nice?", "Very.")
+        goOn()
+        you("Is Testaccio nice?")
+        assertTrue(find("Trastevere"), "Trastevere" in find("Trastevere"))
+        assertEquals(Talks.NONE, find("Testaccio"))
+        assertFalse("Testaccio" in find())
+        keeping.end()
+        assertTrue("Testaccio" in find("Testaccio"))
+    }
+
+    @Test fun aLongTalkStartsWithItsNewestLines() {
+        talk(*Array(60) { "Sentence $it " + "x".repeat(200) })
+        goOn()
+        val known = said.since(0, 100_000).map { it.text!! }
+        assertTrue("${known.size}", known.size in 10..25)
+        assertTrue(known.last().startsWith("Sentence 59 "))
+        assertTrue("Sentence 3 " in find("Sentence 3"))
+        keeping.end()
+        assertEquals(60, texts.single().size)
+    }
+
+    @Test fun whatOthersWroteStillCountsWhenATalkGoesOn() {
+        talk("Rome?", "Yes.")
+        goOn()
+        assertFalse(talks.last().get()!!.outside)
+        keeping.outside()
+        keeping.end()
+        assertTrue(talks.last().get()!!.outside)
+        assertEquals(listOf("Rome?", "Yes."), texts.single())
+        // Also when it was read before the first line was written.
+        begin()
+        keeping.outside()
+        you("Oslo?")
+        keeping.named()
+        keeping.end()
+        assertTrue(talks.list().get().all { talks.one(it.id).get()!!.outside })
+    }
+
+    @Test fun aResultThatComesLaterBelongsToItsTalk() {
+        talk("Compare three hotels", "I'll let you know.")
+        val id = talks.last().get()!!.id
+        val long = "The second one. " + "x".repeat(9_000)
+        assertTrue(talks.add(id, long, listOf(Said.Source("Hotels", "https://example.com/h"))).get())
+        goOn()
+        // It came from the web, and too much of it is cut and not left out.
+        assertTrue(talks.last().get()!!.outside)
+        assertTrue(said.since(0, 4_000).single().text!!.startsWith("The second one."))
+        you("Book it")
+        assertTrue(talks.add(id, "Another result", emptyList()).get())
+        you("Thanks")
+        keeping.end()
+        assertEquals(listOf("Compare three hotels", "I'll let you know.", long, "Book it", "Another result", "Thanks"), texts.single())
+        assertFalse(talks.add(7, "Gone", emptyList()).get())
+        assertEquals(1, files.size)
+    }
+
+    @Test fun aTypedTalkGoesOnByVoice() {
+        val id = talks.begin("What about Rome?").get()!!
+        assertFalse(talks.one(id).get()!!.outside)
+        assertTrue(talks.add(id, "Warm.").get())
+        assertTrue(talks.add(id, "And in May?", you = true).get())
+        goOn()
+        assertEquals(listOf("You: What about Rome?", "Halo: Warm.", "You: And in May?"), said.known.map { "${it.who.label}: ${it.text}" })
+        you("Thanks")
+        keeping.end()
+        assertEquals(4, texts.single().size)
+    }
+
+    /** The next session knows what is done already. A page that was read and a text that was typed are not kept. */
+    @Test fun whatHaloDidIsKeptWithItsTalk() {
+        begin()
+        keeping.did("sms", JSONObject().put("who", "Dana"), "stopped")
+        assertTrue(files.isEmpty())
+        you("text Dana I'm late")
+        keeping.did("type_text", JSONObject().put("text", "hunter2"), "done")
+        keeping.did("read_screen", JSONObject(), "secret page")
+        halo("Sent.")
+        on = false
+        keeping.did("open_app", JSONObject().put("name", "Maps"), "done")
+        on = true
+        keeping.end()
+        val talk = talks.last().get()!!
+        assertEquals(listOf("text Dana I'm late", "Sent."), talk.lines.map { it.text })
+        assertEquals(listOf("sms {\"who\":\"Dana\"}: stopped", "type_text: done"), talk.acts)
+        val file = File(folder, files.single()).readText()
+        for (word in listOf("hunter2", "secret page", "Maps")) assertFalse(word, word in file)
+        // It is nothing that was said, so no search finds it.
+        assertEquals(Talks.NONE, find("stopped"))
+    }
+
+    @Test fun deletingATalkThatGoesOnEndsIt() {
+        talk("Rome?", "Yes.")
+        goOn()
+        you("When?")
+        assertTrue(talks.deleteAll().get())
+        halo("In May.")
+        keeping.end()
+        assertTrue(files.isEmpty())
+        assertNull(talks.last().get())
+    }
+
+    @Test fun switchedOffNothingIsAddedToATalkThatGoesOn() {
+        talk("Rome?", "Yes.")
+        on = false
+        goOn()
+        you("When?")
+        keeping.end()
+        assertEquals(listOf("Rome?", "Yes."), texts.single())
+    }
+
+    @Test fun aSearchInTheListNeedsEveryWord() {
+        talk("What about Rome?", "Go in May.")
+        talk("מה עם רומא?", "במאי.")
+        fun which(words: String) = talks.list(words).get().map { it.first }
+        assertEquals(listOf("What about Rome?"), which("may rome"))
+        assertEquals(listOf("מה עם רומא?"), which("רומא"))
+        assertTrue(which("Rome June").isEmpty())
+        assertEquals(2, which(" ").size)
+    }
+
+    @Test fun theTalkThatWasUsedLastComesFirst() {
+        talk("Rome?", "Yes.", date = "2026-12-01")
+        talk("Oslo?", "No.", date = "2026-12-02")
+        val rome = talks.list().get().last()
+        now = day("2026-12-03")
+        said = Said({ now++ })
+        keeping = talks.goOn(said, talks.one(rome.id).get()!!) { on }
+        you("When?")
+        keeping.end()
+        assertEquals(listOf("Rome?", "Oslo?"), talks.list().get().map { it.first })
+        assertEquals(rome.id, talks.last().get()!!.id)
     }
 }

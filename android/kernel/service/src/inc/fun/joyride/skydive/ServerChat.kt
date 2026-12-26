@@ -54,6 +54,8 @@ internal class Role(val prompt: String, val tools: JSONArray,
         val PHONE = Role(ServerChat.PROMPT, ServerChat.TOOLS, PlanChat.MODEL, "low", tokens = 1000, limit = 45_000L, silence = 30_000)
         /** Talks with the user, and never gets a picture. [Talk] adds the tools of its own. */
         val TALK = Role(Talk.PROMPT, JSONArray(), PlanChat.MODEL, "medium", tokens = 1500, limit = 90_000L, silence = 90_000, search = true)
+        /** Goes on without a session, so it can take its time. */
+        val BACK = Role(Talk.PROMPT + Talk.ALONE, JSONArray(), PlanChat.MODEL, "medium", tokens = 4000, limit = 600_000L, silence = 300_000, search = true)
         /** Says with one word where a sentence of the user belongs. */
         val SORT = Role(Sorter.PROMPT, JSONArray(), "gpt-6.1-terra", "low", tokens = 1000, limit = 5_000L, silence = 5_000)
     }
@@ -64,7 +66,12 @@ internal open class ServerChat(private val address: String, private val key: Str
     protected val role: Role = Role.PHONE) {
     class Refused(val status: Int) : IOException()
 
-    private val messages = JSONArray().put(JSONObject().put("role", "system").put("content", role.prompt + briefing))
+    private var messages = JSONArray().put(JSONObject().put("role", "system").put("content", role.prompt + briefing))
+
+    /** Everything after the instructions, to go on with later. A question without an answer is left out, because it is asked again. */
+    var history: String
+        get() = JSONArray((1 until messages.length()).map(messages::getJSONObject).dropLastWhile { it.optString("role") == "user" }).toString()
+        set(value) { messages = JSONArray(listOf(messages.getJSONObject(0)) + JSONArray(value).let { all -> List(all.length(), all::getJSONObject) }) }
 
     // What stays of the newest request once there is another one.
     private var brief = ""
@@ -394,7 +401,10 @@ A workflow is a task that the user taught you once and can ask for by its name. 
             tool("call", "Call a contact or number", "who" to "string"),
             tool("sms", "Send a text message to a contact or number", "who" to "string", "message" to "string"),
             tool("whatsapp", "Write to a contact on WhatsApp. After the user says yes, Halo opens the chat with the message in it", "who" to "string", "message" to "string"),
-            tool("remember", "Remember something, or how to behave, when the user asks. note: only words that the user said. Call it after the rest of the request", "note" to "string"),
+            tool("remember", "Remember something, or how to behave, when the user asks. note: only words that the user said. " +
+                "replaces: only when an older note is no longer true because of this one, that whole note as you know it. Call it after the rest of the request", "note" to "string").apply {
+                getJSONObject("function").getJSONObject("parameters").getJSONObject("properties").put("replaces", JSONObject().put("type", "string"))
+            },
             tool("offer_to_remember", "Offer to remember something the user mentioned. note: a few words without I or the user, such as: allergic to peanuts", "note" to "string"),
             tool("use_workflow", "Load the steps of a workflow or skill", "name" to "string"),
             tool("save_workflow", "Save a task as a workflow. title: a short name in the user's language. description: one sentence on what it does and when to use it. " +

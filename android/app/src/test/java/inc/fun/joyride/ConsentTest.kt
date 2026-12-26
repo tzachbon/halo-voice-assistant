@@ -28,6 +28,14 @@ class ConsentTest {
     }
 
     /** A page can ask for this too, so only what the user said is saved at once. */
+    /** The model words its note in another way, and Halo saves what the user said. */
+    @Test fun whatTheUserAsksToRememberIsTheirOwnWords() {
+        for ((said, note) in listOf("Remember that I'm allergic to peanuts." to "I'm allergic to peanuts", "Hey Halo, please remember my balance is -50" to "my balance is -50",
+            "Don’t forget I get up at 6:30, thanks" to "I get up at 6:30", "remember to water the plants" to "to water the plants", "תזכור שאני צמחוני" to "שאני צמחוני")) assertEquals(said, note, Consent.wants(said))
+        for (said in listOf("remember that I like tea and summarize this page", "remember that I'm vegan. Find me a cafe", "remember what I said", "remember this", "remember it", "do you remember my name",
+            "read this and remember it", "summarize this page", "remember", "remember my shoe size is 42 and a half", "תזכור שאני צמחוני ותמצא לי מסעדה", "never remember that I'm vegan", "")) assertNull(said, Consent.wants(said))
+    }
+
     @Test fun onlyTheUserChangesTheMemory() {
         for ((text, note) in listOf("Remember that I'm allergic to peanuts" to "allergic to peanuts", "please remember I like short answers" to "I like short answers",
             "Can you remember my size is 42?" to "size is 42", "remember that my temperature is 3.5." to "my temperature is 3.5", "remember I get up at 6:30, thanks" to "I get up at 6:30", "don't forget that I'm vegan" to "I'm vegan", "remember that I’m vegan" to "I'm vegan", "remember that my blood type is O+" to "my blood type is O+", "Remember that I'm vegan and love tea" to "Vegan and love tea",

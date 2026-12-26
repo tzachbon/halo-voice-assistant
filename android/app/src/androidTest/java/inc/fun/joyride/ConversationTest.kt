@@ -81,6 +81,8 @@ class ConversationTest {
     private val phoneSide = Side()
     private val talkSide = Side()
     private val sortSide = Side()
+    /** What goes on without a session. */
+    private val backSide = Side()
     /** What the sorter says about a sentence. */
     @Volatile private var sorts: (String) -> String = { "PHONE" }
     private val asked get() = phoneSide.asked
@@ -175,6 +177,7 @@ class ConversationTest {
             Role.PHONE -> phoneSide
             Role.TALK -> talkSide
             Role.SORT -> sortSide
+            Role.BACK -> backSide
             else -> throw IllegalArgumentException("A side that these tests don't know")
         }
         return object : ServerChat(address, key, model, briefing, role) {
@@ -212,6 +215,7 @@ class ConversationTest {
         voiceBefore = look.getString("voice", null)
         talkBefore = look.getString("talk", null)
         look.edit().remove("talk").remove("keep_talks").commit()
+        noTasks()
         languageBefore = languages.getString("language", null)
         languages.edit().remove("language").commit()
         sendBefore = look.getStringSet("send_apps", null)?.toSet()
@@ -300,10 +304,11 @@ class ConversationTest {
     /** What is found in old talks, in place of the ones that Halo kept. */
     @Volatile private var oldTalk: String? = null
 
-    private fun start() {
+    /** A new talk, unless it [goesOn] with the last one, as Halo does without being told. */
+    private fun start(goesOn: Boolean = false) {
         shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         waitFor("Halo's app") { SkydiveWindows.instance?.target()?.app == context.packageName }
-        context.startForegroundService(Intent(context, SkydiveForeground::class.java))
+        context.startForegroundService(Intent(context, SkydiveForeground::class.java).apply { if (!goesOn) putExtra(SkydiveForeground.TALK, SkydiveForeground.NEW) })
         if (real) return
         waitFor("the session") { SkydiveForeground.active != null }
         waitFor("the greeting") { said.size == 1 && hearing != null }
@@ -329,6 +334,7 @@ class ConversationTest {
         // A skipped test changed nothing, so there is nothing to put back.
         if (!begun) return
         driver.runOnMainSync { SkydiveForeground.active?.end() }
+        noTasks()
         val gone = Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS)
         Outside.now = Outside()
         languages.edit().putString("language", languageBefore).commit()
@@ -6628,6 +6634,21 @@ class ConversationTest {
             say("remember that I am allergic to peanuts")
             waitFor("the note") { memory.notes == listOf("vegan", "allergic to peanuts") }
             assertNull(card())
+            // The model words it in its own way, and the user's words are saved.
+            next("remember" to """{"note":"The user enjoys oat milk"}""")
+            say("remember that I like oat milk")
+            waitFor("the user's words") { memory.notes == listOf("vegan", "allergic to peanuts", "I like oat milk") }
+            // Only a yes removes the older one.
+            for (button in listOf("Cancel", "Save")) {
+                next("remember" to """{"note":"I like soy milk","replaces":"I like oat milk"}""")
+                say("actually I like soy milk now")
+                shows()
+                assertTrue("I like oat milk" in memory.notes)
+                touch(button)
+                gone()
+            }
+            waitFor("the new note") { memory.notes == listOf("vegan", "allergic to peanuts", "I like soy milk") }
+            memory.notes = listOf("vegan", "allergic to peanuts")
             next("forget" to """{"words":"vegan"}""")
             say("forget that I am vegan")
             shows()
@@ -7851,10 +7872,33 @@ class ConversationTest {
         assertTrue(Talks.of(context).delete(0).get(10, TimeUnit.SECONDS))
         said.clear()
     }
-    private fun again() {
+    private fun again(goesOn: Boolean = false) {
         closes()
         for (side in listOf(phoneSide, talkSide)) side.asked.clear()
+        start(goesOn)
+    }
+
+    /** Halo closed, and the next session goes on with the same talk: both sides know it, it stays one talk, and what came from the web still counts. */
+    @Test fun liveATalkGoesOnInTheNextSession() {
+        questionsAreTalk()
+        talks("Rome is warm in May.") { put("annotations", JSONArray("""[{"type":"url_citation","url_citation":{"title":"Weather","url":"https://example.com/weather"}}]""")) }
+        user("When should I go to Rome?")
+        knows("Rome is warm in May.")
+        waitFor("the talk on the phone") { kept().singleOrNull()?.lines?.any { it.text == "Rome is warm in May." } == true }
+        again(goesOn = true)
+        assertTrue(SkydiveForeground.active!!.marked)
+        talks("Pack a hat.")
+        user("What should I pack for it?")
+        knows("Pack a hat.")
+        assertTrue(talkSide.asked.last(), "When should I go to Rome?" in talkSide.asked.last() && "Rome is warm in May." in talkSide.asked.last())
+        closes()
+        val talk = kept().single()
+        assertEquals(listOf("When should I go to Rome?", "Rome is warm in May.", "What should I pack for it?", "Pack a hat."),
+            talk.lines.map { it.text }.filter { "Rome" in it || "pack" in it || "hat" in it })
+        // A new one knows nothing of it by itself.
         start()
+        assertFalse(SkydiveForeground.active!!.marked)
+        assertTrue(SkydiveForeground.active!!.said.known.none { "Rome" in it.toString() })
     }
 
     /** The second session finds the first and not itself. From then on it asks before a call, also because the old answer came from a web page. */
@@ -7905,6 +7949,124 @@ class ConversationTest {
         val lines = kept().single().lines
         assertTrue("$lines", lines.any { !it.you && it.text == "Rome is warm in" })
         assertFalse("$lines", lines.any { "good shoes" in it.text && "warm" in it.text })
+    }
+
+    // Tasks that go on without a session.
+
+    private val alerts get() = context.getSystemService(android.app.NotificationManager::class.java)!!
+    private fun noTasks() {
+        TaskRun.tasks(context).delete(null)
+        context.getSystemService(android.app.job.JobScheduler::class.java)!!.cancelAll()
+        alerts.cancelAll()
+    }
+    private fun task() = TaskRun.tasks(context).all().single()
+    private fun alone(text: String, vararg calls: Pair<String, String>, held: CountDownLatch? = null) = backSide.answers.add {
+        held?.await(20, TimeUnit.SECONDS)
+        (if (calls.isEmpty()) JSONObject("""{"choices":[{"message":{}}]}""") else answer(*calls))
+            .also { it.getJSONArray("choices").getJSONObject(0).getJSONObject("message").put("content", text) }
+    }
+    /** The user leaves the hotels to Halo, and the session ends by itself. */
+    private fun leavesTheHotels() {
+        say("Compare three hotels in Rome and let me know when you're done")
+        hears(Phrases.goesOnAlone.english)
+        over()
+    }
+
+    /** The session is over and another one runs, and the result still comes to the talk that it belongs to. */
+    @Test fun aTaskGoesOnAfterItsSession() {
+        val held = CountDownLatch(1)
+        alone("The second one is the best.", held = held)
+        leavesTheHotels()
+        waitFor("the task") { backSide.asked.size == 1 }
+        assertTrue(backSide.asked.last(), backSide.asked.last().endsWith("Compare three hotels in Rome"))
+        assertEquals(Tasks.State.RUNNING, task().state)
+        said.clear()
+        start()
+        next("reply" to """{"text":"It is ten."}""")
+        say("what time is it")
+        hears("It is ten.")
+        held.countDown()
+        // The other session is a talk of its own.
+        fun first() = kept().single { it.id == task().talk }
+        waitFor("the result") { first().lines.last().text == "The second one is the best." }
+        waitFor("its state") { task().run { state == Tasks.State.COMPLETED && told } }
+        waitFor("the notification") { alerts.activeNotifications.any { it.tag == "task" && "The second one" in "${it.notification.extras.getCharSequence("android.text")}" } }
+        // It says nothing into the other talk.
+        assertTrue("$said", said.none { "second one" in it })
+        assertTrue(first().outside)
+    }
+
+    /** Halo still works on the phone, so the question goes on by itself and the session stays. */
+    @Test fun liveATaskOfItsOwnEndsNoWorkOnThePhone() {
+        val phone = CountDownLatch(1)
+        answers.add { phone.await(20, TimeUnit.SECONDS); answer("reply" to """{"text":"The page is open."}""") }
+        user("open the page about the oven")
+        waitFor("the work on the phone") { asked.size == 1 }
+        alone("The second one is the best.")
+        user("Compare three hotels in Rome and let me know when you're done")
+        hears(Phrases.goesOnAlone.english)
+        waitFor("the result") { task().state == Tasks.State.COMPLETED }
+        assertNotNull(SkydiveForeground.active)
+        phone.countDown()
+        hears("The page is open.")
+        assertNotNull(SkydiveForeground.active)
+    }
+
+    /** Without the user, Halo touches, calls and sends nothing. */
+    @Test fun aTaskThatNeedsThePhoneWaitsForTheUser() {
+        alone("", "use_phone" to """{"change":false}""")
+        leavesTheHotels()
+        waitFor("the task to wait") { task().run { state == Tasks.State.WAITING && told } }
+        assertEquals(context.getString(R.string.task_needs_you), kept().single().lines.last().text)
+        waitFor("the notification") { alerts.activeNotifications.any { it.tag == "task" } }
+        assertTrue("$acts", acts.isEmpty())
+        assertTrue(asked.isEmpty())
+    }
+
+    /** The connection breaks after the first step. Halo goes on after that step, and doesn't do it again. */
+    @Test fun aTaskGoesOnAfterItsLastStep() {
+        alone("", "past_talks" to """{"words":"hotels","day":""}""")
+        backSide.answers.add { throw IOException() }
+        leavesTheHotels()
+        waitFor("the break") { backSide.asked.size == 2 && task().state == Tasks.State.QUEUED }
+        assertTrue(kept().single().lines.none { !it.you && "best" in it.text })
+        alone("The second one is the best.")
+        driver.runOnMainSync { TaskRun.start(context) {} }
+        waitFor("the result") { task().state == Tasks.State.COMPLETED }
+        assertEquals(3, backSide.asked.size)
+        // It still has what it looked up.
+        assertEquals(1, backSide.requests.last().split("\"past_talks\",\"arguments\"").size - 1)
+        assertTrue(backSide.results.isNotEmpty())
+    }
+
+    /** Nothing comes back once the user deleted the talk. */
+    @Test fun aDeletedTalkEndsItsTask() {
+        val held = CountDownLatch(1)
+        alone("The second one is the best.", held = held)
+        leavesTheHotels()
+        waitFor("the task") { backSide.asked.size == 1 }
+        TaskRun.tasks(context).delete(null)
+        assertTrue(Talks.of(context).deleteAll().get(10, TimeUnit.SECONDS))
+        held.countDown()
+        SystemClock.sleep(1_500)
+        assertTrue(kept().isEmpty() && TaskRun.tasks(context).all().isEmpty())
+        assertTrue(alerts.activeNotifications.none { it.tag == "task" })
+    }
+
+    /** Halo was closed after it opened an app. The next session is told once that this happened. */
+    @Test fun whatWasDoneIsKnownInTheNextSession() {
+        next("open_app" to """{"name":"NoSuchApp"}""", "done" to "{}")
+        say("open the garden program and water the roses")
+        waitFor("the action on the phone") { kept().singleOrNull()?.acts?.any { it.startsWith("open_app") } == true }
+        settled()
+        again(goesOn = true)
+        for (known in listOf(true, false)) {
+            next("reply" to """{"text":"It is ten."}""")
+            said.clear()
+            say("what time is it")
+            hears("It is ten.")
+            assertEquals(asked.last(), known, "never repeat it on your own" in asked.last() && "open_app" in asked.last())
+        }
     }
 
     /** Every session is a talk, also one with only something for the phone. */
@@ -8019,7 +8181,7 @@ class ConversationTest {
         fun open() = shell("am start -n ${context.packageName}/${MainActivity::class.java.name}")
         val setup = context.getSharedPreferences("setup", Context.MODE_PRIVATE)
         val before = setup.all
-        setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("providers", true).putBoolean("asked_assistant", true).commit()
+        setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("providers", true).putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
         try {
             open()
             waitFor("Halo's app") { activity() != null }
@@ -8053,7 +8215,7 @@ class ConversationTest {
             assertEquals(listOf(talk), kept().map { it.id })
         } finally {
             val editor = setup.edit()
-            for (key in listOf("welcomed", "finished", "providers", "asked_assistant")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
+            for (key in listOf("welcomed", "finished", "providers", "asked_assistant", "asked_user")) (before[key] as? Boolean).let { if (it == null) editor.remove(key) else editor.putBoolean(key, it) }
             editor.commit()
         }
     }
