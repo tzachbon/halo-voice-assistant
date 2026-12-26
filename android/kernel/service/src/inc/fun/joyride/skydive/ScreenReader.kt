@@ -22,7 +22,9 @@ internal object ScreenReader {
     /** [place] knows what of it is on the screen, also in a box that says it isn't, as in Google's Contacts. */
     private class Part(val place: SkydiveWindows.Spot, val inside: Part?) {
         val node = place.node
-        val seen = place.seen && !place.gone
+        /** Also what lies in something that is scrolled away. */
+        val gone: Boolean = place.gone || inside?.gone == true
+        val seen = place.seen && !gone
         val secret = node.isPassword || SkydiveEditor.sensitive(node.inputType)
         /** Whether there is a password field in it. */
         var holds = false
@@ -78,7 +80,7 @@ internal object ScreenReader {
             val part = open.removeFirst().also(parts::add)
             if (part.secret) { part.around.forEach { it.holds = true }; continue }
             // The name of a button also comes from there, so a password there matters too.
-            if (part.place.gone && part.around.none { it.seen && it.node.isClickable }) continue
+            if (part.gone && part.around.none { it.seen && it.node.isClickable }) continue
             for (i in 0 until part.node.childCount) {
                 val child = part.node.getChild(i)
                 if (child == null || SystemClock.uptimeMillis() > end) return null

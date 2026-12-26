@@ -584,6 +584,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
             // The first action can run while the answer is still coming.
             opening = false
             pressed.clear()
+            keyboard.forget()
             val (whole, started) = answer(body, seen)
             val calls = chat.read(whole)
             begun = null
@@ -599,9 +600,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 val ahead = started.takeIf { i == 0 }
                 val before = ahead?.told ?: owner.told
                 why = ahead?.why.orEmpty()
+                taken = 0
                 typing = calls.getOrNull(i + 1)?.let { it.name == "type_text" || Steps.types(it) } == true
                 val outcome = if (dropped) "skipped" else ahead?.outcome ?: act(call, seen)
-                if (outcome == "done") ran.addAll(if (call.name == "steps") Steps.tools(call) else listOf(call.name))
+                if (call.name == "steps") ran.addAll(Steps.tools(call).take(taken)) else if (outcome == "done") ran.add(call.name)
                 if (!dropped && errand.task == mine) errand.after(call, outcome, round == 0, over, owner.pending, if (owner.told == before) "" else owner.told)
                 // Without it, the model could not tell the user what the problem was.
                 val reason = if (dropped) ", because an earlier action did not run" else if (why.isEmpty()) "" else ", because $why".also { mark("${ServerChat.known(call.name)} $outcome$it") }
@@ -739,6 +741,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var opening = false
     // Everything that this answer pressed, each with the list it was in.
     private val pressed = mutableListOf<Pair<Item, ScreenList>>()
+    // How many steps of the plan that ran last were done.
+    private var taken = 0
+    private val keyboard = Keyboard({ ax.target()?.editor }, { ax.inputs }, { ax.connected })
     // The sound that the user began with this count of SkydiveForeground.talked led to nothing.
     private var unheard = -1
     private fun String.since(reason: String) = also { why = reason }
@@ -833,14 +838,16 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 if (opening && !opened()) return "skipped".since("the app that you opened is not in front")
                 // Each step takes its own look, so only here Halo can tell that the user went somewhere else meanwhile.
                 if (seen.moves == moves && outdated(seen.epoch, owner.generation)) return "skipped".since("another window opened or the user touched the screen after the picture")
-                val (outcome, reason) = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, { spoke && owner.talked != unheard }, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->
+                val plan = Steps(owner, ax, BETWEEN_MS, seen.moves == moves, pressed, keyboard, { spoke && owner.talked != unheard }, { picture(acted = true, own = true) }) { method, now, aimed, last, fill ->
                     why = ""
                     input(method, now, aimed, last = last, fill = fill) to why
-                }.run(a.optJSONArray("steps"), seen)
+                }
+                val (outcome, reason) = plan.run(a.optJSONArray("steps"), seen)
+                taken = plan.done
                 // What the user says now can end the request, so no new one starts meanwhile.
                 // Sometimes nothing comes of a sound.
                 withTimeoutOrNull(UNHEARD_MS) { while (spoke && owner.talked != unheard) delay(BETWEEN_MS) } ?: run { unheard = owner.talked }
-                if (outcome == "done" && Steps.types(call)) pages.clear()
+                if ("type_text" in Steps.tools(call).take(taken)) pages.clear()
                 // Every other reason is in the outcome, which can hold a name from the screen. This one is logged.
                 outcome.since(reason)
             }
@@ -984,6 +991,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         val field = if (method == "click" && typing) withContext(Dispatchers.Default) { points!!.first().let { (x, y) -> ax.field(x, y) } } else null
         val editor = if (field == null) null else ax.target()?.editor
         val inputs = ax.inputs
+        if (method == "click") keyboard.tapping()
         val height = owner.titleHeight
         var glance = points?.let { withContext(Dispatchers.Default) { ax.glance(it, height, params.optBoolean("critical"), later = method == "click") } }
         val now = glance?.texts

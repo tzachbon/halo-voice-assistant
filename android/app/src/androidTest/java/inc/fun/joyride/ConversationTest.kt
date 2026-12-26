@@ -5008,6 +5008,76 @@ class ConversationTest {
         } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
     }
 
+    /** Android 13 never has one. Then only the texts of the picture can tell. */
+    @Test fun withoutAListTheFirstStepIsStillAboutWhatThePictureShowed() {
+        lateinit var person: android.widget.TextView
+        lateinit var box: android.widget.CheckBox
+        for ((name, change) in listOf<Pair<String, (() -> Unit)?>>("Archive" to null, "Archive" to { person.text = "Robert" }, "Milk" to { box.isChecked = true })) {
+            fill { person = row("Dana") { button("Archive") }; box = android.widget.CheckBox(context).apply { text = "Milk" }.also(::addView) }
+            val window = (page.context as MainActivity).window
+            onMain { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+            try {
+                val result = plan { listOf(find(name)).also { change?.let(::onMain) } }
+                rest()
+                assertTrue("There was a list", bodies.all { list(it).isEmpty() })
+                if (change == null) assertEquals("done", result) else assertSkipped(1, 1, result)
+                assertEquals(if (change == null) listOf("Archive") else emptyList(), pressed.toList())
+                driver.runOnMainSync { assertEquals(name == "Milk", box.isChecked) }
+            } finally { onMain { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) } }
+        }
+    }
+
+    /** Nobody sees what the app calls it, so it is like a button without a name. */
+    @Test fun aButtonWithoutAVisibleNameOnAnUnseenPageWaitsForALook() {
+        lateinit var question: android.widget.TextView
+        fill {
+            question = words("Keep the light on?")
+            button("") { question.text = "Share your place?" }.id = android.R.id.button1
+        }
+        assertEquals("skipped at step 2 of 2: $unseen", plan { item("button \"button1\"").let { listOf(it, it) } })
+        assertEquals(listOf(""), pressed.toList())
+    }
+
+    /** Another app can come to that place on a split screen while the focus stays. The window has its own thread, so Android knows it before the reading goes on. */
+    @Test fun aWindowThatComesDuringAnyReadingIsNotTouched() {
+        val thread = android.os.HandlerThread("cover").apply { start() }
+        val other = Handler(thread.looper)
+        lateinit var windows: android.view.WindowManager
+        var cover: Button? = null
+        fun uncover() {
+            val gone = java.util.concurrent.CountDownLatch(1)
+            other.post { cover?.let(windows::removeViewImmediate); cover = null; gone.countDown() }
+            assertTrue(gone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        lateinit var note: EditText
+        fill {
+            button("Open") { arm() }
+            note = field("Note")
+            note.setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) { due = 0; pressed.add("Note") }; false }
+        }
+        windows = page.context.getSystemService(android.view.WindowManager::class.java)!!
+        val at = spot(note)
+        try {
+            sweep("skipped at step 2 of 2: ", {
+                other.post {
+                    cover = Button(page.context).apply { text = "Cover"; setOnClickListener { pressed.add("Cover too late") } }
+                    windows.addView(cover, android.view.WindowManager.LayoutParams(at.width(), at.height(), android.view.WindowManager.LayoutParams.TYPE_APPLICATION,
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, android.graphics.PixelFormat.TRANSLUCENT).apply {
+                        gravity = android.view.Gravity.TOP or android.view.Gravity.LEFT
+                        x = at.left
+                        y = at.top
+                        setFitInsetsTypes(0)
+                    })
+                }
+                SystemClock.sleep(1_000)
+            }) {
+                uncover()
+                onMain { note.setText(""); page.getChildAt(0).requestFocus() }
+                plan { listOf(find("Open"), find("Note", ""","text":"zebra"""", "type")) }
+            }
+        } finally { uncover(); thread.quitSafely() }
+    }
+
     /** The user opened something else while the model was thinking. */
     @Test fun stepsForAnotherWindowDoNothing() {
         for (step in listOf(find("Open"), """{"do":"type","text":"zebra"}""", """{"do":"back"}""")) {

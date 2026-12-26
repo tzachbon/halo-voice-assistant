@@ -91,6 +91,33 @@ class StepsTest {
         assertEquals(emptyList<String>(), tools("""[5,{"do":"wiggle"}]""") + tools("\"tap\""))
     }
 
+    /** A slow app connects a field long after the tap. */
+    @Test fun aTextWaitsUntilTheKeyboardHasTheField() {
+        var field: Any? = "Title"
+        var inputs = 3
+        var connected = true
+        val keyboard = Keyboard({ field }, { inputs }, { connected })
+        assertTrue("Nothing was tapped", keyboard.ready)
+        keyboard.tapping()
+        assertTrue("The tap moved nothing", keyboard.ready)
+        field = "Note"
+        assertFalse(keyboard.ready)
+        // Another tap comes before the app is done, such as on Bold.
+        keyboard.tapping()
+        assertFalse(keyboard.ready)
+        inputs++
+        assertTrue(keyboard.ready)
+        keyboard.tapping()
+        field = "Address"
+        assertFalse(keyboard.ready)
+        // Then the text goes straight to the field.
+        connected = false
+        assertTrue(keyboard.ready)
+        connected = true
+        keyboard.forget()
+        assertTrue("A new picture came since", keyboard.ready)
+    }
+
     /** Letters that no phone shows could hide a text for someone else. */
     @Test fun hiddenLettersAreNotTyped() = assertEquals("pizza", read("""{"do":"type","text":"piz\u200bza"}""").single().text)
 

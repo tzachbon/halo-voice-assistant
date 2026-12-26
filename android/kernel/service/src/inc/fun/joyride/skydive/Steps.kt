@@ -17,6 +17,20 @@ internal class Proof(val glance: SkydiveWindows.Glance?)
 /** Runs directly before Halo does something on the screen. Without a proof, Halo doesn't do it. */
 internal typealias Last = suspend () -> Proof?
 
+/**
+ * Whether the keyboard belongs to the [field] with the focus. The focus moves first, the app connects the field after that, and until then a text would go
+ * to the field before. [inputs] is how often an app connected one.
+ */
+internal class Keyboard(private val field: () -> Any?, private val inputs: () -> Int, private val connected: () -> Boolean) {
+    // Before the last tap that began with the keyboard in the right field.
+    private var before: Any? = null
+    private var count = -1
+    val ready get() = field() == before || inputs() != count || !connected()
+    /** Runs before each tap. One that follows too soon must not take a field that still waits for the one that has the keyboard. */
+    fun tapping() { if (ready) { before = field(); count = inputs() } }
+    fun forget() { before = null; count = -1 }
+}
+
 /** One step of a plan. It aims at an [item] of the list that the model got, at a name to [find], or at neither. */
 internal class Step(val act: String, val item: Item?, val find: String?, val text: String, val critical: Boolean) {
     val scrolls get() = act == Steps.DOWN || act == Steps.UP
@@ -30,7 +44,7 @@ internal class Step(val act: String, val item: Item?, val find: String?, val tex
  * everything that this answer has pressed, each with the list it was in.
  */
 internal class Steps(private val owner: SkydiveForeground, private val ax: SkydiveWindows, private val pause: Long, private val fresh: Boolean,
-    private val pressed: MutableList<Pair<Item, ScreenList>>, private val spoke: () -> Boolean,
+    private val pressed: MutableList<Pair<Item, ScreenList>>, private val keyboard: Keyboard, private val spoke: () -> Boolean,
     private val look: suspend () -> ServerModel.Picture?,
     /** What came of it, and why. */
     private val input: suspend (method: String, seen: ServerModel.Picture, aimed: Boolean, last: Last, fill: JSONObject.() -> Unit) -> Pair<String, String>) {
@@ -38,11 +52,9 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
     /** The app that the last look showed. */
     private var app: String? = null
 
-    // The field that had the keyboard before the last tap, and how often a field had got it by then.
-    private var editor = ax.target()?.editor
-    private var inputs = ax.inputs
-    /** Whether the keyboard belongs to the field with the focus. The focus moves first, and until then a text would go to the field before. */
-    private fun ready() = ax.target()?.editor == editor || ax.inputs != inputs || !ax.connected
+    /** How many steps were done. */
+    var done = 0
+        private set
 
     /** What the model learns, and a reason when a button or a card is the user's. [seen] is what the model saw. */
     suspend fun run(plan: JSONArray?, seen: ServerModel.Picture?): Pair<String, String> {
@@ -62,8 +74,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
         val saw = if (list == null) emptyList() else steps.mapNotNull { it.item } + listOfNotNull(aim)
         for ((i, step) in steps.withIndex()) {
             if (i > 0) delay(pause)
-            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
-            if (outcome == DONE) continue
+            val (outcome, reason) = One(step, seen, aim.takeIf { i == 0 }, if (i == 0) saw else emptyList(), seen?.texts?.takeIf { fresh && i == 0 && list == null }, steps.getOrNull(i - 1)?.act ?: TAP.takeIf { !fresh }) { spoke() || owner.talked != before }.run()
+            if (outcome == DONE) { done++; continue }
             Diary.note("steps ${i + 1} of ${steps.size} " + if (outcome == STOPPED) "handed over" else outcome)
             return if (outcome == STOPPED || outcome == CARD) STOPPED to reason else "$outcome at step ${i + 1} of ${steps.size}" + (if (reason.isEmpty()) "" else ": $reason") to ""
         }
@@ -75,6 +87,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
      * [last] is the step before, and what this answer did before the plan counts as a tap.
      */
     private inner class One(private val step: Step, private val seen: ServerModel.Picture?, private val aim: Item?, private val saw: List<Item>,
+        /** What the model's picture showed, when only that can tell whether the thing is still the same. */ private val texts: List<Texts>?,
         private val last: String?, private val talking: () -> Boolean) {
         /** What the first look found, and in which list. A later look must not take something else for it. */
         private var first: Pair<Item, ScreenList>? = null
@@ -118,16 +131,14 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                         }
                         act(picture, "drag", swipe(thing.spot, list))
                     } else if (step.act == TYPE && list.only(ScreenList.FIELD, FOCUSED) === thing) {
-                        if (!ready()) { no(ELSEWHERE); continue }
+                        if (!keyboard.ready) { no(ELSEWHERE); continue }
                         act(picture, "type_text", JSONObject().put("text", step.text))
                     } else {
                         // Once is enough. An app can send the focus somewhere else.
                         if (tapped) { no(ELSEWHERE); continue }
                         focusing = step.act == TYPE
                         val (x, y) = list.point(thing.spot)
-                        editor = ax.target()?.editor
-                        inputs = ax.inputs
-                        act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(picture.texts, x, y)).put("critical", step.critical))
+                        act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(texts ?: picture.texts, x, y)).put("critical", step.critical))
                             .also { if (it.first == DONE) pressed.add(thing to list) }
                     }
                 }
@@ -203,6 +214,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             if (method == "type_text") return now.only(ScreenList.FIELD, FOCUSED) === thing && thing.key == first!!.first.key || no(ELSEWHERE)
             if (glance!!.texts.any { it.cut } || glance.buttons.any { it?.known == false }) return no(UNREAD)
             val way = way(method, p)
+            // Reading took a while, and another app can have come to that place while the focus stayed.
+            if (way.any { (x, y) -> ax.window(x, y) != now.window }) return no(COVERED)
             if (way.any { (x, y) -> owner.covers(x, y) }) return no("one of Halo's own controls is in that place")
             if (method == "drag") {
                 if (!way.all { (x, y) -> now.scrollAt(x, y) === thing }) return no("something covers a part of the list")
@@ -215,8 +228,8 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             val button = glance.buttons.first()
             if (if (thing.role == ScreenList.FIELD) button != null else button == null || button.window != now.window || button.label != thing.label ||
                     button.spot.run { Spot(left, top, right, bottom) } != thing.spot) return no(COVERED)
-            // A longer second line must not hide what the button says.
-            if (!confirms(thing.label) && !confirms(thing.title)) return true
+            // A longer second line must not hide what the button says. A name that only the app knows says nothing to anyone.
+            if (button?.shown != false && !confirms(thing.label) && !confirms(thing.title)) return true
             val known = seen?.list ?: return never("you got no list of this page, so tap that by its point")
             // The same button again can mean that the next page is still loading.
             if (!now.seen(known, SystemClock.uptimeMillis() - seen.at) || pressed.any { (old, from) -> now.again(old, from) === thing }) return never("look at this page first")
