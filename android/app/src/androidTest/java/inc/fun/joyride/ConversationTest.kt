@@ -7108,11 +7108,11 @@ class ConversationTest {
 
     // Tasks that go on without a session.
 
-    private val notes get() = context.getSystemService(android.app.NotificationManager::class.java)!!
+    private val alerts get() = context.getSystemService(android.app.NotificationManager::class.java)!!
     private fun noTasks() {
         TaskRun.tasks(context).delete(null)
         context.getSystemService(android.app.job.JobScheduler::class.java)!!.cancelAll()
-        notes.cancelAll()
+        alerts.cancelAll()
     }
     private fun task() = TaskRun.tasks(context).all().single()
     private fun alone(text: String, vararg calls: Pair<String, String>, held: CountDownLatch? = null) = backSide.answers.add {
@@ -7143,7 +7143,7 @@ class ConversationTest {
         held.countDown()
         waitFor("the result") { kept().singleOrNull()?.lines?.lastOrNull()?.text == "The second one is the best." }
         waitFor("its state") { task().run { state == Tasks.State.COMPLETED && told } }
-        waitFor("the notification") { notes.activeNotifications.any { it.tag == "task" && "The second one" in "${it.notification.extras.getCharSequence("android.text")}" } }
+        waitFor("the notification") { alerts.activeNotifications.any { it.tag == "task" && "The second one" in "${it.notification.extras.getCharSequence("android.text")}" } }
         // It says nothing into the other talk.
         assertTrue("$said", said.none { "second one" in it })
         assertTrue(kept().single().outside)
@@ -7155,7 +7155,7 @@ class ConversationTest {
         leavesTheHotels()
         waitFor("the task to wait") { task().run { state == Tasks.State.WAITING && told } }
         assertEquals(context.getString(R.string.task_needs_you), kept().single().lines.last().text)
-        waitFor("the notification") { notes.activeNotifications.any { it.tag == "task" } }
+        waitFor("the notification") { alerts.activeNotifications.any { it.tag == "task" } }
         assertTrue("$acts", acts.isEmpty())
         assertTrue(asked.isEmpty())
     }
@@ -7187,7 +7187,7 @@ class ConversationTest {
         held.countDown()
         SystemClock.sleep(1_500)
         assertTrue(kept().isEmpty() && TaskRun.tasks(context).all().isEmpty())
-        assertTrue(notes.activeNotifications.none { it.tag == "task" })
+        assertTrue(alerts.activeNotifications.none { it.tag == "task" })
     }
 
     /** Halo was closed after it opened an app. The next session is told once that this happened. */
