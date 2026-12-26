@@ -177,7 +177,11 @@ class ScreenListTest {
         val before = page(first, second)
         assertSame(second, page(first, second).again(second, before))
         assertNull(page(first, item("field", "Name", 100, key = 3)).again(second, before))
-        assertNull(page(first, item("field", "Name", 200, key = 2)).again(second, before))
+        // The keyboard moves a field, and a tap would go to where it is now.
+        val moved = item("field", "Name", 200, key = 2)
+        assertSame(moved, page(first, moved).again(second, before))
+        val delete = listOf(item("button", "Delete", 0, key = 1), item("button", "Delete", 100, key = 2))
+        assertNull(page(delete[0], item("button", "Delete", 200, key = 2)).again(delete[1], page(delete[0], delete[1])))
         // One of them went away, and nobody can say by the name which one that was.
         assertNull(page(first).again(second, before))
         // Without a name there is nothing else.
@@ -193,6 +197,8 @@ class ScreenListTest {
             val before = page(list, words = listOf(word("Milk", 0)))
             assertNotNull(page(item("list", name, 0, "scrolls up", key = 1), words = listOf(word("Beer", 0))).again(list, before))
             assertNull(page(item("list", name, 0, key = 2), words = listOf(word("Milk", 0))).again(list, before))
+            // A bar above it folded away.
+            assertNotNull(page(item("list", name, 50, key = 1)).again(list, before))
         }
     }
 
@@ -249,11 +255,13 @@ class ScreenListTest {
     }
 
     @Test fun aSwipeGoesToTheSmallestList() {
-        val outer = item("list", "", 0, spot = Spot(0, 0, 500, 1_000))
-        val inner = item("list", "", 0, spot = Spot(0, 100, 500, 300))
-        val page = page(inner, outer, item("button", "Row", 0, spot = Spot(0, 400, 500, 500)), above = listOf(Spot(0, 800, 500, 1_000)))
+        val outer = item("list", "", 0, "scrolls down", spot = Spot(0, 0, 500, 1_000))
+        val inner = item("list", "", 0, "scrolls up", spot = Spot(0, 100, 500, 300))
+        val sideways = item("list", "", 0, spot = Spot(0, 550, 500, 700))
+        val page = page(inner, sideways, outer, item("button", "Row", 0, spot = Spot(0, 400, 500, 500)), above = listOf(Spot(0, 800, 500, 1_000)))
         assertSame(inner, page.scrollAt(250, 200))
         assertSame(outer, page.scrollAt(250, 450))
+        assertSame(outer, page.scrollAt(250, 600))
         assertNull(page.scrollAt(250, 900))
     }
 

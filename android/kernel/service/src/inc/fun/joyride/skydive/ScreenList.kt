@@ -117,21 +117,25 @@ internal class ScreenList(val window: Int, private val items: List<Item>, privat
             // Scrolling changes what stands beside a list.
             (old.role == LIST || Texts.alike(from.about(old), about(it), made - from.made)) && (old.role != FIELD || !renamed(it, from)) }
         val now = like()
-        if (clean(old.label).isEmpty() || now.size > 1 || from.like().size > 1) return now.singleOrNull { it.key == old.key && it.spot == old.spot }
+        // A bar that folds away or the keyboard moves a list or a field, and it is still the same one.
+        if (clean(old.label).isEmpty() || now.size > 1 || from.like().size > 1) return now.singleOrNull { it.key == old.key && (it.role == LIST || it.role == FIELD || it.spot == old.spot) }
         return now.singleOrNull()?.takeIf { old.role != LIST || it.key == old.key }
     }
 
     /** Whether [thing] in this list was turned on, off or chosen since [before]. */
     fun turned(thing: Item, before: ScreenList) = before.all.any { it.chosen != thing.chosen && again(it, before) === thing }
 
-    private fun smallest(x: Int, y: Int, list: Boolean) = if (covered(x, y)) null else all.filter { (it.role == LIST) == list && reaches(it, x, y) }.minByOrNull { it.spot.area }
+    /** Whether the app showed the view with this [key] here. */
+    fun has(key: Any) = items.any { it.key == key }
+
+    private fun smallest(x: Int, y: Int, fits: (Item) -> Boolean) = if (covered(x, y)) null else all.filter { fits(it) && reaches(it, x, y) }.minByOrNull { it.spot.area }
     // ponytail: this also refuses a round button that floats over a list, and the model taps that by its point. Compare getDrawingOrder if that happens a lot.
     /** What a touch would press or type into. Nobody knows that where two things overlap and neither is in the other, such as a bar over a list. */
-    fun at(x: Int, y: Int): Item? = smallest(x, y, list = false)?.takeIf { top ->
+    fun at(x: Int, y: Int): Item? = smallest(x, y) { it.role != LIST }?.takeIf { top ->
         items.none { it !== top && it.role != LIST && reaches(it, x, y) && it.key !in top.around && top.key !in it.around }
     }
-    /** What a swipe that starts here would scroll. */
-    fun scrollAt(x: Int, y: Int): Item? = smallest(x, y, list = true)
+    /** What a swipe up or down that starts here would scroll. A row that only goes sideways leaves it to the list around it. */
+    fun scrollAt(x: Int, y: Int): Item? = smallest(x, y) { it.role == LIST && "scrolls" in it.state }
 
     /** Whether someone who saw [before], [ms] ago, knows this page. What is typed or switched on doesn't count, and a clock may have run on. */
     fun seen(before: ScreenList, ms: Long) = window == before.window && Texts.alike(before.page(), page(), ms)

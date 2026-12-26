@@ -178,12 +178,12 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 step.item != null -> list.again(step.item, seen!!.list!!)
                 step.find != null -> step.named(list).also { if (it.size > 1) never("several things are called ${step.find}") }.singleOrNull()
                 step.scrolls -> list.only(ScreenList.LIST)
-                into != null -> list.only(ScreenList.FIELD, FOCUSED)?.takeIf { list.window != into.second.window || it.key == into.first.key }
+                into != null -> list.only(ScreenList.FIELD, FOCUSED)?.takeIf { list.window != into.second.window || it.key == into.first.key || !into.second.has(it.key) }
                 else -> list.only(ScreenList.FIELD, FOCUSED)
             }
             if (over) return null
             if (found == null) no(when {
-                step.item != null -> "that number is no longer what it was in the list you got"
+                step.item != null -> "that number is no longer what it was in the list you got, so use find or look first"
                 step.find != null -> "nothing here is called ${step.find}"
                 step.scrolls -> "there is not exactly one list here, so say which one"
                 into != null -> ELSEWHERE

@@ -5298,6 +5298,17 @@ class ConversationTest {
         assertEquals(listOf("done", "zebra", listOf("")), listOf(result, text, typed()))
     }
 
+    /** The same in one window, as the search bar of Google's Contacts. */
+    @Test fun aTextAfterATapOnASearchBarGoesIntoTheFieldThatOpened() {
+        fill {
+            field("Search").setOnFocusChangeListener { _, on ->
+                if (on && page.all().filterIsInstance<EditText>().count() == 1) main.post { page.field("Search everywhere").requestFocus() }
+            }
+        }
+        assertEquals("done", plan { listOf(find("Search"), """{"do":"type","text":"zebra"}""") })
+        assertEquals(listOf("", "zebra"), typed())
+    }
+
     /** The model wanted to leave the page that it saw. */
     @Test fun backDoesNotCloseADialogThatCameAfterThePlanBegan() {
         lateinit var box: android.app.Dialog
@@ -5780,6 +5791,39 @@ class ConversationTest {
             for (row in 1..30) button("Row $row")
         })
         addView(list, 700, 1_200)
+    }
+
+    /** As the title in the settings of Android does. */
+    @Test fun aListThatMovesUpWhenItsTitleFoldsScrollsTwice() {
+        lateinit var list: android.widget.ScrollView
+        starts.clear()
+        fill {
+            val title = words("Display").apply { height = 200 }
+            list = scroller()
+            list.setOnScrollChangeListener { _, _, y, _, _ -> if (y > 0) title.post { title.visibility = View.GONE } }
+        }
+        val before = spot(list).top
+        assertEquals("done", plan { item("list", act = "scroll_down").let { listOf(it, it) } })
+        assertTrue("$before", spot(list).top < before)
+        assertEquals("$starts", 2, starts.size)
+        assertTrue("$pressed", pressed.isEmpty())
+    }
+
+    /** As in a store: the finger goes over a row that only moves sideways. */
+    @Test fun aListWithASidewaysRowInItScrolls() {
+        lateinit var list: android.widget.ScrollView
+        lateinit var row: android.widget.HorizontalScrollView
+        starts.clear()
+        fill {
+            list = scroller()
+            row = android.widget.HorizontalScrollView(context).apply { addView(LinearLayout(context).apply { for (n in 1..12) button("Film $n") }) }
+            (list.getChildAt(0) as LinearLayout).addView(row, 6, LinearLayout.LayoutParams(700, 250))
+        }
+        assertEquals("done", plan { listOf(item("list scrolls down", act = "scroll_down")) })
+        rest()
+        assertTrue("${list.scrollY}", list.scrollY > 0)
+        assertEquals(0, row.scrollX)
+        assertTrue("$pressed", pressed.isEmpty())
     }
 
     @Test fun aListScrollsTwiceByItsNumber() {
