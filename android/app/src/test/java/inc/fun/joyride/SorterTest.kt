@@ -16,8 +16,7 @@ class SorterTest {
     private val left = mutableListOf<String>()
     private val log = mutableListOf<String>()
     private val sorter = Sorter({ text, done -> Asked(text, done).let { asked.add(it); { it.stopped = true } } }, { ms, run -> timers = timers + (now + ms to run) },
-        5_000, { now }, { round }, { it === running }, log::add) { chats++ }
-    private var chats = 0
+        5_000, { now }, { round }, { it === running }, log::add)
 
     private fun advance(ms: Long) {
         val end = now + ms
@@ -60,8 +59,6 @@ class SorterTest {
             assertFalse(sorter.silent(turn.id))
             asked.single().answer(word)
             assertTrue(word, started.isEmpty())
-            assertEquals(1, chats)
-            chats = 0
             assertEquals(listOf(turn.id), left)
             // The voice has usually answered by the time the user goes on, so from then on it comes too late.
             assertFalse(sorter.silent(turn.id))
@@ -102,6 +99,29 @@ class SorterTest {
         says("can you call Dana?")
         asked.single().answer("ASK")
         assertFalse(started.single().turn.doubted)
+    }
+
+    /** Halo asked what to write. "I love you" is the answer, and "What is Rome like?" is not. */
+    @Test fun smallTalkCanBeTheAnswer() {
+        for ((word, lane) in listOf("TALK" to Lane.PHONE, "PHONE" to Lane.PHONE, "ASK" to Lane.ASK, null to Lane.PHONE)) {
+            reset()
+            begins().also { it.expected = true }.ends("I love you")
+            asked.single().answer(word)
+            assertEquals("$word", listOf(lane), lanes)
+        }
+        reset()
+        begins().ends("I love you")
+        asked.single().answer("TALK")
+        assertTrue(started.isEmpty())
+    }
+
+    /** Halo goes on with the rest of a sentence, and only then its words change. */
+    @Test fun aLaterDoubtReachesTheRestOfASentence() {
+        val first = begins()
+        val rest = Turn(first.id, round, false, null, null).also { it.from = first }
+        assertFalse(rest.doubted)
+        first.overtake()
+        assertTrue(rest.doubted)
     }
 
     /** Halo asked for it, so nobody has to say where it belongs. It still waits for the sentence before it. */

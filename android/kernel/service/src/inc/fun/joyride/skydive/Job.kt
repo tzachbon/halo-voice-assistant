@@ -3,6 +3,7 @@ package inc.`fun`.joyride.skydive
 import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 import inc.`fun`.joyride.PhoneActions
+import inc.`fun`.joyride.Talks
 
 /** What some words of the user stop. */
 internal enum class Halt {
@@ -19,7 +20,7 @@ internal enum class Halt {
         /** [dropped]: it is a plain no to what Halo does. [answers]: Halo asked for something, so "don't call me tonight" can be that. */
         fun of(said: String, dropped: Boolean, answers: Boolean) = when {
             Consent.pauses(said) -> PAUSE
-            dropped || Consent.onlyHalts(said) -> ALL
+            dropped || Consent.onlyHalts(said) && !(answers && Consent.leaves(said)) -> ALL
             Consent.corrects(said) && !answers -> CHANGE
             else -> NONE
         }
@@ -55,6 +56,11 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     var handed = false
     /** The user said something after it that nobody could sort, or that was only an answer. So these words allow no call and no note without a question any more. */
     var doubted = false
+        get() = field || from?.doubted == true
+    /** Halo had just asked for something, so small talk is the answer to that. */
+    var expected = false
+    /** The sentence that these words are the rest of. A doubt about it can come later, such as when it ends again with other words. */
+    var from: Turn? = null
     /** There was no phone screen when the user began, because it was off or locked. So these words never touch it, also after an unlock. */
     var away = false
         private set
@@ -92,8 +98,11 @@ internal class Turn(id: String, private var round: Int, val locked: Boolean, val
     /** What came of these words was replaced. Unlike a stop, that ends nothing else. */
     var over = false
 
-    /** The job that these words can be about: what the last sentence before them became, or else what ran when they began. */
-    val about: Job? get() = generateSequence(before) { it.before }.firstNotNullOfOrNull { it.became } ?: job
+    private var meant: Job? = null
+    /** Their words say that they are about [one], and not about the [other]. See [Meant]. */
+    fun mean(one: Job, other: Job) { meant = one; this.other = other }
+    /** The job that these words can be about: the one they name, or what the last sentence before them became, or else what ran when they began. */
+    val about: Job? get() = meant ?: generateSequence(before) { it.before }.firstNotNullOfOrNull { it.became } ?: job
 
     /** Whether Halo was stopped since then. [now] is the round that counts now. Whatever is old does nothing. */
     fun old(now: Int) = over || round != now
@@ -149,8 +158,8 @@ internal class Job(val request: Request, val words: String = request.said,
     var talked = false
     /** Halo said something for it, so the user knows how it went. */
     var spoke = false
-    /** Whether the user still has to hear that it is over. [done]: the model said that nothing is left to do. */
-    fun unsaid(done: Boolean) = done && talked && !spoke && !request.turn.over && !errand.open
+    /** Whether the user still has to hear that it is over. [done]: the model said that nothing is left to do. A part that failed is not done. */
+    fun unsaid(done: Boolean) = done && talked && !spoke && !request.turn.over && !errand.open && errand.done.let { (parts, all) -> parts == all }
     private val holds = mutableSetOf<Any>()
     /** Whether something of it is still going on, so nothing else may begin. */
     val held get() = holds.isNotEmpty()
@@ -158,6 +167,68 @@ internal class Job(val request: Request, val words: String = request.said,
     fun hold(): () -> Unit = Any().also(holds::add).let { mine -> { holds.remove(mine) } }
     /** It was stopped, so nothing holds it any more. */
     fun stop() = holds.clear()
+
+    companion object {
+        /** The task that the user can still go on with while [next] has its turn: the newest one of [before] that is not finished. */
+        fun unfinished(next: Job, vararg before: Job?) = before.firstOrNull { it != null && it.errand !== next.errand && it.errand.goes }
+    }
+}
+
+/** Which of two requests the user means: the one that runs, or that they can still go on with, or the one that waits for its turn. */
+internal object Meant {
+    private fun set(words: String) = words.split(' ').toSet()
+    // Nothing is left to do after these.
+    private val polite = set("please thanks thank you now ok okay halo hey hi sorry actually yes yeah no oh um uh uhm well so just really anymore i mean said after at " +
+        "בבקשה תודה רבה עכשיו בעצם סליחה כן לא אה אמ אז טוב יותר הלו היי אוקיי אוקי")
+    // Almost any request can have these, so they name none.
+    private val common = polite + set("a an the this that these those it its he she him her them they me my mine we us our your to for of in on by with from into about as is are was be been " +
+        "will would can could should do does did dont don t not never nope stop cancel forget nevermind mind wait skip need make set open use put get go take add change show give tell want have let start " +
+        "begin turn find look one ones first second third last next other another same instead rather also too then and or but if when what which who where how all both some only more less any here there new " +
+        "את של על אל עם זה זאת זו הזה הזאת הוא היא הם לי לו לה להם שלי שלו שלה אני אתה או גם רק אבל אלא במקום כל עוד אחד אחת הראשון הראשונה השני השנייה השניה האחרון האחרונה הבא הבאה מה איזה איך יש אין " +
+        "תשים תשימי לשים תעשה תעשי לעשות תפתח תפתחי לפתוח תוסיף תוסיפי להוסיף תשנה תשני לשנות תשתמש תשתמשי להשתמש תפעיל תפעילי להפעיל תיקח תיקחי תן תני תתן תגיד תגידי תראה תראי " +
+        "תבטל תבטלי לבטל בטל בטלי תעצור תעצרי עצור עצרי תפסיק תפסיקי תשכח תשכחי עזוב עזבי תעזוב תעזבי תוותר תוותרי צריך צורך")
+    // Where another part of the sentence begins. When in doubt it does, because then nothing gets lost.
+    private val cut = Regex("[,;!?…\\n]+|[.:](?!\\d)|(?<=\\s)(?:and|but|then|instead|rather|only|אבל|אלא|רק|במקום)(?=\\s)|(?<=\\s)ו(?=ת)", RegexOption.IGNORE_CASE)
+
+    // With any verb, unlike the stops in [Consent]. "Don't forget the alarm" means the opposite.
+    private val back = Regex("(?:dont|do not|never|אל)(?! (?:stop|cancel|wait|forget|skip|תעצור|תעצרי|תפסיק|תפסיקי|תבטל|תבטלי|תשכח|תשכחי|תוותר|תוותרי)(?: |$))(?: .*)?|" +
+        "(?:forget|skip|cancel|no need|תשכח|תשכחי|תוותר|תוותרי|לא צריך|אין צורך)(?: .*)?")
+    /** Whether [said] begins with taking something back, such as "don't count the apps" or "forget the alarm". More can follow. */
+    fun takesBack(said: String): Boolean {
+        // "No, forget it" and "okay, no need" both begin with words that say nothing yet.
+        val words = Names.words(said)
+        return Consent.halts(said) || (0..words.takeWhile(polite::contains).size).any { back.matches(words.drop(it).joinToString(" ")) }
+    }
+
+    /** The words of [said] that can name a request. */
+    fun telling(said: String) = Names.words(said).filterNot(common::contains)
+    private fun names(said: String, job: Job): Set<String> {
+        val words = (job.errand.own + job.own).flatMap(Names::words).distinct()
+        return telling(said).filter { one -> words.any { Talks.same(one, it) || Talks.same(it, one) } }.toSet()
+    }
+
+    /** When a sentence begins, nobody knows its words. [answers]: Halo just asked or announced something for the one that [runs]. */
+    fun first(runs: Job?, waits: Job?, answers: Boolean) = if (answers) runs ?: waits else waits ?: runs
+
+    /** The one that only its own words name in [said], or null. */
+    fun named(said: String, runs: Job, waits: Job): Job? {
+        val (one, two) = names(said, runs) to names(said, waits)
+        return if (one.isNotEmpty() && two.isEmpty()) runs else if (two.isNotEmpty() && one.isEmpty()) waits else null
+    }
+
+    /** What [said] is about. [between] is what the user said since they asked for the one that waits, with null for words that are not known yet. */
+    fun of(said: String, runs: Job, waits: Job, between: List<String?>) =
+        named(said, runs, waits) ?: if (between.all { it != null && telling(it).isEmpty() }) waits else runs
+
+    /**
+     * Whether [said], a stop with more words such as "don't set the alarm", takes back the one that [waits] and asks for nothing else. Every word
+     * that could be something else keeps it, because then the model has to read all of it.
+     */
+    fun drops(said: String, runs: Job?, waits: Job): Boolean {
+        val mine = names(said, waits)
+        return telling(said).all(mine::contains) && (runs == null || mine.isEmpty() || named(said, runs, waits) === waits) &&
+            said.split(cut).all { part -> takesBack(part) || Names.words(part).all(polite::contains) }
+    }
 }
 
 /** What becomes of a sentence that is work for the phone. */
@@ -350,27 +421,32 @@ internal class Behind(
 /** Whether Halo or its voice asked something that the user can be answering now. Nobody answers a question much later. */
 internal class Asking(private val now: () -> Long) {
     private var until = 0L
+    private var due = 0L
     // How often the user began to talk, now and at that question.
     private var talked = 0
     private var at = 0
 
     /** What the user says next can be the answer, also when it sounds like a request. */
     val waits get() = now() < until
-    /** Halo said [text]. What it says after a question, such as "Sent.", does not take that back. */
-    fun asked(text: String) {
-        if ('?' !in text) return
-        until = now() + Confirmation.ANSWER_MS + text.length * 100L
+    /** Whether Halo can't go on without what the user says next, also after "Tell me what to write.". Then small talk is the answer. */
+    val needs get() = now() < due
+    /** Halo said [text], and [needed] an answer. What it says after a question, such as "Sent.", does not take that back. */
+    fun asked(text: String, needed: Boolean = false) {
+        if ('?' !in text && !needed) return
+        val end = now() + Confirmation.ANSWER_MS + text.length * 100L
+        if ('?' in text) until = end
+        if (needed) due = end
         at = talked
     }
     /** The user answered it with a tap. */
-    fun over() { until = 0L }
+    fun over() { until = 0L; due = 0L }
     fun began() { talked++ }
     /** How many sentences the user began. */
     val count get() = talked
     /** With a voice that hears the user all the time, they can have begun before the question. Then their words are no answer to it. */
     private fun heard(live: Boolean) = !live || talked != at
     /** The user said something. */
-    fun answered(live: Boolean) { if (heard(live)) until = 0L }
+    fun answered(live: Boolean) { if (heard(live)) over() }
     /** Whether [speech] is only a no, and not the answer to a question. */
-    fun drops(speech: String, live: Boolean) = Consent.drops(speech) && !(waits && heard(live))
+    fun drops(speech: String, live: Boolean) = Consent.drops(speech) && !((waits || needs) && heard(live))
 }

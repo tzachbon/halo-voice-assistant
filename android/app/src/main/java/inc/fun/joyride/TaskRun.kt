@@ -120,7 +120,7 @@ internal object TaskRun {
                     Diary.note("task failed: " + e.javaClass.simpleName)
                     // Without a network, or with a server that is busy, it goes on later.
                     if (e is ServerChat.Refused && e.status in 400..403) tasks.fail(task.id, context.getString(R.string.task_refused)) else null
-                } }).also { it.rounds = 12 }
+                } }).also { it.rounds = 12; it.resumed = task.steps != "[]" }
             talk.ask(Request(Turn("", 0, false, null, null), Lane.ASK, task.request))
             talk.done()
         } finally {

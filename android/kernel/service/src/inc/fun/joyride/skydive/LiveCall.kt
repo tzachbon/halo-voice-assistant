@@ -172,6 +172,7 @@ Halo itself decides when to ask before it calls, sends or presses Send, leaves b
 
     override fun close() {
         if (closed) return
+        turns.close()
         send(JSONObject().put("type", "session.close"))
         closed = true
         call.close()

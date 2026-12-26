@@ -18,7 +18,6 @@ class TalksTest {
     private val folder by lazy { File(temporary.root, "talks") }
     private fun day(date: String) = LocalDate.parse(date).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private var now = day("2026-12-01")
-    private var muted = false
     private var on = true
     private val notes = mutableListOf<String>()
     /** What the thread still has to do. It does it at once unless a test holds it back. */
@@ -30,7 +29,7 @@ class TalksTest {
     private lateinit var said: Said
     private lateinit var keeping: Talks.Keeping
     private fun begin() {
-        said = Said({ now++ }) { muted }
+        said = Said({ now++ })
         keeping = talks.keep(said) { on }
     }
     private fun you(text: String) = said.add(YOU, text)
@@ -39,7 +38,6 @@ class TalksTest {
     private fun talk(vararg lines: String, date: String? = null) {
         if (date != null) now = day(date)
         begin()
-        keeping.named()
         for ((i, line) in lines.withIndex()) if (i % 2 == 0) you(line) else halo(line)
         keeping.end()
     }
@@ -78,13 +76,11 @@ class TalksTest {
     @Test fun aSessionIsKeptOnceTheUserSaidSomething() {
         begin()
         halo("Hey, how can I help?")
+        you("")
         keeping.end()
         assertTrue(files.isEmpty())
         begin()
         halo("Hey, how can I help?")
-        muted = true
-        you("nobody hears this")
-        muted = false
         assertTrue(files.isEmpty())
         // Also when it is only something for the phone.
         you("open the clock")
@@ -95,7 +91,6 @@ class TalksTest {
     /** The order is the one in which the lines began, and one that is still being said comes later or never. */
     @Test fun aLineThatIsStillOpenIsNotWritten() {
         begin()
-        keeping.named()
         said.open(HALO, "h1")
         said.open(YOU, "y1")
         said.close(YOU, "y1", "No, in May")
@@ -114,7 +109,6 @@ class TalksTest {
     /** The phone's voice knows only at the end how much of a line it has read. The rest of Halo knows the line from its beginning. */
     @Test fun whatThePhoneReadsIsKeptUpToWhereItWasCut() {
         begin()
-        keeping.named()
         val source = Said.Source("A guide", "https://example.com/rome")
         said.cite(listOf("Go to Rome. It is warm."), listOf(source))
         val first = said.reads("Go to Rome. It is warm.")
@@ -129,23 +123,6 @@ class TalksTest {
         said.reads("Never")
         keeping.end()
         assertEquals(listOf("Go to Rome. It", "Stop", "Bye."), texts.single())
-    }
-
-    @Test fun whatWasSaidWhileMutedIsNotKept() {
-        begin()
-        keeping.named()
-        you("one")
-        muted = true
-        you("two")
-        said.open(YOU, "y1")
-        // The user still hears Halo.
-        halo("three")
-        muted = false
-        said.close(YOU, "y1", "four")
-        you("five")
-        assertEquals(listOf("one", "three", "five"), texts.single())
-        // The session itself goes on as before.
-        assertEquals(5, said.since(0, 1_000).size)
     }
 
     @Test fun switchedOffNothingNewIsKept() {
@@ -170,7 +147,6 @@ class TalksTest {
         // What still waited behind an open line is not written at the end either.
         on = true
         begin()
-        keeping.named()
         said.open(HALO, "h1")
         you("five")
         on = false
@@ -206,6 +182,52 @@ class TalksTest {
         assertTrue(both, "3 December 2026" in both && "You: Where do we eat in Rome?\nHalo: Try the soup by the river." in both)
     }
 
+    /** Both ways round, and what is only written alike. The words of the review of 26 December are in here. */
+    @Test fun theSameWordInAnotherForm() {
+        for ((wanted, said) in listOf("hotel" to "hotels", "hotels" to "hotel", "cities" to "city", "city" to "cities", "boxes" to "box", "wint" to "winter", "news" to "news",
+            "מלון" to "מלונות", "מלון" to "במלון", "במלון" to "מלון", "חג" to "בחג", "ים" to "לים", "לים" to "ים", "נהר" to "הנהר", "מלך" to "המלכים", "ברומא" to "לרומא", "דנה" to "ולדנה"))
+            assertTrue("$wanted, $said", Talks.same(wanted, said))
+        for ((wanted, said) in listOf("ome" to "rome", "i" to "is", "news" to "new", "glass" to "glas", "hotels" to "hostel",
+            "מלון" to "בלון", "מכונית" to "ניתן", "חג" to "חגורה", "ים" to "ימים", "בית" to "הית"))
+            assertFalse("$wanted, $said", Talks.same(wanted, said))
+    }
+
+    /** Asking about a talk is a talk too. After three of those, the model still learns on which day the first one was. */
+    @Test fun whatDoesNotFitIsNamedByItsDay() {
+        talk("What about Rome?", "Warm.", date = "2026-12-02")
+        assertFalse("More talks" in find("Rome"))
+        for (i in 3..5) talk("What did we say about Rome?", "It was warm.", date = "2026-12-0$i")
+        val found = find("Rome")
+        assertTrue(found, "its day: 2026-12-02\n" in found && "Warm." !in found)
+        assertTrue("Warm." in find("Rome", "2026-12-02"))
+        assertFalse("More talks" in find("Rome", "2026-12-02"))
+        // Everything stays within its room.
+        for (i in 6..28) talk("Rome " + "and more ".repeat(400), date = "2026-12-%02d".format(i))
+        assertTrue(find("Rome").length <= 6_000)
+    }
+
+    /** "I found nothing" would be wrong. */
+    @Test fun whatCannotBeReadIsNoEmptyAnswer() {
+        talk("What about Rome?", "Warm.")
+        assertTrue(folder.setReadable(false))
+        try {
+            // Root can read everything.
+            org.junit.Assume.assumeTrue(folder.listFiles() == null)
+            assertTrue(find("Rome").startsWith("failed"))
+            assertFalse(talks.none)
+            assertThrows(java.util.concurrent.ExecutionException::class.java) { talks.list().get() }
+        } finally { folder.setReadable(true) }
+        val file = folder.listFiles()!!.single()
+        assertTrue(file.setReadable(false))
+        assertTrue(find("Rome").startsWith("failed"))
+        assertTrue(find("Paris").startsWith("failed"))
+        // It can still be deleted.
+        assertEquals("", talks.list().get().single().first)
+        assertFalse("$notes", notes.any { "Rome" in it })
+        file.setReadable(true)
+        assertTrue("Warm." in find("Rome"))
+    }
+
     @Test fun aTalkIsFoundByItsDay() {
         for (i in 1..5) talk("Question number $i", "Answer $i.", date = "2026-12-0$i")
         fun which(words: String = "", day: String = "") = (1..5).filter { "Answer $it." in find(words, day) }
@@ -233,7 +255,6 @@ class TalksTest {
     @Test fun theRunningTalkIsNeverSearched() {
         talk("What about Rome?", "Warm.")
         begin()
-        keeping.named()
         you("What did we say about Rome?")
         assertEquals(2, files.size)
         for (words in listOf("Rome", "")) {
@@ -252,12 +273,10 @@ class TalksTest {
         // The session goes on.
         for (all in listOf(false, true)) {
             begin()
-            keeping.named()
             you("secret one")
             assertEquals("secret one", texts.first().single())
             if (all) talks.deleteAll().get() else talks.delete(talks.all().first().id).get()
             you("secret two")
-            keeping.named()
             keeping.end()
             assertEquals(if (all) 0 else 1, files.size)
             assertFalse(texts.flatten().any { "secret" in it })
@@ -266,7 +285,6 @@ class TalksTest {
         begin()
         you("secret three")
         talks.deleteAll().get()
-        keeping.named()
         you("secret four")
         keeping.end()
         assertTrue(files.isEmpty())
@@ -280,7 +298,6 @@ class TalksTest {
     @Test fun aWriteThatWaitsDoesNotOutliveTheDelete() {
         begin()
         held = true
-        keeping.named()
         you("secret one")
         val gone = talks.deleteAll()
         you("secret two")
@@ -294,13 +311,11 @@ class TalksTest {
     /** The talks were deleted right after the session, such as for the next person, and an answer was still on its way. */
     @Test fun nothingIsWrittenAfterTheEnd() {
         begin()
-        keeping.named()
         you("secret one")
         keeping.end()
         assertFalse(talks.none)
         assertTrue(talks.deleteAll().get())
         you("secret two")
-        keeping.named()
         keeping.did("sms", JSONObject(), "done")
         keeping.outside()
         keeping.end()
@@ -329,7 +344,6 @@ class TalksTest {
         begin()
         halo("Hey, what can I do?")
         you("מה עם רומא? " + "x".repeat(300))
-        keeping.named()
         keeping.end()
         val first = talks.all().single().id
         now = day("2026-12-03")
@@ -379,7 +393,6 @@ class TalksTest {
     @Test fun aFullDiskCostsNothingElse() {
         folder.writeText("in the way")
         begin()
-        keeping.named()
         you("secret one")
         halo("secret two")
         assertEquals(1, notes.size)
@@ -397,7 +410,7 @@ class TalksTest {
 
     /** A new session that goes on with the talk that was used last. */
     private fun goOn() {
-        said = Said({ now++ }) { muted }
+        said = Said({ now++ })
         keeping = talks.goOn(said, talks.last().get()!!) { on }
     }
 
@@ -558,7 +571,7 @@ class TalksTest {
         talk("Oslo?", "No.", date = "2026-12-02")
         val rome = talks.list().get().last()
         now = day("2026-12-03")
-        said = Said({ now++ }) { muted }
+        said = Said({ now++ })
         keeping = talks.goOn(said, talks.one(rome.id).get()!!) { on }
         you("When?")
         keeping.end()

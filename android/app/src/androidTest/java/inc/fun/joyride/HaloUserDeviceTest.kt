@@ -61,10 +61,8 @@ class HaloUserDeviceTest {
         assertTrue("With the login", prefs("setup").getBoolean("needs_user", false))
     }
 
-    /** A session as it keeps itself. */
-    private fun session(said: Said) = Talks.of(context).keep(said) { Look(context).keepTalks }.also {
-        said.add(Said.Who.YOU, "What should we give Robert?")
-    }
+    /** A session as it keeps itself, with one question. */
+    private fun session(said: Said) = Talks.of(context).keep(said) { Look(context).keepTalks }.also { said.add(Said.Who.YOU, "What should we give Robert?") }
 
     @Test fun noTalkIsLeftForTheNextPerson() {
         assertTrue(phone.bare)
@@ -77,7 +75,7 @@ class HaloUserDeviceTest {
         phone.wipe()
         assertTrue(Talks.of(context).list().get().isEmpty())
         assertTrue(TaskRun.tasks(context).all().isEmpty())
-        assertTrue("The choice was theirs too", Look(context).keepTalks)
+        assertFalse("Saving never turns itself on again", Look(context).keepTalks)
         assertTrue(phone.bare)
     }
 
@@ -90,7 +88,6 @@ class HaloUserDeviceTest {
             if (ended) keeping.end()
             phone.wipe()
             said.add(Said.Who.YOU, "Robert hates books")
-            keeping.named().get()
             keeping.end()
             assertTrue("$ended", Talks.of(context).list().get().isEmpty())
             assertTrue("$ended", Talks.of(context).none)

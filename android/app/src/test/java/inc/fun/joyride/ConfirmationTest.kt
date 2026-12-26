@@ -10,6 +10,15 @@ class ConfirmationTest {
     private val first = Question(true, listOf("Dana")) {}
     private val second = Question(false, listOf("Dana")) {}
 
+    /** The user unlocks the phone in the middle of it. The yes began when there was no screen, so it presses nothing there. A text needs no screen. */
+    @Test fun aYesFromALockedPhonePressesNothing() {
+        for (away in listOf(false, true)) for (presses in listOf(false, true)) {
+            val question = Question(false, listOf("Dana"), presses = presses) {}
+            val turn = Turn("a", 0, false, question, null).apply { phone(away, away) }
+            assertEquals("$away $presses", !(away && presses), question.agreed(Request(turn, null, "yes, send it")))
+        }
+    }
+
     @Test fun aQuestionCountsOnceAndOnlyAfterItWasRead() {
         val asked = confirmation.ask(first)
         assertFalse(confirmation.drop())

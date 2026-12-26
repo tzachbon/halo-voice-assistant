@@ -113,8 +113,12 @@ internal object Phrases {
     val oneAtATime = Line("One thing at a time. Ask me again in a moment.", "דבר אחד בכל פעם. אפשר לבקש שוב עוד רגע.")
     /** After a request that ended without a word while the user talked. With [more], another one waited for it. */
     fun finished(more: Boolean) = if (more) Line("The first one is done.", "הבקשה הראשונה בוצעה.") else Line("That's done.", "זה בוצע.")
-    /** What the user wanted to correct was over already. */
-    val alreadyDone = Line("That one is done. What should I do?", "זה כבר נגמר. מה לעשות?")
+    /** What the user wanted to correct is over, or never began. */
+    val alreadyDone = Line("I'm not working on that any more. What should I do?", "אני כבר לא על זה. מה לעשות?")
+    /** The user took back the one that waited. */
+    val dropped = Line("Okay, I dropped the request that was waiting.", "אוקיי, ביטלתי את הבקשה שחיכתה.")
+    /** Its text went out only when the next one had begun already. */
+    val unfinished = Line("The first task isn't finished yet. Tell me when to go on with it.", "הבקשה הראשונה עוד לא גמורה. אפשר להגיד לי מתי להמשיך בה.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
     val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then Providers.",
@@ -211,10 +215,10 @@ internal object Phrases {
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
     /** How far a task is. Only numbers, because the voice can be another provider's. */
-    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int): Line {
+    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int, paused: Boolean = false): Line {
         val (english, hebrew) = if (working) "I'm still working on it." to "אני עדיין על זה." else "It's not finished yet." to "זה עוד לא גמור."
-        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (waiting) " I'm waiting for your answer." else "",
-            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (waiting) " צריך תשובה ממך." else "")
+        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (paused) " You told me to wait." else if (waiting) " I'm waiting for your answer." else "",
+            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (paused) " ביקשת ממני לחכות." else if (waiting) " צריך תשובה ממך." else "")
     }
     val cancel = Line("Cancel", "ביטול")
     val keepGoing = Line("Keep going", "להמשיך")

@@ -267,6 +267,26 @@ class TalkTest {
         assertTrue(sent[1].results[1], sent[1].results[1].startsWith("stopped"))
     }
 
+    /** A page can ask for old talks, and the next search would carry them away. Looking there first, and then on the web, still works. */
+    @Test fun aSearchClosesTheOldTalks() {
+        // In the same answer.
+        talk.ask(question("What is new in Rome?"))
+        sent[0](answer("", pastTalks) { put("searched", true) })
+        assertEquals(listOf("marked"), log)
+        assertTrue(sent[1].results.single(), "already searched the web" in sent[1].results.single())
+        // And in every later one, also when that one searched nothing.
+        sent[1](answer("", pastTalks))
+        assertTrue(sent[2].results.last(), "already searched the web" in sent[2].results.last())
+        sent[2](answer("A new park."))
+        assertFalse("$log", log.any { it.startsWith("looked up") })
+        // The next question is one of its own.
+        log.clear()
+        talk.ask(question("What did we say about Rome? And is that still so?"))
+        sent[3](answer("", pastTalks))
+        sent[4](answer("Yes.") { put("searched", true) })
+        assertEquals(listOf("marked", "looked up Rome, ", "marked", "said Yes."), log)
+    }
+
     /** As the ChatGPT plan answers it: the search first, then the phone. The search named no source. */
     @Test fun aSearchBeforeThePhoneMarksTheSessionFirst() {
         talk.ask(question("send Dana the weather"))

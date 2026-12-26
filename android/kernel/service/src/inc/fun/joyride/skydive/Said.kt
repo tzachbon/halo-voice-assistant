@@ -33,17 +33,13 @@ internal class Quotes(private val said: Said) {
  * [inc.fun.joyride.Talks] writes what is finished to the phone.
  * A line gets its place when someone begins to talk, and its text when they are done.
  */
-internal class Said(private val now: () -> Long = System::currentTimeMillis,
-    /** Whether the user has turned the microphone off. */
-    private val muted: () -> Boolean = { false }) {
+internal class Said(private val now: () -> Long = System::currentTimeMillis) {
     enum class Who(val label: String) { YOU("You"), HALO("Halo") }
     data class Source(val title: String, val url: String)
 
     class Line(val who: Who, val id: String,
         /** When it began. */
         val at: Long = 0,
-        /** The user's microphone was off then, so it is not for keeping. */
-        val muted: Boolean = false,
         /** When it was said, if that was in an earlier session. "Tomorrow" meant another day then. */
         val earlier: String = "") {
         /** Null while it is being said, and empty when nothing came of it. */
@@ -76,7 +72,7 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis,
     /** Runs after a line was finished. */
     var finished: () -> Unit = {}
 
-    private fun begin(who: Who, id: String) = Line(who, id, now(), who == Who.YOU && muted()).also(lines::add)
+    private fun begin(who: Who, id: String) = Line(who, id, now()).also(lines::add)
 
     /** A line from the earlier part of this talk, before anything is said now. */
     fun recall(who: Who, text: String, at: Long) { lines.add(Line(who, "", at, earlier = day.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))).also { it.text = clean(text); it.heard = it.text }) }
@@ -134,6 +130,15 @@ internal class Said(private val now: () -> Long = System::currentTimeMillis,
 
     /** The lines from [mark] on that nothing can change any more, up to the first one that still goes on. When the session is [over], also those behind it. */
     fun settled(mark: Int, over: Boolean = false) = lines.drop(mark).run { if (over) filter { it.heard != null } else takeWhile { it.heard != null } }
+
+    /**
+     * What the user began to say after the sentence with this [id], and null for what still goes on. Only the voice model gives an ID. The other
+     * voices hear nothing while Halo works.
+     */
+    fun later(id: String): List<String?> {
+        val at = if (id.isEmpty()) -1 else lines.indexOfLast { it.who == Who.YOU && it.id == id }
+        return if (at < 0) emptyList() else lines.drop(at + 1).filter { it.who == Who.YOU }.map { it.text }
+    }
 
     /** The newest finished lines that began before the user's sentence with this [id], at most [count]. */
     fun before(id: String, count: Int): List<Line> {

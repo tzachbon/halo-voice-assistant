@@ -42,6 +42,22 @@ class SaidTest {
         assertEquals(listOf("You: three"), all(limit = "You: two".length + "You: three".length - 1))
     }
 
+    /** Whatever became of them, these words could take back what the user asked for before. */
+    @Test fun whatTheUserSaidLaterIsKnown() {
+        said.open(YOU, "y1")
+        said.close(YOU, "y1", "call Dana")
+        assertEquals(emptyList<String?>(), said.later("y1"))
+        said.add(HALO, "On it.")
+        said.open(YOU, "y2")
+        assertEquals(listOf<String?>(null), said.later("y1"))
+        said.close(YOU, "y2", "no, Robert instead")
+        said.open(YOU, "y3")
+        said.close(YOU, "y3", "")
+        assertEquals(listOf<String?>("no, Robert instead", ""), said.later("y1"))
+        assertEquals(emptyList<String?>(), said.later("y3"))
+        for (id in listOf("", "unknown")) assertEquals(emptyList<String?>(), said.later(id))
+    }
+
     /** Halo gave that turn up, so its late end changes nothing. */
     @Test fun aLineIsClosedOnce() {
         said.open(HALO, "h1")
@@ -111,5 +127,14 @@ class SaidTest {
         assertFalse(Said.half("one two three four", "one one one"))
         assertFalse(Said.half("", "one"))
         assertTrue(Said.half("מחר יורד גשם ברומא", "אז מחר יורד שלג"))
+    }
+
+    /** For a word such as "it". Null is a sentence whose words are not known yet. */
+    @Test fun whatWasSaidAfterASentenceIsKnown() {
+        for ((id, text) in listOf("y1" to "set an alarm", "y2" to "um")) { said.open(YOU, id); said.close(YOU, id, text); said.add(HALO, "Okay.") }
+        said.open(YOU, "y3")
+        assertEquals(listOf("um", null), said.later("y1"))
+        assertEquals(emptyList<String?>(), said.later("y3"))
+        assertEquals(emptyList<String?>(), said.later("") + said.later("other"))
     }
 }
