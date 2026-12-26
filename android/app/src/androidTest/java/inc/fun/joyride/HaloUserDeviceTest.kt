@@ -59,6 +59,17 @@ class HaloUserDeviceTest {
         assertTrue("With the login", prefs("setup").getBoolean("needs_user", false))
     }
 
+    /** Otherwise the watch of someone who left could still reach the next person's Halo. Android keeps that switch, not Halo. */
+    @Test fun theWatchOfSomeoneWhoLeftReachesNobody() {
+        live()
+        WristService.turn(context, true)
+        try {
+            assertTrue(WristService.on(context))
+            phone.wipe()
+            assertFalse(WristService.on(context))
+        } finally { WristService.turn(context, false) }
+    }
+
     /** Android can end Halo at any point, so the mark is there before anything is gone and stays until all of it is. */
     @Test fun clearingThatStoppedHalfwayIsFinished() {
         live()

@@ -91,6 +91,13 @@ class ConsentTest {
         assertFalse(Consent.agrees("send it to Dina", false, Consent.names("דנה")))
     }
 
+    /** They stop a call that is still being prepared, and the task goes on after them. */
+    @Test fun holdOnStopsWithoutBeingANo() {
+        for (words in listOf("hold on", "Hold on a second", "hang on", "\u05d7\u05db\u05d4", "\u05d7\u05db\u05d9", "\u05ea\u05d7\u05db\u05d4", "\u05ea\u05d7\u05db\u05d9")) assertTrue(words, Consent.objects(words))
+        for (words in listOf("hold on", "\u05d7\u05db\u05d4")) assertFalse(words, Consent.refuses(words, true) || Consent.refuses(words, false) || Consent.declines(words))
+        for (words in listOf("hold the line", "it is on hold", "call Dana")) assertFalse(words, Consent.objects(words))
+    }
+
     @Test fun aBareNoRefusesAndMoreIsANewRequest() {
         for (no in listOf("No", "no, stop", "don't do it", "never mind", "forget it", "not now", "I said no", "no, I said", "No, I said no", "no no I said stop", "no, please, I said no", "no thanks, I said no", "stop it, I said stop", "לא תודה, אמרתי לא", "אמרתי לא", "לא, אמרתי לא", "תעזוב", "לא", "לא תודה")) for (call in listOf(true, false))
             assertTrue(no, Consent.refuses(no, call))

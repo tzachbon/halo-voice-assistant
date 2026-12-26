@@ -156,8 +156,10 @@ internal object Consent {
     /** The same for a button that Halo is about to press. [line] begins with the name of the app or the chat, and that can be "No wait". */
     fun letsPress(speech: String, line: String) = presses(speech) || lets(speech, line, call = false) && !objects(speech)
 
-    /** Whether there is a no in it at all. */
-    fun objects(speech: String) = Names.words(speech).any(no::contains)
+    // These stop a call that is still being prepared. The task stays, so they are no plain no.
+    private val pausing = Regex("(?:^| )(?:hold on|hang on|ת?חכ[הי])(?: |$)")
+    /** Whether there is a no in it at all, or a "hold on". */
+    fun objects(speech: String) = Names.words(speech).let { said -> said.any(no::contains) || pausing.containsMatchIn(said.joinToString(" ")) }
 
     /** Whether [speech] is only a no. "No, call her" after a question about a text is a new request. */
     fun refuses(speech: String, call: Boolean) = once(speech).let { said ->

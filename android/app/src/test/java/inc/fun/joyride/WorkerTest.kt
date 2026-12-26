@@ -16,6 +16,7 @@ class WorkerTest {
             worker.start({ log.add("A over") }) {
                 try { awaitCancellation() } finally { withContext(NonCancellable) { cleaned.await(); log.add("A cleaned") } }
             }
+            assertTrue("A no can come before it begins", busy)
             yield()
             assertTrue(busy)
             worker.start({ log.add("B over") }) { log.add("B") }

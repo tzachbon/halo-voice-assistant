@@ -58,6 +58,9 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         update()
         owner.silent()
     }.also {
+        it.begins = owner::turnBegan
+        it.about = owner::dealsWith
+        it.recalls = owner::recalls
         it.simple = owner::simple
         it.asked = { owner.asked("?") }
         it.passed = owner::passed
@@ -157,6 +160,7 @@ internal class LiveCall(private val owner: SkydiveForeground, private val events
         return true
     }
     override val reading get() = turns.busy
+    override val overdue get() = turns.overdue
     override fun cut() {
         turns.cut()
         update()

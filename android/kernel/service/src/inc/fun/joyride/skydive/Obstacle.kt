@@ -17,7 +17,7 @@ internal class Obstacle {
 
         private fun words(text: String) = text.split(' ').toSet()
         private val polite = words("hey hi ok okay halo please and also can could will would you i want need to just now then היי הלו בבקשה וגם אתה את יכול יכולה תוכל תוכלי אפשר אני רוצה צריך צריכה")
-        private val messaging = words("text message write tell sms whatsapp send reply answer let שלח שלחי תשלח תשלחי לשלוח כתוב כתבי תכתוב תכתבי לכתוב תגיד תגידי להגיד סמס תסמס תסמסי תענה תעני לענות")
+        val messaging = words("text message write tell sms whatsapp send reply answer let שלח שלחי תשלח תשלחי לשלוח כתוב כתבי תכתוב תכתבי לכתוב תגיד תגידי להגיד סמס תסמס תסמסי תענה תעני לענות")
         private val money = words("pay buy donate checkout purchase order subscribe transfer bid rent invest deposit withdraw sell tip renew upgrade premium trial " +
             "שלם שלמי לשלם לתשלום תשלום קנה קני לקנות רכוש לרכוש רכישה הזמן הזמיני להזמין הזמנה העבר העברה להעביר תרום תרמי לתרום תרומה לקופה מנוי מינוי")
 
@@ -62,6 +62,27 @@ internal class Obstacle {
                 listOf(all[i], all[i].removePrefix("ו")).any { Critical.of(it) || costs(it) || it in wishes || it in sums } }
         }
 
+        private val plain = harmless + polite + written + joining
+        // "Send it to the trash", "let go of it" and "answer yes" are no messages.
+        private val dictating = messaging - words("send reply answer let שלח שלחי תשלח תשלחי לשלוח תענה תעני לענות")
+        /**
+         * Whether Halo knows what every part of [request] is: a message, or something harmless of which it knows each word. Nobody can list every way to say
+         * "delete", "post" or "book", so any other word can be one. In a message any words can stand, up to "and" or the end of a sentence.
+         * "Tell the app to get rid of it" can be none, and "the last message" is none.
+         */
+        private fun understood(request: String) = request.split(stop).all { part ->
+            var message = false
+            var begins = true
+            val all = Names.words(part)
+            all.withIndex().all { (i, word) ->
+                val bare = word.removePrefix("ו")
+                if (word in joining || word != bare) { message = false; begins = true }
+                if (begins && bare in dictating && all.getOrNull(i + 1).let { it != null && it !in written && it !in setOf("me", "לי", "the") }) message = true
+                begins = begins && (word in polite || word in joining)
+                message || word in plain || bare in plain
+            }
+        }
+
         /** Whether [label] is a button that costs money. No other way may be tried around it. */
         fun costs(label: String) = Critical.money(label) || Names.words(label).any { it in money || it.removePrefix("ו") in money }
 
@@ -72,11 +93,12 @@ internal class Obstacle {
         fun point(requests: List<String>, label: String, named: Boolean): Boolean {
             if (costs(label) || requests.isEmpty() || sends(requests.last())) return true
             val messages = requests.any(::writes)
+            val clear = requests.all(::understood)
             // There is a safer way to send a message.
-            if (messages && (label.isEmpty() || Critical.writes(label) || addresses(label)) && requests.none(::asks)) return false
+            if (messages && (label.isEmpty() && clear || Critical.writes(label) || addresses(label)) && requests.none(::asks)) return false
             // "Allow" for "allow the microphone". "Text Dana to call me" says nothing about a Call button.
             val button = Names.words(label).toSet() - messaging - setOf("call", "me", "to", "the", "a", "it")
-            return requests.any { request -> Names.words(request).any(button::contains) || asks(request) } ||
+            return requests.any { request -> Names.words(request).any(button::contains) || asks(request) } || !clear ||
                 !messages && (!named || requests.none { request -> Names.words(request).any(harmless::contains) })
         }
     }

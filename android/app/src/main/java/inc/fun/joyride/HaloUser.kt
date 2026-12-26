@@ -95,6 +95,8 @@ internal class PhoneCopy(private val context: Context) : Here {
     /** Leaves nothing for the next person, and setup starts again. Blocks. It can run again when it stopped halfway. */
     fun wipe() {
         startLeaving()
+        // Android keeps this switch, so nothing below clears it.
+        WristService.turn(context, false)
         ChatLogin(context).signOut()
         for (name in SERVERS + listOf("account", "memory", "look", "voice")) check(prefs(name).edit().clear().commit())
         check(Skills(context).clear())
