@@ -1657,6 +1657,34 @@ class ConversationTest {
         assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }
 
+    /** The voice corrects the name while Halo still looks for the first one. */
+    @Test fun liveACorrectedNameStopsTheCallThatIsBeingPrepared() {
+        waitFor("Halo to listen") { hearing != null }
+        answers.add { SystemClock.sleep(2_000); answer("call" to """{"who":"Dana"}""") }
+        next("reply" to """{"text":"Robert, then.","next":"done"}""")
+        turn("turn.created", "a", "")
+        turn("turn.done", "a", "call Dana")
+        model("d1", "a", "Call Dana")
+        waitFor("the request") { asked.size == 1 }
+        turn("turn.done", "a", "call Robert")
+        hears("Robert, then.")
+        settled()
+        assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+    }
+
+    /** Android reads a null as the word "null". Taken for an ID, that would make this a yes like any other. */
+    @Test fun liveAYesWithANullIdSendsNothing() {
+        liveTextDana()
+        shows()
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        driver.runOnMainSync {
+            for (what in listOf("turn.created", "turn.done")) event(JSONObject("""{"type":"$what","turn":{"role":"user","id":null,"transcript":"yes"}}"""))
+        }
+        settled()
+        assertTrue("$said", said.none { "Texting Dana Levi" in it })
+        assertTrue("$acts", acts.isEmpty())
+    }
+
     /** The end of a sentence can get lost after a mute, and a later tap still counts. */
     @Test fun liveATapAfterAMuteStillSends() {
         liveTextDana()
@@ -1916,7 +1944,7 @@ class ConversationTest {
             assertEquals(1L, finished.count)
         } finally { release.countDown() }
         assertTrue(finished.await(5, TimeUnit.SECONDS))
-        driver.waitForIdleSync()
+        settled()
         assertTrue(acts.isEmpty())
     }
 

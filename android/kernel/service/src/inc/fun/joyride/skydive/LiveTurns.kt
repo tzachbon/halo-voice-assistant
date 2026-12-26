@@ -221,8 +221,8 @@ internal class LiveTurns(private val asking: () -> Boolean,
     private var own = ""
     // Nobody knows which sentence words without an ID are from, or whether they come twice. They cancel what waits, even a "thanks", and agree to nothing.
     private var nameless = false
-    // What came already. An event that comes twice says nothing new, and an old yes must not answer the next question.
-    private val came = mutableSetOf<String>()
+    // What came already, and its words. An event that comes twice says nothing new, and an old yes must not answer the next question.
+    private val came = mutableMapOf<String, String>()
     // The user's turn was already dealt with, so the voice model's own request for it is a repeat.
     private var handled = false
     private var earlyDrawing: String? = null
@@ -344,9 +344,39 @@ internal class LiveTurns(private val asking: () -> Boolean,
         later(BEGIN_MS) { if (mine.turn == turn) finish(mine, mine.open) }
     }
 
+    /** A sentence ended again with other words, such as "no, wait" after "thanks". Nobody knows which are right, so neither agrees to anything. */
+    private fun corrected(id: String, text: String) {
+        val started = id in working || id in dealt
+        said.remove(id)
+        // A handover of it that is still to come starts nothing.
+        dealt.add(id)
+        about(listOf(id))
+        when {
+            pending() -> { work("", ""); if (talking) talks(true) }
+            // This takes the place of what the old words began, so a call that is being prepared for them stops.
+            started -> work(if (text.isEmpty()) "(Nobody knows any more what the user's last request was. Do nothing for it, and ask them to say it again.)"
+                else "$text\n(These words correct the user's last request. Leave out what they no longer ask for, and don't repeat what is already done.)", "")
+            Consent.objects(text) && closes(text) -> work(text, "")
+            else -> return
+        }
+        // A sentence that began under the old question answers no question that comes of the new words.
+        begun = false
+    }
+
     fun event(event: JSONObject) {
         val what = event.optString("type")
-        event.optJSONObject("turn")?.takeIf { it.optString("role") == "user" }?.optString("id")?.let { if (it.isNotEmpty() && !came.add("$what $it")) return }
+        // Android reads a null as the word "null". It would be the ID of every sentence, and all but the first would count as repeats.
+        for (part in listOf("turn", "item")) event.optJSONObject(part)?.run { for (key in listOf("id", "text", "transcript", "target", "user_bidi_turn_id")) if (isNull(key)) remove(key) }
+        event.optJSONObject("turn")?.takeIf { it.optString("role") == "user" }?.let {
+            val id = it.optString("id")
+            val text = it.optString("transcript").trim()
+            if (id.isEmpty()) return@let
+            val before = came.put("$what $id", text) ?: return@let
+            // Only capitals and the end can differ, because "+44" is another number than "44".
+            fun plain(words: String) = words.lowercase().trimEnd('.', '!')
+            if (what == "turn.done" && plain(before) != plain(text)) corrected(id, text)
+            return
+        }
         when (what) {
             "turn.created" -> if (event.optJSONObject("turn")?.optString("role") == "user") {
                 // The end of the last sentence never came.

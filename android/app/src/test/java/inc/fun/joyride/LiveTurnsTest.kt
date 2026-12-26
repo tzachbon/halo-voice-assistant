@@ -573,19 +573,93 @@ class LiveTurnsTest {
 
     /** An old yes that comes again must not answer the next question. */
     @Test fun aSentenceThatComesTwiceAnswersOneQuestion() {
-        val answers = mutableListOf<String>()
-        fun ask() { card = { answers.add(it) }; asking = true }
-        ask()
-        turn("turn.created", "a")
-        turn("turn.done", "a", "yes")
-        assertEquals("$work $answers", 1, work.size + answers.size)
-        ask()
-        turn("turn.created", "a")
-        turn("turn.done", "a", "yes")
-        assertEquals("$work $answers", 1, work.size + answers.size)
+        for (id in listOf("a", "b")) {
+            work.clear()
+            asking = true
+            turn("turn.created", id)
+            turn("turn.done", id, "yes")
+            assertEquals(listOf("yes" to "yes"), work)
+            // The next question is open by now.
+            asking = true
+            turn("turn.done", id, "yes")
+            turn("turn.created", id)
+            turn("turn.done", id, "yes")
+            assertEquals(listOf("yes" to "yes"), work)
+        }
+    }
+
+    /** The words of a sentence can be corrected. A "no, wait" still counts then. */
+    @Test fun aCorrectedNoStopsAText() {
+        for (first in listOf("thanks", "are you done yet?")) Texting().run {
+            turn("turn.created", "a")
+            turn("turn.done", "a", first)
+            turn("turn.done", "a", "no, wait")
+            pass(60_000)
+            assertEquals(first, 0 to false, sent to waits)
+        }
+        // Also when Halo still prepares it, and nothing was heard at first.
+        busy = true
         turn("turn.created", "b")
-        turn("turn.done", "b", "yes")
-        assertEquals("$work $answers", 2, work.size + answers.size)
+        turn("turn.done", "b", "")
+        turn("turn.done", "b", "no, wait")
+        assertEquals(listOf("no, wait" to ""), work)
+        // And when its request comes only after the correction.
+        busy = false
+        for (words in listOf("no, wait", "call Robert", "")) {
+            work.clear()
+            turn("turn.created", "c$words")
+            turn("turn.done", "c$words", "call Dana")
+            turn("turn.done", "c$words", words)
+            handover("d$words", "c$words", "Call Dana")
+            assertTrue("$words $work", work.isEmpty())
+        }
+        // Or when it began already. The new words take its place, and what comes of them needs a yes.
+        for ((first, words) in listOf("call Dana" to "call Robert", "call Dana" to "how far are you?", "call Dana" to "", "call 441234567890" to "call +441234567890")) {
+            work.clear()
+            turn("turn.created", "e$words")
+            turn("turn.done", "e$words", first)
+            handover("f$words", "e$words", "Call Dana")
+            turn("turn.done", "e$words", words)
+            assertEquals("$work", 2, work.size)
+            assertTrue("$work", work.last().first.startsWith(words.ifEmpty { "(Nobody knows" }) && work.last().second.isEmpty())
+        }
+        // A yes that began under the old question is none to the new one.
+        turn("turn.created", "g")
+        turn("turn.done", "g", "text Dana")
+        handover("h", "g", "Text Dana")
+        asking = true
+        turn("turn.created", "i")
+        turn("turn.done", "g", "text Robert")
+        asking = true
+        turn("turn.done", "i", "yes")
+        assertTrue("$work", work.none { it.second == "yes" })
+    }
+
+    /** The same words again change nothing, also with another spelling. */
+    @Test fun theSameWordsAgainCorrectNothing() {
+        Texting().run {
+            turn("turn.created", "a")
+            turn("turn.done", "a", "thanks")
+            turn("turn.done", "a", "Thanks.")
+            pass(4_000)
+            assertEquals(1 to false, sent to waits)
+        }
+        // Nor do they take away the rest of a request.
+        turn("turn.created", "b")
+        turn("turn.done", "b", "")
+        handover("d1", "b", "Set a timer")
+        turn("turn.done", "b", "")
+        handover("d2", "b", "Copy the oven times")
+        assertEquals("$work", 2, work.size)
+    }
+
+    /** A second start is no new sentence, so nothing waits for its end. */
+    @Test fun aStartThatComesTwiceHoldsNothing() {
+        turn("turn.created", "a")
+        turn("turn.done", "a", "hm")
+        val before = began
+        turn("turn.created", "a")
+        assertEquals(before, began)
     }
 
     /** Without an ID, "thanks" can be a repeat from before the "no, wait" that the user still says. */
