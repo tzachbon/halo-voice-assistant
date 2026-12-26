@@ -3656,6 +3656,52 @@ class ConversationTest {
         } finally { memory.notes = before }
     }
 
+    /** Halo asked something, also when no task waits for it. What the user says then can be the answer, so it calls nobody by itself. */
+    @Test fun liveAnAnswerCallsNobody() {
+        for ((question, needed) in listOf("Who was it, Dana or Robert?" to "done", "Say a name." to "wait")) {
+            said.clear()
+            next("reply" to """{"text":"$question","next":"$needed"}""")
+            user("I missed something yesterday")
+            hears(question)
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            next("call" to """{"who":"Dana"}""")
+            user("call Dana")
+            hears("Should I call Dana Levi?")
+            settled()
+            assertTrue("$question $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+            touch("Cancel")
+            gone()
+        }
+        // Without a question it is a request like any other.
+        next("call" to """{"who":"Dana"}""")
+        user("call Dana")
+        hears("Calling Dana Levi")
+        said.clear()
+        user("stop")
+        hears("Cancelled.")
+    }
+
+    /** Only the first word of "no, wait" has arrived when the model wants to save the note. */
+    @Test fun liveAFirstWordHoldsBackANote() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        try {
+            val held = CountDownLatch(1)
+            answers.add { held.await(20, TimeUnit.SECONDS); answer("remember" to """{"note":"my gate code is 1234"}""") }
+            user("remember my gate code is 1234")
+            waitFor("the request") { asked.size == 1 }
+            driver.runOnMainSync { word(" no") }
+            held.countDown()
+            settled()
+            assertEquals(listOf("vegan"), memory.notes)
+            driver.runOnMainSync { created(); ends("no, wait") }
+            gone()
+            settled()
+            assertEquals(listOf("vegan"), memory.notes)
+        } finally { memory.notes = before }
+    }
+
     /** The conversation side still thinks when the user takes it back. */
     @Test fun liveANoWhileAQuestionIsAnsweredEndsIt() {
         val held = CountDownLatch(1)
@@ -3698,9 +3744,11 @@ class ConversationTest {
         assertEquals(1, asked.size)
         // A remark to someone in the room resumes nothing.
         sorts = { if (it == "that is my sister") "TALK" else "PHONE" }
-        user("that is my sister")
-        settled()
-        assertEquals(1, asked.size)
+        for (words in listOf("that is my sister", "okay", "\u05d1\u05e1\u05d3\u05e8")) {
+            user(words)
+            settled()
+            assertEquals(words, 1, asked.size)
+        }
         next("reply" to """{"text":"All of them are written down.","next":"done"}""")
         user("okay, now the rest")
         hears("All of them are written down.")
@@ -3728,14 +3776,17 @@ class ConversationTest {
     /** The model asked in its own words, and the answer sounds like small talk. */
     @Test fun liveAnAnswerThatSoundsLikeTalkCounts() {
         sorts = { if (it == "I love you") "TALK" else "PHONE" }
-        next("reply" to """{"text":"What should I write to her?","next":"wait"}""")
-        user("text Dana")
-        hears("What should I write to her?")
-        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
-        next("reply" to """{"text":"Got it.","next":"done"}""")
-        user("I love you")
-        hears("Got it.")
-        assertTrue(asked.last(), "I love you" in asked.last() && "text Dana" in asked.last())
+        for (question in listOf("What should I write to her?", "Tell me what to write.")) {
+            said.clear()
+            next("reply" to """{"text":"$question","next":"wait"}""")
+            user("text Dana")
+            hears(question)
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            next("reply" to """{"text":"Got it.","next":"done"}""")
+            user("I love you")
+            hears("Got it.")
+            assertTrue(asked.last(), "I love you" in asked.last() && "text Dana" in asked.last())
+        }
     }
 
     /** Halo works, and the user stops all of it in their own way. No model hears about it. */

@@ -146,27 +146,32 @@ internal class Behind(
 /** Whether Halo or its voice asked something that the user can be answering now. Nobody answers a question much later. */
 internal class Asking(private val now: () -> Long) {
     private var until = 0L
+    private var due = 0L
     // How often the user began to talk, now and at that question.
     private var talked = 0
     private var at = 0
 
     /** What the user says next can be the answer, also when it sounds like a request. */
     val waits get() = now() < until
-    /** Halo said [text]. What it says after a question, such as "Sent.", does not take that back. */
-    fun asked(text: String) {
-        if ('?' !in text) return
-        until = now() + Confirmation.ANSWER_MS + text.length * 100L
+    /** Whether Halo can't go on without what the user says next, also after "Tell me what to write.". Then small talk is the answer. */
+    val needs get() = now() < due
+    /** Halo said [text], and [needed] an answer. What it says after a question, such as "Sent.", does not take that back. */
+    fun asked(text: String, needed: Boolean = false) {
+        if ('?' !in text && !needed) return
+        val end = now() + Confirmation.ANSWER_MS + text.length * 100L
+        if ('?' in text) until = end
+        if (needed) due = end
         at = talked
     }
     /** The user answered it with a tap. */
-    fun over() { until = 0L }
+    fun over() { until = 0L; due = 0L }
     fun began() { talked++ }
     /** How many sentences the user began. */
     val count get() = talked
     /** With a voice that hears the user all the time, they can have begun before the question. Then their words are no answer to it. */
     private fun heard(live: Boolean) = !live || talked != at
     /** The user said something. */
-    fun answered(live: Boolean) { if (heard(live)) until = 0L }
+    fun answered(live: Boolean) { if (heard(live)) over() }
     /** Whether [speech] is only a no, and not the answer to a question. */
     fun drops(speech: String, live: Boolean) = Consent.drops(speech) && !(waits && heard(live))
 }

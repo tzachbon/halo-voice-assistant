@@ -45,6 +45,23 @@ class AskingTest {
         assertTrue(asking.drops("no", live = false))
     }
 
+    /** "Tell me what to write." has no question mark, and Halo needs the answer all the same. "Go home" is still no answer to it. */
+    @Test fun anAnswerIsNeededWhateverTheSigns() {
+        asking.asked("Tell me what to write.", needed = true)
+        assertTrue(asking.needs && !asking.waits)
+        // The voice reads it, and what it says on its own needs no answer.
+        asking.asked("?")
+        assertTrue(asking.needs && asking.waits)
+        asking.began()
+        asking.answered(live = true)
+        assertFalse(asking.needs || asking.waits)
+        asking.asked("Do you like soup?")
+        assertTrue(asking.waits && !asking.needs)
+        asking.asked("Which one?", needed = true)
+        now += 60_000
+        assertFalse(asking.needs)
+    }
+
     @Test fun anOldQuestionIsOver() {
         asking.asked("Do you like soup?")
         asking.began()

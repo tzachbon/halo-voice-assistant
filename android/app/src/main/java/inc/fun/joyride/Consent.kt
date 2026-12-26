@@ -149,17 +149,20 @@ internal object Consent {
     private const val FILLER = "$BACK|nope|please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|hang on|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
     private val first = "^(?:(?:$FILLER) )*(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
     // Some words are in both lists. Without "*+", a long row of them would be tried in every combination.
-    private val rest = "(?: (?:$FILLER|${(no + extra).joinToString("|")})(?= |$))*+$"
+    // These ask for something, unless a "don't" stands before them: "cancel, and remember this".
+    private const val ASKS = "save|remember|keep|do|תשמור|תשמרי|לשמור|תזכור|תזכרי"
+    private val rest = "(?: (?:(?:dont|don t|do not|never|אל) (?:$ASKS)|do not|$FILLER|${(no + extra - ASKS.split('|').toSet()).joinToString("|")})(?= |$))*+$"
     private val stopFirst = Regex("$first(?: .*)?$")
     private val stopOnly = Regex(first + rest)
     // What a stop can name and still mean all of it. "Stop the music" and "cancel everything on Friday" name something else.
-    private const val WHOLE = "everything|it all|all of (?:it|this|that)|(?:the|this|that) (?:whole )?(?:task|thing|job|work)|the rest|working|doing (?:it|this|that)|what (?:youre|you are|halo is) (?:doing|working on)|" +
-        "(?:את |עם )?(?:הכל|הכול|זה|המשימה|העבודה|כל זה)|(?:את )?מה ש(?:אתה|את) (?:עושה|עושים)|לעבוד"
+    private const val WHOLE = "everything|it all|all of (?:it|this|that)|all (?:the |your |my |of the )?tasks|(?:the|this|that) (?:whole )?(?:task|thing|job|work)|the rest|working|doing (?:it|this|that)|what (?:youre|you are|halo is) (?:doing|working on)|" +
+        "(?:את |עם )?(?:הכל|הכול|זה|המשימה|העבודה|כל זה|כל המשימה|כל המשימות|כל העבודה)|(?:את )?מה ש(?:אתה|את) (?:עושה|עושים)|לעבוד"
+    private const val SOON = "for me|for now|at once|immediately|right away|straight away|מיד|מייד|בשבילי"
     private const val MYSELF = "(?:ill|i will|i can|let me|i want to|id rather) (?:do|finish|handle) (?:it|this|that|the rest|everything)(?: (?:myself|by myself|on my own|instead|later))?|" +
         "אני (?:כבר )?(?:אעשה|אסיים)(?: את)? (?:זה|השאר|הכל)(?: (?:לבד|בעצמי|אחר כך))?"
     private const val LEAD = "i want you to|i need you to|you should|you have to|you need to|would you|thats enough|enough|מספיק|די"
     private val stopWhole = Regex("^(?:(?:$FILLER|$LEAD) )*+(?:$STOP|forget(?: about)?(?= (?:it|this|that|(?:the|this|that) (?:whole )?(?:task|thing|job|work))(?: |$))|אני רוצה ש(?:תפסיק|תפסיקי|תעצור|תעצרי))" +
-        "(?: (?:$WHOLE))?(?:(?: (?:$FILLER)(?= ))*+ (?:$MYSELF))?$rest")
+        "(?: (?:$WHOLE))?(?: (?:$SOON))?(?:(?: (?:$FILLER)(?= ))*+ (?:$MYSELF))?$rest")
     // Alone these take something back too, unlike a no, which can answer a question.
     private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|hang on|רגע|חכה|חכי|תחכה|תחכי)(?: (?:just )?(?:a|one) (?:second|sec|moment|minute)| שנייה| שניה| דקה)?$rest")
     // "Don't!" too, but "don't stop" and "don't wait" mean the opposite, so only these may follow.
@@ -183,7 +186,9 @@ internal object Consent {
     private val goes = Regex("(?:^| )(?:dont|don t|do not|never|אל) (?:stop|cancel|wait|forget|תבטל|תבטלי|תשכח|תשכחי|תעזוב|תעזבי)(?: |$)")
 
     /** Whether [speech] is only a no. While Halo works and nobody asked something, that takes back what it works on. */
-    fun drops(speech: String) = (refuses(speech, true) || refuses(speech, false)) && !goes.containsMatchIn(Names.words(speech).joinToString(" "))
+    fun drops(speech: String) = (refuses(speech, true) || refuses(speech, false)) && Names.words(speech).joinToString(" ").let { !goes.containsMatchIn(it) && !wants.containsMatchIn(it) }
+    // "Cancel, remember this" asks for something, and "don't remember this" doesn't.
+    private val wants = Regex("(?:^| )(?<!(?:dont|don t|not|never|אל) )(?:save|remember|keep|תשמור|תשמרי|לשמור|תזכור|תזכרי)(?: |$)")
 
     // Nothing but these, because such a sentence is not sorted.
     private val on = Regex("(?:go on|go ahead|keep going|carry on|continue|yes|yeah|yep|ok|okay|sure|please|m+ ?hm+|mhm|hm+|mm+|uh huh|" +
@@ -191,6 +196,10 @@ internal object Consent {
 
     /** Whether [speech] only asks Halo to go on with the answer that it interrupted. It is never a yes to a card. */
     fun goOn(speech: String) = Names.words(speech).joinToString(" ").let { it.isNotEmpty() && on.replace(it, "").isEmpty() }
+
+    private val further = Regex("(?:^| )(?:go on|go ahead|keep going|carry on|continue|תמשיך|תמשיכי|המשך|המשיכי|להמשיך|הלאה)(?: |$)")
+    /** Whether [speech] clearly asks Halo to go on, and is more than an "okay" that can be for anyone. */
+    fun resumes(speech: String) = goOn(speech) && further.containsMatchIn(Names.words(speech).joinToString(" "))
 
     private val callOn = agreement(CALL)
     private val sendOn = agreement(SEND)

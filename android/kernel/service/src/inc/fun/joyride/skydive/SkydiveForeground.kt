@@ -1066,7 +1066,7 @@ class SkydiveForeground : android.app.Service() {
         // The user has to ask again. Otherwise that task would stay open, and anything they say after the unlock could go on with it.
         if (line == Phrases.unlockFirst) peer?.refused()
         told = shown(line)
-        asked(told)
+        asked(told, needed = '?' in told && line != Phrases.sayAgain)
         val about = card
         spoken.result(keep, own) {
             if (own && card !== about) return@result
@@ -1130,16 +1130,16 @@ class SkydiveForeground : android.app.Service() {
         if (controls?.settings(open) == true) moved()
     }
 
-    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. */
-    internal fun answer(text: String, sources: List<Said.Source> = emptyList()) {
+    /** An answer in the model's own words. After a long part of it, Halo asks whether to go on. [needed]: the task can't go on without what the user says next. */
+    internal fun answer(text: String, sources: List<Said.Source> = emptyList(), needed: Boolean = false) {
         if (active !== this || text.isBlank()) return
         val parts = SpokenActions.parts(text)
         val part = parts.first()
         val more = if (parts.size > 1) shown(Phrases.goOn) else null
         val pieces = if (peer?.talks == true) SpokenActions.pieces(part) + listOfNotNull(more) else listOf(listOfNotNull(part, more).joinToString(" "))
-        asked(listOfNotNull(part, more).joinToString(" "))
+        asked(listOfNotNull(part, more).joinToString(" "), needed)
         var first = true
-        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" ")) } }) { piece ->
+        spoken.reply(part, pieces, more?.let { { answer(parts.drop(1).joinToString(" "), needed = needed) } }) { piece ->
             if (first) {
                 said.cite(pieces, sources)
                 // Not earlier, because it can wait behind a card.
@@ -1175,7 +1175,7 @@ class SkydiveForeground : android.app.Service() {
     internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) || dropped(speech)
 
     private val questions = Asking(SystemClock::uptimeMillis)
-    internal fun asked(text: String) = questions.asked(text)
+    internal fun asked(text: String, needed: Boolean = false) = questions.asked(text, needed)
     /** The user begins a sentence. */
     internal fun begins() {
         questions.began()
@@ -1184,8 +1184,10 @@ class SkydiveForeground : android.app.Service() {
     }
     /** How many sentences the user began, for a voice that hears them all the time. */
     internal val sentence get() = questions.count
-    /** Whether the user can be answering a question that has no card. */
-    internal val questioned get() = questions.waits && card == null
+    /** Whether the user can be answering something. Then what they begin to say now allows no call and no note by itself. The greeting is no question. */
+    internal val prompted get() = questions.waits || questions.needs || card != null
+    /** Whether Halo needs an answer that is not for a card. */
+    internal val awaits get() = questions.needs && card == null
     /** The user said something. */
     internal fun answered() = questions.answered(live = peer?.talks == true)
     /**

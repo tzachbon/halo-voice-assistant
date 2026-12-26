@@ -50,11 +50,12 @@ class ErrandTest {
     /** The user said "wait". Everything of the task is still there for their next words. */
     @Test fun aPausedTaskGoesOnWithTheNextWords() {
         copying()
+        assertFalse("It waits for an answer", errand.paused)
         errand.pause()
-        assertTrue(errand.open && errand.waiting && errand.goes)
+        assertTrue(errand.open && errand.waiting && errand.goes && errand.paused)
         assertEquals(listOf("Plum cake: 35 minutes"), errand.kept)
         errand.begin(errand.words + "\nThen the user said: okay, go on", more = true)
-        assertTrue("copy the oven times into my notes" in errand.words && !errand.waiting)
+        assertTrue("copy the oven times into my notes" in errand.words && !errand.waiting && !errand.paused)
         assertEquals(1, errand.kept.size)
         // Without a task there is nothing to hold.
         errand.close()

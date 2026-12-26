@@ -146,12 +146,14 @@ class ConsentTest {
     @Test fun aLongerStopEndsTheTaskToo() {
         for (words in listOf("stop everything", "stop the task", "stop what you're doing", "Halo, stop what you are doing, please", "cancel everything", "cancel the task", "stop it all", "stop working", "stop doing that",
             "stop, I'll do it myself", "stop, I will do the rest", "never mind, I'll do it", "I want you to stop", "okay that's enough, stop", "forget the whole thing", "forget about it",
-            "עצור הכל", "תפסיק עם זה", "תבטלי את הכל", "תעצרי את המשימה", "תפסיק מה שאתה עושה", "עזוב, אני אעשה את זה לבד", "אני רוצה שתפסיק", "מספיק, תפסיקי")) {
+            "עצור הכל", "תפסיק עם זה", "תבטלי את הכל", "תעצרי את המשימה", "תפסיק מה שאתה עושה", "עזוב, אני אעשה את זה לבד", "אני רוצה שתפסיק", "מספיק, תפסיקי",
+            "stop all tasks", "cancel all the tasks", "cancel the whole thing for me", "stop everything immediately, please", "stop, don't do it", "stop, do not save it", "תפסיק הכל מיד", "תבטל את כל המשימה")) {
             assertTrue(words, Consent.halts(words) && Consent.onlyHalts(words) && !Consent.corrects(words))
             assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = false))
         }
         for (words in listOf("stop the music", "stop the timer", "cancel everything on Friday", "cancel the call", "don't add milk, add oat milk", "don't add milk, I'll do it myself", "never mind the soup, only the cakes",
-            "stop everything and call Dana", "תפסיק את המוזיקה", "תבטלי את הפגישה")) assertEquals(words, Halt.CHANGE, Halt.of(words, dropped = false, answers = false))
+            "stop everything and call Dana", "תפסיק את המוזיקה", "תבטלי את הפגישה",
+            "cancel the task and remember this", "cancel the task, remember this", "stop and do that", "never mind, keep it", "stop all alarms", "תבטל הכל, תזכור את זה")) assertEquals(words, Halt.CHANGE, Halt.of(words, dropped = false, answers = false))
         for (words in listOf("forget my address", "forget the milk", "forget everything about Dana", "I'll do it myself", "that's enough", "I want you to stop by the store", "don't stop everything", "you should call Dana", "מספיק"))
             assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
         // Also quickly.
@@ -177,6 +179,18 @@ class ConsentTest {
         assertTrue(Consent.onlyHalts("stop $row"))
         assertFalse(Consent.onlyHalts("stop $row Robert") || Consent.halts("$row Robert"))
         assertFalse(Consent.halts("so um and now ".repeat(200) + "Robert") || Consent.halts("no don't " + "right now ".repeat(200) + "Robert"))
+    }
+
+    /** While Halo works, a plain no takes back what it does. A request behind it is not lost. */
+    @Test fun aNoWithARequestIsNoPlainNo() {
+        for (words in listOf("no", "cancel", "no, don't save it", "don't remember that", "do not keep it", "אל תשמור")) assertTrue(words, Consent.drops(words))
+        for (words in listOf("cancel, remember this", "no, save it", "never mind, keep that", "לא, תזכור את זה", "don't stop")) assertFalse(words, Consent.drops(words))
+    }
+
+    /** After a "wait", an "okay" can be for someone in the room. */
+    @Test fun onlyAClearGoOnResumes() {
+        for (words in listOf("go on", "Okay, go on.", "please continue", "yes, keep going", "תמשיכי", "כן, תמשיך בבקשה")) assertTrue(words, Consent.resumes(words))
+        for (words in listOf("okay", "yeah", "mm", "yes, please", "sure", "בסדר", "כן", "", "go on, call Dana", "continue the game")) assertFalse(words, Consent.resumes(words))
     }
 
     /** Such a sentence is not sorted, so nothing else may be in it. */
