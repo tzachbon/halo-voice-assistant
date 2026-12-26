@@ -446,6 +446,7 @@ class ConversationTest {
                 user("add lunch with Dana to my calendar")
                 model("d-$words", "Add lunch with Dana to the calendar")
                 hears(lunchQuestion)
+                shows()
                 waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
                 turn("turn.created")
                 touch("Add")
@@ -468,6 +469,7 @@ class ConversationTest {
             next(lunch)
             say("add lunch with Dana to my calendar")
             hears(lunchQuestion)
+            shows()
             waitFor("Halo to listen") { hearing != null }
             driver.runOnMainSync { hearing!!.began() }
             touch("Add")
@@ -490,6 +492,7 @@ class ConversationTest {
             user("add lunch with Dana to my calendar")
             model("d1", "Add lunch with Dana to the calendar")
             hears(lunchQuestion)
+            shows()
             waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
             turn("turn.created")
             touch("Add")
@@ -592,7 +595,8 @@ class ConversationTest {
             gone()
         }
         // The model never got those words as a request. Only "text Dana" and the "no" reached it.
-        assertTrue("$asked", asked.none { "לשלוח" in it || "תשלח" in it })
+        // What was said meanwhile is only quoted for it.
+        assertTrue("$asked", asked.none { all -> all.lines().any { !it.startsWith("> ") && ("לשלוח" in it || "תשלח" in it) } })
     }
 
     /** A lost "not" would save the opposite, so Halo asks before it saves a Hebrew note. */
@@ -3499,6 +3503,50 @@ class ConversationTest {
         assertFalse("$said", Phrases.cancelled.english in said)
     }
 
+    /** The question is still being sorted when the user takes the call back. The conversation side hands it over all the same, so Halo has to ask. */
+    @Test fun liveADontAlsoCountsForAQuestionThatIsStillSorted() {
+        val held = CountDownLatch(1)
+        sorts = { if (it.startsWith("Can you")) { held.await(4, TimeUnit.SECONDS); "ASK" } else "PHONE" }
+        talks("", "use_phone" to """{"change":false}""")
+        // For the correction, for the question, and for one that is interrupted.
+        repeat(3) { next("call" to """{"who":"Dana"}""") }
+        user("Can you call Dana?")
+        waitFor("the sorter") { sortSide.asked.size == 1 }
+        user("don't call Dana, text her")
+        held.countDown()
+        waitFor("the question") { talkSide.asked.isNotEmpty() }
+        settled()
+        assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+    }
+
+    /** The words of the correction arrive after a "wait" or a "stop" that the user said later. */
+    @Test fun liveALateCorrectionStartsNothingAfterAStop() {
+        waitFor("Halo to listen") { hearing != null }
+        for (words in listOf("wait", "stop")) {
+            turn("turn.created", "a$words", "")
+            turn("turn.created", "b$words", "")
+            turn("turn.done", "b$words", words)
+            turn("turn.done", "a$words", "don't open Maps, open the clock")
+            settled()
+            assertTrue("$words $asked $acts", asked.isEmpty() && acts.isEmpty())
+        }
+    }
+
+    /** The card is gone at once, and the user hears that nothing was sent. */
+    @Test fun liveAWaitOverACardCancels() {
+        for ((words, more) in listOf("wait" to false, "don't send it, call Robert" to true)) {
+            said.clear()
+            liveTextDana()
+            if (more) next("reply" to """{"text":"Okay.","next":"done"}""")
+            user(words)
+            hears("Cancelled.")
+            if (more) hears("Okay.")
+            gone()
+            settled()
+            assertTrue("$words $acts $said", acts.isEmpty() && Phrases.stopped.english !in said)
+        }
+    }
+
     /** "Wait" holds the task, and the next words go on with it. */
     @Test fun liveAWaitKeepsTheTask() {
         val held = CountDownLatch(1)
@@ -5890,6 +5938,8 @@ class ConversationTest {
         next("swipe" to """{"x1":$x,"y1":$y,"x2":$x,"y2":${y + 300}}""")
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
         say("text Dana I'm late")
+        // Eight steps can take longer than one wait on a slow emulator.
+        waitFor("the first gestures") { asked.size >= 5 }
         hears(question)
         assertTrue("$pressed", pressed.isEmpty())
         val all = results.lines()

@@ -229,7 +229,7 @@ internal class Errand {
     fun lost() { proven = false }
 
     /** Halo pressed a button after the user's yes: [what] must never happen again by itself. It shows that one part is done, and the picture after it shows nothing more. */
-    fun did(what: String) { ran.add(line(what)); sure++; pressed = true }
+    fun did(what: String) { ran.add(line(what)); sure++; pressed = true; unsent.clear() }
 
     /**
      * The text that was announced goes to Android now. The function that this returns learns whether it went out, and tells whether Halo has to go on

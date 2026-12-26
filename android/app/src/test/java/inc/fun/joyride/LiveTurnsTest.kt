@@ -417,9 +417,9 @@ class LiveTurnsTest {
             assertTrue("$waits $all", requests.none { it.said == "call Dana" && !it.turn.doubted })
             assertTrue("$waits $all", requests.any { it.said == "no, wait" })
             assertTrue("$waits $all $holding", holding.isEmpty())
-            // The next sentence stands alone again.
-            begins("")
-            ends("call Robert", "")
+            // One with an ID still stands for itself.
+            begins()
+            ends("call Robert")
             assertEquals("call Robert" to false, requests.last().run { said to turn.doubted })
         }
         // Nor when one of them comes long after the other, and a "no" among them still stops.
@@ -432,8 +432,8 @@ class LiveTurnsTest {
             ends(if (first == "call Dana") "no, wait" else "call Dana", "")
             assertTrue("$first $over $work", requests.none { it.said == "call Dana" && !it.turn.doubted })
             assertTrue("$first $over $work", requests.any { it.said == "no, wait" })
-            begins("")
-            ends("call Robert", "")
+            begins()
+            ends("call Robert")
             assertEquals("call Robert" to false, requests.last().run { said to turn.doubted })
         }
         // With an open question, neither of them answers it.
@@ -502,6 +502,17 @@ class LiveTurnsTest {
             assertTrue("$waits", late.turn.overtaken && late.turn.doubted)
             ends("hm")
         }
+    }
+
+    /** A plain "no" took it back before its words arrived, so what follows the stop in it is no request any more. */
+    @Test fun aLateCorrectionThatWasTakenBackStartsNothing() {
+        begins()
+        val old = newest
+        begins()
+        ends("no")
+        ends("don't open Maps, open the clock", old)
+        assertTrue("$work", requests.none { "clock" in it.said })
+        assertTrue(holding.isEmpty())
     }
 
     /** The user took it back while nothing ran. Neither a late handover nor its late words bring it back. */
@@ -2288,14 +2299,27 @@ class LiveTurnsTest {
             turn("turn.created", ids.second)
             turn("turn.done", ids.second, newer)
             pass(4_000)
-            assertEquals(what, 0 to true, sent to waits)
+            // Without an ID, nobody knows whether that was the last one, so it ends at once.
+            assertEquals(what, 0 to ids.first.isNotEmpty(), sent to waits)
             // An agreed press and an event wait for the same.
-            assertTrue(what, unsettled && live.overdue)
+            if (waits) assertTrue(what, unsettled && live.overdue)
             if (late != null) turn("turn.done", ids.first, late)
             // An end that never comes is no yes, and it holds up nothing for good.
             pass(60_000)
             assertEquals(what, 0 to false, sent to waits)
             assertFalse(what, live.overdue || unsettled)
+        }
+    }
+
+    /** The same end comes twice. The second one is not the end of "no, wait". */
+    @Test fun anEndThatComesTwiceSendsNothing() {
+        for (words in listOf("thanks", "are you done yet?")) for (ids in listOf("" to "", "" to "b")) Texting().run {
+            turn("turn.created", ids.first)
+            turn("turn.created", ids.second)
+            if (ids.second.isEmpty()) turn("turn.done", "", words)
+            turn("turn.done", "", words)
+            pass(60_000)
+            assertEquals("$words $ids", 0 to false, sent to waits)
         }
     }
 

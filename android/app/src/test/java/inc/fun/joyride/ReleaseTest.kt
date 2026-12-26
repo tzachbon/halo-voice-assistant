@@ -16,6 +16,8 @@ class ReleaseTest {
         assertTrue("$notes has more than the 500 characters that stores allow", notes.readText().length <= 500)
     }
 
+    @Test fun theStoreTextFits() = assertTrue("Stores allow 4000 characters", File(root, "fastlane/metadata/android/en-US/full_description.txt").readText().length <= 4000)
+
     @Test fun theAppCarriesItsLicenses() = listOf("LICENSE", "NOTICE").forEach {
         assertEquals("Copy $it to the app's assets again", File(root, it).readText(), File(root, "android/app/src/main/assets/licenses/$it").readText())
     }

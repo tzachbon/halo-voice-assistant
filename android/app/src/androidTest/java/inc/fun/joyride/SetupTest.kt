@@ -544,6 +544,7 @@ class SetupTest {
     /** Setup ends and runs again on the same screen. By then the value counts as theirs. */
     @Test fun runningSetupAgainKeepsTheConversation() = withSetup(true, true) { withoutProviders {
         assumeFalse(SkydiveWindows.instance != null)
+        setup.edit().remove("needs_user").commit()
         store(Provider.SELF, Provider.SELF, null)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.awaitText("Skip for now")
@@ -559,6 +560,11 @@ class SetupTest {
             }
             scenario.awaitText("Next")
             scenario.press("Next")
+            // With the login, setup offers that first.
+            if (HaloUser(context).available) {
+                scenario.awaitText(context.getString(R.string.user_title))
+                scenario.onActivity { it.button(context.getString(R.string.user_later)).performClick() }
+            }
             scenario.awaitText(context.getString(R.string.providers_first))
             scenario.choose(R.string.brain, Provider.CHATGPT)
             assertEquals(listOf(Provider.CHATGPT, Provider.SELF, Provider.SELF), scenario.shown())

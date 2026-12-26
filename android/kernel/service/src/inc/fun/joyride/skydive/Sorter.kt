@@ -128,6 +128,9 @@ The lines before it only show what a short sentence such as "yes", "and tomorrow
         for (each in queue) if (!each.turn.handed) each.over = true
     }
 
+    /** The user corrects something, and that can be about any of these. They still count, but agree to nothing. */
+    fun doubt() { for (each in queue) each.turn.doubted = true }
+
     /** Halo was stopped, so nothing that was said until now may start. */
     fun clear() {
         undecided = null

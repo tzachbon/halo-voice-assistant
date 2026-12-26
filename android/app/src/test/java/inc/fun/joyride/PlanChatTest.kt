@@ -124,10 +124,10 @@ class PlanChatTest {
         plan.ask()
         assertEquals(listOf(1, 0), plan.sent.map { all -> tools(all).count { it.getString("type") == "web_search" } })
         val (first, second) = plan.sent
-        // Nothing else is different, but it has to say that it couldn't look.
+        // Nothing else is different, but it has to know that it can't look. The prompt says what to do then.
         assertTrue(second.getString("instructions").startsWith(first.getString("instructions")))
-        assertTrue("say that you couldn't look it up" in second.getString("instructions"))
-        assertFalse("say that you couldn't look it up" in first.toString())
+        assertTrue("so you can't search" in second.getString("instructions") && "If you can't search, call use_phone" in second.getString("instructions"))
+        assertFalse("so you can't search" in first.toString())
         for (field in listOf("input", "model", "reasoning", "store", "stream", "tool_choice")) assertEquals(field, plain(first.get(field)), plain(second.get(field)))
         assertEquals(listOf("use_phone", "past_talks"), tools(second).map { it.getString("name") })
         // The next question may search again.

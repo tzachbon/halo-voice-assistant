@@ -91,6 +91,19 @@ class SorterTest {
         assertTrue(started.isEmpty())
     }
 
+    /** "Can you call Dana?", and "don't call Dana" before that was sorted. It is still a question, but no plain call any more. */
+    @Test fun aCorrectionMakesWhatIsStillSortedDoubted() {
+        says("can you call Dana?")
+        sorter.doubt()
+        asked.single().answer("ASK")
+        assertEquals(listOf(Lane.ASK), lanes)
+        assertTrue(started.single().turn.doubted)
+        reset()
+        says("can you call Dana?")
+        asked.single().answer("ASK")
+        assertFalse(started.single().turn.doubted)
+    }
+
     /** Halo asked for it, so nobody has to say where it belongs. It still waits for the sentence before it. */
     @Test fun anExpectedAnswerIsNotSorted() {
         says("open the clock")
