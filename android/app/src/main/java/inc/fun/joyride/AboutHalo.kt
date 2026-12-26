@@ -25,7 +25,7 @@ internal object AboutHalo {
         fun allowed(permission: String) = if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) "allowed" else "not allowed"
         return listOf(
             "Version ${context.packageManager.getPackageInfo(context.packageName, 0).versionName} on Android ${Build.VERSION.RELEASE}",
-            "Vision and intelligence: ${look.brain.label}. Voice: ${look.voice.label}",
+            "Vision and intelligence: ${look.brain.label}. Voice: ${look.voice.label}. Conversation: ${look.talk.label}",
             "Signed in to ChatGPT: ${if (ChatLogin(context).signedIn) "yes" else "no"}",
             // Only the state, never who it is.
             "Halo user: " + when {

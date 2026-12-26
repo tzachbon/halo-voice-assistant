@@ -103,7 +103,9 @@ internal object Phrases {
     val voiceServerRefused = Line("Your voice server didn't accept that, so I'm using the phone's voice. You can check it in Halo's settings.",
         "שרת הקול שלך לא קיבל את הבקשה, אז אני עם הקול של הטלפון. אפשר לבדוק את זה בהגדרות של Halo.")
     val lookupFailed = Line("I couldn't look that up in your contacts. Please try again.", "לא הצלחתי לחפש באנשי הקשר. אפשר לנסות שוב.")
+    val sayAgain = Line("Say that again?", "אפשר להגיד את זה שוב?")
     val cancelled = Line("Cancelled.", "בוטל.")
+    val oneAtATime = Line("One thing at a time. Ask me again in a moment.", "דבר אחד בכל פעם. אפשר לבקש שוב עוד רגע.")
 
     val serverFailed = Line("Your server didn't answer. Please try again.", "השרת שלך לא ענה. אפשר לנסות שוב.")
     val serverRefused = Line("Your server refused the key. Open Halo, then Settings, then Providers.",
@@ -117,6 +119,16 @@ internal object Phrases {
         429 -> Line("Your ChatGPT plan has reached its limit for now.", "הגעת למגבלה של תוכנית ChatGPT שלך כרגע.")
         else -> Line("ChatGPT answered with error $status. Please try again later.", "ChatGPT החזיר שגיאה $status. אפשר לנסות שוב מאוחר יותר.")
     }
+    val questionFailed = Line("I couldn't look that up. Want me to try again?", "לא הצלחתי לברר את זה. לנסות שוב?")
+    /** [plan] is whether ChatGPT was asked, and [status] is how it or the user's server refused. */
+    fun questionFailed(plan: Boolean, status: Int?) = when {
+        // Trying again would not help.
+        status != 401 && status != 403 -> questionFailed
+        plan -> planFailed(status)
+        else -> serverRefused
+    }
+    /** After a long part of an answer. */
+    val goOn = Line("Should I go on?", "להמשיך?")
     val cannotHear = Line("Your phone's speech recognition isn't working right now, so I'm stopping.",
         "זיהוי הדיבור בטלפון לא עובד כרגע, אז אני עוצר.")
     val tooNoisy = Line("There was too much noise to be sure, so I didn't do it.", "היה יותר מדי רעש כדי להיות בטוח, אז זה לא בוצע.")
@@ -187,11 +199,15 @@ internal object Phrases {
     val rememberTitle = Line("Remember this?", "לזכור את זה?")
 
     val stopped = Line("Okay, I stopped.", "סבבה, עצרתי.")
+    /** The same while Android already has a text and has not said yet whether it went out. Halo still tells that. */
+    val beingSent = Line("Okay. The message is already being sent, so I can't take it back.", "אוקיי. ההודעה כבר בשליחה, אז אי אפשר לבטל אותה.")
+    /** The user said "stop" and nothing was left to stop. An alarm that was set before still rings. */
+    val idle = Line("Okay. I'm not doing anything right now.", "אוקיי. אני לא עושה עכשיו כלום.")
     /** How far a task is. Only numbers, because the voice can be another provider's. */
-    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int): Line {
+    fun progress(working: Boolean, waiting: Boolean, done: Int, all: Int, paused: Boolean = false): Line {
         val (english, hebrew) = if (working) "I'm still working on it." to "אני עדיין על זה." else "It's not finished yet." to "זה עוד לא גמור."
-        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (waiting) " I'm waiting for your answer." else "",
-            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (waiting) " צריך תשובה ממך." else "")
+        return Line(english + (if (all == 0) "" else " $done of $all parts are done.") + if (paused) " You told me to wait." else if (waiting) " I'm waiting for your answer." else "",
+            hebrew + (if (all == 0) "" else " $done מתוך $all חלקים מוכנים.") + if (paused) " ביקשת ממני לחכות." else if (waiting) " צריך תשובה ממך." else "")
     }
     val cancel = Line("Cancel", "ביטול")
     val keepGoing = Line("Keep going", "להמשיך")

@@ -1,9 +1,17 @@
 package inc.`fun`.joyride.skydive
 
 import inc.`fun`.joyride.ServerSettings
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+
+/** [value] as maps, lists and texts, because Android's JSON objects can't be compared. */
+internal fun plain(value: Any?): Any? = when (value) {
+    is JSONObject -> value.keys().asSequence().associateWith { plain(value.get(it)) }
+    is JSONArray -> (0 until value.length()).map { plain(value.get(it)) }
+    else -> value.toString()
+}
 
 class ServerChatTest {
     private fun chat() = ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%")
@@ -207,7 +215,7 @@ class ServerChatTest {
         val all = List(ServerChat.ALL.length()) { ServerChat.ALL.getJSONObject(it).getJSONObject("function").getString("name") }
         val ran = (all + "made_up").filter { name ->
             val got = mutableListOf<ToolCall>()
-            val request = ServerChat.Request({ got.add(it) }) { true }
+            val request = ServerChat.Call({ got.add(it) }) { true }
             repeat(2) { request.offer(offered(name, JSONObject(ServerChat.fields(name).associateWith { "1" }).toString())) }
             assertTrue(name, got.size <= 1 && request.begun == (got.size == 1))
             got.isNotEmpty()
@@ -217,15 +225,15 @@ class ServerChatTest {
 
     @Test fun nothingStartsEarlyThatIsBrokenOrNotWantedAnyMore() {
         val none = { _: ToolCall -> fail("It started") }
-        for (arguments in listOf("", "{}", "{\"name\":\"Pai", "{\"name\":null}")) ServerChat.Request(none) { true }.offer(offered("open_app", arguments))
-        ServerChat.Request(none) { false }.offer(offered("go_home", "{}"))
+        for (arguments in listOf("", "{}", "{\"name\":\"Pai", "{\"name\":null}")) ServerChat.Call(none) { true }.offer(offered("open_app", arguments))
+        ServerChat.Call(none) { false }.offer(offered("go_home", "{}"))
     }
 
     /** Answers one request after the other. */
     private class Server(vararg answers: String) : ServerChat("https://example.com/v1", "", "m", "") {
         val left = answers.toMutableList()
         val streams = mutableListOf<Boolean>()
-        override fun post(body: JSONObject, wanted: Request): JSONObject {
+        override fun post(body: JSONObject, wanted: Call): JSONObject {
             streams.add(body.getBoolean("stream"))
             val answer = left.removeAt(0)
             answer.toIntOrNull()?.let { throw Refused(it) }
@@ -237,7 +245,7 @@ class ServerChatTest {
         val whole = """{"choices":[{"message":{"content":"It is ten."}}]}"""
         for (first in listOf("400", piece("{}", "\"stop\""), piece("""{"reasoning_content":"hm"}""", "\"length\""))) {
             val server = Server(first, whole)
-            assertEquals("It is ten.", server.read(server.send(server.ask("What time is it?", null), ServerChat.Request { true })).single().text("text"))
+            assertEquals("It is ten.", server.read(server.send(server.ask("What time is it?", null), ServerChat.Call { true })).single().text("text"))
             assertEquals(first, listOf(true, false), server.streams)
             assertFalse(server.ask("Again", null).getBoolean("stream"))
         }
@@ -247,7 +255,7 @@ class ServerChatTest {
     @Test fun aServerThatBreaksOnAStreamIsAskedOnceMoreForTheWholeAnswer() {
         for (status in listOf("500", "503")) {
             val server = Server(status, """{"choices":[{"message":{"content":"It is ten."}}]}""")
-            assertEquals("It is ten.", server.read(server.send(server.ask("What time is it?", null), ServerChat.Request { true })).single().text("text"))
+            assertEquals("It is ten.", server.read(server.send(server.ask("What time is it?", null), ServerChat.Call { true })).single().text("text"))
             assertEquals(status, listOf(true, false), server.streams)
             assertFalse(server.ask("Again", null).getBoolean("stream"))
         }
@@ -256,7 +264,7 @@ class ServerChatTest {
     /** Both requests fail, so the stream was not the reason. */
     @Test fun aServerThatIsDownIsAskedForAStreamAgainNextTime() {
         val server = Server("503", "502")
-        val refused = assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("What time is it?", null), ServerChat.Request { true }) }
+        val refused = assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("What time is it?", null), ServerChat.Call { true }) }
         assertEquals(502, refused.status)
         assertEquals(listOf(true, false), server.streams)
         assertTrue(server.ask("Again", null).getBoolean("stream"))
@@ -264,14 +272,14 @@ class ServerChatTest {
 
     @Test fun noSecondRequestWhenItCannotHelpOrAnActionBegan() {
         for (status in listOf("401", "429")) Server(status).let { server ->
-            assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("Go home", null), ServerChat.Request { true }) }
+            assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("Go home", null), ServerChat.Call { true }) }
             assertEquals(status, listOf(true), server.streams)
         }
         var asked = 0
         val server = object : ServerChat("https://example.com/v1", "", "m", "") {
-            override fun post(body: JSONObject, wanted: Request): JSONObject { asked++; wanted.offer(offered("go_home", "{}")); throw Refused(500) }
+            override fun post(body: JSONObject, wanted: Call): JSONObject { asked++; wanted.offer(offered("go_home", "{}")); throw Refused(500) }
         }
-        assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("Go home", null), ServerChat.Request { true }) }
+        assertThrows(ServerChat.Refused::class.java) { server.send(server.ask("Go home", null), ServerChat.Call { true }) }
         assertEquals(1, asked)
     }
 
@@ -279,7 +287,7 @@ class ServerChatTest {
     @Test fun whatStartedEarlyNeverRunsAgain() {
         val got = mutableListOf<String>()
         val server = Server(listOf(part(0, "a", "go_home", ""), part(1, "b", "open_app", "{\"na"), piece("{}", "\"length\"")).joinToString("\n"))
-        val calls = server.read(server.send(server.ask("Go home", null), ServerChat.Request({ got.add(it.name) }) { true }))
+        val calls = server.read(server.send(server.ask("Go home", null), ServerChat.Call({ got.add(it.name) }) { true }))
         assertEquals(listOf("go_home"), got)
         assertEquals(listOf(true), server.streams)
         assertEquals(listOf(true, false), calls.map { it.complete })
@@ -315,6 +323,28 @@ class ServerChatTest {
         assertTrue(body.toString().contains("Request 59") && !body.toString().contains("Request 1\""))
     }
 
+    /** Every field, so nothing can be added, dropped or changed for the phone side by accident. */
+    @Test fun thePhoneSideAsksAsBefore() {
+        val expected = JSONObject().put("model", "some-model").put("stream", true).put("messages", JSONArray()
+            .put(JSONObject().put("role", "system").put("content", ServerChat.PROMPT + "\n- Battery: 80%"))
+            .put(JSONObject().put("role", "user").put("content", JSONArray("""[{"type":"text","text":"Open the clock"},
+                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,PICTURE"}}]"""))))
+            .put("tools", ServerChat.TOOLS).put("tool_choice", "auto").put("max_tokens", 1000).put("reasoning_effort", "low")
+        for (chat in listOf(chat(), ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%", Role.PHONE)))
+            assertEquals(plain(expected), plain(chat.ask("Open the clock", "PICTURE")))
+        assertEquals(45_000L to 30_000, Role.PHONE.limit to Role.PHONE.silence)
+    }
+
+    @Test fun aConversationHasNoPictureAndNoPhoneTools() {
+        val request = ServerChat("https://example.com/v1", "secret-key", "some-model", "\n- Battery: 80%", Role.TALK).ask("What is Rome like?", null)
+        val expected = JSONObject().put("model", "some-model").put("stream", false).put("messages", JSONArray()
+            .put(JSONObject().put("role", "system").put("content", Role.TALK.prompt + "\n- Battery: 80%"))
+            .put(JSONObject().put("role", "user").put("content", JSONArray("""[{"type":"text","text":"What is Rome like?"}]"""))))
+            .put("max_tokens", 1500).put("reasoning_effort", "medium")
+        assertEquals(plain(expected), plain(request))
+        assertEquals(90_000L, Role.TALK.limit)
+    }
+
     @Test fun onlyAPlainHttpsAddressIsAccepted() {
         assertEquals("https://example.com/v1", ServerSettings.clean(" https://example.com/v1/ "))
         assertEquals("https://example.com/v1", ServerSettings.clean("https://example.com/v1/chat/completions"))
@@ -322,12 +352,16 @@ class ServerChatTest {
             assertNull(bad, ServerSettings.clean(bad))
     }
 
+    /** Someone else wrote what these bring in, so every call and every new memory asks after them. */
+    @Test fun whatIsReadFromAPageIsForeign() {
+        val names = List(ServerChat.TOOLS.length()) { ServerChat.TOOLS.getJSONObject(it).getJSONObject("function").getString("name") }
+        assertEquals(setOf("read_screen", "keep", "calendar_read"), names.filter { ToolCall("", it, JSONObject()).foreign }.toSet())
+    }
+
     /** On a locked phone, a new tool is refused until someone adds it here on purpose. */
     @Test fun whatSeesOrTouchesTheScreenIsRefusedWithoutOne() {
         val all = List(ServerChat.ALL.length()) { ServerChat.ALL.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
-        // The last ones need no screen, but nobody has tried them on a locked phone yet.
-        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "whatsapp", "steps",
-            "set_alarm", "set_timer", "media", "volume", "flashlight", "calendar_read", "calendar_add"), all - ServerChat.BLIND_TOOLS)
+        assertEquals(setOf("tap", "tap_critical", "swipe", "draw", "zoom", "highlight", "type_text", "read_screen", "go_back", "go_home", "open_app", "set_alarm", "set_timer", "whatsapp", "steps"), all - ServerChat.BLIND_TOOLS)
         assertEquals("These are no tools any more", emptySet<String>(), ServerChat.BLIND_TOOLS - all)
         assertEquals(setOf("reply", "done", "close"), ServerChat.HARMLESS)
     }

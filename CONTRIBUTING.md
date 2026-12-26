@@ -61,11 +61,15 @@ In `android/kernel/service/src/inc/fun/joyride/skydive/`:
 | `ServerModel.kt`, `ServerChat.kt`, `PlanChat.kt` | Vision and intelligence: one request with a picture, then its actions |
 | `PhoneEars.kt`, and `PhoneVoice.kt` in `android/app/` | The voice on the phone: the microphone, the models and their download |
 | `LiveCall.kt`, `LiveTurns.kt` | ChatGPT's voice, and whose words count as an answer |
+| `Talk.kt` | The side that answers questions. It gets no picture and can't touch the phone |
+| `Sorter.kt` | With ChatGPT's voice: which finished sentence is work for Halo, and what happens when nobody can tell |
+| `Job.kt` | What was true when the user began to speak. A yes and a stop count for that |
 | `Critical.kt` | Which buttons are left to the user |
 | `SkydiveWindows.kt` | Reading the screen through Accessibility |
 | `ScreenReader.kt`, `ScreenList.kt` | The numbered list of buttons and fields that goes with each picture |
 | `Steps.kt` | Several steps of one answer, each checked again right before its touch |
-| `SpokenActions.kt`, `Confirmation.kt` | Calls and texts: read aloud, ask, wait, run once |
+| `SpokenActions.kt`, `Confirmation.kt` | One line at a time, and long answers in pieces. Calls and texts: read aloud, ask, wait, run once |
+| `Said.kt` | What was said in this session, only in memory |
 
 The code still uses Joyride's names, such as the `inc.fun.joyride` package. Please don't rename them.
 

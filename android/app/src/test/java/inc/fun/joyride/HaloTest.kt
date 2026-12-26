@@ -119,5 +119,8 @@ class HaloTest {
         assertTrue("nothing in the next 24 hours" in text(emptyList()))
         assertTrue("Calendar: no access" in text(null))
         for (blank in listOf("", " ")) assertFalse("name" in text(emptyList(), blank))
+        // Only real events are words from outside.
+        assertTrue(Briefing.foreign(listOf(Briefing.Event("", alarm, true))))
+        assertFalse(Briefing.foreign(emptyList()) || Briefing.foreign(null))
     }
 }
