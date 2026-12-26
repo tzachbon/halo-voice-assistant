@@ -58,6 +58,16 @@ internal object Names {
     /** Works out the sounds of [name] once, because that is the slow part. */
     fun learn(name: String) = known.getOrPut(name) { words(name).let { it.map(::sounds) to sounds(it.joinToString("")) } }
 
+    /**
+     * What the user can call [person], when that is who they meant with [request]: the words in it that sound like the name. With none, as in
+     * "call my wife", it can be any of its words. With "text Dana and Robert", Robert is no word for Dana.
+     */
+    fun called(person: String, request: String): Set<String> {
+        val all = words(request)
+        val near = all.filter { word -> listOf(word, word.removePrefix("ל")).any { it.length > 1 && scorer(it)(person) >= CLOSE } }
+        return (words(person) + near.ifEmpty { all }).toSet()
+    }
+
     /** Scores names from 0 to 1 against [heard]. Every word that was heard has to fit. Extra words in a name cost a little. */
     fun scorer(heard: String): (String) -> Float {
         val wanted = words(heard)

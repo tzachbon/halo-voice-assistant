@@ -30,8 +30,8 @@ internal class Question(val toCall: Boolean, val names: List<String>?, val after
     /** Whether [turn] can be a no to this question, whose card is [shown]. They began while that card was there, or before any card, but after they had asked for exactly this. */
     fun meets(turn: Turn, shown: Any?) = shown != null && (turn.card === shown ||
         turn.card == null && !turn.chatted && !turn.expected && job.let { it != null && turn.number > it.request.turn.number })
-    /** Who a no can name. */
-    private val who = names.orEmpty().flatMap(Names::words).toSet()
+    /** What a no can name: the person as it was read aloud, and as the user said it, which can be in the other alphabet. */
+    val who get() = names?.firstOrNull()?.let { Names.called(it, job?.request?.said.orEmpty()) }.orEmpty()
     fun refused(speech: String) = if (names == null) Consent.declines(speech) else Consent.refuses(speech, toCall, who) || presses && Consent.declines(speech)
     /** Whether [speech] is a stop by its words, and still only a no to this, such as "don't save that". With a message that came [besides] something else, that has to stay. */
     fun forbidden(speech: String, besides: Boolean) = if (own) Consent.declinesOwn(speech) else contacts && besides && Consent.forbids(speech, toCall, who)

@@ -50,6 +50,20 @@ class ConfirmationTest {
         assertFalse("a press ends with its task", Question(false, listOf("Dana"), presses = true) {}.forbidden("don't send it", besides = true))
     }
 
+    /** The card has the name from the contacts, and the user can say it in the other alphabet. */
+    @Test fun aNoCanNameThemAsTheRequestDid() {
+        val call = Question(true, listOf("Dana Levi", "Dana")) {}
+        assertFalse(call.refused("לא להתקשר לדנה"))
+        call.job = Job(Request(Turn("a", 0, false, null, null), Lane.PHONE, "תתקשרי לדנה"))
+        for (words in listOf("לא להתקשר לדנה", "אל תתקשרי לדנה", "don't call Dana Levi")) assertTrue(words, call.refused(words))
+        assertFalse(call.refused("אל תתקשרי לרוברט"))
+        call.job = Job(Request(Turn("a", 0, false, null, null), Lane.PHONE, "call Dana and Robert"))
+        assertTrue(call.refused("don't call Dana"))
+        assertFalse("Robert is someone else", call.refused("don't call Robert"))
+        call.job = Job(Request(Turn("a", 0, false, null, null), Lane.PHONE, "call my wife"))
+        assertTrue(call.refused("don't call my wife"))
+    }
+
     @Test fun aQuestionCountsOnceAndOnlyAfterItWasRead() {
         val asked = confirmation.ask(first)
         assertFalse(confirmation.drop())

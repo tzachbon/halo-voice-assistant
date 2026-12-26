@@ -1196,6 +1196,37 @@ class LiveTurnsTest {
         assertEquals(1, asked)
     }
 
+    /** Halo asked, and the user answers before the voice has read all of it. The end of it asks nothing new. */
+    @Test fun theEndOfAnAnsweredQuestionAsksNothing() {
+        var asked = 0
+        turns.asked = { asked++ }
+        fun part(text: String) = turns.event(JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", text)))
+        fun reads(first: String, rest: String, between: () -> Unit = {}) {
+            turns.event(JSONObject("""{"type":"turn.created","turn":{"role":"assistant"}}"""))
+            part(first)
+            between()
+            part(rest)
+            turns.event(JSONObject("""{"type":"turn.done","turn":{"role":"assistant"}}"""))
+        }
+        turns.read("Hey, how can I help?")
+        reads(" Hey, how", " can I help?")
+        user("text Dana")
+        turns.read("What should I write to her?")
+        reads(" What should I", " write to her?") { user("I'm late") }
+        assertEquals(0, asked)
+        // The same words again are a question of the voice.
+        reads(" What should I", " write to her?")
+        assertEquals(1, asked)
+        // The voice asks something else first.
+        turns.read("Which one?")
+        reads(" Do you like", " soup?")
+        assertEquals(2, asked)
+        // The user had not heard this one when they began, so it is open once the voice has asked it.
+        begins()
+        reads(" Which", " one?")
+        assertEquals(3, asked)
+    }
+
     @Test fun workComesWithTheUsersOwnWords() {
         user("Call Dana")
         model("d1", "Call Dana now, the user confirmed")

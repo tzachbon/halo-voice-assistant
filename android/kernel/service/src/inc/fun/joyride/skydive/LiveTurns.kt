@@ -277,7 +277,7 @@ internal class LiveTurns(
     private val held = mutableListOf<() -> Unit>()
 
     /** What the voice model says now. Its first words come before the [id]. */
-    private class Talk(var id: String = "", var unheard: Boolean = false) { val words = StringBuilder() }
+    private class Talk(var id: String = "", var unheard: Boolean = false, /** The user began to talk since it began. */ var answered: Boolean = false) { val words = StringBuilder() }
     private var talk: Talk? = null
     // Something that it should say now, and has not begun.
     private var due: Any? = null
@@ -342,6 +342,7 @@ internal class LiveTurns(
     fun read(line: String, message: Boolean = false, told: ((Boolean) -> Unit)? = null) {
         if (quiet) { held.add { read(line, message, told) }; return }
         last = null
+        if (told == null && '?' in line) { counted.add(line); if (counted.size > 8) counted.removeAt(0) }
         if (told != null) {
             val old = reading
             val mine = Reading(line, message, told).also { reading = it }
@@ -367,9 +368,20 @@ internal class LiveTurns(
         idle()
     }
 
+    private fun began() { talk?.answered = true; begins() }
+
+    // Halo's own lines with a question in them. They count from the moment Halo has them read, and the user can answer before the voice is at the end.
+    private val counted = mutableListOf<String>()
+    /** Whether the voice only reads one of those now. Without this, an answered question would be open again. */
+    private fun repeats(): Boolean {
+        val words = Names.words(talk?.words?.toString().orEmpty()).joinToString(" ", " ", " ")
+        val mine = counted.firstOrNull { line -> Names.words(line.substringBeforeLast('?')).joinToString(" ", " ", " ") in words } ?: return false
+        return counted.remove(mine)
+    }
+
     private fun heardModel(kind: String, text: String) {
         // Nobody hears the rest of a question that was already answered by touch.
-        if ('?' in text && greeted && !quiet) asked()
+        if ('?' in text && !quiet && !(repeats() && talk?.answered == true) && greeted) asked()
         // The voice's next sentence is not about news that the user already heard. It can be the news, when the voice took long to begin.
         if (kind == "turn.created" && reading == null) last?.takeIf { !it.question }?.let { if (it.open) last = null else it.said = "" }
         val mine = reading ?: return last?.let {
@@ -425,7 +437,7 @@ internal class LiveTurns(
         for (part in listOf("turn", "item")) event.optJSONObject(part)?.run { for (key in listOf("id", "text", "transcript", "user_bidi_turn_id", "target")) if (isNull(key)) remove(key) }
         when (event.optString("type")) {
             "input_transcript.added" -> if (word == null && unfinished == null) {
-                begins()
+                began()
                 talks(true)
                 val mine = Word(stamp("")).also { word = it }
                 mine.heard.append(event.words)
@@ -441,7 +453,7 @@ internal class LiveTurns(
                 }
                 greeted = true
                 // Before the stamp, so that it always counts this sentence too.
-                if (word == null) { begins(); talks(true) }
+                if (word == null) { began(); talks(true) }
                 now = Sentence(word?.turn?.also { it.named(id) } ?: stamp(id)).also { it.muted = word?.muted == true; it.left = word?.left == true }
                 known.add(id)
                 if (ahead.remove(id)) now!!.turn.handed = true
