@@ -46,20 +46,23 @@ internal class TestNotices(private val context: Context) : AutoCloseable {
             .addRemoteInput(RemoteInput.Builder("answer").setLabel("Reply").build()).setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()).build())
     }
     fun post(id: Int, notification: Notification) {
-        val before = SystemClock.elapsedRealtime()
+        val before = listed(id)
         manager.notify("halo-test", id, notification)
-        until("the notification") { shown(id) }
         // Android tells listeners a moment after it shows one.
-        SystemClock.sleep(maxOf(0, 500 - (SystemClock.elapsedRealtime() - before)))
+        until("the notification") { listed(id).let { it != null && it != before } }
     }
     fun shown(id: Int) = manager.activeNotifications.any { it.tag == "halo-test" && it.id == id }
-    fun cancel(id: Int) { manager.cancel("halo-test", id); until("it to be gone") { !shown(id) }; SystemClock.sleep(500) }
+    /** When the one that Halo can read now was posted. */
+    private fun listed(id: Int) = NotificationAccess.instance?.activeNotifications?.firstOrNull { it.tag == "halo-test" && it.id == id }?.postTime
+    fun cancel(id: Int) { manager.cancel("halo-test", id); until("it to be gone") { !shown(id) && listed(id) == null } }
 
     override fun close() {
         manager.activeNotifications.filter { it.tag == "halo-test" }.forEach { manager.cancel(it.tag, it.id) }
         context.unregisterReceiver(receiver)
         manager.deleteNotificationChannel("test")
         shell("cmd notification disallow_listener ${NotificationAccess.name(context).flattenToString()}")
+        // Otherwise the next test takes this connection for its own, and it ends in the middle.
+        until("Android to disconnect Halo") { NotificationAccess.instance == null }
     }
 
     companion object {
