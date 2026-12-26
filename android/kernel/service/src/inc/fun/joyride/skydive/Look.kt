@@ -2,6 +2,8 @@ package inc.`fun`.joyride.skydive
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
@@ -26,8 +28,8 @@ internal enum class Speed(val rate: Float) { SLOW(.8f), NORMAL(1f), FAST(1.3f) }
 /** A small × at the screen edge that ends the session. It is off by default where Android shows Halo's chip in the status bar. */
 internal enum class CloseButton { ON, OFF }
 
-/** Who sees the screen and does the work, and who listens and talks. Both have the same two choices. */
-internal enum class Provider(val title: String) { CHATGPT("ChatGPT"), SELF("Self-hosted") }
+/** Who sees the screen and does the work, and who listens and talks. [PHONE] can only do the second. */
+internal enum class Provider(val title: String) { CHATGPT("ChatGPT"), SELF("Self-hosted"), PHONE("On this phone") }
 
 internal val Enum<*>.label get() = (this as? Provider)?.title ?: name.lowercase().replaceFirstChar(Char::uppercase)
 
@@ -55,6 +57,15 @@ internal class Look(private val context: Context) {
         get() = pick<CloseButton>(store.getString("close_button", null)) ?: if (chip) CloseButton.OFF else CloseButton.ON
         set(value) = store.edit().putString("close_button", value.name).apply()
 
+    /** The apps where Halo may press Send after a yes. In any other, such as one that sends money, that tap is the user's. */
+    var sendApps: Set<String>
+        get() = store.getStringSet("send_apps", null)?.toSet() ?: MESSENGERS
+        set(value) = store.edit().putStringSet("send_apps", value).apply()
+
+    /** Whether Halo may do that in [app]. One without an icon on the home screen is not in the list, so the user could not turn it off. */
+    fun sends(app: String?) = app != null && app in sendApps &&
+        context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(app), PackageManager.ResolveInfoFlags.of(0)).isNotEmpty()
+
     /** Stays on ChatGPT until the user's server has an address and a model. */
     var brain: Provider
         get() = if (server.enabled) Provider.SELF else Provider.CHATGPT
@@ -64,7 +75,7 @@ internal class Look(private val context: Context) {
             server.enabled = value == Provider.SELF
         }
 
-    /** ChatGPT is GPT-Live. Otherwise the phone listens, and the user's voice server or the phone reads. */
+    /** ChatGPT is GPT-Live. With SELF the phone's speech app listens, and the user's voice server or the phone reads. With PHONE nothing leaves the phone. */
     var voice: Provider
         get() = pick<Provider>(store.getString("voice", null)) ?:
             // Chosen before there were two settings. OpenAI voice did both jobs.
@@ -110,6 +121,12 @@ internal class Look(private val context: Context) {
     }
 
     companion object {
+        // Messengers and assistants. No browsers, because any page can call a button Send, and no mail, because Halo may not see who gets it.
+        val MESSENGERS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram",
+            "org.thoughtcrime.securesms", "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.google.android.apps.dynamite", "com.facebook.orca",
+            "com.instagram.android", "com.discord", "com.Slack", "com.microsoft.teams", "com.viber.voip", "jp.naver.line.android",
+            "com.openai.chatgpt", "com.anthropic.claude", "com.google.android.apps.bard")
+
         inline fun <reified E : Enum<E>> pick(value: String?): E? =
             enumValues<E>().firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
     }
