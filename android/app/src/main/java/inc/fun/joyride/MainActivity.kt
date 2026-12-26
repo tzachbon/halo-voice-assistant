@@ -40,8 +40,9 @@ import java.net.UnknownHostException
 internal fun notice(message: String, live: Boolean, ended: Boolean, outcome: CloudCopy.Outcome?, half: Boolean = false): Int? = when {
     live || message.isNotEmpty() -> null
     ended -> R.string.user_ended
-    outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
+    // Before anything about an older sync.
     half -> R.string.user_half_help
+    outcome == CloudCopy.Outcome.TOO_LONG -> R.string.user_too_long_help
     else -> null
 }
 

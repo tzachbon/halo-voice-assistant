@@ -103,6 +103,7 @@ class SyncTest {
         val store = Store(copy("Sam"))
         store.cloud.delete()
         store.cloud.delete()
+        store.exists = false
         assertEquals(Outcome.GONE, store.cloud.sync(copy("Sam"), copy("Sam", "note")).outcome)
         assertNull(store.saved)
     }
@@ -130,31 +131,18 @@ class SyncTest {
         assertNull(store.saved)
     }
 
-    /** The copy was deleted and the login was not. Otherwise nobody could ever use that address again. */
-    @Test fun aDeletionThatStoppedHalfwayIsFinished() {
-        val store = Store(copy("Sam"))
-        var finished = 0
-        store.cloud.finish = { finished++; true }
-        store.cloud.sync(null, copy("Sam"))
-        assertEquals(0, finished)
-        store.cloud.delete()
-        assertEquals(Outcome.GONE, store.cloud.sync(null, copy("Sam", "note")).outcome)
-        assertEquals(1, finished)
-    }
-
-    /** The login could not be deleted now, such as offline or long after it. The user has to learn that, and nothing here may be lost. */
-    @Test fun aDeletionThatCannotBeFinishedIsNotSilent() {
+    /** The copy was deleted and the login was not. A sync never deletes it, because only the user can ask for that. They learn it, and nothing here is lost. */
+    @Test fun aDeletionThatStoppedHalfwayIsNotSilent() {
         val store = Store(copy("Sam"))
         store.cloud.delete()
-        var works = false
-        store.cloud.finish = { works }
         val phone = Phone(copy("Sam", "note"), copy("Sam"))
         repeat(2) { assertEquals(Outcome.HALF, phone.sync { store.cloud }) }
         assertEquals("Still logged in, so it can be finished in Settings", "sam" to 0, phone.login to phone.asked)
         assertEquals(copy("Sam", "note"), phone.here)
         assertNull(store.saved)
         assertTrue(phone.half)
-        works = true
+        // The user finished it on another phone.
+        store.exists = false
         assertEquals(Outcome.GONE, phone.sync { store.cloud })
         assertEquals(null to 1, phone.login to phone.asked)
         assertEquals(copy("Sam", "note"), phone.here)
@@ -167,26 +155,25 @@ class SyncTest {
         assertEquals(Outcome.DONE, phone.sync { store.cloud })
         assertEquals(phone.read(), phone.last())
         store.cloud.delete()
-        store.cloud.finish = { false }
         assertEquals(Outcome.HALF, phone.sync { store.cloud })
         assertThrows(java.io.IOException::class.java) { phone.sync { CloudCopy("p", "sam", { true }) { _, _ -> throw java.io.IOException() } } }
         assertTrue("Known also when the last sync failed", phone.half)
         assertNotEquals("It would be lost for good", phone.read(), phone.last())
     }
 
-    /** Android ends Halo while Firebase is asked to delete the login. The phone was in sync before, so nothing else would tell. */
+    /** Android ends Halo while Firebase is asked whether the login is still there. The phone was in sync before, so nothing else would tell. */
     @Test fun theMarkIsKnownBeforeFirebaseIsAsked() {
         val store = Store(copy("Sam", "note"))
         val phone = Phone(copy("Sam", "note"), copy("Sam", "note"))
         store.cloud.delete()
         var asked = false
-        store.cloud.finish = {
+        val dying = CloudCopy("p", "sam", {
             asked = true
             assertTrue(phone.half)
             assertNull(phone.last())
             throw java.util.concurrent.CancellationException("Android ended Halo")
-        }
-        assertThrows(java.util.concurrent.CancellationException::class.java) { phone.sync { store.cloud } }
+        }, store::post)
+        assertThrows(java.util.concurrent.CancellationException::class.java) { phone.sync { dying } }
         assertTrue(asked && phone.half && phone.login == "sam")
         assertTrue("A log out after the restart, offline", loses(null, phone))
     }
@@ -292,6 +279,7 @@ class SyncTest {
         for (word in listOf("erase", "mark", "remove", "delete", "cloud")) assertFalse(word, Regex("\\b$word\\(").containsMatchIn(body("discard")))
         assertTrue("erase(" in body("delete"))
         assertEquals("Nothing else deletes a user", 1, Regex("\\berase\\(").findAll(source).count())
+        assertEquals("Nor the login alone, such as a sync that finds the mark", 1, Regex("current!!\\.delete\\(").findAll(source).count())
     }
 
     /** The mark is there and the login could not be deleted, such as offline. That is known, and trying again finishes it. */
@@ -368,11 +356,11 @@ class SyncTest {
         assertEquals(next.copy, cloud.sync(null, Synced.EMPTY).copy)
         cloud.delete()
         cloud.delete()
-        assertEquals(Outcome.GONE, cloud.sync(first, first).outcome)
-        assertEquals("Also a phone that just logged in with a login that still counts", Outcome.GONE, cloud.sync(null, first).outcome)
+        assertEquals("Its login is still there", Outcome.HALF, cloud.sync(first, first).outcome)
+        assertEquals("Also a phone that just logged in with a login that still counts", Outcome.HALF, cloud.sync(null, first).outcome)
         // The user is deleted after this phone saw that nothing is there, and before its first upload.
         var late = true
-        assertEquals(Outcome.GONE, phone("$uid-late", google) { if (it == ":commit" && late) { late = false; phone("$uid-late", google).delete() } }.sync(null, first).outcome)
+        assertEquals(Outcome.HALF, phone("$uid-late", google) { if (it == ":commit" && late) { late = false; phone("$uid-late", google).delete() } }.sync(null, first).outcome)
         assertFalse(late)
         // Without a confirmed address: nothing but the mark, and only where nothing is.
         val unconfirmed = phone("$uid-new", password(false))
@@ -382,7 +370,7 @@ class SyncTest {
         assertEquals(403, assertThrows(CloudCopy.Refused::class.java) { unconfirmed.delete() }.status)
         assertEquals(first, confirmed.sync(null, Synced.EMPTY).copy)
         phone("$uid-typo", password(false)).run { delete(); delete() }
-        assertEquals(Outcome.GONE, phone("$uid-typo", password(true)).sync(null, first).outcome)
+        assertEquals(Outcome.HALF, phone("$uid-typo", password(true)).sync(null, first).outcome)
     }
 
     /** A phone that is logged in. Firebase ends that login by itself, just before it says that it can't be renewed. */
@@ -436,6 +424,7 @@ class SyncTest {
         assertEquals("Also when the sync ended during a session", R.string.user_too_long_help, home(outcome = Outcome.TOO_LONG))
         assertEquals("Also after a restart", R.string.user_ended, home(ended = true))
         assertEquals(R.string.user_half_help, home(half = true))
+        assertEquals("What an older sync found is over", R.string.user_half_help, home(half = true, outcome = Outcome.TOO_LONG))
         assertNull("An error of the session comes first", home("Halo Controls didn\u2019t connect.", ended = true))
         for (fine in listOf(Outcome.DONE, Outcome.BUSY, Outcome.GONE, null)) assertNull("$fine", home(outcome = fine))
     }

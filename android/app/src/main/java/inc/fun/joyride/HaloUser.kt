@@ -221,15 +221,7 @@ internal class HaloUser(private val context: Context) {
     }
 
     private fun cloud(uid: String) =
-        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!!) }.apply {
-            // Firebase allows it only right after a login. Otherwise the user learns that it isn't finished, and the next sync tries again.
-            finish = {
-                try { unwrapped { Tasks.await(current!!.delete()) }; true } catch (e: Exception) {
-                    Log.w("Joyride", "Deletion isn't finished: " + e.javaClass.simpleName)
-                    noUser(e)
-                }
-            }
-        }
+        CloudCopy(context.getString(R.string.firebase_project), uid, ::renew) { path, body -> post(path, body, unwrapped { Tasks.await(current!!.getIdToken(false)) }.token!!) }
 
     private fun noUser(e: Exception) = e is FirebaseAuthInvalidUserException && e.errorCode == "ERROR_USER_NOT_FOUND"
     /** Whether the address is confirmed by now. The login is new afterwards, so the database sees the same. */

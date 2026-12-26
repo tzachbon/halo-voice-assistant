@@ -58,8 +58,6 @@ internal class CloudCopy(private val project: String, private val uid: String, p
     class Result(val outcome: Outcome, val copy: Synced? = null)
     class Refused(val status: Int) : IOException()
 
-    /** Runs when the user asked to be deleted and is still there, because that stopped halfway. Tells whether the login is gone now. */
-    var finish: () -> Boolean = { true }
     private var deleted = false
     private val place = "projects/$project/databases/(default)/documents/users/$uid"
 
@@ -92,7 +90,8 @@ internal class CloudCopy(private val project: String, private val uid: String, p
             if (deleted) {
                 // Android can end Halo while it waits for Firebase, and then only this is left to know it by.
                 gone()
-                return Result(if (finish()) Outcome.GONE else Outcome.HALF)
+                // The mark only stops uploads. A login that is still there is deleted when the user asks for it, never by a sync.
+                return Result(if (renew()) Outcome.HALF else Outcome.GONE)
             }
             // Deleted from another phone. Only a new login may start again. The database accepts an old one for up to an hour, so ask Firebase.
             if (cloud == null && (last != null || !renew())) return Result(Outcome.GONE)
