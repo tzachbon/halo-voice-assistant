@@ -224,6 +224,47 @@ class ScreenListTest {
         assertNotNull(page("Shopping" to 0, "Milk" to 100, "Required" to 130).second.again(field2, two))
     }
 
+    /** A checklist: the name of each entry stands in a field, and the boxes have no name. */
+    @Test fun whatIsTypedInARowTellsItApart() {
+        fun row(text: String): Pair<Item, ScreenList> {
+            val box = item("checkbox", "", 100, "off", x = 0, key = "box")
+            return box to page(box, Item("field", "", "", true, spot(200, 100), "text", content = text))
+        }
+        val (box, before) = row("Eggs")
+        assertNotNull(row("Eggs").second.again(box, before))
+        val other = row("Bread").second
+        assertNull(other.again(box, before))
+        // This answer typed it.
+        other.typed = setOf("text")
+        assertNotNull(other.again(box, before))
+        assertFalse(other.text, "Bread" in other.text)
+    }
+
+    /** Typing in the first field changes it. */
+    @Test fun aCounterAboveAFieldIsNotItsName() {
+        val field = item("field", "Last name", 200, key = 2)
+        fun form(count: String) = page(item("field", "First name", 50, key = 1), field, words = listOf(word(count, 100, x = 200)))
+        assertNotNull(form("5/50").again(field, form("0/50")))
+    }
+
+    /** Each has its own name above the label. */
+    @Test fun aCardWithTheSameLabelIsAnotherOne() {
+        fun cards(vararg names: String): Pair<Item, ScreenList> {
+            val fields = names.indices.map { item("field", "0", 200 * it + 120, key = "field $it") }
+            return fields.last() to page(*fields.toTypedArray(), words = names.flatMapIndexed { i, name -> listOf(word(name, 200 * i, x = 200), word("Quantity", 200 * i + 60, x = 200)) })
+        }
+        val (last, before) = cards("Milk", "Eggs")
+        assertNotNull(cards("Milk", "Eggs").second.again(last, before))
+        assertNull(cards("Milk", "Bread").second.again(last, before))
+    }
+
+    /** A short chat does not scroll yet. */
+    @Test fun aFieldBelowAShortChatStaysTheSame() {
+        val field = item("field", "Message", 600, key = 1)
+        fun chat(newest: String) = ScreenList(7, listOf(field), listOf(word(newest, 500, x = 200)), emptyList(), listOf(Spot(0, 0, 500, 590) to "chat")) { it.x to it.y }
+        assertNotNull(chat("On my way").again(field, chat("Hello")))
+    }
+
     /** Its keyboard moves the field up over the messages, and a new one can come at any time. */
     @Test fun aFieldBelowMessagesStaysTheSame() {
         for (name in listOf("Add a comment", "")) {

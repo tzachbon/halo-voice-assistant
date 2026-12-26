@@ -58,7 +58,8 @@ internal object ScreenReader {
         val items = shown.filter { !it.holds && it.spot.right > it.spot.left && it.spot.bottom > it.spot.top }.mapNotNull { part ->
             val role = role(part.node) ?: return@mapNotNull null
             val names = names(ax, part.node, role, shown, end) ?: return null
-            Item(role, names.joinToString(" "), state(part.node, shows[part]?.singleOrNull()?.node ?: part.node, role, part.spot), part.node.isEnabled, part.spot, part.node, part.around.drop(1).map { it.node }.toList(), names.first(), SkydiveWindows.address(part.node))
+            Item(role, names.joinToString(" "), state(part.node, shows[part]?.singleOrNull()?.node ?: part.node, role, part.spot), part.node.isEnabled, part.spot, part.node, part.around.drop(1).map { it.node }.toList(), names.first(), SkydiveWindows.address(part.node),
+                if (role != ScreenList.FIELD || part.node.isShowingHintText) "" else part.node.text?.toString().orEmpty())
         }
         val words = shown.filter { it.plain }.flatMap { part ->
             listOfNotNull(part.node.text, part.node.contentDescription).filter(CharSequence::isNotBlank).map { Word(part.spot, it.toString(), part.sent) }
@@ -67,7 +68,8 @@ internal object ScreenReader {
             .map { Rect().also(it::getBoundsInScreen).run { Spot(left, top, right, bottom) } }
         val screen = ax.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         val (width, height) = captureSize(screen.width(), screen.height())
-        val list = ScreenList(window.id, items, words, above) { it.x * width / screen.width() to it.y * height / screen.height() }
+        val boxes = shown.filter { it.node.collectionInfo != null }.map { it.spot to it.node as Any }
+        val list = ScreenList(window.id, items, words, above, boxes) { it.x * width / screen.width() to it.y * height / screen.height() }
         return list.takeIf { SystemClock.uptimeMillis() <= end }
     }
 

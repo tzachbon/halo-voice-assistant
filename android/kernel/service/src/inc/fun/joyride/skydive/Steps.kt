@@ -43,6 +43,8 @@ internal class Keyboard(private val field: () -> Any?, private val inputs: () ->
 
 /** What Halo did last in this answer, and the window and app it did that in. Every action leaves this, so a later plan of the same answer knows it too. */
 internal class Trail {
+    /** The fields that this answer typed into, also with a text of its own. [note] runs right before a text goes out, so one that was refused is not here. */
+    val typed = mutableSetOf<Any>()
     var method: String? = null
         private set
     var app: String? = null
@@ -52,12 +54,12 @@ internal class Trail {
     /** Whether this answer moved a page. Then another card can stand where the model saw one, with the same names in it. */
     var moved = false
         private set
-    fun note(method: String?, there: SkydiveWindows.Target?) { this.method = method; app = there?.app; window = there?.id; if (method == "drag" || method == "pinch") moved = true }
+    fun note(method: String?, there: SkydiveWindows.Target?) { this.method = method; app = there?.app; window = there?.id; if (method == "drag" || method == "pinch") moved = true; if (method == "type_text") there?.editor?.let(typed::add) }
     /** Whether steps ran in this answer. They can have changed what a field is for, and a text of its own has no list to notice that. */
     var planned = false
     /** Whether a tap by its point hit something that Halo has on no list. A field there can have become another one, and nothing would show it. */
     var unknown = false
-    fun clear() { note(null, null); moved = false; planned = false; unknown = false }
+    fun clear() { note(null, null); moved = false; planned = false; unknown = false; typed.clear() }
     /** A tap or Back can lead to another app, such as from the settings to their search. Otherwise the user went there, or a call came in. */
     val leads get() = method == "click" || method == "press_key"
 }
@@ -168,6 +170,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                 val (outcome, reason) = if (step.act == BACK) act(picture, "press_key", JSONObject().put("key", "back")) else {
                     val list = picture.list
                     if (list == null) { no(UNREAD); continue }
+                    list.typed = trail.typed
                     if (aim == null || own != null) first = null
                     val thing = thing(list) ?: continue
                     if (first == null) first = thing to list
@@ -190,7 +193,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
                         act(picture, "type_text", JSONObject().put("text", step.text))
                     } else {
                         focusing = step.act == TYPE
-                        val (x, y) = list.point(thing.spot)
+                        val (x, y) = list.point(if (thing.role == ScreenList.FIELD) free(thing.spot) else thing.spot)
                         act(picture, "click", JSONObject().put("x", x).put("y", y).put("row", owner.row(picture.texts, x, y)).put("critical", step.critical))
                             .also { if (it.first == DONE) { pressed.add(thing to list); if (focusing) own = thing to list } }
                     }
@@ -283,6 +286,7 @@ internal class Steps(private val owner: SkydiveForeground, private val ax: Skydi
             // Back closes whatever is in front, so that has to be the window of the last action. Nobody can tell a dialog that this opened from one that came by itself.
             if (step.act == BACK) return ax.target()?.id == trail.window || never(WINDOW)
             if (now == null) return no(UNREAD)
+            now.typed = trail.typed
             val thing = thing(now) ?: return false
             if (!thing.enabled) return no(DISABLED)
             val types = method == "type_text"

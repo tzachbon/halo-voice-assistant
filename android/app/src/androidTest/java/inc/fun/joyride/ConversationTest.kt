@@ -5314,6 +5314,26 @@ class ConversationTest {
         }
     }
 
+    /** Pressing the first entry removes it, and the app shows the next one in the same views. Nothing but the typed names tells them apart. */
+    @Test fun aRowWhoseTypedNameChangedIsNotPressed() {
+        val entries = mutableListOf("Milk", "Bread", "Eggs", "Tea")
+        fill {
+            val names = mutableListOf<EditText>()
+            for (i in 0..1) addView(LinearLayout(context).apply {
+                addView(Button(context).apply { setOnClickListener { pressed.add(entries.removeAt(i)); names.forEachIndexed { k, name -> name.setText(entries[k]) } } }, 200, 120)
+                names.add(field(null, entries[i]))
+            })
+        }
+        val result = plan {
+            val numbers = Regex("^(\\d+) button", RegexOption.MULTILINE).findAll(list()).map { it.groupValues[1] }.toList()
+            if (numbers.size != 2) missing.add("two buttons")
+            numbers.map { """{"do":"tap","item":$it}""" }
+        }
+        assertSkipped(2, 2, result)
+        rest()
+        assertEquals(listOf("Milk"), pressed.toList())
+    }
+
     /** Another tap would untick it. */
     @Test fun aBoxThatAnEarlierStepTickedStays() {
         for (one in listOf(true, false)) for (make in listOf({ find("Milk") }, { item("checkbox \"Milk\"") })) {
