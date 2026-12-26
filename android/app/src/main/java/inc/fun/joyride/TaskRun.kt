@@ -66,19 +66,25 @@ internal object TaskRun {
     }
 
     /** Keeps [request] for the [talk] and begins with it. Call it while Halo may start a service, such as during a session. */
-    fun add(context: Context, talk: Long, request: String, typed: Boolean = false) {
-        tasks(context).add(talk, request, typed)
-        later(context)
+    fun add(context: Context, talk: Long, request: String, typed: Boolean = false, shared: String = "", destination: String = "") {
+        val queue = tasks(context)
+        if (shared.isEmpty()) {
+            queue.add(talk, request, typed)
+            later(context)
+        } else synchronized(queue) {
+            // Secure a retry before committing outside content. The job takes this same lock in next().
+            check(later(context))
+            queue.add(talk, request, typed, shared, destination)
+        }
         // Without it, the job does the work.
         try { context.startForegroundService(Intent(context, TaskService::class.java)) }
         catch (e: RuntimeException) { Diary.note("no service for tasks: " + e.javaClass.simpleName) }
     }
 
     /** Android starts this again when there is a network, also after it ended Halo or the phone was off. */
-    fun later(context: Context) {
-        context.getSystemService(JobScheduler::class.java)!!.schedule(JobInfo.Builder(JOB, ComponentName(context, TaskJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(60_000).setPersisted(true).build())
-    }
+    fun later(context: Context) = context.getSystemService(JobScheduler::class.java)!!.schedule(
+        JobInfo.Builder(JOB, ComponentName(context, TaskJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(60_000).setPersisted(true).build()) == JobScheduler.RESULT_SUCCESS
 
     /** Works until nothing is left that can go on. [done] learns whether something has to be tried again later. End it with cancel. */
     fun start(context: Context, done: (Boolean) -> Unit): Job {
@@ -102,10 +108,27 @@ internal object TaskRun {
         try {
             val look = Look(context)
             val plan = look.talk == Provider.CHATGPT
-            val briefing = Briefing.collect(context, workflows = false)
-            val role = if (task.typed) Role.TALK else Role.BACK
-            val chat = if (plan) Outside.now.plan(ChatLogin(context)::access, briefing, role)
-                else ServerSettings(context).let { Outside.now.chat(it.address, it.key(), it.model, briefing, role) }
+            val shared = task.shared.isNotEmpty()
+            val login = if (plan) ChatLogin(context) else null
+            val server = if (plan) null else ServerSettings(context)
+            fun changed() = shared && (!look.keepTalks || task.destination != (login?.destination ?: server!!.destination))
+            if (changed()) {
+                end = { tasks.fail(task.id, context.getString(R.string.share_changed)) }
+                return true
+            }
+            val briefing = if (shared) "" else Briefing.collect(context, workflows = false)
+            val role = if (shared) Role.SHARED else if (task.typed) Role.TALK else Role.BACK
+            val chat = if (login != null) Outside.now.plan({ refresh ->
+                login.access(refresh).also { if (changed()) throw ServerChat.Refused(401) }
+            }, briefing, role) else server!!.let {
+                // Read the address, key and model from the same settings revision.
+                val saved = it.store.all
+                if (shared && task.destination != "server:" + (saved["generation"] ?: "")) {
+                    end = { tasks.fail(task.id, context.getString(R.string.share_changed)) }
+                    return true
+                }
+                Outside.now.chat(saved["address"] as? String ?: "", it.key(saved), saved["model"] as? String ?: "", briefing, role)
+            }
             chat.history = task.steps
             val talks = Talks.of(context)
             val before = withContext(Dispatchers.IO) { talks.one(task.talk).get() } ?: return true.also { tasks.cancel(task.id) }
@@ -119,8 +142,14 @@ internal object TaskRun {
                 { _, e -> end = {
                     Diary.note("task failed: " + e.javaClass.simpleName)
                     // Without a network, or with a server that is busy, it goes on later.
-                    if (e is ServerChat.Refused && e.status in 400..403) tasks.fail(task.id, context.getString(R.string.task_refused)) else null
+                    when {
+                        changed() -> tasks.fail(task.id, context.getString(R.string.share_changed))
+                        shared && e is Talk.UnexpectedTool -> tasks.fail(task.id, context.getString(R.string.share_reply_failed))
+                        e is ServerChat.Refused && e.status in 400..403 -> tasks.fail(task.id, context.getString(R.string.task_refused))
+                        else -> null
+                    }
                 } }).also { it.rounds = 12; it.resumed = task.steps != "[]" }
+            talk.shared = task.shared
             talk.ask(Request(Turn("", 0, false, null, null), Lane.ASK, task.request))
             talk.done()
         } finally {

@@ -27,14 +27,17 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
         /** Whether the talk has the result. */
         val told: Boolean = false,
         /** The user typed it and waits for the answer, so Halo may ask back. */
-        val typed: Boolean = false) {
+        val typed: Boolean = false,
+        /** Outside text, separate from the user's question. Kept only while queued or running. */
+        val shared: String = "", val destination: String = "") {
         internal fun json() = JSONObject().put("id", id).put("talk", talk).put("request", request).put("state", state.name).put("steps", JSONArray(steps))
-            .put("result", result).put("tries", tries).put("at", at).put("told", told).put("typed", typed).toString()
+            .put("result", result).put("tries", tries).put("at", at).put("told", told).put("typed", typed)
+            .apply { if (shared.isNotEmpty() && (state == State.QUEUED || state == State.RUNNING)) put("shared", shared).put("destination", destination) }.toString()
 
         internal companion object {
             fun of(json: String) = runCatching { JSONObject(json).run {
                 Task(getLong("id"), getLong("talk"), getString("request"), State.valueOf(getString("state")), getJSONArray("steps").toString(), getString("result"),
-                    getInt("tries"), getLong("at"), getBoolean("told"), optBoolean("typed"))
+                    getInt("tries"), getLong("at"), getBoolean("told"), optBoolean("typed"), optString("shared"), optString("destination"))
             } }.getOrNull()
         }
     }
@@ -53,7 +56,7 @@ internal class Tasks(private val folder: File, private val now: () -> Long = Sys
     /** The oldest first. */
     @Synchronized fun all() = folder.listFiles().orEmpty().mapNotNull { it.name.removeSuffix(".json").toLongOrNull() }.sorted().mapNotNull(::one)
 
-    @Synchronized fun add(talk: Long, request: String, typed: Boolean = false) = write(Task(generateSequence(now()) { it + 1 }.first { !file(it).exists() }, talk, request, typed = typed))
+    @Synchronized fun add(talk: Long, request: String, typed: Boolean = false, shared: String = "", destination: String = "") = write(Task(generateSequence(now()) { it + 1 }.first { !file(it).exists() }, talk, request, typed = typed, shared = shared, destination = destination))
     /** Whether something of this [talk] still goes on by itself. */
     fun works(talk: Long) = all().any { it.talk == talk && (it.state == State.QUEUED || it.state == State.RUNNING) }
 

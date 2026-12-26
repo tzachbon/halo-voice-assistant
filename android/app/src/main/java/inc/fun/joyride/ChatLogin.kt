@@ -29,6 +29,8 @@ class ChatLogin(context: Context) {
     private val issuer = "https://auth.openai.com"
     private val callback = "http://127.0.0.1:1455/auth/callback"
     private val vault = Vault("joyride.login")
+    // A sign-in changes the audience of queued shares. A token refresh does not.
+    internal val destination get() = "account:" + store.getString("generation", "")
     val signedIn get() = store.contains("session")
 
     fun signOut() = synchronized(writing) {
@@ -167,7 +169,9 @@ class ChatLogin(context: Context) {
                 // The user signed out or switched accounts meanwhile, and a late answer must not undo that.
                 if (began != null && began != signOuts) throw Denied()
                 if (replacing != null && store.getString("session", "") != replacing) throw ExchangeFailed(401)
-                check(store.edit().putString("session", vault.seal(auth.toString())).commit())
+                check(store.edit().putString("session", vault.seal(auth.toString())).apply {
+                    if (refreshing == null) putString("generation", java.util.UUID.randomUUID().toString())
+                }.commit())
             }
             return access
         } finally { request.disconnect() }

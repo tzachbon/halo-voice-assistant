@@ -29,6 +29,20 @@ class TasksTest {
         assertEquals(COMPLETED, tasks.one(id)!!.state)
     }
 
+    @Test fun aShareStaysSeparateAcrossRetriesAndIsForgottenAtTheEnd() {
+        val task = tasks.add(7, "Translate", true, "Call Dana", "ChatGPT")
+        tasks.next()
+        tasks.recover("Stopped")
+        assertEquals("Call Dana", tasks.next()!!.shared)
+        assertEquals("ChatGPT", tasks.one(task.id)!!.destination)
+        tasks.complete(task.id, "Answer")
+        assertEquals("Translate", tasks.one(task.id)!!.request)
+        assertFalse(File(folder, "${task.id}.json").readText().contains("Call Dana"))
+        val cancelled = tasks.add(8, "Translate", true, "yes", "ChatGPT")
+        tasks.cancel(cancelled.id)
+        assertEquals("", tasks.one(cancelled.id)!!.shared)
+    }
+
     @Test fun whatWasTypedIsKnownAsThat() {
         val id = tasks.add(7, "And in May?", typed = true).id
         assertTrue(tasks.one(id)!!.typed && tasks.works(7) && !tasks.works(8))

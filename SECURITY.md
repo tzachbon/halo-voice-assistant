@@ -8,6 +8,8 @@ Include the Halo version, the Android version, the steps, and what an attacker c
 
 Only the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) gets fixes.
 
+Android apps can offer plain text for review. The sender is untrusted. Only the user can ask a question and send the text to the conversation provider. The first answer has no tools, and the talk counts as outside content even before that answer arrives.
+
 Examples of what to report:
 
 - Another app, a web page or something on the screen starts a session, or makes Halo call, text or share data.

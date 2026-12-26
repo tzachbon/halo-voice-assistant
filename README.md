@@ -21,14 +21,14 @@ Read this before you install. What goes where depends on your [providers](#provi
 | | Gets |
 |---|---|
 | **Vision and intelligence** | What you ask for as text (ChatGPT's voice can answer small talk itself), a picture of your screen for each step, with messages and anything else on it, the exact text and link addresses of a page when a task needs them, Halo's memory, your workflows, the facts about your day, what was said in the session, and what Halo says itself, such as matching contact names |
-| **Conversation** | Your questions as text, what you and Halo said in the session, which can mention contacts and what is on your screen, how far Halo is with what you asked for, Halo's memory and the facts about your day, but no picture. When you ask about an earlier talk, also the parts of up to three kept talks that fit, and the days of more. Only ChatGPT can search the web for an answer. It writes the search words from your question and what else it got, and OpenAI can pass them on to other search services, with roughly where you are |
+| **Conversation** | Text you explicitly share and send with a question. Your session questions as text, what you and Halo said in the session, which can mention contacts and what is on your screen, how far Halo is with what you asked for, Halo's memory and the facts about your day, but no picture. When you ask about an earlier talk, also the parts of up to three kept talks that fit, and the days of more. Only ChatGPT can search the web for an answer. It writes the search words from your question and what else it got, and OpenAI can pass them on to other search services, with roughly where you are |
 | **Voice: ChatGPT** | Your microphone all through the session, also while Halo speaks, unless you mute it, everything Halo says, including names, messages and answers about your screen, and how far Halo is with a task: what you asked for in your own words, and how many parts are done. A small ChatGPT model also gets most of your sentences as text, with the request that Halo works on or does next and the two lines said before it, to tell whether it is work for Halo |
 | **Halo on your watch**, off until you turn it on | The watch sends your microphone to ChatGPT, also while Halo speaks, unless you mute it. Google Play services carries text between the watch and the phone, encrypted, sometimes through Google's servers: what you say, what Halo says, and each question with the text it is about |
 | **Voice: self-hosted** | Your phone's speech recognition app turns your voice into text and may send the sound to its provider. Your voice server gets the English text Halo reads. The phone's text-to-speech app gets the rest |
 | **Voice: on this phone** | Nobody. Models inside Halo turn your voice into text, and the phone's own voices read aloud without internet. Your words as text still go to vision and intelligence |
 
 - **Halo's memory** is your name, if you saved one, and everything you asked it to remember.
-- **Outside a session**, Halo contacts Google Firebase when you log in, and to sync your Halo user when you open or leave Halo and after a session. It contacts OpenAI when you sign in, your server when you check it or list its models, and Hugging Face when you download the voice for your phone. When you try an online voice, its provider gets the sample sentence.
+- **Outside a session**, your conversation provider also gets typed questions, text you choose to send from Share, and tasks you leave running. Halo contacts Google Firebase when you log in, and to sync your Halo user when you open or leave Halo and after a session. It contacts OpenAI when you sign in, your server when you check it or list its models, and Hugging Face when you download the voice for your phone. When you try an online voice, its provider gets the sample sentence.
 - **The facts about your day** are your time and time zone, battery level, next alarm, and calendar for the next 24 hours. When you ask about other days, it also gets what is in your calendar then, with titles and places. The calendar needs your permission, and Halo names the calendar and asks before it adds something.
 
 Halo uses Android's **Accessibility service** to see the screen, tap, swipe and type. With your permission it can also **place calls, send texts and read contacts**. Contacts are looked up on the phone, but a name that appears on the screen is part of the picture.
@@ -46,7 +46,7 @@ Your ChatGPT sign-in, your servers' API keys and your workflows are stored only 
 1. Download `halo-<version>.apk` from the [latest release](https://github.com/tzachbon/halo-voice-assistant/releases/latest) and open it on your phone.
 2. Open Halo and choose your [providers](#providers). If your release has the login, Halo first asks you to log in with Google or an email address. After an update from an older version, you can tap **Not now**. Halo then asks only for what they need: the ChatGPT sign-in, your server, or both.
 3. Tap **Enable app access**, then turn on **Halo Controls** in Accessibility. If Android blocks it, open App info → ⋮ → **Allow restricted settings**, then try again.
-4. On **Make Halo your assistant**, tap **Open assistant settings**, choose Halo and go back. Halo starts and tells you what to say.
+4. To keep Gemini as your default, skip the assistant step. To switch to Halo instead, on **Make Halo your assistant**, tap **Open assistant settings**, choose Halo and go back. Halo starts and tells you what to say.
 5. If holding the power button still opens the power menu, search Android Settings for **Press & hold power button** and choose **Digital assistant**.
 6. Allow the microphone when asked. Contacts, calls, texts and calendar are optional.
 
@@ -72,6 +72,10 @@ Releases are signed with a certificate that has this SHA-256 fingerprint. `apksi
 </details>
 
 ## Use
+
+**Keep Gemini as your assistant.** Try “Hey Google, open Halo” in English, then tap Start. The tile and widget also work with Google as the default. Opening Halo gives it no request or screen from Gemini. See [what Gemini supports](docs/gemini.md).
+
+**Share text to Halo.** With setup complete, **Keep my talks** on and no voice session running, share up to 8,000 characters of plain text from an Android app. Pick **Share text to Halo**, check the preview, type your question and tap **Send**. Cancel to send nothing. Your conversation provider gets the question and shared text for one answer without tools, web search, old talks or memory. A local copy of the shared text is queued until the task ends. Read the new question and answer under **Settings → Talks**. The answer can quote the text and the talk can be continued like any other.
 
 Hold the power button and talk. The Quick Settings tile and the widget start the same session.
 

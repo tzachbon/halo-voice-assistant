@@ -45,6 +45,12 @@ class TalksTest {
     private val texts get() = talks.all().map { talk -> talk.lines.map { it.text } }
     private val files get() = folder.listFiles().orEmpty().map { it.name }.sorted()
 
+    @Test fun aSharedTalkIsOutsideEvenBeforeTheAnswer() {
+        val id = talks.begin("Translate this", outside = true).get()!!
+        assertTrue(talks.one(id).get()!!.outside)
+        assertFalse(talks.one(talks.begin("Hello").get()!!).get()!!.outside)
+    }
+
     @Test fun aTalkIsWrittenLineByLine() {
         val start = now
         begin()
