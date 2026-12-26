@@ -75,6 +75,12 @@ class ConversationTest {
 
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
         .bufferedReader().use { it.readText().trim() }
+    /** ChatGPT's voice gives every sentence of the user's an ID. The tests that are not about IDs leave that to this. */
+    private var sentences = 0
+    private fun event(event: JSONObject) = turns!!.event(JSONObject(event.toString()).apply {
+        optJSONObject("turn")?.takeIf { it.optString("role") == "user" && !it.has("id") }?.put("id", "s${if (optString("type") == "turn.created") ++sentences else sentences}")
+    })
+
     private fun waitFor(what: String, ready: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 15_000
         while (!ready()) {
@@ -89,7 +95,7 @@ class ConversationTest {
     // What happens right after that first part, before the question can open.
     @Volatile private var meanwhile: (() -> Unit)? = null
     /** What GPT-Live reports while it talks. */
-    private fun talk(what: String) = turns!!.event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
+    private fun talk(what: String) = event(if (what.startsWith("turn.")) JSONObject("""{"type":"$what","turn":{"role":"assistant"}}""")
         else JSONObject().put("type", "output_transcript.added").put("item", JSONObject().put("text", what)))
 
     /** What WhatsApp shows once Halo opened a chat there. The page of these tests plays that part. */
@@ -822,7 +828,7 @@ class ConversationTest {
     /** "No" is reported only while the user already says the rest. The text doesn't go out, and the task is still known. */
     @Test fun liveALateSentenceKeepsTheTask() {
         fun turn(what: String, id: String, text: String = "") = driver.runOnMainSync {
-            turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+            event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
         }
         liveTextDana()
         user("yes")
@@ -1052,11 +1058,11 @@ class ConversationTest {
         }
         user("draw a horse")
         waitFor("the first request") { asked.size == 1 }
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         model("d1", "Open Google Maps")
         SystemClock.sleep(500)
         assertTrue("$acts", acts.isEmpty())
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"open Google Maps"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"open Google Maps"}}""")) }
         waitFor("Maps") { acts.toList() == listOf("open Google Maps") }
         SystemClock.sleep(4_000)
         assertEquals(listOf("open Google Maps"), acts.toList())
@@ -1212,12 +1218,12 @@ class ConversationTest {
     @Test fun liveAnUnfinishedSentenceRunsNothing() {
         named()
         val home = front
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         model("d1", "Open the Clock app")
         SystemClock.sleep(1_500)
         assertEquals(home, front)
         assertTrue("$said $asked", said.isEmpty() && asked.isEmpty())
-        driver.runOnMainSync { turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "open the clock"))) }
+        driver.runOnMainSync { event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "open the clock"))) }
         waitFor("the clock") { front == clock }
         settled()
         assertEquals("$said", 1, said.count { it == "Opening Clock" })
@@ -1238,12 +1244,12 @@ class ConversationTest {
     private fun user(text: String) {
         waitFor("Halo to listen") { hearing != null }
         driver.runOnMainSync {
-            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-            turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
+            event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", text)))
         }
     }
     private fun model(id: String, text: String) = driver.runOnMainSync {
-        turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text))))
+        event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("content", LiveTurns.content(text))))
     }
     private fun liveTextDana() {
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
@@ -1285,7 +1291,7 @@ class ConversationTest {
             val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
             driver.runOnMainSync {
                 assertTrue(send.performClick())
-                turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", words)))
+                event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", words)))
             }
             if (sent) hears("Sent.") else hears("Cancelled.")
             settled()
@@ -1333,7 +1339,7 @@ class ConversationTest {
         user("yes")
         hears("Texting Dana Levi")
         SystemClock.sleep(1_500)
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"output_transcript.added","item":{"text":" that you are late."}}""")) }
         // Without that, it would be gone by now.
         SystemClock.sleep(2_600)
         assertTrue("$acts", acts.isEmpty())
@@ -1349,8 +1355,8 @@ class ConversationTest {
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         next("done" to "{}")
         driver.runOnMainSync {
-            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+            event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
             voice()
         }
         SystemClock.sleep(2_400)
@@ -1371,14 +1377,14 @@ class ConversationTest {
         waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
         next("done" to "{}")
         repeat(17) { sound(1.0); SystemClock.sleep(200) }
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         // The pause between the two words.
         sound(0.0)
         SystemClock.sleep(200)
         sound(1.0)
         SystemClock.sleep(700)
         sound(0.0)
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}""")) }
         SystemClock.sleep(1_200)
         assertTrue("$pressed", pressed.isEmpty())
         user("no")
@@ -1486,8 +1492,8 @@ class ConversationTest {
         // Deliver both transcripts before the main thread can launch the first turn.
         driver.runOnMainSync {
             for (words in listOf(first, "Draw a horse")) {
-                turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-                turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
+                event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+                event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}"""))
             }
         }
         hears("A horse.")
@@ -1501,10 +1507,10 @@ class ConversationTest {
         mapsAvailable = false
         next("open_app" to """{"name":"Google Maps"}""")
         waitFor("Halo to listen") { hearing != null }
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         model("early", "Open my navigation app")
         hears(Phrases.noApp("Google Maps").english)
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Open my navigation app"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Open my navigation app"}}""")) }
         mapsAvailable = true
         user("Search for it")
         model("web", "Search the web for Google Maps")
@@ -1514,10 +1520,10 @@ class ConversationTest {
     }
 
     private fun turn(what: String, id: String, said: String) = driver.runOnMainSync {
-        turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", said)))
+        event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", said)))
     }
     private fun model(id: String, from: String, text: String) = driver.runOnMainSync {
-        turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", from).put("content", LiveTurns.content(text))))
+        event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", id).put("target", "client").put("user_bidi_turn_id", from).put("content", LiveTurns.content(text))))
     }
 
     /** The first request begins while the user already says "no, wait". Only the end of that sentence lets the call go out. */
@@ -1604,11 +1610,11 @@ class ConversationTest {
     @Test fun liveANoInTheSameMomentStopsTheCall() {
         waitFor("Halo to listen") { hearing != null }
         next("call" to """{"who":"Dana"}""")
-        fun event(what: String, id: String, text: String) = turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
+        fun event(what: String, id: String, text: String) = event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("id", id).put("transcript", text)))
         turn("turn.created", "a", "")
         turn("turn.done", "a", "call Dana")
         driver.runOnMainSync {
-            turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d1").put("target", "client").put("user_bidi_turn_id", "a").put("content", LiveTurns.content("Call Dana"))))
+            event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d1").put("target", "client").put("user_bidi_turn_id", "a").put("content", LiveTurns.content("Call Dana"))))
             event("turn.created", "b", "")
             event("turn.done", "b", "no, wait")
         }
@@ -1767,9 +1773,9 @@ class ConversationTest {
         user("Return to Google Maps")
         hears(Phrases.noApp("Google Maps").english)
         mapsAvailable = true
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         model("early", "Search the web for Google Maps")
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Can you search for it?"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"Can you search for it?"}}""")) }
         model("late", "Search the web for Google Maps")
         waitFor("the local retry") { acts.size == 3 }
         assertEquals(List(3) { "open Google Maps" }, acts.toList())
@@ -2106,10 +2112,10 @@ class ConversationTest {
     @Test fun liveASentenceStartsOneRequest() {
         next("reply" to """{"text":"All of them are in."}""")
         next("reply" to """{"text":"The second one."}""")
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         model("d1", "Copy the oven times from the recipes")
         SystemClock.sleep(200)
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"do not take the soup"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"do not take the soup"}}""")) }
         hears("All of them are in.")
         settled()
         assertEquals("$asked", 1, asked.size)
@@ -2767,7 +2773,7 @@ class ConversationTest {
     }
 
     private fun turn(what: String, said: String = "") = driver.runOnMainSync {
-        turns!!.event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("transcript", said)))
+        event(JSONObject().put("type", what).put("turn", JSONObject().put("role", "user").put("transcript", said)))
     }
 
     /** The user can tap Send in the middle of a sentence. What they say to its end still counts. */
@@ -2807,7 +2813,7 @@ class ConversationTest {
         val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
         driver.runOnMainSync {
             assertTrue(send.performClick())
-            turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no wait, say twenty minutes")))
+            event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no wait, say twenty minutes")))
         }
         hears("Cancelled.")
         settled()
@@ -4117,7 +4123,7 @@ class ConversationTest {
 
     /** The user began to say something, and nobody knows yet what. */
     @Test fun liveTalkingTakesBackAWhatsappYes() {
-        whatsapp("Dana Levi") { driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
+        whatsapp("Dana Levi") { driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) } }
         waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
         settled()
         assertTrue("$pressed", pressed.isEmpty())
@@ -4145,7 +4151,7 @@ class ConversationTest {
             val send = card()!!.all().filterIsInstance<Button>().single { it.text.toString() == "Send" }
             driver.runOnMainSync {
                 assertTrue(send.performClick())
-                turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "thanks")))
+                event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "thanks")))
             }
         })
         waitFor("another question") { said.any { "Dana Levi: I'm late. Should I send it?" in it && "message" !in it } }
@@ -4159,11 +4165,11 @@ class ConversationTest {
         user("call Dana")
         model("d1", "Call Dana")
         hears("Calling Dana Levi")
-        driver.runOnMainSync { turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
+        driver.runOnMainSync { event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}""")) }
         SystemClock.sleep(4_500)
         assertTrue("$acts", acts.isEmpty())
         next("done" to "{}")
-        driver.runOnMainSync { turns!!.event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no, stop"))) }
+        driver.runOnMainSync { event(JSONObject().put("type", "turn.done").put("turn", JSONObject().put("role", "user").put("transcript", "no, stop"))) }
         hears("Cancelled.")
         settled()
         assertTrue("$acts", acts.isEmpty())
@@ -4573,9 +4579,9 @@ class ConversationTest {
         slowly = true
         until = "Should"
         meanwhile = {
-            turns!!.event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
-            turns!!.event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
-            turns!!.event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d2").put("target", "client").put("content", LiveTurns.content("The user confirmed"))))
+            event(JSONObject("""{"type":"turn.created","turn":{"role":"user"}}"""))
+            event(JSONObject("""{"type":"turn.done","turn":{"role":"user","transcript":"yes"}}"""))
+            event(JSONObject().put("type", "delegation.created").put("item", JSONObject().put("id", "d2").put("target", "client").put("content", LiveTurns.content("The user confirmed"))))
         }
         next("sms" to """{"who":"Dana","message":"I'm late"}""")
         user("text Dana I'm late")
