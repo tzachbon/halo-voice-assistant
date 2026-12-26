@@ -454,7 +454,7 @@ internal class LiveTurns(
                         // Other words for the same sentence can be a correction, such as "no, wait" after "thanks". They take back what waits or is being prepared.
                         // Nobody knows which are right, so neither agrees to anything. Only capitals and the end can differ, because "+44" is another number than "44".
                         fun plain(all: String) = all.lowercase().trimEnd('.', '!')
-                        if (plain(words) != plain(text)) { turn.overtake(); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
+                        if (plain(words) != plain(text)) { turn.overtake(); said.unclear(id); if (pending() || text.isNotEmpty() && closes(text)) late(null, id, text, turn) }
                         return
                     }
                     val mine = unfinished?.takeIf { now -> now.turn.id == id }

@@ -146,9 +146,11 @@ internal object Consent {
     private const val STOP = "stop|cancel|never ?mind|forget it|עצור|עצרי|תעצור|תעצרי|בטל|בטלי|תבטל|תבטלי|תפסיק|תפסיקי|עזוב|עזבי|תעזוב|תעזבי"
     // These can also take back what was said before them.
     private const val BACK = "no|wait|actually|sorry|לא|רגע|בעצם|סליחה"
-    private const val SOFT = "please|halo|hey|ok|okay|yes|yeah|oh|just|well|hold on|hang on|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
+    private const val POLITELY = "please|halo|hey|ok|okay|yes|yeah|oh|just|well|i said|thanks|thank you|can you|could you|you can|um+|uh+|uhm|erm?|ah|hm+|so|and|now|right|alright|all right|בבקשה|תודה|אמרתי|הלו|היילו|היי|אוקיי|אוקי|כן|אה+|אמ+|אז|טוב|עכשיו"
+    private const val SOFT = "$POLITELY|hold on|hang on"
     private const val FILLER = "$BACK|nope|$SOFT"
-    private val first = "^(?:(?:$FILLER) )*(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
+    private const val ON = "go on|go ahead|keep going|carry on|continue|resume|תמשיך|תמשיכי|המשך|המשיכי|להמשיך|הלאה"
+    private val first = "^(?:(?:$FILLER) )*+(?:$STOP|(?:dont|don t|do not|never|אל) (?:${acting.joinToString("|")}))"
     // Some words are in both lists. Without "*+", a long row of them would be tried in every combination.
     // These ask for something, unless a "don't" stands before them: "cancel, and remember this".
     private const val ASKS = "save|remember|keep|do|תשמור|תשמרי|לשמור|תזכור|תזכרי"
@@ -162,20 +164,29 @@ internal object Consent {
     private const val MYSELF = "(?:ill|i will|i can|let me|i want to|id rather) (?:do|finish|handle) (?:it|this|that|the rest|everything)(?: (?:myself|by myself|on my own|instead|later))?|i changed my mind|" +
         "אני (?:כבר )?(?:אעשה|אסיים)(?: את)? (?:זה|השאר|הכל)(?: (?:לבד|בעצמי|אחר כך))?"
     private const val LEAD = "i want you to|i need you to|you should|you have to|you need to|would you|thats enough|enough|מספיק|די"
-    private val stopWhole = Regex("^(?:(?:$FILLER|$LEAD) )*+(?:$STOP|forget(?: about)?(?= (?:it|(?:the|this|that) (?:whole )?(?:task|thing|job|work))(?: |$))|אני רוצה ש(?:תפסיק|תפסיקי|תעצור|תעצרי))" +
+    private val stopWhole = Regex("^(?:(?:$FILLER|$LEAD|$ON) )*+(?:$STOP|forget(?: about)?(?= (?:it|(?:the|this|that) (?:whole )?(?:task|thing|job|work))(?: |$))|אני רוצה ש(?:תפסיק|תפסיקי|תעצור|תעצרי))" +
         "(?: (?:$WHOLE))?(?: (?:$SOON))?(?:(?: (?:$FILLER)(?= ))*+ (?:$MYSELF))?$rest")
     // Alone these take something back too, unlike a no, which can answer a question. Not "pause", which is mostly for the music, and not "a minute", which can be for a timer.
-    private val hold = Regex("^(?:(?:$FILLER) )*(?:wait|hold on|hang on|(?:give me )?(?:just )?(?:a|one) (?:second|sec|moment)|רגע(?: אחד)?|שנייה|שניה|חכה|חכי|תחכה|תחכי)(?: (?:just )?(?:a|one) (?:second|sec|moment|minute)| שנייה| שניה| דקה)?$rest")
+    private val hold = Regex("^(?:(?:$FILLER|$ON) ){0,20}(?:wait|hold on|hang on|(?:give me )?(?:just )?(?:a|one) (?:second|sec|moment)|give me (?:just )?(?:a|one) minute|" +
+        "(?:רק )?(?:רגע(?: אחד)?|(?:שנייה|שניה)(?: אחת)?)|(?:תן|תני) לי (?:רק )?(?:רגע|שנייה|שניה|דקה)(?: אחת| אחד)?|חכה|חכי|תחכה|תחכי)" +
+        "(?: (?:just )?(?:a|one) (?:second|sec|moment|minute)| שנייה| שניה| דקה)?(?: let me (?:think|see|check|look)| (?:תן|תני) לי (?:לחשוב|לבדוק|לראות))?$rest")
+    // "Stop for a second" goes on after that.
+    private val brief = Regex("(?:^|(?<= ))(?:stop (?:for )?(?:just )?(?:a|one) (?:second|sec|moment|minute)|(?:עצור|עצרי|תעצור|תעצרי|תפסיק|תפסיקי) (?:ל?רגע|ל?שנייה|ל?שניה|ל?דקה)(?: אחת| אחד)?)(?= |$)")
+    private fun holds(words: String) = hold.matches(brief.replace(words, "wait"))
     // "Don't!" too, but "don't stop" and "don't wait" mean the opposite, so only these may follow.
     private const val NOT = "(?:dont|don t|do not|אל)(?: (?:no|please|halo|ok|okay|thanks|thank you|now|right now|actually|sorry|בבקשה|תודה|עכשיו|הלו)(?= |$))*+$"
-    private val dont = Regex("^(?:(?:$FILLER) )*$NOT|(?:^| )(?:$BACK) (?:(?:$FILLER) )*$NOT")
-    private val stopLast = Regex("(?:^| )(?:$BACK) (?:(?:$FILLER) )*(?:$STOP)$rest")
+    private val dont = Regex("^(?:(?:$FILLER) )*+$NOT|(?:^| )(?:$BACK) (?:(?:$FILLER) )*+$NOT")
+    private val stopLast = Regex("(?:^| )(?:$BACK) (?:(?:$FILLER) )*+(?:$STOP)$rest")
 
     /** Whether [speech] ends what Halo is doing: "stop", "don't call Dana, text her" or "call Dana, no, stop". A no alone can answer something else. */
-    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopWhole.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
+    fun halts(speech: String) = Names.words(speech).joinToString(" ").let { stopFirst.matches(it) || stopWhole.matches(it) || stopLast.containsMatchIn(it) || holds(it) || dont.containsMatchIn(it) }
 
     /** Whether nothing is left to do after that stop, unlike after "stop the music". */
-    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopWhole.matches(it) || stopLast.containsMatchIn(it) || hold.matches(it) || dont.containsMatchIn(it) }
+    fun onlyHalts(speech: String) = Names.words(speech).joinToString(" ").let { stopOnly.matches(it) || stopWhole.matches(it) || stopLast.containsMatchIn(it) || holds(it) || dont.containsMatchIn(it) }
+
+    private val bare = Regex("^(?:(?:$FILLER) )*+(?:stop|עצור|עצרי|תעצור|תעצרי|תפסיק|תפסיקי)(?: (?:$FILLER)(?= |$))*+$")
+    /** Whether [speech] is a stop that can also mean something that is done already, such as "cancel that" or "never mind". A bare "stop" can't. */
+    fun undoes(speech: String) = onlyHalts(speech) && !pauses(speech) && !bare.matches(Names.words(speech).joinToString(" "))
 
     private val myself = Regex("(?:^| )(?:$MYSELF)(?: |$)")
     /** Whether [speech] says why nobody has to do it, as in "never mind, I'll do it myself". That can also be what a message says. */
@@ -185,7 +196,7 @@ internal object Consent {
     fun corrects(speech: String) = halts(speech) && !onlyHalts(speech)
 
     /** Whether [speech] is only a "wait", without any no. */
-    fun pauses(speech: String) = Names.words(speech).let { said -> hold.matches(said.joinToString(" ")) && said.none { it in no && it != "wait" && it != "רגע" } }
+    fun pauses(speech: String) = brief.replace(Names.words(speech).joinToString(" "), "wait").let { said -> hold.matches(said) && said.split(' ').none { it in no && it != "wait" && it != "רגע" } }
 
     // "Don't stop" is only made of words that also say no, and it means the opposite.
     private val goes = Regex("(?:^| )(?:dont|don t|do not|never|אל) (?:stop|cancel|wait|forget|תבטל|תבטלי|תשכח|תשכחי|תעזוב|תעזבי)(?: |$)")
@@ -205,8 +216,8 @@ internal object Consent {
     /** Whether [speech] only asks Halo to go on with the answer that it interrupted. It is never a yes to a card. */
     fun goOn(speech: String) = Names.words(speech).joinToString(" ").let { it.isNotEmpty() && on.replace(it, "").isEmpty() }
 
-    // Without words such as "no", because "לא להמשיך" is the opposite.
-    private val further = Regex("^(?:(?:$SOFT|im back|you may|sure|yep|m+|mhm|uh huh|(?:אתה|את) יכולה?|אפשר) ){0,8}(?:go on|go ahead|keep going|carry on|continue|resume|תמשיך|תמשיכי|המשך|המשיכי|להמשיך|הלאה)(?: (?:$SOFT|with (?:it|that|this))){0,8}$")
+    // Without words such as "no", because "לא להמשיך" is the opposite. And "go ahead, hold on" is a "wait".
+    private val further = Regex("^(?:(?:$SOFT|im back|you may|sure|yep|m+|mhm|uh huh|(?:אתה|את) יכולה?|אפשר) ){0,8}(?:$ON)(?: (?:$POLITELY|with (?:it|that|this))){0,8}$")
     /** Whether [speech] clearly asks Halo to go on, and is more than an "okay" that can be for anyone. */
     fun resumes(speech: String) = further.matches(Names.words(speech).joinToString(" "))
 

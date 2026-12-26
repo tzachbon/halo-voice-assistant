@@ -56,6 +56,10 @@ class SaidTest {
         assertEquals(listOf<String?>("no, Robert instead", ""), said.later("y1"))
         assertEquals(emptyList<String?>(), said.later("y3"))
         for (id in listOf("", "unknown")) assertEquals(emptyList<String?>(), said.later(id))
+        // It ended again with other words, so nobody knows what it was.
+        said.unclear("y2")
+        said.unclear("unknown")
+        assertEquals(listOf<String?>("", ""), said.later("y1"))
     }
 
     /** Halo gave that turn up, so its late end changes nothing. */

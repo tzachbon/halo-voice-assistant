@@ -62,6 +62,77 @@ class AskingTest {
         assertFalse(asking.needs)
     }
 
+    /** A task can't go on without the answer, however long the user thinks. Only small talk of the voice is over soon. */
+    @Test fun aTaskWaitsForItsAnswer() {
+        var task: Int? = 1
+        val asking = Asking({ task }) { now }
+        fun later() { now += 60_000 }
+        asking.asked("What should I write?", needed = true, by = 1)
+        later()
+        assertTrue(asking.needs && asking.open && !asking.waits)
+        // "Hold on", or a question about something else.
+        repeat(2) {
+            asking.began()
+            asking.answered(live = true)
+            assertFalse(asking.open)
+            asking.again()
+            later()
+            assertTrue(asking.needs)
+        }
+        // Another task doesn't wait for it, and neither does one that is over.
+        for (other in listOf(2, null)) { task = other; assertFalse("$other", asking.open) }
+        task = 1
+        asking.began()
+        asking.answered(live = true)
+        assertFalse(asking.open)
+        // Nobody works on a task while this is asked.
+        asking.asked("Want me to try again?", needed = true)
+        assertTrue(asking.needs)
+        later()
+        assertFalse(asking.open)
+    }
+
+    /** The user already gives the answer while Halo still finds out that the sentence before was none. */
+    @Test fun aQuickAnswerStillCounts() {
+        val asking = Asking({ 1 }) { now }
+        asking.asked("What should I write?", needed = true, by = 1)
+        asking.began()
+        asking.answered(live = true)
+        asking.began()
+        asking.again()
+        assertTrue(asking.needs)
+        asking.answered(live = true)
+        assertFalse(asking.open)
+    }
+
+    /** However the task ended, "go home" is a command again at once. */
+    @Test fun aQuestionEndsWithItsTask() {
+        var task: Int? = null
+        val asking = Asking({ task }) { now }
+        // Halo still works while it asks, and the user can stop it in the middle of that.
+        asking.asked("Which one?", needed = true, by = 1)
+        assertTrue(asking.needs && asking.waits)
+        asking.ended()
+        assertFalse(asking.open)
+        asking.asked("Which one?", needed = true, by = 1)
+        task = 1
+        assertTrue(asking.open)
+        task = null
+        asking.ended()
+        assertFalse(asking.open)
+        // This one is not about a task.
+        asking.asked("Do you like soup?")
+        asking.ended()
+        assertTrue(asking.waits)
+    }
+
+    /** "Tell me which one", and "no" is the answer. */
+    @Test fun aNoAnswersWhatIsNeeded() {
+        asking.asked("Tell me what to write.", needed = true)
+        asking.began()
+        assertFalse(asking.drops("no", live = true))
+    }
+
     @Test fun anOldQuestionIsOver() {
         asking.asked("Do you like soup?")
         asking.began()

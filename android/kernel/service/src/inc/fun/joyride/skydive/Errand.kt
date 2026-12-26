@@ -1,5 +1,6 @@
 package inc.`fun`.joyride.skydive
 
+import inc.`fun`.joyride.Consent
 import inc.`fun`.joyride.Names
 import inc.`fun`.joyride.QuickActions
 
@@ -52,6 +53,7 @@ internal class Errand {
     private val spoken = mutableListOf<String>()
     fun said(text: String) {
         if (text.isBlank()) return
+        if (Consent.resumes(text)) midway = false
         spoken.add(text)
         if (parts.isNotEmpty()) revised = true
         if (joined) corrected = true
@@ -94,6 +96,7 @@ internal class Errand {
         words = ""
         contact = ""
         whom = ""
+        midway = false
         proven = false
         sure = 0
         saved = 0
@@ -121,8 +124,15 @@ internal class Errand {
         private set
     /** What was under way got cancelled, because the user wants it in another way or nobody knows what they said. */
     fun reopen() { if (underway) { open = true; underway = false } }
-    /** The user said "wait". It goes on when they say "go on" or ask for something. */
-    fun pause() { if (open) { waiting = true; paused = true } }
+    /** The user said "wait". It goes on when they say "go on" or ask for something. [asked]: Halo had just asked them something, so they only think about that. */
+    fun pause(asked: Boolean = false) {
+        if (!open) return
+        if (!asked && !waiting) midway = true
+        waiting = true
+        paused = true
+    }
+    // Whether the user held it in the middle of the work, and has not said "go on". What they ask for then can be something in between.
+    private var midway = false
     /** Whether it is closed only because its call or text was about to go out. Nobody knows yet whether it did. */
     var underway = false
         private set(value) { field = value; if (value) latest++ }
@@ -259,7 +269,9 @@ internal class Errand {
             underway = false
             val last = last(who)
             if (ok && last != null) last.state = State.DONE else if (ok) count()
-            open = !ok || left.isNotEmpty()
+            open = !ok || left.isNotEmpty() || midway
+            // The model looks once whether anything is left.
+            if (ok) midway = false
             ok && open
         }
     }

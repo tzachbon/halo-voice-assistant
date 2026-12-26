@@ -2280,6 +2280,19 @@ class LiveTurnsTest {
         }
     }
 
+    /** "Call Dana", "thanks", and then the service says that the second one was "Robert instead". The call must not take it for a thanks. */
+    @Test fun otherWordsForALaterSentenceAreUnclear() {
+        for ((second, known) in listOf("Robert instead" to "", "Thanks!" to "thanks")) {
+            begins("call$known")
+            ends("call Dana")
+            begins("later$known")
+            ends("thanks")
+            assertEquals(listOf<String?>("thanks"), said.later("call$known"))
+            ends(second)
+            assertEquals(second, listOf<String?>(known), said.later("call$known"))
+        }
+    }
+
     /** The words of a sentence can be corrected. A "no, wait" still counts then, and a "yes" that comes again is no second one. */
     @Test fun aSecondEndStopsAndAgreesToNothing() {
         for (first in listOf("thanks", "are you done yet?")) Texting().run {

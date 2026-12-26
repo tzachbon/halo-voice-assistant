@@ -1172,10 +1172,17 @@ class SkydiveForeground : android.app.Service() {
     /** Whether [speech] only asks how far Halo is. It can also be what a message should say. */
     internal fun onlyLooks(speech: String) = Status.asks(speech) && !dictating
     /** Whether Halo has to hear this at once, also when the voice model hands nothing over: a goodbye, a stop, or a no to what it is doing. */
-    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) || dropped(speech)
+    internal fun urgent(speech: String) = Consent.closes(speech) || Consent.halts(speech) && !undoes(speech) || dropped(speech)
+    /** Whether [speech] is about something that is done, such as "cancel that" after an alarm was set. Nothing is left to stop, so "Cancelled" would be wrong, and only the model can undo it. */
+    internal fun undoes(speech: String) = Consent.undoes(speech) && !underway && !questions.needs && peer?.engaged != true
 
-    private val questions = Asking(SystemClock::uptimeMillis)
-    internal fun asked(text: String, needed: Boolean = false) = questions.asked(text, needed)
+    private val questions = Asking({ peer?.rests }, SystemClock::uptimeMillis)
+    // A line that comes while Halo works on a task is about that one.
+    internal fun asked(text: String, needed: Boolean = false) = questions.asked(text, needed, by = peer?.runs)
+    /** What the user just said was no answer to what Halo needs. */
+    internal fun asksAgain() = questions.again()
+    /** The task is over, so nobody waits for its answer any more. */
+    internal fun asksNoMore() = questions.ended()
     /** The user begins a sentence. */
     internal fun begins() {
         questions.began()
@@ -1185,7 +1192,7 @@ class SkydiveForeground : android.app.Service() {
     /** How many sentences the user began, for a voice that hears them all the time. */
     internal val sentence get() = questions.count
     /** Whether the user can be answering something. Then what they begin to say now allows no call and no note by itself. The greeting is no question. */
-    internal val prompted get() = questions.waits || questions.needs || card != null
+    internal val prompted get() = questions.open || card != null
     /** Whether Halo needs an answer that is not for a card. */
     internal val awaits get() = questions.needs && card == null
     /** The user said something. */
@@ -1217,7 +1224,7 @@ class SkydiveForeground : android.app.Service() {
      * Whether [speech] asks for Google Maps, or for the app that was missing, and Halo may switch at once, also while it works. After
      * "What should the message say?" it can be the answer. A card only takes a yes or a no, so it can't be that.
      */
-    internal fun switches(speech: String) = direct && PhoneActions.appRequest(speech, missingApp) != null && !(questions.waits && !asking && card == null)
+    internal fun switches(speech: String) = direct && PhoneActions.appRequest(speech, missingApp) != null && !(questions.open && !asking && card == null)
     /** On a locked phone, for words that began there, and for a watch without a PIN, the model's tools are checked one by one. So nothing goes past it. */
     private val direct get() = !away && !bornAway && trusted
     /** Whether Halo can do this without the model, once it knows that nothing follows. */
@@ -1228,7 +1235,7 @@ class SkydiveForeground : android.app.Service() {
 
     /** What [speech] asks for, when Halo may do it without the model. While Halo works, asks something or sorts what they said before, it can be about that instead. */
     internal fun instant(speech: String): Instant? {
-        if (active !== this || !direct || busy || questions.waits || asking || pending || card != null || peer?.sorting == true) return null
+        if (active !== this || !direct || busy || questions.open || asking || pending || card != null || peer?.sorting == true) return null
         return Instant.read(speech)?.takeIf { it.verb != "open" || actions.named(it) != null }
     }
 

@@ -180,8 +180,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         it.phone(owner.away || owner.bornAway, owner.shut)
         it.number = owner.sentence
         // Nobody answers a question that they had not heard when they began.
-        it.doubted = owner.prompted
-        it.expected = owner.awaits
+        // The sentence before this one can turn out to be about something else. Until then, both can be the answer.
+        it.expected = owner.awaits || sorter.open.any { before -> before.turn.expected }
+        it.doubted = owner.prompted || it.expected
     }
     /** Whether Halo works on [job], or something of it is left. */
     private fun runs(job: Job) = job === this.job || errand.goes && job === last
@@ -355,6 +356,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
      */
     fun over() {
         errand.close()
+        owner.asksNoMore()
         owner.missingApp = null
         obstacle.reset()
         owner.forget(another = true)
@@ -368,6 +370,10 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     private var workflow = ""
     // What the user wants done. Only [Request.said], their latest words, decides about calls, texts and notes.
     private val errand = Errand()
+    /** The number of the task that Halo works on, or null. */
+    val runs get() = errand.task.takeIf { worker.active }
+    /** The number of the task that is not finished while Halo does nothing for it, or null. Only that one can wait for the user. */
+    val rests get() = errand.task.takeIf { errand.open && !worker.active }
     private val obstacle = Obstacle()
     /** Why the model may not end yet. On a watch without a PIN it has nothing else that it could do, so it always may. */
     private fun early() = if (owner.trusted) errand.early() else null
@@ -398,6 +404,8 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     val sorting: Boolean get() = sorter.newest != null || behind.waits
     /** Whether Halo works on something the user said, or may still begin to. */
     val busy get() = sorting || worker.active || talk.busy
+    /** Whether a stop has anything to end, also a task that waits. */
+    val engaged get() = busy || errand.goes
     /** Halo was stopped, so what is still being sorted starts nothing. */
     fun forget() {
         sorter.clear()
@@ -510,7 +518,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
     }.let { asking -> { asking.cancel() } }
 
     /** Whether Halo waits for something that only the user can say. What comes next can be that, so it allows no call and no note by itself. */
-    private val expects get() = owner.dictating || errand.waiting
+    private val expects get() = owner.dictating || errand.waiting && !errand.paused
 
     override fun finished(request: Request) {
         // It arrived late, so it is no answer, and it must not take away what the user has to decide now.
@@ -572,7 +580,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                 Voices.spoken(language(), request.said)?.let(owner::follow)
                 owner.stay()
                 // It is no answer to what Halo asked, so that still waits for one.
-                if (request.turn.expected) owner.asked("", needed = true)
+                if (request.turn.expected) owner.asksAgain()
                 talk.ask(request)
             }
             Lane.TALK, null -> Unit
@@ -607,7 +615,7 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
         // Before the line that asked for it is forgotten.
         val dictated = owner.dictating
         // They said "wait" or "stop" after it, so the rest of a late correction starts nothing.
-        val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), answers = dictated || request.turn.expected || errand.waiting && !errand.paused).takeUnless { it == Halt.CHANGE && old(request) } ?: Halt.NONE else Halt.NONE
+        val halt = if (fresh && !closing) Halt.of(said, owner.dropped(said), answers = dictated || request.turn.expected || errand.waiting && !errand.paused).takeUnless { it == Halt.CHANGE && old(request) || it == Halt.ALL && owner.undoes(said) } ?: Halt.NONE else Halt.NONE
         val stop = halt != Halt.NONE
         // Whether nothing is left to do after it.
         val ends = stop && halt != Halt.CHANGE
@@ -695,9 +703,9 @@ internal class ServerModel(private val owner: SkydiveForeground, private val ax:
                     unknown.forEach { errand.said(it.said) }
                 }
                 if (halt == Halt.PAUSE) {
-                    errand.pause()
+                    errand.pause(asked = request.turn.expected)
                     // "Hold on", and then the answer. The question is still the last thing that Halo asked.
-                    if (request.turn.expected) owner.asked("", needed = true)
+                    if (request.turn.expected) owner.asksAgain()
                 }
                 owner.missingApp = null
             }

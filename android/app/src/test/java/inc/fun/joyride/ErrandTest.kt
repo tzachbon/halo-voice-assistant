@@ -64,6 +64,29 @@ class ErrandTest {
         assertFalse(errand.open || errand.waiting || errand.goes)
     }
 
+    /** "Wait. Text Dana I'm late." The text is out, and the copying is still left. */
+    @Test fun aTextDuringAWaitLeavesTheTask() {
+        fun texts(own: String): Boolean {
+            errand.begin(errand.words + "\nThen the user said: $own", more = true)
+            errand.said(own)
+            after("sms", "stopped", """{"who":"Dana","message":"I'm late"}""", announced = true)
+            return errand.sending()(true)
+        }
+        copying()
+        errand.pause()
+        assertTrue(texts("text Dana I'm late") && errand.open)
+        assertTrue("copy the oven times into my notes" in errand.words)
+        assertEquals(1, errand.kept.size)
+        // Only once, so the last text of a task still ends it.
+        assertFalse(texts("and text her again") || errand.open)
+        // This text was what the task was about.
+        for (own in listOf("go on", "I'm late")) {
+            copying()
+            errand.pause(asked = own != "go on")
+            assertFalse(own, texts(own) || errand.open)
+        }
+    }
+
     /** "Remember that I'm vegan" in the middle of copying is not the end of the copying. */
     @Test fun somethingInBetweenIsNotTheEnd() {
         for ((name, outcome) in listOf("remember" to "said", "remember" to "stopped", "change_setting" to "said", "offer_to_remember" to "stopped", "forget" to "stopped")) {

@@ -190,7 +190,7 @@ class ConsentTest {
             assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = true))
             assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = false))
         }
-        for (words in listOf("stop everything", "cancel the task")) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = true))
+        for (words in listOf("stop", "cancel", "stop, please", "עצור", "תבטל", "stop everything", "cancel the task")) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = true))
     }
 
     /** These end what Halo works on, and nothing else, because they can also answer a question. */
@@ -214,7 +214,36 @@ class ConsentTest {
     @Test fun onlyAClearGoOnResumes() {
         for (words in listOf("go on", "Okay, go on.", "please continue", "yes, keep going", "תמשיכי", "כן, תמשיך בבקשה",
             "you can continue", "continue now", "thanks, go on", "alright, continue", "resume", "I'm back, continue", "Mm-hm. Go on.", "אתה יכול להמשיך", "תמשיך עכשיו")) assertTrue(words, Consent.resumes(words))
-        for (words in listOf("okay", "yeah", "mm", "yes, please", "sure", "בסדר", "כן", "", "go on, call Dana", "continue the game", "don't continue", "לא להמשיך", "אל תמשיך", "thanks", "resume the music")) assertFalse(words, Consent.resumes(words))
+        for (words in listOf("okay", "yeah", "mm", "yes, please", "sure", "בסדר", "כן", "", "go on, call Dana", "continue the game", "don't continue", "לא להמשיך", "אל תמשיך", "thanks", "resume the music", "go ahead, hold on", "go on, wait", "תמשיך, רגע")) assertFalse(words, Consent.resumes(words))
+    }
+
+    /** People ask for a moment in many ways. The task goes on after it. */
+    @Test fun aMomentIsAWait() {
+        for (words in listOf("רק רגע", "רק שנייה", "שנייה אחת", "תן לי רגע", "תני לי דקה", "give me a minute", "give me just a minute, please", "hang on, let me think", "hold on, let me check",
+            "חכה, תן לי לחשוב", "stop for a second", "stop for a moment", "stop for a minute, please", "okay, stop for just a second", "תעצור שנייה", "תעצרי לרגע", "תפסיק רגע")) {
+            assertEquals(words, Halt.PAUSE, Halt.of(words, dropped = false, answers = false))
+            assertTrue(words, Consent.onlyHalts(words) && !Consent.undoes(words))
+        }
+        for (words in listOf("a minute", "one minute", "רק דקה", "let me think", "give me a minute by minute plan", "don't stop for a second", "I will stop for a second")) assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
+        for (words in listOf("stop", "stop it for good", "stop the timer for a minute", "stop for a second and call Dana")) assertNotEquals(words, Halt.PAUSE, Halt.of(words, dropped = false, answers = false))
+    }
+
+    /** When nothing is going on, these are about something that is done. A bare "stop" and a request are not. */
+    @Test fun cancelThatCanMeanWhatIsDone() {
+        for (words in listOf("cancel that", "cancel it", "cancel", "never mind", "don't save that", "forget it", "no, cancel that", "תבטל את זה", "אל תשמור את זה", "עזוב")) assertTrue(words, Consent.halts(words) && Consent.undoes(words))
+        for (words in listOf("stop", "stop, please", "no, stop", "okay, stop now", "עצור", "תפסיקי בבקשה", "wait", "hold on", "cancel the alarm", "no", "hello", "")) assertFalse(words, Consent.undoes(words))
+    }
+
+    /** The last word counts. */
+    @Test fun aWaitAfterAGoOnWins() {
+        for (words in listOf("go ahead, hold on", "go on, wait", "okay, continue... no, hang on please", "תמשיך, רגע", "go ahead, one second")) {
+            assertEquals(words, if ("no" in words) Halt.ALL else Halt.PAUSE, Halt.of(words, dropped = false, answers = false))
+            assertFalse(words, Consent.resumes(words))
+        }
+        for (words in listOf("go ahead, stop", "keep going, never mind", "תמשיך, עזוב")) assertEquals(words, Halt.ALL, Halt.of(words, dropped = false, answers = false))
+        for (words in listOf("hold on, okay, go on", "go on, please")) assertTrue(words, Consent.resumes(words))
+        for (words in listOf("keep going, don't stop", "go ahead and call Dana", "continue to the bus stop")) assertEquals(words, Halt.NONE, Halt.of(words, dropped = false, answers = false))
+        for (part in listOf("go on ", "hold on ", "go on, wait ", "stop, please ")) assertFalse(part, Consent.undoes(part.repeat(3_000) + "Robert") || Consent.pauses(part.repeat(3_000) + "Robert"))
     }
 
     /** Such a sentence is not sorted, so nothing else may be in it. */

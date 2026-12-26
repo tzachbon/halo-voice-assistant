@@ -947,19 +947,21 @@ class ConversationTest {
         assertTrue(asked.single(), "Open the clock, please" in asked.single())
     }
 
-    /** The task waits for the user, and "go home" runs at once without ending it. */
+    /** The task waits for the user. "Go home" can be the answer, so the model hears it, and it doesn't end the task. */
     @Test fun aSimpleRequestKeepsAnUnfinishedTask() {
         named()
         val home = front
         next("keep" to """{"text":"Plum cake: 35 minutes"}""", "open_app" to """{"name":"Clock"}""")
-        // After a question, "go home" could be the answer. This is none, so the model has to insist before the user hears it.
+        // It has no question mark, so the model has to insist before the user hears it.
         repeat(3) { next("reply" to """{"text":"Unlock the notes first.","next":"wait"}""") }
         say("copy the oven times into my notes")
         hears("Unlock the notes first.")
         waitFor("the clock") { front == clock }
+        next("go_home" to "{}", "done" to "{}")
         say("go home")
         waitFor("the home screen") { front == home }
-        assertEquals("$asked", 4, asked.size)
+        settled()
+        assertEquals("$asked", 5, asked.size)
         next("reply" to """{"text":"All of them are in.","next":"done"}""")
         say("okay, go on")
         hears("All of them are in.")
@@ -3618,6 +3620,41 @@ class ConversationTest {
         } finally { lookup = null }
     }
 
+    /** "Thanks" lets a call or a note go on. When that sentence ends again with other words, it could have been a no, so Halo asks. */
+    @Test fun liveACorrectedThanksAsksFirst() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = listOf("vegan")
+        sorts = { if (it == "thanks") "TALK" else "PHONE" }
+        waitFor("Halo to listen") { hearing != null }
+        try {
+            for (note in listOf(false, true)) {
+                asked.clear()
+                said.clear()
+                val held = CountDownLatch(1)
+                val looks = lookups
+                if (note) answers.add { held.await(20, TimeUnit.SECONDS); answer("remember" to """{"note":"my gate code is 1234"}""") }
+                else { lookup = held; next("call" to """{"who":"Dana"}""") }
+                turn("turn.created", "a$note", "")
+                turn("turn.done", "a$note", if (note) "remember my gate code is 1234" else "call Dana")
+                waitFor("the first request") { if (note) asked.size == 1 else lookups > looks }
+                turn("turn.created", "b$note", "")
+                turn("turn.done", "b$note", "thanks")
+                waitFor("the sorter") { sortSide.asked.any { "The user says: thanks" in it } }
+                SystemClock.sleep(500)
+                turn("turn.done", "b$note", "Robert instead")
+                held.countDown()
+                shows()
+                settled()
+                assertTrue("$note $acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+                assertEquals(listOf("vegan"), memory.notes)
+                sortSide.asked.clear()
+                touch("Cancel")
+                gone()
+            }
+        } finally { lookup = null; memory.notes = before }
+    }
+
     /** The same for a call that took the place of an announced text. Halo then goes on with the rest of that sentence. */
     @Test fun liveACorrectedNameAsksFirstAlsoAfterAText() {
         liveTextDana()
@@ -3800,6 +3837,66 @@ class ConversationTest {
             hears("Got it.")
             assertTrue("$between ${asked.last()}", words in asked.last() && "text Dana" in asked.last())
         }
+    }
+
+    /** What to write can sound like a command. The model gets the words, and Halo opens and presses nothing. */
+    @Test fun liveAnAnswerIsNoCommand() {
+        named()
+        user("open the clock")
+        waitFor("the clock") { front == clock }
+        for ((between, words) in listOf("" to "go home", "" to "open Google Maps", "hold on" to "go home", "hold on" to "open Google Maps")) {
+            said.clear()
+            // Without a question mark, Halo first lets the model try something else, twice.
+            repeat(3) { next("reply" to """{"text":"Tell me what to write.","next":"wait"}""") }
+            user("text Dana")
+            hears("Tell me what to write.")
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            if (between.isNotEmpty()) { user(between); hears(Phrases.stopped.english) }
+            next("reply" to """{"text":"Got it.","next":"done"}""")
+            user(words)
+            hears("Got it.")
+            settled()
+            assertTrue("$between ${asked.last()}", words in asked.last() && "text Dana" in asked.last())
+            assertTrue("$between $words $acts $front", acts.isEmpty() && front == clock)
+        }
+    }
+
+    /** The question of a task ends with it, so a command works at once again. */
+    @Test fun liveAStopAfterAQuestionFreesTheCommands() {
+        named()
+        val home = front
+        for (stop in listOf("stop", "cancel")) {
+            asked.clear()
+            said.clear()
+            user("open the clock")
+            waitFor("the clock") { front == clock }
+            next("reply" to """{"text":"What should I write to her?","next":"wait"}""")
+            user("text Dana")
+            hears("What should I write to her?")
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            user(stop)
+            waitFor("the end") { said.any { it == Phrases.stopped.english || it == Phrases.cancelled.english } }
+            settled()
+            user("go home")
+            waitFor("the home screen") { front == home }
+            assertEquals("$stop $asked", 1, asked.size)
+        }
+    }
+
+    /** The user looks something up before they say what to write. The task still waits for exactly that. */
+    @Test fun liveAnAnswerAfterALongPauseCounts() {
+        sorts = { if (it == "text Dana") "PHONE" else "TALK" }
+        next("reply" to """{"text":"What should I write to her?","next":"wait"}""")
+        user("text Dana")
+        hears("What should I write to her?")
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+        user("hold on")
+        hears(Phrases.stopped.english)
+        SystemClock.sleep(Confirmation.ANSWER_MS + 5_000)
+        next("reply" to """{"text":"Got it.","next":"done"}""")
+        user("I love you")
+        hears("Got it.")
+        assertTrue(asked.last(), "I love you" in asked.last() && "text Dana" in asked.last())
     }
 
     /** A clear "go on" needs no sorter, and a sorter that takes it for small talk doesn't lose the task. */
@@ -4006,6 +4103,58 @@ class ConversationTest {
         assertNotNull(SkydiveForeground.active)
     }
 
+    /** The alarm is set and the note is saved. "Cancel that" is about them, so the model hears it, and Halo doesn't say that it is cancelled. */
+    @Test fun liveCancelThatIsAboutWhatIsDone() {
+        val memory = Memory(context)
+        val before = memory.notes
+        memory.notes = emptyList()
+        try {
+            next("set_alarm" to """{"hour":6,"minute":0}""", "done" to "{}")
+            user("set an alarm for six")
+            waitFor("the alarm") { acts.size == 1 }
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            settled()
+            next("reply" to """{"text":"I can't delete it. Do you want to open the clock?","next":"done"}""")
+            user("cancel that")
+            hears("I can't delete it. Do you want to open the clock?")
+            assertTrue(asked.last(), "cancel that" in asked.last())
+            next("remember" to """{"note":"my gate code is 1234"}""")
+            user("remember my gate code is 1234")
+            // Halo asks here, because it can be the answer to that question.
+            shows()
+            touch("Save")
+            waitFor("the note") { memory.notes == listOf("my gate code is 1234") }
+            waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
+            settled()
+            next("forget" to """{"words":"gate code"}""")
+            user("don't save that")
+            shows()
+            assertFalse("$said", Phrases.cancelled.english in said)
+            touch("Delete")
+            waitFor("the note to go") { memory.notes.isEmpty() }
+        } finally { memory.notes = before }
+    }
+
+    /** After a "wait" nobody asked anything, so a plain call is one. The task is still there after a text. */
+    @Test fun liveATextDuringAWaitKeepsTheTask() {
+        val held = CountDownLatch(1)
+        works(held)
+        user("wait")
+        hears(Phrases.stopped.english)
+        held.countDown()
+        settled()
+        next("sms" to """{"who":"Dana","message":"I'm late"}""")
+        user("text Dana I'm late")
+        hears(question)
+        waitFor("the question to be open") { SkydiveForeground.active?.asking == true }
+        next("reply" to """{"text":"All of them are written down.","next":"done"}""")
+        user("yes")
+        hears("Sent.")
+        hears("All of them are written down.")
+        assertTrue(asked.last(), "copy the oven times into my notes" in asked.last())
+        assertEquals(listOf("sms 0501111111 I'm late"), acts.toList())
+    }
+
     /** What Halo did at once before the stop is no news for the next request either. */
     @Test fun liveAStopForgetsWhatWasDoneMeanwhile() {
         named()
@@ -4029,9 +4178,12 @@ class ConversationTest {
         talks("Warm.")
         user("What is Rome like?")
         hears("Warm.")
+        // Halo still waits for the cook book, and this could be its name. So the model hears it, and asks again.
+        next("reply" to """{"text":"Which one, the red one?","next":"wait"}""")
         user("nice")
-        settled()
-        assertEquals(1, asked.size)
+        hears("Which one, the red one?")
+        assertEquals(2, asked.size)
+        waitFor("Halo to be done") { SkydiveForeground.active!!.run { !working } }
         next("reply" to """{"text":"All of them are in."}""")
         user("the red one")
         hears("All of them are in.")
