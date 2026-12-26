@@ -8,6 +8,6 @@ During a session, your provider for vision and intelligence gets what you ask fo
 
 Text on a page or in a message can trick Halo into tapping, typing or sharing something you didn't ask for. Watch it on pages you don't trust.
 
-Say “close”, tap the Halo chip in the status bar, or hold the power button again to end a session. Phones without the chip show a small × at the screen edge. Sessions also end when the screen locks and after 10 minutes.
+Say “close”, tap the Halo chip in the status bar, or hold the power button again to end a session. Phones without the chip show a small × at the screen edge. Sessions also end when the screen locks and after 10 minutes. One from your watch goes on while the phone is locked, for up to 2 hours.
 
 Halo is a modified copy of Joyride by fun.inc. It is not affiliated with OpenAI or fun.inc.

@@ -1122,6 +1122,8 @@ class SkydiveForeground : android.app.Service() {
         controls?.dismissGreeting()
         return ax.performGlobalAction(if (key == "back") AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)
     }
+    /** The next request comes from these [words], which the user said before their newest sentence. */
+    internal fun recalls(words: String) { if (active === this) peer?.recalls(words) }
     /** Whether [speech] only asks how far Halo is with something. Then nothing may change. */
     internal fun observes(speech: String) = active === this && peer?.observes(speech) == true
     /** How far that is, for the voice. */
