@@ -1613,6 +1613,20 @@ class ConversationTest {
         assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
     }
 
+    /** "Hold on" while Halo still prepares the call. The voice model may never hand that over. */
+    @Test fun liveHoldOnStopsACallThatIsBeingPrepared() {
+        waitFor("Halo to listen") { hearing != null }
+        answers.add { SystemClock.sleep(2_000); answer("call" to """{"who":"Dana"}""") }
+        next("reply" to """{"text":"Okay, I'll wait.","next":"done"}""")
+        user("call Dana")
+        model("d1", "Call Dana")
+        waitFor("the request") { asked.size == 1 }
+        user("hold on")
+        hears("Okay, I'll wait.")
+        settled()
+        assertTrue("$acts $said", acts.isEmpty() && "Calling Dana Levi" !in said)
+    }
+
     /** The end of a sentence can get lost after a mute, and a later tap still counts. */
     @Test fun liveATapAfterAMuteStillSends() {
         liveTextDana()

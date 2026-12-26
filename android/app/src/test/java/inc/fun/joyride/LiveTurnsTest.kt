@@ -554,6 +554,30 @@ class LiveTurnsTest {
         assertEquals("don't take the bread", recalled.last())
     }
 
+    /** Without IDs, the words of two overlapping sentences can arrive in any order. So neither calls anybody, and neither is a yes. */
+    @Test fun overlappingSentencesWithoutAnIdAgreeToNothing() {
+        for (all in listOf(listOf("no, wait", "call Dana"), listOf("call Dana", "no, wait"))) {
+            work.clear()
+            repeat(2) { turn("turn.created", "") }
+            for (words in all) turn("turn.done", "", words)
+            handover("d$all", "", "Call Dana")
+            assertFalse("$work", work.any { Consent.plainCall("Dana", it.second) })
+            // The next sentence stands alone again.
+            turn("turn.created", "")
+            turn("turn.done", "", "call Robert")
+            handover("e$all", "", "Call Robert")
+            assertTrue("$work", Consent.plainCall("Robert", work.last().second))
+        }
+        // An older yes comes after the newer words, while a card is open.
+        work.clear()
+        repeat(2) { turn("turn.created", "") }
+        card = { it == "yes" }
+        asking = true
+        turn("turn.done", "", "hm")
+        turn("turn.done", "", "yes")
+        assertFalse("$work", work.any { it.second == "yes" })
+    }
+
     /** The handover of an older sentence waited for the end of the newer one, and each keeps its own words. */
     @Test fun aHeldRequestKeepsItsSentence() {
         missing = true
