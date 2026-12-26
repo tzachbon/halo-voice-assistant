@@ -20,5 +20,14 @@ class ReleaseTest {
         assertEquals("Copy $it to the app's assets again", File(root, it).readText(), File(root, "android/app/src/main/assets/licenses/$it").readText())
     }
 
+    /** Both have the same app ID, so on a phone the watch app would take Halo's place. Android refuses that only for a lower number. */
+    @Test fun theWatchAppCanNeverReplaceHaloOnAPhone() {
+        val watch = File(root, "android/wear/build.gradle.kts").readText()
+        fun watch(name: String) = Regex("\\b$name = \"?([^\"\\s]+)").find(watch)!!.groupValues[1]
+        assertTrue(watch("versionCode").toInt() < 1000 && watch("versionCode").toInt() < value("versionCode").toInt())
+        assertEquals("Google Play services would not connect them", value("applicationId"), watch("applicationId"))
+        assertEquals(value("versionName"), watch("versionName"))
+    }
+
     @Test fun updatesStillInstall() = assertEquals("Another app ID is another app, so nobody would get updates", "dev.tzach.joyride", value("applicationId"))
 }

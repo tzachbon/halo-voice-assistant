@@ -186,6 +186,55 @@ class JobTest {
         assertEquals(listOf("call Dana", "no, Robert instead"), Job(job("no, Robert instead").request, "both", waiting).own)
     }
 
+    /** One that waits from a locked phone never touches the screen later, and it locks nobody else. A yes from a locked phone locks only the task that asked. */
+    @Test fun aLockBelongsToOneTask() {
+        fun away(said: String) = job(said).also { it.request.turn.phone(away = true, shut = true) }
+        val dark = away("open the clock")
+        assertTrue(dark.away)
+        dark.begin()
+        assertTrue(dark.errand.locked)
+        running.begin()
+        assertFalse(running.away || running.errand.locked)
+        // The unlock changes nothing for what goes on with it, also before its work begins.
+        assertTrue(Job(job("the second one").request, "both", dark).away)
+        assertTrue(Job(job("the second one").request, "both", away("call Dana")).away)
+        waiting.begin()
+        waiting.errand.lock()
+        assertFalse(running.errand.locked)
+        assertTrue(Job(job("and Robert").request, "both", waiting).errand.locked)
+    }
+
+    /** What came of one task proves nothing for the other, also when that one runs by then. */
+    @Test fun aLateResultBelongsToItsOwnTask() {
+        running.begin()
+        running.errand.plan(listOf("text Dana", "open the clock"))
+        val sent = running.errand.sending()
+        waiting.begin()
+        waiting.errand.plan(listOf("call Robert"))
+        sent(true)
+        assertNotNull(waiting.errand.mark(1, "done"))
+        assertNull(running.errand.mark(1, "done"))
+        assertFalse(waiting.errand.happened("a message was handed to Android"))
+    }
+
+    /** Only the task that it was part of hears what Halo had begun when an answer broke off. */
+    @Test fun whatHadBegunStaysWithItsTask() {
+        running.begin()
+        running.errand.started = "Halo had already started this"
+        waiting.begin()
+        assertEquals("", waiting.errand.started)
+        assertEquals("Halo had already started this", Job(job("go on").request, "both", running).errand.started)
+        running.errand.close()
+        assertEquals("", running.errand.started)
+    }
+
+    /** "No" to a note is about that note, so the task never counts it as its own words. */
+    @Test fun anAnswerIsNoPartOfTheTask() {
+        running.begin()
+        Job(job("no").request, running.all, running, answer = true).begin()
+        assertEquals(listOf(running.request.said), running.errand.own)
+    }
+
     /** Its contact can still be looked up when another job has its place. */
     @Test fun whatWasReplacedDoesNothingMore() {
         val turn = running.request.turn

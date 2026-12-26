@@ -9,7 +9,8 @@ internal class SessionMicrophone(
 ) {
     @Volatile var muted = false
         private set
-    private var connected = false
+    var connected = false
+        private set
     private var held = false
     private var recording = false
     private var request = 0

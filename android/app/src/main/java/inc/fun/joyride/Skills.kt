@@ -89,6 +89,7 @@ internal class Skills(private val folder: File) {
         }.isSuccess
     }
 
+    fun clear() = folder.deleteRecursively()
     fun delete(skill: Skill) = File(folder, skill.name).deleteRecursively()
 
     /** What a model learns about them when a session starts. */

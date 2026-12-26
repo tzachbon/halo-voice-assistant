@@ -42,11 +42,11 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private val name = Regex("(\\d{1,18})\\.jsonl")
         private val clock = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.US)
 
-        // One for the whole app, because the page in Settings and a session must share its thread.
-        private var only: Talks? = null
+        // One for each folder, because the page in Settings and a session must share its thread. Only a test has a folder of its own.
+        private val open = mutableMapOf<File, Talks>()
         // Android never copies this folder to a backup or another phone, like Halo's workflows.
-        @Synchronized fun of(context: Context) = only ?: Talks(File(context.noBackupFilesDir, "talks"),
-            Executors.newSingleThreadExecutor { Thread(it, "Halo-talks").apply { isDaemon = true } }, Diary::note).also { only = it }
+        @Synchronized fun of(context: Context) = open.getOrPut(File(context.noBackupFilesDir, "talks")) { Talks(File(context.noBackupFilesDir, "talks"),
+            Executors.newSingleThreadExecutor { Thread(it, "Halo-talks").apply { isDaemon = true } }, Diary::note) }
 
         // Hebrew writes "in", "to", "the" and the like into the word.
         private fun forms(word: String) = (0..3).filter { it == 0 || word.length - it >= 3 && word.take(it).all { sign -> sign in "ובלהמכש" } }.map(word::drop)
@@ -93,6 +93,9 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
     private fun files() = folder.listFiles().orEmpty().mapNotNull { name.matchEntire(it.name)?.groupValues?.get(1)?.toLong() }.sortedDescending().asSequence()
     // One file or line that can't be read hides no other one.
     private fun load(id: Long) = Kept(id, runCatching { file(id).useLines { lines -> lines.mapNotNull(Line::of).toList() } }.getOrDefault(emptyList()))
+
+    /** Whether there is none. It reads only the folder. */
+    val none get() = files().none()
 
     /** All of them, newest first, also the one that is running. It reads files, so not on the main thread. */
     fun all(): List<Kept> = each().toList()
@@ -178,6 +181,7 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         private var mark = 0
         private var chats = 0
         private var counts = false
+        private var over = false
 
         /** The conversation side answered a question, so this is a talk. */
         fun answered() { counts = true; next() }
@@ -185,6 +189,8 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
         fun chatted() { if (++chats >= CHATS) answered() }
 
         private fun next() {
+            // An answer can still arrive after the end, when the talks were deleted for the next person.
+            if (over) return
             // Until it counts, everything waits in [said].
             if (!keeps()) mark = said.size
             else if (counts) said.settled(mark).let {
@@ -195,6 +201,8 @@ internal class Talks(private val folder: File, private val worker: Executor, pri
 
         /** The session is over. A line that is still being said has no end any more, so it is left out. */
         fun end() {
+            if (over) return
+            over = true
             said.finished = {}
             if (counts && keeps()) write(said.settled(mark, over = true))
             worker.execute { running.remove(this) }

@@ -33,12 +33,21 @@ jobs:
           cache: gradle
       # The runner image already has the Android SDK.
       - run: ./gradlew testDebugUnitTest lintRelease assembleDebug assembleDebugAndroidTest
+      # The database rules, and the app's own sync, against Firebase's emulator.
+      - run: npm ci && npm test && npm run sync
+        working-directory: functions
 
   # Slow, so it runs once each time a maintainer adds the label "device tests". Later pushes were not looked at yet, so they need it again.
   device:
     if: github.event.action == 'labeled' && github.event.label.name == 'device tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      # Made up, so the login screens are there to test. The other job builds Halo without a login, as contributors do.
+      HALO_FIREBASE_PROJECT: demo-halo
+      HALO_FIREBASE_APP: 1:1:android:1
+      HALO_FIREBASE_KEY: made-up
+      HALO_GOOGLE_CLIENT: made-up
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,7 +91,7 @@ jobs:
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS; adb shell input keyevent KEYCODE_HOME; sleep 5
             adb exec-out screencap -p > screen-before.png; adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
             nohup adb logcat -v time -s TestRunner HaloTiming AndroidRuntime:E ActivityTaskManager:W > device-tests.txt 2>&1 &
-            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000 -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000 -Pandroid.testInstrumentationRunnerArguments.notClass=inc.fun.joyride.FirstSessionTest,inc.fun.joyride.VoiceServerTest
       # Gradle names no test before all of them ended, so this shows which one hangs.
       - if: always()
         run: grep -a TestRunner device-tests.txt | tail -n 40
@@ -95,3 +104,45 @@ jobs:
             android/app/build/outputs/connected_android_test_additional_output
             android/device-tests.txt
             android/screen-before.png
+
+  # The watch app without a phone: the button, the assistant and what it says.
+  watch:
+    if: github.event.action == 'labeled' && github.event.label.name == 'device tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Make room for the emulator, which needs more than 7 GB
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/share/powershell /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
+          df -h /
+      - run: ./gradlew assembleDebug
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: android-wear-signed
+          arch: x86_64
+          profile: wearos_small_round
+          ram-size: 2048M
+          cores: 2
+          disable-animations: true
+          working-directory: android
+          emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
+          script: ./scripts/watch-check.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watch-report
+          path: android/watch-*.png

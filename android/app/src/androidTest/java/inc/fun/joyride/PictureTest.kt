@@ -99,7 +99,7 @@ class PictureTest {
         val look = context.getSharedPreferences("look", 0)
         val talk = look.getString("talk", null)
         try {
-            setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).commit()
+            setup.edit().putBoolean("welcomed", true).putBoolean("finished", true).putBoolean("asked_assistant", true).putBoolean("asked_user", true).commit()
             account.edit().putString("session", "test-only").commit()
             Page.open { scenario ->
                 Thread.sleep(2_000)
