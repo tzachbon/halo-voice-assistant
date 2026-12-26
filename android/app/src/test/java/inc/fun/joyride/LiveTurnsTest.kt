@@ -613,6 +613,34 @@ class LiveTurnsTest {
             handover("d$words", "c$words", "Call Dana")
             assertTrue("$words $work", work.isEmpty())
         }
+        // Or when it began already. The new words take its place, and what comes of them needs a yes.
+        for (words in listOf("call Robert", "how far are you?")) {
+            work.clear()
+            turn("turn.created", "e$words")
+            turn("turn.done", "e$words", "call Dana")
+            handover("f$words", "e$words", "Call Dana")
+            turn("turn.done", "e$words", words)
+            assertEquals("$work", 2, work.size)
+            assertTrue("$work", work.last().first.startsWith("$words\n") && work.last().second.isEmpty())
+        }
+    }
+
+    /** The same words again change nothing, also with another spelling. */
+    @Test fun theSameWordsAgainCorrectNothing() {
+        Texting().run {
+            turn("turn.created", "a")
+            turn("turn.done", "a", "thanks")
+            turn("turn.done", "a", "Thanks.")
+            pass(4_000)
+            assertEquals(1 to false, sent to waits)
+        }
+        // Nor do they take away the rest of a request.
+        turn("turn.created", "b")
+        turn("turn.done", "b", "")
+        handover("d1", "b", "Set a timer")
+        turn("turn.done", "b", "")
+        handover("d2", "b", "Copy the oven times")
+        assertEquals("$work", 2, work.size)
     }
 
     /** A second start is no new sentence, so nothing waits for its end. */
